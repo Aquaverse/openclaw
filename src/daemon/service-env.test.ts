@@ -154,11 +154,13 @@ describe("service environment", () => {
   it("preserves branded product log paths", () => {
     const env = serviceEnv(
       {
+        OPENCLAW_PRODUCT_DISPLAY_NAME: " Ask Pepio ",
         OPENCLAW_PRODUCT_LOG_DIR: " /Users/u/Library/Logs/AskPepio ",
         OPENCLAW_LOG_PREFIX: " gateway-askpepio ",
       },
       { platform: "darwin" },
     );
+    expect(env.OPENCLAW_PRODUCT_DISPLAY_NAME).toBe("Ask Pepio");
     expect(env.OPENCLAW_PRODUCT_LOG_DIR).toBe("/Users/u/Library/Logs/AskPepio");
     expect(env.OPENCLAW_LOG_PREFIX).toBe("gateway-askpepio");
   });

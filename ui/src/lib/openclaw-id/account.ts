@@ -10,6 +10,7 @@
 import { createSignal } from "solid-js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import { getSafeLocalStorage } from "../../local-storage.ts";
+import { brandProductText } from "../../product-branding.ts";
 import {
   openExternalUrlSafe,
   reserveExternalWindowForDeferredNavigation,
@@ -119,8 +120,9 @@ export function signOutOfOpenClawId(): void {
     } catch {
       showToast({
         severity: "warning",
-        message:
+        message: brandProductText(
           "You are signed out here, but OpenClaw ID sign-out could not finish. Open OpenClaw ID to sign out there.",
+        ),
       });
     }
   }

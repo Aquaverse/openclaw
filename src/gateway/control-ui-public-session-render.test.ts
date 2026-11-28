@@ -80,6 +80,23 @@ describe("public session document", () => {
     widgetUrls: new Map([["cv_timeline", "/control/share/session/media?widget=v1.widget"]]),
   };
 
+  it("uses the branded product name throughout the server-rendered login shell", () => {
+    const html = render([], {
+      entryUrl: "/control/__openclaw__/session-entry?path=%2Fcontrol%2Fchat%2Fmain",
+      title: "Conversation unavailable",
+      unavailable: true,
+      productName: "Ask Pepio",
+    });
+    const page = JSDOM.fragment(html);
+    expect(page.querySelector("main")?.getAttribute("data-product-name")).toBe("Ask Pepio");
+    expect([...page.querySelectorAll(".brand .wordmark")].map((node) => node.textContent)).toEqual([
+      "Ask Pepio",
+      "Ask Pepio",
+    ]);
+    expect(html).toContain("Ask Pepio");
+    expect(html.slice(0, html.lastIndexOf("<script>"))).not.toContain("OpenClaw");
+  });
+
   it("renders hosted shortcodes with the public widget URL and preserves surrounding text", () => {
     const page = fragment(
       'Before [embed ref="cv_timeline" title="A & B" height="1050" /] After',

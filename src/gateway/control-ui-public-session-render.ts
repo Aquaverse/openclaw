@@ -9,7 +9,11 @@ import {
 } from "../shared/control-ui-storage.js";
 import { escapeHtml } from "../shared/html-escape.js";
 import { openClawMascotStyles, renderOpenClawMascot } from "../shared/openclaw-mascot.js";
-import { openClawWordmarkSvg, openClawWordmarkTextSvg } from "../shared/openclaw-wordmark.js";
+import {
+  brandProductText,
+  renderProductWordmark,
+  resolveProductDisplayName,
+} from "../shared/product-branding.js";
 import { PUBLIC_SESSION_COPY } from "../shared/public-session-copy.js";
 import {
   buildPublicSessionMediaUrl,
@@ -52,10 +56,12 @@ const PUBLIC_SESSION_ENTRY_SCRIPT = `(()=>{
   const language=typeof navigator!=="undefined"?navigator.language||"":"";
   const locale=supported.includes(saved)?saved:(rules.find(([pattern])=>new RegExp(pattern,"i").test(language))?.[1]||"en");
   const copy={...english,...locales[locale]};
+  const productName=document.querySelector("main[data-public-session]")?.dataset.productName||"OpenClaw";
+  const brand=value=>productName==="OpenClaw"?value:value.replaceAll("OpenClaw",productName);
   document.documentElement.lang=locale;
   document.documentElement.dir=${scriptJson(RTL_LOCALES)}.includes(locale)?"rtl":"ltr";
   const numbers=new Intl.NumberFormat(locale);
-  const t=(key,count)=>copy[key].replace("{count}",count===undefined?"":numbers.format(Number(count)));
+  const t=(key,count)=>brand(copy[key].replace("{count}",count===undefined?"":numbers.format(Number(count))));
   function localize(root){
     for(const node of root.querySelectorAll("[data-public-i18n]"))node.textContent=t(node.dataset.publicI18n,node.dataset.publicCount);
     for(const node of root.querySelectorAll("[data-public-label]"))node.setAttribute("aria-label",t(node.dataset.publicLabel));
@@ -64,7 +70,7 @@ const PUBLIC_SESSION_ENTRY_SCRIPT = `(()=>{
     const main=document.querySelector("main[data-public-session]");
     if(main&&!main.hasAttribute("data-entry-pending")){
       const title=main.querySelector(".article-head h1").textContent;
-      document.title=title+" · OpenClaw";
+      document.title=title+" · "+productName;
       for(const node of main.querySelectorAll("[data-public-title]"))node.textContent=title;
       const state=main.querySelector(".article-head .reader-meta");
       if(state)main.querySelector(".reader-topbar .reader-meta")?.replaceWith(state.cloneNode(true));
@@ -126,7 +132,7 @@ const PUBLIC_SESSION_ENTRY_SCRIPT = `(()=>{
   function showUnavailable(main){
     if(!main?.hasAttribute("data-entry-pending"))return;
     main.removeAttribute("data-entry-pending");
-    document.title=main.querySelector(".entry-result h1").textContent+" · OpenClaw";
+    document.title=main.querySelector(".entry-result h1").textContent+" · "+productName;
   }
   function probeFailed(){
     if(!pending)return;
@@ -225,7 +231,7 @@ const PUBLIC_SESSION_ENTRY_SCRIPT = `(()=>{
       if(document.hidden||!current)return;
       if(!main){
         // Legacy token links return a plain 404 rather than a reader document.
-        if(response.status===404){current.textContent=t("revoked");current.classList.remove("reader");current.dataset.publicRefresh="false";document.title=t("unavailableTitle")+" · OpenClaw";observer?.disconnect();updateControls();return}
+        if(response.status===404){current.textContent=t("revoked");current.classList.remove("reader");current.dataset.publicRefresh="false";document.title=t("unavailableTitle")+" · "+productName;observer?.disconnect();updateControls();return}
         throw new Error("Refresh failed");
       }
       const y=window.scrollY;
@@ -289,9 +295,11 @@ function railIcon(paths: string): string {
   return `<svg class="icon" viewBox="0 0 24 24" focusable="false">${paths}</svg>`;
 }
 // The shell's aria-hidden covers the sidebar wordmark's label.
-const SIDEBAR_WORDMARK = openClawWordmarkSvg
-  .replace('class="wordmark" role="img" aria-label="OpenClaw"', 'class="list-brand"')
-  .replaceAll("openclaw-wordmark-shell", "openclaw-sidebar-shell");
+function sidebarWordmark(productName: string): string {
+  return renderProductWordmark(productName)
+    .replace('class="wordmark" role="img"', 'class="list-brand" role="img"')
+    .replaceAll("openclaw-wordmark-shell", "openclaw-sidebar-shell");
+}
 function ghostRows(widths: number[]): string {
   return widths
     .map(
@@ -302,11 +310,11 @@ function ghostRows(widths: number[]): string {
 }
 
 // Access checks and conversations share the same frame; only the first row changes.
-function renderGhostFrame(heading?: string): string {
+function renderGhostFrame(productName: string, heading?: string): string {
   const current = heading
     ? `<div class="list-row list-current"><span class="session-indicator" aria-hidden="true"></span><b data-public-title dir="auto">${heading}</b></div>`
     : ghostRows([148]);
-  return `<div class="app-frame" aria-hidden="true"><div class="app-rail"><i class="rail-ghost rail-ghost-large"></i><i class="rail-ghost"></i><i class="rail-ghost"></i><i class="rail-ghost"></i><i class="rail-ghost"></i><span class="rail-spacer"></span><i class="rail-ghost"></i><i class="rail-ghost"></i><i class="rail-ghost rail-ghost-avatar"></i></div><div class="app-list"><div class="list-header">${SIDEBAR_WORDMARK}</div><div class="list-rows"><i class="ghost-bar" style="width:56px;height:8px"></i>${current}${ghostRows([148, 112, 170])}<i class="ghost-bar" style="width:72px;height:8px"></i>${ghostRows([130, 160, 96, 142, 118])}<i class="ghost-bar" style="width:48px;height:8px"></i>${ghostRows([150, 108, 136, 124])}</div></div></div>`;
+  return `<div class="app-frame" aria-hidden="true"><div class="app-rail"><i class="rail-ghost rail-ghost-large"></i><i class="rail-ghost"></i><i class="rail-ghost"></i><i class="rail-ghost"></i><i class="rail-ghost"></i><span class="rail-spacer"></span><i class="rail-ghost"></i><i class="rail-ghost"></i><i class="rail-ghost rail-ghost-avatar"></i></div><div class="app-list"><div class="list-header">${sidebarWordmark(productName)}</div><div class="list-rows"><i class="ghost-bar" style="width:56px;height:8px"></i>${current}${ghostRows([148, 112, 170])}<i class="ghost-bar" style="width:72px;height:8px"></i>${ghostRows([130, 160, 96, 142, 118])}<i class="ghost-bar" style="width:48px;height:8px"></i>${ghostRows([150, 108, 136, 124])}</div></div></div>`;
 }
 
 const PUBLIC_SESSION_PITCH_HTML = `<section class="colophon" aria-labelledby="openclaw-pitch"><span class="made-mark" aria-hidden="true">${LOBSTER_MARK}</span><div class="made-text"><span>${copyMarkup("madeWith")}</span><h2 id="openclaw-pitch">${copyMarkup("pitchTitle")}</h2></div><div class="made-actions"><a class="button primary" href="https://docs.openclaw.ai/start/getting-started" rel="noreferrer noopener">${copyMarkup("getStarted")}</a><a class="reader-link" href="https://docs.openclaw.ai/start/why-openclaw" rel="noreferrer noopener">${copyMarkup("whyOpenClaw")}</a></div></section>`;
@@ -319,7 +327,7 @@ const PUBLIC_SESSION_STYLES = `:root{color-scheme:dark;--bg:#0e1015;--bg-muted:#
 .defs{position:absolute;width:0;height:0;overflow:hidden}.mark .shell{fill:url(#openclaw-shell)}.mark .feeler{fill:none;stroke:var(--shell-light);stroke-width:3;stroke-linecap:round}.mark .eye{fill:var(--eye)}.mark .pupil{fill:#00e5cc}.shell-light{stop-color:var(--shell-light)}.shell-dark{stop-color:var(--shell-dark)}
 `;
 
-const PUBLIC_SESSION_ENTRY_STYLES = `.page{width:min(720px,calc(100% - 48px));margin:0 auto;padding:0 0 72px}.topbar{display:flex;align-items:center;justify-content:space-between;height:64px}.brand{display:inline-flex;align-items:center;color:var(--text-strong);text-decoration:none}.brand:hover{color:var(--text-strong)}.wordmark{display:block;width:auto;height:24px}.brand .wordmark-text{display:none}[data-entry-pending] .brand .wordmark:not(.wordmark-text){display:none}[data-entry-pending] .brand .wordmark-text{display:block}
+const PUBLIC_SESSION_ENTRY_STYLES = `.page{width:min(720px,calc(100% - 48px));margin:0 auto;padding:0 0 72px}.topbar{display:flex;align-items:center;justify-content:space-between;height:64px}.brand{display:inline-flex;align-items:center;color:var(--text-strong);text-decoration:none}.brand:hover{color:var(--text-strong)}.wordmark{display:block;width:auto;height:24px;font-size:18px;font-weight:650;line-height:24px;white-space:nowrap}.brand .wordmark-text{display:none}[data-entry-pending] .brand .wordmark:not(.wordmark-text){display:none}[data-entry-pending] .brand .wordmark-text{display:block}
 .button{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border:1px solid var(--border);border-radius:10px;background:var(--bg-elevated);color:var(--text-strong);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap;transition:background-color .12s ease-out,border-color .12s ease-out}.button:hover{background:var(--hover);border-color:var(--border-strong);color:var(--text-strong)}.button.primary{border-color:transparent;background:var(--primary);color:#fff}.button.primary:hover{background:var(--primary-hover);color:#fff}
 .article-head{padding:56px 0 32px;margin-bottom:40px;border-bottom:1px solid var(--border)}.article-head:last-child{border-bottom:0}
 h1{margin:0 0 16px;color:var(--text-strong);font-size:clamp(30px,5vw,40px);font-weight:650;line-height:1.12;letter-spacing:-.035em;overflow-wrap:anywhere;text-wrap:balance}.intro{max-width:600px;margin:0;color:var(--muted);font-size:14px;line-height:1.65}.intro strong{color:var(--text);font-weight:600}
@@ -330,7 +338,7 @@ h1{margin:0 0 16px;color:var(--text-strong);font-size:clamp(30px,5vw,40px);font-
 
 const PUBLIC_SESSION_SHELL_STYLES = `[data-public-session]{--frame-radius:var(--openclaw-corner-radius-scale,1.25);--reader-radius:var(--openclaw-corner-radius-scale,1);--reader-ghost:color-mix(in srgb,var(--text) 7%,transparent);--reader-ghost-soft:color-mix(in srgb,var(--text) 2.5%,transparent)}.app-frame{display:none}.reader .app-frame,[data-entry-pending] .app-frame{position:fixed;inset-block:0;inset-inline-start:0;z-index:2;display:flex;width:336px;background:var(--bg);pointer-events:none}
 .app-rail{display:flex;flex:none;flex-direction:column;align-items:center;gap:22px;width:64px;padding:14px 0 16px;background:var(--reader-ghost-soft)}.rail-ghost{display:block;width:22px;height:22px;border-radius:calc(7px * var(--frame-radius));background:var(--reader-ghost)}.rail-ghost-large{width:30px;height:30px;border-radius:calc(10px * var(--frame-radius));margin-bottom:10px}.rail-ghost-avatar{width:28px;height:28px;border-radius:50%}.rail-spacer{flex:1}
-.app-list{flex:none;width:272px;min-width:0;padding:0 16px;background:var(--reader-ghost-soft)}.list-header{display:flex;align-items:center;height:52px;padding-inline-start:6px}.list-brand{display:block;width:auto;height:21px;color:var(--text-strong)}.list-rows{display:flex;flex-direction:column;height:calc(100% - 52px);padding-top:14px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 0,#000 34%,transparent 92%);mask-image:linear-gradient(#000 0,#000 34%,transparent 92%)}.ghost-bar{display:block;flex:none;border-radius:999px;background:var(--reader-ghost)}.ghost-dot{flex:none;width:18px;height:18px;border-radius:50%;background:var(--reader-ghost)}.list-rows>.ghost-bar{margin:18px 0 10px 8px}.list-rows>.ghost-bar:first-child{margin-top:0}.list-row{display:flex;flex:none;align-items:center;gap:10px;height:36px;padding:0 8px;border-radius:calc(10px * var(--frame-radius))}.list-current{background:color-mix(in srgb,var(--text) 6%,transparent)}.list-current b{flex:1;font-size:13.5px;font-weight:500}
+.app-list{flex:none;width:272px;min-width:0;padding:0 16px;background:var(--reader-ghost-soft)}.list-header{display:flex;align-items:center;height:52px;padding-inline-start:6px}.list-brand{display:block;width:auto;height:21px;color:var(--text-strong);font-size:16px;font-weight:650;line-height:21px;white-space:nowrap}.list-rows{display:flex;flex-direction:column;height:calc(100% - 52px);padding-top:14px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 0,#000 34%,transparent 92%);mask-image:linear-gradient(#000 0,#000 34%,transparent 92%)}.ghost-bar{display:block;flex:none;border-radius:999px;background:var(--reader-ghost)}.ghost-dot{flex:none;width:18px;height:18px;border-radius:50%;background:var(--reader-ghost)}.list-rows>.ghost-bar{margin:18px 0 10px 8px}.list-rows>.ghost-bar:first-child{margin-top:0}.list-row{display:flex;flex:none;align-items:center;gap:10px;height:36px;padding:0 8px;border-radius:calc(10px * var(--frame-radius))}.list-current{background:color-mix(in srgb,var(--text) 6%,transparent)}.list-current b{flex:1;font-size:13.5px;font-weight:500}
 @media(max-width:1080px){.app-list{display:none}.reader .app-frame,[data-entry-pending] .app-frame{width:64px}}
 @media(max-width:760px){.reader .app-frame,[data-entry-pending] .app-frame{display:none}}
 [data-entry-pending]{min-height:100svh;background:var(--app-content)}@media(min-width:1081px){[data-entry-pending]{padding-inline-start:336px}}@media(min-width:761px) and (max-width:1080px){[data-entry-pending]{padding-inline-start:64px}}
@@ -410,7 +418,10 @@ export function renderPublicSessionDocument(params: {
   /** Control UI mount that serves the public `fonts/` root assets. */
   assetBasePath: string;
   unavailable?: boolean;
+  /** Product-facing name supplied by a branded distribution. */
+  productName?: string;
 }): string {
+  const productName = params.productName?.trim() || resolveProductDisplayName();
   const isLatest = params.isLatest !== false && !params.unavailable;
   const entryPending = params.unavailable && Boolean(params.entryUrl);
   const entryLink = params.entryUrl
@@ -524,7 +535,7 @@ export function renderPublicSessionDocument(params: {
     : title;
   const state = `<p class="reader-meta"${isLatest ? " data-live" : ""}>${isLatest ? `<span class="live">${copyMarkup("live")}</span><span class="refresh-detail" data-public-refresh-status role="status" data-public-i18n="liveUpdates">${copyText("liveUpdates")}</span><a class="reader-link" data-public-refresh-now href="${escapeHtml(params.latestUrl)}">${copyMarkup("refreshNow")}</a>` : `${copyMarkup("earlierConversation")}<a class="reader-link" href="${escapeHtml(params.latestUrl)}">${copyMarkup("backToLatest")}</a>`}</p>`;
   const badge = `<span class="reader-badge">${copyMarkup("publicSession")}</span>`;
-  return `<!doctype html>
+  const html = `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex, nofollow">
@@ -544,20 +555,22 @@ ${PUBLIC_SESSION_STYLES}
 ${PUBLIC_SESSION_ENTRY_STYLES}
 ${PUBLIC_SESSION_SHELL_STYLES}
 ${PUBLIC_SESSION_READER_STYLES}
-</style>${entryPending ? "<noscript><style>[data-entry-pending] .entry-result{display:block}[data-entry-pending] .entry-status{display:none}[data-entry-pending] .login{visibility:visible}[data-entry-pending] .app-frame{display:none}</style></noscript>" : ""}</head><body><main data-public-session${params.unavailable ? "" : ' class="reader"'}${params.unavailable ? " data-public-unavailable" : ""}${entryPending ? " data-entry-pending" : ""} data-public-refresh="${isLatest ? "true" : "false"}">
+</style>${entryPending ? "<noscript><style>[data-entry-pending] .entry-result{display:block}[data-entry-pending] .entry-status{display:none}[data-entry-pending] .login{visibility:visible}[data-entry-pending] .app-frame{display:none}</style></noscript>" : ""}</head><body><main data-public-session data-product-name="${escapeHtml(productName)}"${params.unavailable ? "" : ' class="reader"'}${params.unavailable ? " data-public-unavailable" : ""}${entryPending ? " data-entry-pending" : ""} data-public-refresh="${isLatest ? "true" : "false"}">
 <svg class="defs" aria-hidden="true" focusable="false"><linearGradient id="openclaw-shell" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="shell-light"/><stop offset="1" class="shell-dark"/></linearGradient></svg>
 ${
   params.unavailable
-    ? `${entryPending ? renderGhostFrame() : ""}<div class="page">
-<header class="topbar"><a class="brand" href="https://openclaw.ai" rel="noreferrer noopener">${openClawWordmarkSvg}${entryPending ? openClawWordmarkTextSvg : ""}</a>${entryLink}</header>
+    ? `${entryPending ? renderGhostFrame(productName) : ""}<div class="page">
+<header class="topbar"><a class="brand" href="https://openclaw.ai" rel="noreferrer noopener">${renderProductWordmark(productName)}${entryPending ? renderProductWordmark(productName, true) : ""}</a>${entryLink}</header>
 <header class="article-head">${entryPending ? '<div class="entry-status" role="status">' + renderOpenClawMascot("openclaw-mascot-shell") + "<h1>" + copyMarkup("loadingConversation") + '</h1><p class="intro">' + copyMarkup("checkingAccess") + '</p><div class="entry-actions"><button class="button primary" type="button" data-public-reload>' + copyMarkup("reload") + '</button></div></div><div class="entry-result">' : ""}<h1 dir="auto">${copyMarkup("unavailableTitle")}</h1><p class="intro">${copyMarkup("unavailable")}</p>${entryPending ? "</div>" : ""}</header>
 ${truncated ? '<aside class="notice">' + copyMarkup("omittedHistory") + "</aside>" : ""}${navigation}${navigation}</div>`
-    : `${renderGhostFrame(heading)}
-<header class="reader-topbar"><a class="brand" href="https://openclaw.ai" rel="noreferrer noopener">${openClawWordmarkSvg}</a><div class="reader-title"><b data-public-title dir="auto">${heading}</b>${badge}${state}</div><div class="reader-actions"><a class="reader-link reader-why" href="https://docs.openclaw.ai/start/why-openclaw" rel="noreferrer noopener">${copyMarkup("whyOpenClaw")}</a>${entryLink}<a class="button primary" href="https://docs.openclaw.ai/start/getting-started" rel="noreferrer noopener">${copyMarkup("getStarted")}</a></div></header>
+    : `${renderGhostFrame(productName, heading)}
+<header class="reader-topbar"><a class="brand" href="https://openclaw.ai" rel="noreferrer noopener">${renderProductWordmark(productName)}</a><div class="reader-title"><b data-public-title dir="auto">${heading}</b>${badge}${state}</div><div class="reader-actions"><a class="reader-link reader-why" href="https://docs.openclaw.ai/start/why-openclaw" rel="noreferrer noopener">${copyMarkup("whyOpenClaw")}</a>${entryLink}<a class="button primary" href="https://docs.openclaw.ai/start/getting-started" rel="noreferrer noopener">${copyMarkup("getStarted")}</a></div></header>
 <div class="reader-main"><div class="page"><header class="article-head"><h1 dir="auto">${heading}</h1>${state}${badge}</header>
 ${truncated ? '<aside class="notice">' + copyMarkup("omittedHistory") + "</aside>" : ""}${navigation}
 <section class="transcript" ${copyLabel("conversation")}>${rows.length ? rows.join("\n") : `<p class="empty">${copyMarkup(isLatest ? "emptyLive" : "emptyPage")}</p>`}</section>
 <p class="reader-fine reader-end">${copyMarkup(isLatest ? "liveDescription" : "pageDescription")} ${copyMarkup("revocationNotice")}</p>${PUBLIC_SESSION_PITCH_HTML}</div></div>`
 }
 </main>${params.unavailable ? "" : `<button class="reader-jump" type="button" data-public-latest ${copyLabel(isLatest ? "goToLatest" : "goToEnd")} hidden>${railIcon('<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>')}</button>`}<script>${PUBLIC_SESSION_ENTRY_SCRIPT}</script></body></html>`;
+  const scriptStart = html.lastIndexOf("<script>");
+  return `${brandProductText(html.slice(0, scriptStart), productName)}${html.slice(scriptStart)}`;
 }

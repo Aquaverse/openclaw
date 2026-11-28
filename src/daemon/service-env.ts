@@ -322,6 +322,7 @@ function buildCommonServiceEnvironment(
     NODE_USE_SYSTEM_CA: startupTlsEnv.NODE_USE_SYSTEM_CA,
     OPENCLAW_STATE_DIR: env.OPENCLAW_STATE_DIR,
     OPENCLAW_CONFIG_PATH: env.OPENCLAW_CONFIG_PATH,
+    OPENCLAW_PRODUCT_DISPLAY_NAME: normalizeOptionalString(env.OPENCLAW_PRODUCT_DISPLAY_NAME),
     OPENCLAW_PRODUCT_LOG_DIR: normalizeOptionalString(env.OPENCLAW_PRODUCT_LOG_DIR),
     OPENCLAW_LOG_PREFIX: normalizeOptionalString(env.OPENCLAW_LOG_PREFIX),
     ...(proxyUrl ? { OPENCLAW_PROXY_URL: proxyUrl } : {}),

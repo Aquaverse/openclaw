@@ -4,7 +4,15 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { createDeferred } from "../../test/helpers/promise.js";
 import { withTempDir } from "../test-utils/temp-dir.js";
+import { renderControlUiUnavailableDocument } from "./control-ui-availability.js";
 import { AUTH_NONE, sendRequest, withGatewayServer } from "./server-http.test-harness.js";
+
+it("brands the self-contained maintenance page", () => {
+  const document = renderControlUiUnavailableDocument("OpenClaw is starting", "Ask Pepio");
+  expect(document).toContain("Ask Pepio is starting");
+  expect(document).toContain('aria-label="Ask Pepio"');
+  expect(document).not.toContain("OpenClaw");
+});
 
 it.each([
   { basePath: "", pathname: "/new", accept: "text/html" },

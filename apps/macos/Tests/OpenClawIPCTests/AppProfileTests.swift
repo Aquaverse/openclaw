@@ -73,6 +73,9 @@ struct AppProfileTests {
         #expect(GatewayLaunchAgentManager.daemonEnvironment(
             environment: [:], profile: profile, searchPaths: [])["OPENCLAW_LOG_PREFIX"] ==
             "gateway-askpepio")
+        #expect(GatewayLaunchAgentManager.daemonEnvironment(
+            environment: [:], profile: profile, searchPaths: [])["OPENCLAW_PRODUCT_DISPLAY_NAME"] ==
+            "Ask Pepio")
         #expect(profile.instanceLockName == "ai.pepio.mac.profile.nexus")
         #expect(profile.instanceLockURL(systemTemporaryDirectory: URL(fileURLWithPath: "/tmp")).path ==
             "/tmp/askpepio-\(geteuid())-app-instances/ai.pepio.mac.profile.nexus.lock")

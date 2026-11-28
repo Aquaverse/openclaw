@@ -298,6 +298,9 @@ extension GatewayProcessManager {
         environment["OPENCLAW_PROFILE"] = profile.name ?? "default"
         environment["OPENCLAW_STATE_DIR"] = profile.stateDirectoryURL().path
         environment["OPENCLAW_CONFIG_PATH"] = profile.stateDirectoryURL().appendingPathComponent("openclaw.json").path
+        if profile.distribution.stateDirectoryName != nil {
+            environment["OPENCLAW_PRODUCT_DISPLAY_NAME"] = profile.distribution.displayName
+        }
         return environment
     }
 

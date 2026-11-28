@@ -3,7 +3,11 @@ import path from "node:path";
 import { getRuntimeConfigSnapshot } from "../config/runtime-snapshot.js";
 import { escapeHtml } from "../shared/html-escape.js";
 import { openClawMascotStyles, renderOpenClawMascot } from "../shared/openclaw-mascot.js";
-import { openClawWordmarkSvg, openClawWordmarkTextSvg } from "../shared/openclaw-wordmark.js";
+import {
+  brandProductText,
+  renderProductWordmark,
+  resolveProductDisplayName,
+} from "../shared/product-branding.js";
 import {
   applyControlUiSecurityHeaders,
   buildControlUiCspHeader,
@@ -81,12 +85,15 @@ function railIcon(body: string): string {
 
 // The sidebar header carries the full lockup; the phone header carries only the text, since the
 // page's own mascot stands right below it. The sidebar's aria-hidden covers its label.
-const SIDEBAR_WORDMARK_SVG = openClawWordmarkSvg
-  .replace('class="wordmark" role="img" aria-label="OpenClaw"', 'class="side-brand"')
-  .replaceAll("openclaw-wordmark-shell", "openclaw-sidebar-shell");
+function sidebarWordmark(productName: string): string {
+  return renderProductWordmark(productName)
+    .replace('class="wordmark" role="img"', 'class="side-brand" role="img"')
+    .replaceAll("openclaw-wordmark-shell", "openclaw-sidebar-shell");
+}
 
 // Decorative copy of the Control UI's disconnected shell, so the app replaces it without a jump.
-const SHELL_SIDEBAR = `<aside class="sidebar" aria-hidden="true" data-window-drag><div class="rail" data-window-drag>
+function shellSidebar(productName: string): string {
+  return `<aside class="sidebar" aria-hidden="true" data-window-drag><div class="rail" data-window-drag>
 <span class="rail-slot"><span class="rail-disc"></span></span>
 <span class="rail-create"><span class="rail-new">${railIcon('<path d="M5 12h14M12 5v14"/>')}</span></span>
 <span class="rail-slot">${railIcon('<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>')}</span>
@@ -96,7 +103,8 @@ const SHELL_SIDEBAR = `<aside class="sidebar" aria-hidden="true" data-window-dra
 <span class="rail-bottom"><span class="rail-slot is-idle">${railIcon('<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>')}</span>
 <span class="rail-slot is-idle">${railIcon('<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="m5.45 5.11-3.45 6.89v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89a2 2 0 0 0-1.79-1.11h-9.52a2 2 0 0 0-1.79 1.11z"/>')}</span>
 <span class="rail-slot rail-avatar"><span></span><span></span></span></span>
-</div><div class="side" data-window-drag>${SIDEBAR_WORDMARK_SVG}<span class="skeleton-rows"><span><span></span><span></span></span><span><span></span><span></span></span><span><span></span><span></span></span><span><span></span><span></span></span></span></div></aside>`;
+</div><div class="side" data-window-drag>${sidebarWordmark(productName)}<span class="skeleton-rows"><span><span></span><span></span></span><span><span></span><span></span></span><span><span></span><span></span></span><span><span></span><span></span></span></span></div></aside>`;
+}
 
 // The page only ever waits, so the mascot's own motion is its busy indicator.
 const MASCOT = renderOpenClawMascot("openclaw-mascot-shell");
@@ -107,9 +115,12 @@ const MASCOT_STYLES = openClawMascotStyles({
     "@media(max-width:768px),(max-width:932px) and (max-height:500px) and (orientation:landscape)",
 });
 
-function renderControlUiUnavailableDocument(title: string): string {
+export function renderControlUiUnavailableDocument(
+  title: string,
+  productName = resolveProductDisplayName(),
+): string {
   // Control UI default theme tokens and geometry (ui/src/styles); the fonts are app assets, so system faces stand in.
-  return `<!doctype html>
+  const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark"><title>OpenClaw — Temporarily unavailable</title>
 <style>
@@ -130,14 +141,14 @@ function renderControlUiUnavailableDocument(title: string): string {
 .rail-avatar>:last-child{left:23px;top:23px;width:12px;height:12px;background:var(--presence);border:2px solid var(--rail)}
 .side{width:258px;padding:12px 4px 8px;background:var(--side);border-right:1px solid var(--side-edge)}
 /* Control UI session-row metrics: 32px rows, 18px avatar centered 24px in, title at 42px. */
-.side-brand{display:block;width:auto;height:20px;margin-left:8.6px;color:var(--text-strong)}
+.side-brand{display:block;width:auto;height:20px;margin-left:8.6px;color:var(--text-strong);font-size:16px;font-weight:650;line-height:20px;white-space:nowrap}
 .skeleton-rows{display:grid;margin-top:16px}.skeleton-rows>span{display:flex;align-items:center;gap:9px;height:32px;padding:0 8px 0 11px}
 .skeleton-rows>span>span{height:10px;border-radius:9999px;background:var(--skeleton)}
 .skeleton-rows>span>:first-child{flex:none;width:18px;height:18px;border-radius:50%;background:var(--skeleton-disc)}
 .skeleton-rows>span>:last-child{width:68%}.skeleton-rows>:nth-child(2)>:last-child{width:50%}.skeleton-rows>:nth-child(3)>:last-child{width:78%}.skeleton-rows>:nth-child(4)>:last-child{width:58%}
 .content{position:relative;display:flex;flex-direction:column;flex:1;min-width:0}
 .topbar{display:none}
-.wordmark{display:block;width:105px;height:32px;color:var(--text-strong)}
+.wordmark{display:block;width:auto;height:32px;color:var(--text-strong);font-size:20px;font-weight:650;line-height:32px;white-space:nowrap}
 main{position:relative;flex:1;min-height:100svh}
 /* Every status page shares one anatomy: the mascot stands above a centred title, which holds a fixed height a little above centre. */
 .body{position:absolute;top:38%;left:50%;width:min(460px,calc(100% - 48px));transform:translateX(-50%);text-align:center}
@@ -146,12 +157,13 @@ p{margin:6px 0 0;color:var(--muted);font-size:14px;line-height:21px;text-wrap:pr
 @media(max-width:768px),(max-width:932px) and (max-height:500px) and (orientation:landscape){.sidebar{display:none}.content{padding:0 4px}.topbar{display:flex;align-items:flex-start;justify-content:center;padding:14.5px 12px 0}main{min-height:calc(100svh - 64px)}.body{top:36%;left:24px;right:24px;width:auto;transform:none}h1{font-size:20px;line-height:26px}}
 ${MASCOT_STYLES}
 </style></head><body>
-<div class="shell" data-window-drag>${SHELL_SIDEBAR}
-<div class="content" data-window-drag><header class="topbar" data-window-drag>${openClawWordmarkTextSvg}</header>
+<div class="shell" data-window-drag>${shellSidebar(productName)}
+<div class="content" data-window-drag><header class="topbar" data-window-drag>${renderProductWordmark(productName, true)}</header>
 <main id="openclaw-maintenance" data-window-drag><div class="body" data-window-drag>
 <h1>${MASCOT}${escapeHtml(title)}</h1>
 <p role="status" aria-live="polite">Hang on while the Gateway gets ready.</p>
 </div></main></div></div><script>${recoveryScript}</script></body></html>`;
+  return brandProductText(html, productName);
 }
 
 function serveControlUiUnavailableDocument(
