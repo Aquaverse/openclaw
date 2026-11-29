@@ -13,6 +13,7 @@ const {
   githubDisconnect,
   githubRead,
   githubSync,
+  githubVerify,
   onDisconnect,
   onShowDetail,
   onStartSetup,
@@ -34,8 +35,11 @@ const {
   gatewaySubscribers: new Set<(snapshot: Record<string, unknown>) => void>(),
   githubEnsureVerified: vi.fn(),
   githubDisconnect: vi.fn(async () => undefined),
-  githubRead: vi.fn(() => ({ personal: { state: "disconnected" } })),
+  githubRead: vi.fn<() => { personal: { state: string; account?: { login: string } } }>(() => ({
+    personal: { state: "disconnected" },
+  })),
   githubSync: vi.fn(),
+  githubVerify: vi.fn(),
   onDisconnect: vi.fn(),
   onShowDetail: vi.fn(),
   onStartSetup: vi.fn(),
@@ -90,6 +94,7 @@ vi.mock("../lib/reactive/domain-github-identity.ts", () => ({
     read: githubRead,
     sync: githubSync,
     ensureVerified: githubEnsureVerified,
+    verify: githubVerify,
   }),
 }));
 vi.mock("../pages/profile/email-accounts.tsx", () => ({
@@ -195,6 +200,7 @@ beforeEach(() => {
   githubRead.mockReset();
   githubRead.mockReturnValue({ personal: { state: "disconnected" } });
   githubSync.mockReset();
+  githubVerify.mockReset();
   onDisconnect.mockReset();
   prepareSignIn.mockReset();
   resetLogin.mockReset();
@@ -206,16 +212,40 @@ beforeEach(() => {
   showConfirmation.mockResolvedValue(true);
 });
 
-function mountConnections() {
+function mountConnections(presented = true) {
   return mountSolid(() => (
     <AppsConnections
       title="Apps & connections"
       subtitle="Connected capabilities"
       copy={copy}
-      presented={true}
+      presented={presented}
     />
   ));
 }
+
+it("refreshes GitHub status when the retained page is presented again", async () => {
+  gatewayState.snapshot = {
+    client: { request: gatewayRequest },
+    phase: "connected",
+    sessionKey: "main",
+    hello: {
+      auth: { role: "operator", scopes: ["operator.read"] },
+      server: { connId: "test-connection" },
+    },
+  };
+  const view = mountConnections(false);
+  const element = view.container.querySelector(
+    "openclaw-plugin-apps-connections",
+  ) as HTMLElement & { presented: boolean };
+
+  await vi.waitFor(() => expect(githubEnsureVerified).toHaveBeenCalled());
+  expect(githubVerify).not.toHaveBeenCalled();
+
+  element.presented = true;
+
+  await vi.waitFor(() => expect(githubVerify).toHaveBeenCalledOnce());
+  view.unmount();
+});
 
 function rowByTitle(container: HTMLElement, title: string) {
   const rows = [...container.querySelectorAll<HTMLElement>(".apps-connections__row")];

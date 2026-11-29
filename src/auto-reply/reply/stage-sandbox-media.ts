@@ -535,29 +535,35 @@ async function isAllowedSourcePath(params: {
   if (inboundReference) {
     return true;
   }
-  const mediaDir = getMediaDir();
-  const canonicalMediaDir = await fs.realpath(mediaDir).catch(() => mediaDir);
-  if (
-    !isInboundPathAllowed({
-      filePath: params.source,
-      roots: [mediaDir, canonicalMediaDir],
-    })
-  ) {
-    logVerbose(`Blocking attempt to stage media from outside media directory: ${params.source}`);
-    return false;
+  // Gateway startup pins CONFIG_DIR after selecting its service-owned state. The ambient process
+  // environment can later be reloaded independently, while tests and embedded callers can select
+  // a request-local state directory. Admit only the managed media roots from those two owners.
+  const mediaDirs = [...new Set([path.join(CONFIG_DIR, "media"), getMediaDir()])];
+  const canonicalSource = await fs.realpath(params.source).catch(() => params.source);
+  for (const mediaDir of mediaDirs) {
+    const canonicalMediaDir = await fs.realpath(mediaDir).catch(() => mediaDir);
+    if (
+      !isInboundPathAllowed({
+        filePath: params.source,
+        roots: [mediaDir, canonicalMediaDir],
+      })
+    ) {
+      continue;
+    }
+    try {
+      await assertSandboxPath({
+        filePath: canonicalSource,
+        cwd: canonicalMediaDir,
+        root: canonicalMediaDir,
+      });
+      return true;
+    } catch {
+      // A spelling can match one selected root while resolving outside it. Try the other selected
+      // owner before rejecting, but never admit a path merely because its lexical prefix matched.
+    }
   }
-  try {
-    const canonicalSource = await fs.realpath(params.source).catch(() => params.source);
-    await assertSandboxPath({
-      filePath: canonicalSource,
-      cwd: canonicalMediaDir,
-      root: canonicalMediaDir,
-    });
-    return true;
-  } catch {
-    logVerbose(`Blocking attempt to stage media from outside media directory: ${params.source}`);
-    return false;
-  }
+  logVerbose(`Blocking attempt to stage media from outside media directory: ${params.source}`);
+  return false;
 }
 
 function allocateStagedFileName(source: string, usedNames: Set<string>): string {

@@ -122,6 +122,8 @@ const emptyCopy: AppsConnectionsCopy = {
 
 type ConnectionDialog = "email-add" | "email-manage" | "github" | null;
 
+const presentationRefreshHandlers = new WeakMap<HTMLElement, () => void>();
+
 const FEATURED_CHANNELS = new Set(["slack", "whatsapp", "telegram"]);
 const FIREFLIES_MCP_SERVER_NAME = "fireflies";
 const FIREFLIES_MCP_SERVER_CONFIG = {
@@ -166,7 +168,12 @@ function syncPersonalGitHub(
   identity.ensureVerified();
 }
 
-function AppsConnectionsSurface(props: AppsConnectionsProps & { channels: ChannelsProps }) {
+function AppsConnectionsSurface(
+  props: AppsConnectionsProps & {
+    channels: ChannelsProps;
+    host: SolidBridgeElement<AppsConnectionsProps>;
+  },
+) {
   const context = useApplication();
   const runtimeConfig = projectRuntimeConfig(context.runtimeConfig);
   const github = createGitHubIdentityView();
@@ -267,7 +274,9 @@ function AppsConnectionsSurface(props: AppsConnectionsProps & { channels: Channe
     apply(context.gateway.snapshot);
     void context.runtimeConfig.ensureLoaded();
     void readFirefliesAuthStatus();
+    presentationRefreshHandlers.set(props.host, () => void github.verify());
     return () => {
+      presentationRefreshHandlers.delete(props.host);
       active = false;
       stopGateway();
       stopConfig();
@@ -666,10 +675,13 @@ function AppsConnectionsSurface(props: AppsConnectionsProps & { channels: Channe
   );
 }
 
-function AppsConnectionsContent(props: AppsConnectionsProps) {
+function AppsConnectionsContent(
+  props: AppsConnectionsProps,
+  host: SolidBridgeElement<AppsConnectionsProps>,
+) {
   return (
     <ChannelsPage
-      render={(channels) => <AppsConnectionsSurface {...props} channels={channels} />}
+      render={(channels) => <AppsConnectionsSurface {...props} channels={channels} host={host} />}
     />
   );
 }
@@ -683,6 +695,13 @@ export const AppsConnections = defineSolidBridge<AppsConnectionsProps>(
       subtitle: { default: "", attribute: false },
       copy: { default: emptyCopy, attribute: false },
       presented: { default: true, attribute: false },
+    },
+    propertyChanged: (host, key) => {
+      // The router parks this retained surface instead of remounting it. Re-entering the page is
+      // an explicit request for fresh external authorization state, even on the same Gateway.
+      if (key === "presented" && host.presented) {
+        presentationRefreshHandlers.get(host)?.();
+      }
     },
   },
 );

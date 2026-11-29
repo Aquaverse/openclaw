@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it as baseTest, vi } from "vit
 import { slugifySessionKey } from "../agents/sandbox/shared.js";
 import { resolveStagedInputMediaPaths, STAGED_INPUT_MAX_BYTES } from "../media/staged-inputs.js";
 import { MEDIA_MAX_BYTES } from "../media/store.js";
-import { CONFIG_DIR } from "../utils.js";
+import { CONFIG_DIR, pinConfigDir } from "../utils.js";
 import { stageSandboxMedia } from "./reply/stage-sandbox-media.js";
 import {
   createSandboxMediaContexts,
@@ -114,6 +114,23 @@ function expectUnstaged({ ctx, sessionCtx, result }: StagedMedia, source: string
 }
 
 describe("stageSandboxMedia", () => {
+  it("stages inbound media from the Gateway-pinned state directory", async ({ media: m }) => {
+    const selectedStateDir = join(m.home, ".askpepio");
+    const source = join(selectedStateDir, "media", "inbound", "meeting-notes.txt");
+    await fs.mkdir(dirname(source), { recursive: true });
+    await fs.writeFile(source, "meeting notes");
+    const previousEnv = { ...process.env };
+    pinConfigDir({ ...process.env, OPENCLAW_STATE_DIR: selectedStateDir });
+    try {
+      const stagedPath = expectStaged(await m.stageMedia(source), m.sandboxDir);
+      await expect(fs.readFile(join(m.sandboxDir, stagedPath), "utf8")).resolves.toBe(
+        "meeting notes",
+      );
+    } finally {
+      pinConfigDir(previousEnv);
+    }
+  });
+
   it.for([
     { bytes: 64 * 1024, cloned: false },
     { bytes: 32 * 1024 * 1024, cloned: true },
