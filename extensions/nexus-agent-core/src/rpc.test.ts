@@ -103,6 +103,26 @@ describe("task rpc", () => {
     assert.equal(get.payload?.ownerId, "local");
     assert.equal((get.payload?.sessions as unknown[] | undefined)?.length, 1);
   });
+  it("returns the owning Work so old Task links can land on the Work page", async () => {
+    const created = kernel.create({
+      principal: owner,
+      id: "T00000009",
+      kind: "email_followup",
+      title: "催促提交报告",
+      goal: { request: "催促提交报告" },
+      entities: null,
+      idempotencyKey: "k9",
+      fingerprint: "f9",
+      sessionKey: "s",
+      now: 9,
+      work: { title: "催促提交报告", requestText: "催促提交报告", origin: "agent" },
+    });
+    assert.ok("workId" in created);
+    const get = await call(owner, "nexus.task.get", { taskId: "T00000009" });
+    assert.equal(get.payload?.workId, created.workId);
+    kernel.abort({ principal: owner, taskId: "T00000009", now: 10 });
+    kernel.softDelete({ principal: owner, taskId: "T00000009", now: 11 });
+  });
   it("validates params", async () => {
     assert.equal(
       (await call(owner, "nexus.task.list", { statuses: ["bogus"] })).error?.code,

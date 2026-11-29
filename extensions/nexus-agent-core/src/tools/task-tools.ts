@@ -219,6 +219,12 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
             "Key facts the user explicitly stated. Never guess missing facts; omit them and ask the user.",
           ),
         ),
+        summary: Type.Optional(
+          Type.String({
+            description:
+              "The current user-facing state. When required information is missing, write the exact question the user must answer; do not use a generic phrase such as 'more information is needed'.",
+          }),
+        ),
         operationToken: Type.Optional(Type.String({ description: "From nexus_task_reserve." })),
         duplicateOverrideToken: Type.Optional(
           Type.String({
@@ -246,6 +252,7 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
           }
           const goal = params.goal;
           const entities = params.entities ?? null;
+          const summary = typeof params.summary === "string" ? params.summary.trim() : undefined;
           if (!KIND.test(kind) || kind === RESERVED_KIND) {
             return fail("invalid_kind", "kind must be lower_snake_case, at most 40 characters.");
           }
@@ -258,7 +265,15 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
           if (entities !== null && (!isPlainObject(entities) || tooBig(entities, LIMITS.json))) {
             return fail("invalid_entities", "entities must be an object of at most 8 KB.");
           }
-          const fingerprint = requestFingerprint({ kind, entities, goal });
+          if (summary !== undefined && (!summary || Array.from(summary).length > LIMITS.summary)) {
+            return fail("invalid_summary", "summary must not be empty, at most 2000 characters.");
+          }
+          const fingerprint = requestFingerprint({
+            kind,
+            entities,
+            goal,
+            ...(summary ? { summary } : {}),
+          });
           const operationToken =
             typeof params.operationToken === "string" && params.operationToken
               ? params.operationToken
@@ -345,6 +360,7 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
             title,
             goal,
             entities,
+            ...(summary ? { summary } : {}),
             idempotencyKey,
             fingerprint,
             sessionKey,

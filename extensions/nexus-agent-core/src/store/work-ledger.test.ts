@@ -87,7 +87,10 @@ describe("work kernel", () => {
 
   it("creates the Work in the Task transaction: one owner row, version 1, created event, a root scope", () => {
     const { task, workId } = created(
-      makeTask({ work: spec("Book the Tokyo flight", { requestText: "Book a flight to Tokyo" }) }),
+      makeTask({
+        summary: "Which city are you flying from?",
+        work: spec("Book the Tokyo flight", { requestText: "Book a flight to Tokyo" }),
+      }),
     );
     const v = view(workId);
     assert.equal(v.work.title, "Book the Tokyo flight");
@@ -95,6 +98,7 @@ describe("work kernel", () => {
     assert.equal(v.work.contextOrigin, "explicit");
     assert.equal(v.tasks.length, 1);
     assert.equal(v.tasks[0]?.id, task.id);
+    assert.equal(v.tasks[0]?.summary, "Which city are you flying from?");
     assert.equal(count("SELECT COUNT(*) AS c FROM task_work_owner WHERE task_id = ?", task.id), 1);
     assert.equal(count("SELECT COUNT(*) AS c FROM work_versions WHERE work_id = ?", workId), 1);
     assert.equal(v.events[0]?.kind, "created");

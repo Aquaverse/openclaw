@@ -169,9 +169,11 @@ export function createTaskRpcHandlers(deps: TaskRpcDeps) {
           limit: 5,
         });
         const readyExecutions = await store.listReadyExecutions({ principal, taskId, now: now() });
+        const workId = await store.workOfTask({ principal, taskId });
         respond(true, {
           ownerId: principal.ownerId,
           ...detail,
+          ...(workId ? { workId } : {}),
           pendingDecisions: pending.map((decision) => ({
             decisionId: decision.id,
             riskTier: decision.riskTier,

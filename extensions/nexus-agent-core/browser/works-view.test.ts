@@ -235,6 +235,17 @@ describe("work page", () => {
     assert.equal(q(f.container, ".nx-wtitle")?.textContent, "工作 w1");
   });
 
+  it("maps an old Task deep link to its owning Work without exposing the old Nexus page", async () => {
+    const f = mount({ view: "task", task: "t1" }, { "nexus.task.get": { workId: "w1" } });
+    await flush();
+    assert.equal(q(f.container, ".nx-wtitle")?.textContent, "工作 w1");
+    assert.ok(q(f.container, ".nexus-page")?.classList.contains("nx-rail"));
+    assert.doesNotMatch(
+      q(f.container, "main")?.textContent ?? "",
+      /要素|待决策 \(0\)|已处理的决策|声明 \(claim\)/,
+    );
+  });
+
   it("says so when the named work is gone", async () => {
     const f = mount(
       { view: "work", work: "nope" },

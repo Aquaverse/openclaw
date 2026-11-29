@@ -463,7 +463,7 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
 
     async function load(keepNotice = false): Promise<void> {
       const mine = ++sequence;
-      const route = settling ?? parseRoute(context.props);
+      let route = settling ?? parseRoute(context.props);
       if (!keepNotice) {
         showNotice(undefined);
       }
@@ -508,6 +508,19 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
             return;
           }
           renderNav(route);
+        }
+        // Work is the sole user-facing owner. Old Task deep links are compatibility addresses only: once the Task's
+        // write-once owner is known, render the Work page and never expose the retired Nexus Task shell.
+        if (route.view === "task" && features.works === true) {
+          const owned = await context.host.request<{ workId?: string }>("nexus.task.get", {
+            taskId: route.taskId,
+          });
+          if (typeof owned.workId === "string" && owned.workId) {
+            route = { view: "work", workId: owned.workId };
+            root.classList.add("nx-split", "nx-rail");
+            renderNav(route);
+            syncBar(route);
+          }
         }
         // Asked alongside the page data (never waited for first): it only feeds the count on the Goals tab.
         const dueRead = features.goals === true ? goalsDueCount(context.host.request) : undefined;

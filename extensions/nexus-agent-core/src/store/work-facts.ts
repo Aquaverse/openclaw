@@ -25,6 +25,8 @@ export type WorkTaskLine = {
   status: string;
   phase: string;
   superseded: boolean;
+  /** Current user-facing state; for a clarifying Task this names the information still needed. */
+  summary?: string | null;
 };
 export type WorkView = {
   work: WorkRecord;
@@ -92,7 +94,7 @@ export function createWorkFacts(c: WorkCommon) {
         owner,
         ids,
         (m) =>
-          "SELECT o.work_id, t.id, t.title, t.status FROM task_work_owner o JOIN nexus_tasks t " +
+          "SELECT o.work_id, t.id, t.title, t.status, t.summary FROM task_work_owner o JOIN nexus_tasks t " +
           `ON t.owner_id = o.owner_id AND t.id = o.task_id WHERE o.owner_id = ? AND o.work_id IN (${m}) AND t.deleted_at IS NULL ` +
           // A check Task is bookkeeping for one follow-up check; the schedule itself already says "following up" (W4b).
           "AND t.kind <> 'schedule_check'",
@@ -255,6 +257,7 @@ export function createWorkFacts(c: WorkCommon) {
           status: String(row.status),
           phase: phase.phase,
           superseded: isSuperseded,
+          summary: typeof row.summary === "string" ? row.summary : null,
         });
         const fact: TaskFact = { id: taskId, phase: phase.phase, required: !isSuperseded };
         if (phase.blockedReason) {

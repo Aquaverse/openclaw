@@ -263,7 +263,7 @@ describe("work page detail", () => {
     assert.match(html, /class="nx-ring nx-p50"/);
     assert.match(text, /1\/2 步 我要的结果/);
     assert.match(text, /完成标准 暂定：所有步骤都成功/);
-    assert.match(html, /href="nexus-nav:\/tasks\/t1"/);
+    assert.doesNotMatch(html, /nexus-nav:\/tasks\//);
     assert.match(html, /nx-ck nx-ck-ok">✓/);
     assert.match(html, /nx-ck nx-ck-wait"><\/span>/);
     // Nothing is asked of the reader, and a replaced step is not a criterion.
@@ -327,15 +327,25 @@ describe("work page detail", () => {
     const input = view("w2", "needs_you", {
       state: state("needs_you", { nextStep: { kind: "provide_input", objectId: "t9" } }),
       tasks: [
-        { id: "t9", title: "补票据", status: "running", phase: "waiting_input", superseded: false },
+        {
+          id: "t9",
+          title: "补票据",
+          status: "running",
+          phase: "waiting_input",
+          superseded: false,
+          summary: "请上传两张发票，并注明分别对应哪一笔费用。",
+        },
       ],
     });
     const asked = renderWorksPage(
       page({ counts: counts({ needs_you: 1 }), works: [input], detail: detailOf(input) }),
       { lang: "zh" },
     );
-    assert.match(visible(asked), /需要你补充 需要你补充信息/);
-    assert.match(asked, /<a class="nx-pb" href="nexus-nav:\/tasks\/t9">打开步骤<\/a>/);
+    assert.match(visible(asked), /需要你补充 请上传两张发票，并注明分别对应哪一笔费用。/);
+    assert.doesNotMatch(asked, /nexus-nav:\/tasks\//);
+    assert.doesNotMatch(asked, /打开步骤/);
+    assert.match(visible(asked), /完成标准/);
+    assert.match(visible(asked), /补票据 等待补充/);
   });
 
   it("never shows arguments stored as JSON as the result the person wanted", () => {

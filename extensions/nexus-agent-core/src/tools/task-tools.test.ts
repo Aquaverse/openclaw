@@ -119,11 +119,13 @@ describe("task tools", () => {
       title: "订东京机票",
       goal,
       entities: trip,
+      summary: "请补充出发城市。",
       operationToken: token,
     });
     assert.equal(created.ok, true);
     assert.equal(created.created, true);
     assert.equal(created.status, "clarifying");
+    assert.equal(created.summary, "请补充出发城市。");
     firstId = String(created.taskId);
     assert.equal(emitted.at(-1)?.change, "created");
     assert.equal(emitted.at(-1)?.taskId, firstId);
@@ -135,6 +137,7 @@ describe("task tools", () => {
       title: "订东京机票",
       goal,
       entities: trip,
+      summary: "请补充出发城市。",
       operationToken: token,
     });
     assert.equal(again.created, false);

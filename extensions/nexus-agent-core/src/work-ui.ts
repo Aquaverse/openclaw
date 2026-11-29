@@ -287,7 +287,10 @@ function renderRow(
   // A waiting decision is the most useful line a row can carry: it says what the person is asked, not that they are asked.
   const asked =
     view.state.primary === "needs_you" ? pendingFor(view, data.decisions)[0]?.question : undefined;
-  const line = asked ? clip(asked, 80) : statusLine(lang, view, data.now);
+  const input = view.tasks.find(
+    (task) => !task.superseded && task.phase === "waiting_input" && task.summary,
+  )?.summary;
+  const line = asked ? clip(asked, 80) : input ? clip(input, 80) : statusLine(lang, view, data.now);
   return (
     `<a class="nx-wrow nx-t-${toneOf(view.state)}${view.work.id === selected ? " on" : ""}" href="${link(base, `/works/${view.work.id}`, data)}">` +
     `<span class="nx-sd"></span><span class="nx-wm"><span class="nx-wt">` +
@@ -412,7 +415,7 @@ function criterionOf(phase: string): "ok" | "wait" | "todo" | "miss" {
 
 const CRITERION_MARK = { ok: "✓", miss: "✕", wait: "", todo: "" } as const;
 
-function criteriaSection(detail: WorkDetail, lang: Lang, base: string): string {
+function criteriaSection(detail: WorkDetail, lang: Lang): string {
   const steps = detail.tasks.filter((task) => !task.superseded);
   const rows =
     steps.length > 0
@@ -420,7 +423,7 @@ function criteriaSection(detail: WorkDetail, lang: Lang, base: string): string {
           const kind = criterionOf(task.phase);
           return row(
             `<span class="nx-ck nx-ck-${kind}">${CRITERION_MARK[kind]}</span>` +
-              `<span class="nx-grow"><a class="nx-step-t" href="${esc(`${base}/tasks/${task.id}`)}">${esc(task.title)}</a></span>` +
+              `<span class="nx-grow"><span class="nx-step-t">${esc(task.title)}</span></span>` +
               `<span class="nx-meta">${esc(coded(lang, "work.phase.", task.phase))}</span>`,
           );
         })
@@ -437,7 +440,6 @@ function askCard(
   detail: WorkDetail,
   data: WorksPageData,
   lang: Lang,
-  base: string,
   withActions: boolean,
 ): string {
   const { state } = detail;
@@ -467,15 +469,15 @@ function askCard(
     (task) =>
       !task.superseded && (task.phase === "waiting_input" || task.phase === "waiting_approval"),
   );
-  return (
-    `<div class="nx-ask"><p class="nx-lab">${esc(
-      tr(lang, state.nextStep.kind === "provide_input" ? "work.ask.input" : "work.ask.other"),
-    )}</p><p class="nx-askt">${esc(nextStepText(lang, state.nextStep, data.now))}</p>` +
-    (waiting
-      ? `<div class="nx-acts"><a class="nx-pb" href="${esc(`${base}/tasks/${waiting.id}`)}">${esc(tr(lang, "work.ask.openStep"))}</a></div>`
-      : "") +
-    `</div>`
-  );
+  const request = waiting?.summary?.trim();
+  const text =
+    state.nextStep.kind === "provide_input"
+      ? (request ??
+        tr(lang, "work.ask.inputMissing", { title: waiting?.title ?? detail.work.title }))
+      : nextStepText(lang, state.nextStep, data.now);
+  return `<div class="nx-ask"><p class="nx-lab">${esc(
+    tr(lang, state.nextStep.kind === "provide_input" ? "work.ask.input" : "work.ask.other"),
+  )}</p><p class="nx-askt">${esc(text)}</p></div>`;
 }
 
 /** What the person wanted, in words: the stated result, else the request; arguments an agent stored as JSON are not words. */
@@ -542,12 +544,7 @@ function detailPane(data: WorksPageData, lang: Lang, base: string, withActions: 
 
   const linkName = (entry: WorkLinkLine): string => {
     const name = entry.targetTitle ? esc(entry.targetTitle) : `<code>${esc(entry.targetId)}</code>`;
-    const to =
-      entry.targetKind === "work"
-        ? `${base}/works/${entry.targetId}`
-        : entry.targetKind === "task_output"
-          ? `${base}/tasks/${entry.targetId}`
-          : undefined;
+    const to = entry.targetKind === "work" ? `${base}/works/${entry.targetId}` : undefined;
     return to ? `<a href="${esc(to)}">${name}</a>` : name;
   };
   const links = [
@@ -627,9 +624,9 @@ function detailPane(data: WorksPageData, lang: Lang, base: string, withActions: 
     `</div></div>` +
     attention +
     means +
-    askCard(detail, data, lang, base, withActions) +
+    askCard(detail, data, lang, withActions) +
     (paused.length > 0 ? section(tr(lang, "work.ctl.activeNoReason"), paused) : "") +
-    criteriaSection(detail, lang, base) +
+    criteriaSection(detail, lang) +
     renderCommitmentSection(detail.commitments, { lang, now, workId: id, withActions, base }) +
     renderFollowSection(detail.followUp, { lang, now, workId: id, withActions }) +
     (links.length > 0 ? section(tr(lang, "work.sec.links"), links) : "") +

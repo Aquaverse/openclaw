@@ -105,7 +105,10 @@ export const WORK_MESSAGES = {
   "work.ask.input": ["需要你补充", "Needs your input"],
   "work.ask.other": ["待你处理", "Waiting for you"],
   "work.ask.open": ["查看并决定", "Review and decide"],
-  "work.ask.openStep": ["打开步骤", "Open the step"],
+  "work.ask.inputMissing": [
+    "“{title}”正在等待补充，但这条旧记录没有保存具体问题。请回到创建这项工作的对话补充信息。",
+    "“{title}” is waiting for input, but this older record did not save the exact question. Please add the information in the conversation where this work was created.",
+  ],
   "work.ask.until": ["{time} 前有效", "Valid until {time}"],
   "work.ask.moreDecisions": ["还有 {n} 个决定", "{n} more decisions"],
   "work.d.missing": ["这件工作不存在，或已被删除。", "This work does not exist or was deleted."],

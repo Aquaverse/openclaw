@@ -116,6 +116,8 @@ export type CreateInput = {
   title: string;
   goal: unknown;
   entities: unknown;
+  /** Current user-facing state. While clarifying, this is the exact information still needed. */
+  summary?: string | null;
   idempotencyKey: string;
   fingerprint: string;
   sessionKey: string;
@@ -344,9 +346,9 @@ export function createTaskKernel(
           }
         }
         db.prepare(
-          "INSERT INTO nexus_tasks (id, owner_id, kind, title, status, goal_json, entities_json, " +
+          "INSERT INTO nexus_tasks (id, owner_id, kind, title, status, goal_json, entities_json, summary, " +
             "idempotency_key, request_fingerprint, origin_session_key, last_session_key, revision, " +
-            "created_at, updated_at) VALUES (?, ?, ?, ?, 'clarifying', ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+            "created_at, updated_at) VALUES (?, ?, ?, ?, 'clarifying', ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
         ).run(
           input.id,
           owner,
@@ -356,6 +358,7 @@ export function createTaskKernel(
           input.entities === null || input.entities === undefined
             ? null
             : JSON.stringify(input.entities),
+          input.summary ?? null,
           input.idempotencyKey,
           input.fingerprint,
           input.sessionKey,
