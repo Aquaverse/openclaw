@@ -41,6 +41,31 @@ private final class ApprovalPrompterGatewayFixture {
             payload: payload)
     }
 
+    func pluginRequestedDelivery(id: String) async throws -> GatewayConnection.PushDelivery {
+        let nowMs = Int(Date().timeIntervalSince1970 * 1000)
+        let event = EventFrame(
+            type: "event",
+            event: "plugin.approval.requested",
+            payload: AnyCodable([
+                "id": id,
+                "request": [
+                    "title": "Send email?",
+                    "description": "Send a message through the configured mailbox.",
+                ],
+                "createdAtMs": nowMs,
+                "expiresAtMs": nowMs + 60000,
+            ]))
+        return try #require(await self.gateway.makePushDelivery(.event(event)))
+    }
+
+    func pluginResolvedDelivery(id: String) async throws -> GatewayConnection.PushDelivery {
+        let event = EventFrame(
+            type: "event",
+            event: "plugin.approval.resolved",
+            payload: AnyCodable(["id": id]))
+        return try #require(await self.gateway.makePushDelivery(.event(event)))
+    }
+
     func sendResolved(id: String, systemAgent: Bool = false) async {
         await self.sendEvent(
             name: systemAgent ? "openclaw.approval.resolved" : "exec.approval.resolved",
@@ -87,6 +112,23 @@ private final class ApprovalPrompterGatewayFixture {
 
 @MainActor
 struct ExecApprovalsGatewayPrompterTests {
+    @Test func `plugin approval opens its dedicated review page and deduplicates until resolution`() async throws {
+        var paths: [String] = []
+        try await self.withPrompter(openPluginApproval: { paths.append($0) }) { fixture, prompter in
+            let id = "plugin:mail/东京 100%"
+            let requested = try await fixture.pluginRequestedDelivery(id: id)
+            prompter._testHandle(deliveries: [requested])
+            #expect(paths == ["/approve/plugin%3Amail%2F%E4%B8%9C%E4%BA%AC%20100%25"])
+
+            prompter._testHandle(deliveries: [requested])
+            #expect(paths.count == 1)
+
+            let resolved = try await fixture.pluginResolvedDelivery(id: id)
+            prompter._testHandle(deliveries: [resolved, requested])
+            #expect(paths.count == 2)
+        }
+    }
+
     @Test func `session match prefers active session`() {
         let matches = ExecApprovalsGatewayPrompter.shouldPresent(
             mode: .remote,
@@ -185,6 +227,7 @@ struct ExecApprovalsGatewayPrompterTests {
     }
 
     private func withPrompter(
+        openPluginApproval: @escaping @MainActor (String) -> Void = { _ in },
         _ body: (ApprovalPrompterGatewayFixture, ExecApprovalsGatewayPrompter) async throws -> Void) async throws
     {
         try await TestIsolation.withIsolatedState {
@@ -194,7 +237,9 @@ struct ExecApprovalsGatewayPrompterTests {
 
             let reservation = try #require(ExecApprovalsPromptPresenter.reservePromptForTesting())
             let fixture = ApprovalPrompterGatewayFixture()
-            let prompter = ExecApprovalsGatewayPrompter(gateway: fixture.gateway)
+            let prompter = ExecApprovalsGatewayPrompter(
+                gateway: fixture.gateway,
+                openPluginApproval: openPluginApproval)
             try await fixture.connect()
             prompter.start()
             await fixture.waitForSubscriber()
@@ -215,5 +260,4 @@ struct ExecApprovalsGatewayPrompterTests {
             await fixture.gateway.shutdown()
         }
     }
-
 }

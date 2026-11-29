@@ -10,8 +10,10 @@ final class ExecApprovalsGatewayPrompter {
 
     private let logger = Logger(subsystem: "ai.openclaw", category: "exec-approvals.gateway")
     private let gateway: GatewayConnection
+    private let openPluginApproval: @MainActor (String) -> Void
     private var task: Task<Void, Never>?
     private var promptTasks: [PromptKey: PromptTask] = [:]
+    private var pluginApprovalPages: Set<PromptKey> = []
 
     private struct PromptKey: Hashable {
         let id: String
@@ -30,13 +32,30 @@ final class ExecApprovalsGatewayPrompter {
         case resolving
     }
 
-    init(gateway: GatewayConnection = .shared) {
+    init(
+        gateway: GatewayConnection = .shared,
+        openPluginApproval: @escaping @MainActor (String) -> Void = { path in
+            Task { await DashboardManager.shared.show(atPath: path, target: .primary) }
+        })
+    {
         self.gateway = gateway
+        self.openPluginApproval = openPluginApproval
     }
 
     struct GatewayApprovalRequest: Codable {
         var id: String
         var request: ExecApprovalPromptRequest
+        var createdAtMs: Int
+        var expiresAtMs: Int
+    }
+
+    private struct GatewayPluginApprovalRequest: Decodable {
+        struct Request: Decodable {
+            var sessionKey: String?
+        }
+
+        var id: String
+        var request: Request
         var createdAtMs: Int
         var expiresAtMs: Int
     }
@@ -65,6 +84,8 @@ final class ExecApprovalsGatewayPrompter {
         switch evt.event {
         case "exec.approval.requested", "exec.approval.resolved":
             kind = .exec
+        case "plugin.approval.requested", "plugin.approval.resolved":
+            kind = .plugin
         case "openclaw.approval.requested", "openclaw.approval.resolved":
             kind = .systemAgent
         default:
@@ -75,15 +96,28 @@ final class ExecApprovalsGatewayPrompter {
             guard let resolved = try? GatewayPayloadDecoding.decode(payload, as: ResolvedApproval.self) else {
                 return
             }
+            let key = PromptKey(id: resolved.id, kind: kind, serverLease: delivery.serverLease)
+            if kind == .plugin {
+                self.pluginApprovalPages.remove(key)
+                return
+            }
             // The Gateway echoes our own successful resolution before its RPC response.
             // Dismiss pending UI, but let an in-flight decision observe that response.
-            self.cancelPrompt(
-                PromptKey(id: resolved.id, kind: kind, serverLease: delivery.serverLease),
-                ifPresentingOnly: true)
+            self.cancelPrompt(key, ifPresentingOnly: true)
             return
         }
 
         do {
+            if kind == .plugin {
+                let request = try GatewayPayloadDecoding.decode(payload, as: GatewayPluginApprovalRequest.self)
+                guard self.shouldPresent(requestSession: request.request.sessionKey),
+                      request.expiresAtMs > Int(Date().timeIntervalSince1970 * 1000)
+                else { return }
+                let key = PromptKey(id: request.id, kind: kind, serverLease: delivery.serverLease)
+                guard self.pluginApprovalPages.insert(key).inserted else { return }
+                self.openPluginApproval(Self.pluginApprovalPath(id: request.id))
+                return
+            }
             let request = try GatewayPayloadDecoding.decode(payload, as: GatewayApprovalRequest.self)
             // The Gateway emitted this event because its own policy requires a
             // decision. If this Mac cannot present UI, leave the request
@@ -108,7 +142,7 @@ final class ExecApprovalsGatewayPrompter {
             }
             self.promptTasks[key] = PromptTask(token: token, task: task, phase: .presenting)
         } catch {
-            self.logger.error("exec approval handling failed \(error.localizedDescription, privacy: .public)")
+            self.logger.error("approval handling failed \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -169,6 +203,7 @@ final class ExecApprovalsGatewayPrompter {
         for key in keys {
             self.cancelPrompt(key)
         }
+        self.pluginApprovalPages = self.pluginApprovalPages.filter { $0.serverLease != serverLease }
     }
 
     private func cancelAllPrompts() {
@@ -177,6 +212,7 @@ final class ExecApprovalsGatewayPrompter {
         for task in tasks {
             task.cancel()
         }
+        self.pluginApprovalPages.removeAll()
     }
 
     private func finishPrompt(key: PromptKey, token: UUID) {
@@ -194,15 +230,24 @@ final class ExecApprovalsGatewayPrompter {
     }
 
     private func shouldPresent(request: GatewayApprovalRequest) -> Bool {
+        self.shouldPresent(requestSession: request.request.sessionKey)
+    }
+
+    private func shouldPresent(requestSession: String?) -> Bool {
         let mode = AppStateStore.shared.connectionMode
         let activeSession = WebChatManager.shared.activeSessionKey
-        let requestSession = request.request.sessionKey
         return Self.shouldPresent(
             mode: mode,
             activeSession: activeSession,
             requestSession: requestSession,
             lastInputSeconds: Self.lastInputSeconds(),
             thresholdSeconds: 120)
+    }
+
+    static func pluginApprovalPath(id: String) -> String {
+        let unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+        return "/approve/\(encoded)"
     }
 
     static func shouldPresent(
