@@ -10,6 +10,11 @@ import { isBlockedHostnameOrIp } from "openclaw/plugin-sdk/ssrf-runtime";
 import { asRecord, normalizeOptionalString } from "openclaw/plugin-sdk/string-coerce-runtime";
 import type { GoogleMeetConfig, GoogleMeetMode, GoogleMeetTransport } from "./config.js";
 
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
+
 function resolveUserPath(input: string): string {
   if (input === "~") {
     return os.homedir();
@@ -117,8 +122,12 @@ export function getGoogleMeetSetupStatus(
     id: "chrome-profile",
     ok: true,
     message: config.chrome.browserProfile
-      ? "Local Chrome uses the OpenClaw browser profile; chrome.browserProfile is passed to chrome-node hosts"
-      : "Local Chrome uses the OpenClaw browser profile; configure browser.defaultProfile to choose another profile",
+      ? brandProductText(
+          "Local Chrome uses the OpenClaw browser profile; chrome.browserProfile is passed to chrome-node hosts",
+        )
+      : brandProductText(
+          "Local Chrome uses the OpenClaw browser profile; configure browser.defaultProfile to choose another profile",
+        ),
   });
 
   if (needsChromeRealtimeAudio) {

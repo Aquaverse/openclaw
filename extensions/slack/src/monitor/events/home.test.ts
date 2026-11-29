@@ -1,5 +1,5 @@
 import { WebAPIPlatformError, WebClient } from "@slack/web-api";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SlackMonitorContext } from "../context.js";
 import { registerSlackWorkspaceEvents } from "../events.js";
 import { updateSlackSuggestedPrompts } from "../suggested-prompts.js";
@@ -41,6 +41,10 @@ describe("Slack home events", () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it.each([
     [undefined, "Send a DM or mention OpenClaw in a channel to start a session."],
     ["acme", "Send a DM, mention OpenClaw in a channel, or use `/acme` to start a session."],
@@ -60,6 +64,23 @@ describe("Slack home events", () => {
     expect(publish.mock.calls[0]?.[0]?.view.blocks[1]).toMatchObject({
       type: "section",
       text: { text },
+    });
+  });
+
+  it("uses the managed product name in the Home tab", async () => {
+    vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", "Ask Pepio");
+    const { publish, openHome } = createHomeContext();
+
+    await openHome({ event_ts: "123.456" }, { api_app_id: "A1" });
+
+    const view = publish.mock.calls[0]?.[0]?.view;
+    expect(view.blocks[0]).toMatchObject({
+      type: "header",
+      text: { text: "Ask Pepio" },
+    });
+    expect(view.blocks[1]).toMatchObject({
+      type: "section",
+      text: { text: "Send a DM or mention Ask Pepio in a channel to start a session." },
     });
   });
 

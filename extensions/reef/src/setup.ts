@@ -26,6 +26,11 @@ import {
 
 type Prompt = Pick<WizardPrompter, "note" | "text" | "select" | "confirm">;
 
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
+
 const reefSetupAdapter = {
   applyAccountConfig: ({
     cfg,
@@ -116,7 +121,9 @@ export const reefSetupWizard = {
     const identity = await loadReefIdentityBinding(runtime);
     if (identity && (identity.handle !== handle || identity.relayUrl !== relayUrl)) {
       throw new Error(
-        `This OpenClaw state already holds the Reef identity @${identity.handle} on ${identity.relayUrl}. Re-register the same handle and relay.`,
+        brandProductText(
+          `This OpenClaw state already holds the Reef identity @${identity.handle} on ${identity.relayUrl}. Re-register the same handle and relay.`,
+        ),
       );
     }
     const configuredStateDir = (cfg.channels?.reef as { stateDir?: unknown } | undefined)?.stateDir;
@@ -204,7 +211,7 @@ export const reefSetupWizard = {
             options: [
               {
                 value: "oauth" as const,
-                label: "Existing OpenClaw OAuth profile",
+                label: brandProductText("Existing OpenClaw OAuth profile"),
                 hint: "Uses host-managed OAuth without exposing tokens to Reef",
               },
               { value: "api-key" as const, label: "API key environment variable" },

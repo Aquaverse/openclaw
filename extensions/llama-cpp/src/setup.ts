@@ -46,6 +46,11 @@ import {
 import { resolveLlamaCppMediaModels } from "./media-config.js";
 import { recommendLlamaCppModel, resolveLlamaCppModelCandidates } from "./model-catalog.js";
 
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
+
 const BYTES_PER_GB = 1_000_000_000;
 const BYTES_PER_MB = 1_000_000;
 
@@ -386,7 +391,9 @@ export async function runLlamaCppSetup(ctx: LlamaCppSetupContext): Promise<Provi
         !embeddingModelIsDefault
           ? "This estimate includes the default embedding model; your configured embedding model may need more memory and disk space."
           : undefined,
-        "OpenClaw will check a real tool call before making this your default model.",
+        brandProductText(
+          "OpenClaw will check a real tool call before making this your default model.",
+        ),
       ]
         .filter(Boolean)
         .join("\n");

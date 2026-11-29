@@ -31,9 +31,10 @@ import { createSlackCommandHandler, deliverSlackSlashResponseWithWebApi } from "
 import type { SlackPinEvent, SlackReactionEvent } from "./types.js";
 
 function buildSlackHomeView(slashCommandName?: string): HomeView {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
   const startSessionText = slashCommandName
-    ? `Send a DM, mention OpenClaw in a channel, or use \`/${slashCommandName}\` to start a session.`
-    : "Send a DM or mention OpenClaw in a channel to start a session.";
+    ? `Send a DM, mention ${productName} in a channel, or use \`/${slashCommandName}\` to start a session.`
+    : `Send a DM or mention ${productName} in a channel to start a session.`;
   return {
     type: "home",
     callback_id: "openclaw:home",
@@ -42,7 +43,7 @@ function buildSlackHomeView(slashCommandName?: string): HomeView {
         type: "header",
         text: {
           type: "plain_text",
-          text: "OpenClaw",
+          text: productName,
         },
       },
       {

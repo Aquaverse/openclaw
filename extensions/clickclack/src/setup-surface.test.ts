@@ -215,6 +215,18 @@ describe("ClickClack setup wizard", () => {
     const runtime = await verify();
     expect(runtime.log).toHaveBeenNthCalledWith(2, expected);
   });
+
+  it("uses the managed product name in gateway guidance", async () => {
+    vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", "Ask Pepio");
+    mocks.callGatewayFromCli.mockRejectedValue(new Error("probe failed"));
+
+    const runtime = await verify();
+
+    expect(runtime.log).toHaveBeenNthCalledWith(
+      2,
+      "If Ask Pepio is running it connects automatically; otherwise start it with: openclaw gateway",
+    );
+  });
 });
 
 type ClickClackSetupInput = ChannelSetupInput & {

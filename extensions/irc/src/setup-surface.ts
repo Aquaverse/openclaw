@@ -38,6 +38,10 @@ const channel = "irc" as const;
 const USE_ENV_FLAG = "__ircUseEnv";
 const TLS_FLAG = "__ircTls";
 
+function resolveProductDisplayName(): string {
+  return process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+}
+
 type IrcTextInput = NonNullable<ChannelSetupWizard["textInputs"]>[number];
 
 function ircAccountTextInput(
@@ -222,7 +226,8 @@ export const ircSetupWizard: ChannelSetupWizard = {
       inputKey: "deviceName",
       message: t("wizard.irc.realNamePrompt"),
       initialValue: ({ cfg, accountId }) =>
-        resolveIrcAccount({ cfg: cfg as CoreConfig, accountId }).config.realname || "OpenClaw",
+        resolveIrcAccount({ cfg: cfg as CoreConfig, accountId }).config.realname ||
+        resolveProductDisplayName(),
     }),
     {
       inputKey: "groupChannels",

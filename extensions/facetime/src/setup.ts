@@ -12,6 +12,11 @@ import type { FaceTimeRuntimeStatus } from "./runtime-state.js";
 
 type RunCommandWithTimeout = PluginRuntime["system"]["runCommandWithTimeout"];
 
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
+
 type FaceTimeSetupCheckStatus =
   | "ready"
   | "repairing"
@@ -91,7 +96,7 @@ const SETUP_ACTIONS = {
   ),
   "configure-owner-handles": commandAction("Configure ownerHandles", "openclaw configure"),
   "restart-gateway": commandAction(
-    "Stop the stale gateway process, then restart OpenClaw",
+    brandProductText("Stop the stale gateway process, then restart OpenClaw"),
     "openclaw gateway restart",
   ),
   "wait-for-helper": {
@@ -100,7 +105,7 @@ const SETUP_ACTIONS = {
   },
   "restart-call-apps": {
     kind: "manual-test",
-    label: "Quit and reopen FaceTime, then let OpenClaw reinject the helper",
+    label: brandProductText("Quit and reopen FaceTime, then let OpenClaw reinject the helper"),
   },
   "install-driver": {
     kind: "gateway",
@@ -112,7 +117,7 @@ const SETUP_ACTIONS = {
     "System Settings > Sound > Output",
   ),
   "grant-system-audio": settingsAction(
-    "Allow OpenClaw to capture FaceTime app audio",
+    brandProductText("Allow OpenClaw to capture FaceTime app audio"),
     "System Settings > Privacy & Security > Screen & System Audio Recording",
   ),
   "configure-realtime-provider": commandAction(
@@ -419,7 +424,7 @@ export async function runFaceTimeSetup(params: SetupParams): Promise<FaceTimeSet
               ? `Automatic retry scheduled after: ${target.lastError}`
               : target.lastError
                 ? target.lastError
-                : "OpenClaw is launching the app and injecting the helper",
+                : brandProductText("OpenClaw is launching the app and injecting the helper"),
         ...(status === "repairing"
           ? { actionId: "wait-for-helper" }
           : status === "action-required"

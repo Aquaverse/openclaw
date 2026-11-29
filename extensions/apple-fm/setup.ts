@@ -14,6 +14,11 @@ import {
 } from "./defaults.js";
 import type { AppleFmFacts, AppleFmNative } from "./native.js";
 
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
+
 const SETUP_NOTE =
   "Apple Foundation Models is your on-device setup and utility model, with no API key. " +
   "Choose a separate primary model for regular agent conversations.";
@@ -28,7 +33,9 @@ function requireUsableModel(facts: AppleFmFacts): void {
   if (facts.contextWindow < APPLE_FM_MIN_CONTEXT_WINDOW) {
     throw new Error(
       `${facts.modelName} provides ${facts.contextWindow} context tokens. ` +
-        `OpenClaw's Apple setup option requires at least ${APPLE_FM_MIN_CONTEXT_WINDOW}. ` +
+        brandProductText(
+          `OpenClaw's Apple setup option requires at least ${APPLE_FM_MIN_CONTEXT_WINDOW}. `,
+        ) +
         "Choose another local or cloud model on this Mac.",
     );
   }

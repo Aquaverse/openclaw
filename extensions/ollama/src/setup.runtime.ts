@@ -40,6 +40,11 @@ import { pullOllamaModel, pullOllamaModelNonInteractive } from "./setup-pull.js"
 
 export { buildOllamaProvider, resolveOllamaSetupDefaultBaseUrl };
 
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
+
 const OLLAMA_SUGGESTED_MODELS_LOCAL = [OLLAMA_DEFAULT_MODEL];
 const OLLAMA_SUGGESTED_MODELS_LOCAL_CLOUD = OLLAMA_CLOUD_DEFAULT_MODELS.map(
   (model) => `${model.id}:cloud`,
@@ -76,7 +81,9 @@ function buildOllamaUnreachableLines(baseUrl: string, retry: boolean): string[] 
     `Ollama could not be reached at ${baseUrl}.`,
     "Start or restart the Ollama server for this address.",
     "If Ollama is not installed on that machine, download it at https://ollama.com/download",
-    ...(retry ? ["", "Continue when it is running. OpenClaw will retry this address."] : []),
+    ...(retry
+      ? ["", brandProductText("Continue when it is running. OpenClaw will retry this address.")]
+      : []),
   ];
 }
 

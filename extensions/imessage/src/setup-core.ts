@@ -28,6 +28,11 @@ const t = createSetupTranslator();
 
 const channel = "imessage" as const;
 
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
+
 export const IMESSAGE_INSTALL_COMMAND = "brew install steipete/tap/imsg";
 export const IMESSAGE_UPDATE_COMMAND = "brew update && brew upgrade imsg";
 
@@ -139,13 +144,13 @@ export function createIMessageCliPathTextInput(
 export const imessageCompletionNote = {
   title: "iMessage next steps",
   lines: [
-    "For the usual setup, run OpenClaw on the Mac signed into Messages.",
+    brandProductText("For the usual setup, run OpenClaw on the Mac signed into Messages."),
     "If the Gateway runs elsewhere, set cliPath to a transparent SSH wrapper that runs imsg on the Messages Mac.",
     `Install imsg on the Messages Mac: ${IMESSAGE_INSTALL_COMMAND}`,
     `Update imsg after imsg fixes or missing-capability errors: ${IMESSAGE_UPDATE_COMMAND}`,
     "Private API mode is strongly encouraged for replies, tapbacks, effects, polls, attachments, and group actions.",
     "After Private API setup, run `imsg launch`, then `openclaw channels status --probe`.",
-    "Give OpenClaw Full Disk Access to the Messages database.",
+    brandProductText("Give OpenClaw Full Disk Access to the Messages database."),
     "Grant Automation permission for Messages when prompted.",
     "List chats with: imsg chats --limit 20",
     `Docs: ${formatDocsLink("/imessage", "imessage")}`,

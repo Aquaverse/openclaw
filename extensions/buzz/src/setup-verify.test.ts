@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRuntimeSpies } from "../../test-support/runtime-spies.js";
 
 const mocks = vi.hoisted(() => ({ callGatewayFromCli: vi.fn() }));
@@ -24,6 +24,10 @@ async function verify() {
 describe("verifyBuzzAfterSetup", () => {
   beforeEach(() => {
     mocks.callGatewayFromCli.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("verifies authenticated Buzz membership without sending a message", async () => {
@@ -74,5 +78,16 @@ describe("verifyBuzzAfterSetup", () => {
     );
     const runtime = await verify();
     expect(runtime.log).toHaveBeenCalledWith(expected);
+  });
+
+  it("uses the managed product name in gateway recovery guidance", async () => {
+    vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", "Ask Pepio");
+    mocks.callGatewayFromCli.mockRejectedValue(new Error("gateway closed (1006): no listener"));
+
+    const runtime = await verify();
+
+    expect(runtime.log).toHaveBeenCalledWith(
+      "Buzz config was saved. Start Ask Pepio to connect: openclaw gateway",
+    );
   });
 });

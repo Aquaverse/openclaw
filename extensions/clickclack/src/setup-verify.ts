@@ -15,10 +15,19 @@ type ClickClackSetupConnectionResult =
   | { status: "skipped-env-token" }
   | { status: "skipped-unconfigured" };
 
-const GATEWAY_RUNNING_MESSAGE = "OpenClaw is running — ClickClack will connect automatically.";
-const GATEWAY_NOT_RUNNING_MESSAGE = "Start OpenClaw to connect: openclaw gateway";
-const GATEWAY_UNKNOWN_MESSAGE =
-  "If OpenClaw is running it connects automatically; otherwise start it with: openclaw gateway";
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
+
+const GATEWAY_RUNNING_MESSAGE = () =>
+  brandProductText("OpenClaw is running — ClickClack will connect automatically.");
+const GATEWAY_NOT_RUNNING_MESSAGE = () =>
+  brandProductText("Start OpenClaw to connect: openclaw gateway");
+const GATEWAY_UNKNOWN_MESSAGE = () =>
+  brandProductText(
+    "If OpenClaw is running it connects automatically; otherwise start it with: openclaw gateway",
+  );
 
 function usesUnavailableImplicitEnvToken(
   account: ResolvedClickClackAccount,
@@ -88,7 +97,7 @@ async function probeClickClackGatewayStatus(): Promise<string> {
       expectFinal: false,
       progress: false,
     });
-    return GATEWAY_RUNNING_MESSAGE;
+    return GATEWAY_RUNNING_MESSAGE();
   } catch (error) {
     const message = formatErrorMessage(error).toLowerCase();
     const unavailable =
@@ -98,7 +107,7 @@ async function probeClickClackGatewayStatus(): Promise<string> {
         error.code === 1006) ||
       message.includes("econnrefused") ||
       message.includes("connection refused");
-    return unavailable ? GATEWAY_NOT_RUNNING_MESSAGE : GATEWAY_UNKNOWN_MESSAGE;
+    return unavailable ? GATEWAY_NOT_RUNNING_MESSAGE() : GATEWAY_UNKNOWN_MESSAGE();
   }
 }
 

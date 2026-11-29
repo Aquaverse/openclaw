@@ -11,7 +11,7 @@ import {
 import type { WizardPrompter } from "openclaw/plugin-sdk/plugin-test-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSlackSetupWizardBase, slackSetupContract } from "./setup-core.js";
-import { buildSlackSetupLines } from "./setup-shared.js";
+import { buildSlackManifest, buildSlackSetupLines } from "./setup-shared.js";
 
 function slackConfig(slack: NonNullable<OpenClawConfig["channels"]>["slack"]): OpenClawConfig {
   return { channels: { slack } };
@@ -203,6 +203,25 @@ describe("slackSetupWizard.prepare", () => {
             "reaction_removed",
           ],
         },
+      },
+    });
+  });
+
+  it("brands the generated manifest for the managed distribution", () => {
+    vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", "Ask Pepio");
+
+    expect(JSON.parse(buildSlackManifest())).toMatchObject({
+      display_information: {
+        name: "Ask Pepio",
+        description: "Ask Pepio app for Ask Pepio",
+      },
+      features: {
+        bot_user: { display_name: "Ask Pepio" },
+        agent_view: {
+          agent_description:
+            "Ask Pepio connects Slack Agent View conversations to Ask Pepio agents.",
+        },
+        slash_commands: [{ command: "/openclaw", description: "Send a message to Ask Pepio" }],
       },
     });
   });

@@ -34,6 +34,11 @@ import {
 
 const t = createSetupTranslator();
 
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
+
 type SlackSetupInput = ChannelSetupInput & {
   botToken?: string;
   appToken?: string;
@@ -311,7 +316,7 @@ export function createSlackSetupWizardBase(handlers: {
         return { cfg };
       }
       const identity = await prompter.select<"bot" | "user">({
-        message: "How should OpenClaw appear in Slack?",
+        message: brandProductText("How should OpenClaw appear in Slack?"),
         options: [
           { value: "bot", label: "Slack bot", hint: "Post as the Slack app (default)" },
           { value: "user", label: "Slack user", hint: "Post as the authorizing human" },

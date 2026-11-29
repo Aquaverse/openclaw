@@ -39,14 +39,15 @@ export function buildSlackAllowFromPrompt() {
 }
 
 export function buildSlackManifest() {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
   const manifest = {
     display_information: {
-      name: "OpenClaw",
-      description: "OpenClaw app for OpenClaw",
+      name: productName,
+      description: `${productName} app for ${productName}`,
     },
     features: {
       bot_user: {
-        display_name: "OpenClaw",
+        display_name: productName,
         always_online: true,
       },
       app_home: {
@@ -55,13 +56,13 @@ export function buildSlackManifest() {
         messages_tab_read_only_enabled: false,
       },
       agent_view: {
-        agent_description: "OpenClaw connects Slack Agent View conversations to OpenClaw agents.",
+        agent_description: `${productName} connects Slack Agent View conversations to ${productName} agents.`,
         suggested_prompts: DEFAULT_SLACK_SUGGESTED_PROMPTS,
       },
       slash_commands: [
         {
           command: "/openclaw",
-          description: "Send a message to OpenClaw",
+          description: `Send a message to ${productName}`,
           should_escape: false,
         },
       ],

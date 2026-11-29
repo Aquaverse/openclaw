@@ -3,6 +3,11 @@ import { sleep, type RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
 const GATEWAY_RELOAD_WAIT_MS = 15_000;
 const GATEWAY_RELOAD_POLL_MS = 500;
 
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
+
 function hasSuccessfulBuzzProbe(payload: unknown, accountId: string, target: string): boolean {
   const accounts = (
     payload as
@@ -99,7 +104,9 @@ export async function verifyBuzzAfterSetup(params: {
     );
   } catch (error) {
     if (isGatewayNotRunningError(error)) {
-      params.runtime.log("Buzz config was saved. Start OpenClaw to connect: openclaw gateway");
+      params.runtime.log(
+        brandProductText("Buzz config was saved. Start OpenClaw to connect: openclaw gateway"),
+      );
       return;
     }
     const message = error instanceof Error ? error.message : String(error);

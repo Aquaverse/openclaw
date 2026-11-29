@@ -16,6 +16,11 @@ import { verifyBuzzAfterSetup } from "./setup-verify.js";
 import { decodeBuzzPrivateKey, resolveBuzzAccount, resolveBuzzPublicKey } from "./types.js";
 
 const channel = "buzz" as const;
+
+function brandProductText(value: string): string {
+  const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() || "OpenClaw";
+  return value.replaceAll("OpenClaw", productName);
+}
 type BuzzSetupPrompter = Parameters<ChannelSetupWizardAdapter["configure"]>[0]["prompter"];
 
 function validateRelayUrl(value: string): string | undefined {
@@ -241,10 +246,10 @@ export const buzzSetupWizard: ChannelSetupWizardAdapter = {
           "Run as the existing human room owner/admin:",
           `buzz channels add-member --channel <ROOM_UUID> --pubkey ${publicKey} --role bot`,
           "",
-          "OpenClaw is waiting for Buzz to confirm the Bot role automatically.",
+          brandProductText("OpenClaw is waiting for Buzz to confirm the Bot role automatically."),
           "Local `just dev` needs no separate community-member step.",
           `Closed relay only: first run buzz-admin add-member --pubkey ${publicKey} --role member.`,
-          "Never paste that human private key into OpenClaw.",
+          brandProductText("Never paste that human private key into OpenClaw."),
         ].join("\n"),
         "Buzz room access required",
       );
