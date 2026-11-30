@@ -472,8 +472,7 @@ function askCard(
   const request = waiting?.summary?.trim();
   const text =
     state.nextStep.kind === "provide_input"
-      ? (request ??
-        tr(lang, "work.ask.inputMissing", { title: waiting?.title ?? detail.work.title }))
+      ? (request ?? nextStepText(lang, state.nextStep, data.now))
       : nextStepText(lang, state.nextStep, data.now);
   return `<div class="nx-ask"><p class="nx-lab">${esc(
     tr(lang, state.nextStep.kind === "provide_input" ? "work.ask.input" : "work.ask.other"),

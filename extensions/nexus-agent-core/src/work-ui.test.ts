@@ -346,6 +346,27 @@ describe("work page detail", () => {
     assert.doesNotMatch(asked, /打开步骤/);
     assert.match(visible(asked), /完成标准/);
     assert.match(visible(asked), /补票据 等待补充/);
+
+    const legacy = view("w3", "in_progress", {
+      state: state("in_progress"),
+      tasks: [
+        {
+          id: "t10",
+          title: "旧任务",
+          status: "clarifying",
+          phase: "running",
+          superseded: false,
+          summary: null,
+        },
+      ],
+    });
+    const resumed = renderWorksPage(
+      page({ counts: counts({ in_progress: 1 }), works: [legacy], detail: detailOf(legacy) }),
+      { lang: "zh" },
+    );
+    assert.match(visible(resumed), /进行中/);
+    assert.match(visible(resumed), /旧任务 执行中/);
+    assert.doesNotMatch(visible(resumed), /需要你补充|旧记录没有保存具体问题/);
   });
 
   it("never shows arguments stored as JSON as the result the person wanted", () => {

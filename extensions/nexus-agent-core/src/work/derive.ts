@@ -20,6 +20,8 @@ import {
 export type TaskPhaseInput = {
   /** nexus_tasks.status */
   status: string;
+  /** nexus_tasks.summary; a clarifying Task waits for the user only when the saved question is non-empty. */
+  summary?: string | null;
   /** task_ext.end_kind */
   endKind?: "partial" | null;
   /** task_ext.blocked_since: non-null means blocked (takes priority over the non-terminal mappings). */
@@ -62,7 +64,7 @@ export function taskPhase(input: TaskPhaseInput): TaskPhaseResult | null {
     case "draft":
       return plain("accepted");
     case "clarifying":
-      return plain("waiting_input");
+      return plain(input.summary?.trim() ? "waiting_input" : "running");
     case "planning":
     case "executing":
       if (input.controlPaused) {

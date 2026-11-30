@@ -113,6 +113,15 @@ describe("work kernel", () => {
     assert.equal(v.state.primary, "needs_you");
   });
 
+  it("shows a legacy clarifying Task without a saved question as in progress", () => {
+    const { workId } = created(makeTask({ work: spec("Continue the imported work") }));
+    const v = view(workId);
+    assert.equal(v.tasks[0]?.summary, null);
+    assert.equal(v.tasks[0]?.phase, "running");
+    assert.equal(v.state.primary, "in_progress");
+    assert.equal(v.state.nextStep.kind, "none");
+  });
+
   it("replaying the same idempotency key returns the same Work and creates nothing", () => {
     const first = created(makeTask({ idempotencyKey: "replay-1", work: spec("Replay me") }));
     const before = count("SELECT COUNT(*) AS c FROM works");

@@ -238,6 +238,7 @@ export function createWorkFacts(c: WorkCommon) {
           workControls.some((ctl) => ctl.scope_kind === "task" && ctl.scope_id === taskId);
         const phase = taskPhase({
           status: String(row.status),
+          summary: typeof row.summary === "string" ? row.summary : null,
           endKind: x && x.end_kind === "partial" ? "partial" : null,
           blockedSince:
             x && x.blocked_since !== null && x.blocked_since !== undefined

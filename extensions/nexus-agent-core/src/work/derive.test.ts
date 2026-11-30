@@ -29,7 +29,17 @@ const base = { hasPendingDecision: false, controlPaused: false, hasActiveWatch: 
 describe("taskPhase", () => {
   const rows: [string, Parameters<typeof taskPhase>[0], string | null][] = [
     ["draft", { status: "draft", ...base }, "accepted"],
-    ["clarifying", { status: "clarifying", ...base }, "waiting_input"],
+    [
+      "clarifying with a saved question",
+      { status: "clarifying", summary: "Which city are you flying from?", ...base },
+      "waiting_input",
+    ],
+    ["legacy clarifying without a saved question", { status: "clarifying", ...base }, "running"],
+    [
+      "clarifying with a blank saved question",
+      { status: "clarifying", summary: "   ", ...base },
+      "running",
+    ],
     ["planning", { status: "planning", ...base }, "queued"],
     ["executing", { status: "executing", ...base }, "running"],
     ["executing paused", { status: "executing", ...base, controlPaused: true }, "blocked"],
