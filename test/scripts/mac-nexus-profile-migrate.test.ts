@@ -458,6 +458,11 @@ describe("scripts/mac-nexus-profile-migrate.mjs", () => {
         event_id TEXT PRIMARY KEY,
         payload_json TEXT NOT NULL
       );
+      CREATE TABLE config_health_entries (
+        config_path TEXT PRIMARY KEY,
+        last_known_good_json TEXT,
+        last_promoted_good_json TEXT
+      );
     `);
     stateDatabase
       .prepare("INSERT INTO config_machine_state VALUES (?, ?, 1)")
@@ -476,6 +481,12 @@ describe("scripts/mac-nexus-profile-migrate.mjs", () => {
     stateDatabase
       .prepare("INSERT INTO diagnostic_events VALUES (?, ?)")
       .run("history", JSON.stringify({ observedPath: `${source}/legacy.log` }));
+    stateDatabase
+      .prepare("INSERT INTO config_health_entries VALUES (?, ?, NULL)")
+      .run(`${target}/openclaw.json`, JSON.stringify({ owner: "current" }));
+    stateDatabase
+      .prepare("INSERT INTO config_health_entries VALUES (?, ?, NULL)")
+      .run(`${source}/openclaw.json`, JSON.stringify({ owner: "legacy" }));
 
     using agentDatabase = new DatabaseSync(agentDatabasePath);
     agentDatabase.exec(`
@@ -545,6 +556,16 @@ describe("scripts/mac-nexus-profile-migrate.mjs", () => {
         .prepare("SELECT payload_json FROM diagnostic_events WHERE event_id = ?")
         .get("history"),
     ).toEqual({ payload_json: JSON.stringify({ observedPath: `${source}/legacy.log` }) });
+    expect(
+      stateDatabase
+        .prepare("SELECT last_known_good_json FROM config_health_entries WHERE config_path = ?")
+        .get(`${target}/openclaw.json`),
+    ).toEqual({ last_known_good_json: JSON.stringify({ owner: "current" }) });
+    expect(
+      stateDatabase
+        .prepare("SELECT config_path FROM config_health_entries WHERE config_path = ?")
+        .get(`${source}/openclaw.json`),
+    ).toBeUndefined();
     expect(
       agentDatabase
         .prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND seq = ?")

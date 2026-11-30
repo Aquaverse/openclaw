@@ -263,15 +263,11 @@ fi
 # some macOS/APFS setups -- so isDirectPostinstallInvocation() silently
 # returned false and .openclaw-lifecycle-pending was never removed, even
 # though `npm install` itself reported success. The fix lives in this
-# repo, but install-cli.sh always installs `openclaw@latest` from the
-# real npm registry, so a plain rebuild of this .app can't pick the fix
-# up on its own until it's actually published as a new openclaw version.
-# Bundling this one file here, and having scripts/mac-pkg-postinstall.sh
+# repo. Bundling this one file here, and having scripts/mac-pkg-postinstall.sh
 # pass its path through install-cli.sh's OPENCLAW_POSTINSTALL_SCRIPT_OVERRIDE
-# support, overwrites the freshly-npm-installed copy with this fixed
-# version and re-runs it before install-cli.sh checks whether the install
-# actually completed -- so a pkg/dmg built from this repo works correctly
-# today, without waiting on an npm release. Safe to delete this step (and
+# support, overwrites either the prepared app-runtime copy or an npm-installed
+# copy with this fixed version and re-runs it before install-cli.sh checks
+# whether the install actually completed. Safe to delete this step (and
 # its Resources file, and the OPENCLAW_POSTINSTALL_SCRIPT_OVERRIDE support
 # in install-cli.sh) once that release has shipped and had a chance to
 # roll out.
@@ -331,7 +327,11 @@ done
 # app's. With the package bundled, CLIInstaller.swift and
 # mac-pkg-postinstall.sh point install-cli.sh at it via
 # OPENCLAW_PACKAGE_TGZ -- same pattern as the Node tarball in step 2.
-# Dependencies are still resolved from the npm registry at install time.
+# The pkg also points install-cli.sh at the app runtime's complete package, so
+# ordinary first installs and upgrades clone its already-resolved dependencies
+# instead of contacting npm. The .tgz remains the immutable version/hash owner;
+# npm is retained only as a fallback if that prepared package is unavailable or
+# fails its Node smoke check.
 #
 # Packs with the repo's canonical package builder
 # (scripts/package-openclaw-for-docker.mjs, which also bundles the

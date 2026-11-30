@@ -175,6 +175,19 @@ else
   log "No bundled OpenClaw CLI package -- install-cli.sh will install openclaw from the npm registry."
 fi
 
+# The app runtime is already a complete, dependency-resolved OpenClaw package.
+# Prefer it over npm resolution during PackageKit's time-limited postinstall.
+# The .tgz above remains the immutable runtime identity used for upgrades.
+PREPARED_CLI_PACKAGE="$APP_PATH/Contents/Resources/runtime/lib/node_modules/openclaw"
+if [[ -z "$CLI_PACKAGE_TGZ" \
+  || ! -f "$PREPARED_CLI_PACKAGE/package.json" \
+  || ! -f "$PREPARED_CLI_PACKAGE/dist/entry.js" ]]; then
+  PREPARED_CLI_PACKAGE=""
+  log "No complete OpenClaw package in the app runtime -- install-cli.sh will use its npm fallback."
+else
+  log "Using the complete OpenClaw package from the app runtime."
+fi
+
 APP_PROFILE="$(/usr/libexec/PlistBuddy -c "Print :OpenClawDefaultProfile" "$APP_PATH/Contents/Info.plist" 2>/dev/null || true)"
 if [[ -n "$APP_PROFILE" && ! "$APP_PROFILE" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]]; then
   log "WARN: ignoring invalid bundled app profile '$APP_PROFILE'."
@@ -587,7 +600,7 @@ ASKPEPIO_PATH_REPAIR_REQUIRED=0
 if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio" \
   && "$APP_PROFILE" == "nexus" \
   && -f "$PREFIX/.nexus-profile-migration.json" ]] \
-  && ! /usr/bin/grep -Eq '"version"[[:space:]]*:[[:space:]]*4([,}[:space:]]|$)' \
+  && ! /usr/bin/grep -Eq '"version"[[:space:]]*:[[:space:]]*5([,}[:space:]]|$)' \
     "$PREFIX/.nexus-profile-migration.json"; then
   ASKPEPIO_PATH_REPAIR_REQUIRED=1
 fi
@@ -639,6 +652,7 @@ else
       OPENCLAW_POSTINSTALL_SCRIPT_OVERRIDE="$POSTINSTALL_SCRIPT_OVERRIDE" \
       OPENCLAW_PACKAGE_TGZ="$CLI_PACKAGE_TGZ" \
       OPENCLAW_PACKAGE_TGZ_SHA256="$CLI_PACKAGE_TGZ_SHA256" \
+      OPENCLAW_PREPARED_PACKAGE_DIR="$PREPARED_CLI_PACKAGE" \
       /bin/bash "$INSTALL_CLI" --json --runtime-only >>"$LOG_FILE" 2>&1; then
     log "WARN: CLI install failed (see $LOG_FILE for install-cli.sh's own output above)."
     if restore_previous_runtime; then
@@ -666,6 +680,7 @@ fi
 # preserving transcript, trajectory, diagnostic, and migration-history rows.
 if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio" \
   && "$APP_PROFILE" == "nexus" \
+  && "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "1" \
   && -f "$PREFIX/.nexus-profile-migration.json" \
   && -f "$MIGRATION_SCRIPT" \
   && -x "$APP_PATH/Contents/Resources/runtime/bin/bun" ]]; then

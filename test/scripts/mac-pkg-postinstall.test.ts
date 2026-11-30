@@ -54,8 +54,9 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     expect(block).not.toContain("rm -");
   });
 
-  it("repairs legacy paths in an existing Ask Pepio profile on every PKG upgrade", () => {
+  it("repairs legacy paths only when an Ask Pepio migration predates version 5", () => {
     const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
+    expect(script).toContain(`grep -Eq '"version"[[:space:]]*:[[:space:]]*5([,}[:space:]]|$)'`);
     const repairStart = script.indexOf(
       "# Repair active paths retained by an earlier Ask Pepio migration.",
     );
@@ -65,9 +66,26 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     expect(repairStart).toBeGreaterThanOrEqual(0);
     expect(repairEnd).toBeGreaterThan(repairStart);
     expect(repair).toContain('if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio"');
+    expect(repair).toContain('ASKPEPIO_PATH_REPAIR_REQUIRED" == "1"');
     expect(repair).toContain('-f "$PREFIX/.nexus-profile-migration.json"');
     expect(repair).toContain("--source-policy explicit");
     expect(repair).toContain('"status":"target_repaired"');
+  });
+
+  it("uses the complete app runtime for first installs and runtime replacements", () => {
+    const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
+    expect(script).toContain(
+      'PREPARED_CLI_PACKAGE="$APP_PATH/Contents/Resources/runtime/lib/node_modules/openclaw"',
+    );
+    expect(script).toContain('OPENCLAW_PREPARED_PACKAGE_DIR="$PREPARED_CLI_PACKAGE"');
+    const stage = script.indexOf(
+      'if [[ "$REUSE_INSTALLED_RUNTIME" != "1" ]] && ! stage_previous_runtime',
+    );
+    const preparedInstall = script.indexOf('OPENCLAW_PREPARED_PACKAGE_DIR="$PREPARED_CLI_PACKAGE"');
+    const rollback = script.indexOf("if restore_previous_runtime; then", preparedInstall);
+    expect(stage).toBeGreaterThanOrEqual(0);
+    expect(preparedInstall).toBeGreaterThan(stage);
+    expect(rollback).toBeGreaterThan(preparedInstall);
   });
 
   it("uses the repository-pinned packer for the bundled installer CLI", () => {

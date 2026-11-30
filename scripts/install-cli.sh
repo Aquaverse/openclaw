@@ -190,6 +190,8 @@ Environment variables:
                                        (.tgz) instead of resolving --version from the npm registry
                                        (used by app bundles that ship their own CLI build)
   OPENCLAW_PACKAGE_TGZ_SHA256=<hex>    Optional sha256 to verify OPENCLAW_PACKAGE_TGZ against
+  OPENCLAW_PREPARED_PACKAGE_DIR=<path> Internal macOS pkg optimization: copy a complete,
+                                       dependency-resolved package matching OPENCLAW_PACKAGE_TGZ
   OPENCLAW_POSTINSTALL_SCRIPT_OVERRIDE=<path>  Dev/interim-only: after npm install, overwrite the
                                        installed package's scripts/postinstall-bundled-plugins.mjs
                                        with this local file and re-run it before checking whether
@@ -1123,13 +1125,66 @@ apply_openclaw_postinstall_override() {
   "$(node_bin)" "$installed_script" >/dev/null 2>&1 || true
 }
 
+# A macOS pkg already contains the complete, dependency-resolved package used
+# by the app runtime. Clone that package into the private Node runtime instead
+# of asking npm to resolve the same dependency graph while PackageKit's fixed
+# script timeout is running. The caller retains the bundled .tgz as the
+# immutable identity marker; this directory is only the prepared payload.
+install_prepared_openclaw_package() {
+  local source_dir="$1" expected_version="$2"
+  local source_manifest="$source_dir/package.json"
+  local source_entry="$source_dir/dist/entry.js"
+  [[ -d "$source_dir" && -f "$source_manifest" && -f "$source_entry" ]] || return 1
+
+  local prepared_version=""
+  prepared_version="$("$(node_bin)" -e '
+    const manifest = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    if (typeof manifest.version !== "string" || manifest.version.trim() === "") process.exit(1);
+    process.stdout.write(manifest.version.trim());
+  ' "$source_manifest" 2>/dev/null || true)"
+  if [[ -z "$prepared_version" || ( -n "$expected_version" && "$prepared_version" != "$expected_version" ) ]]; then
+    log "Prepared OpenClaw package does not match the bundled archive; falling back to npm installation."
+    return 1
+  fi
+
+  local destination_parent destination staging
+  destination_parent="$(node_dir)/lib/node_modules"
+  destination="$destination_parent/openclaw"
+  staging="$destination_parent/.openclaw-prepared-$$"
+  mkdir -p "$destination_parent"
+  rm -rf "$staging"
+  if [[ "$(os_detect)" == "darwin" ]]; then
+    /bin/cp -cR "$source_dir" "$staging" 2>/dev/null \
+      || { rm -rf "$staging"; /bin/cp -a "$source_dir" "$staging"; } \
+      || { rm -rf "$staging"; return 1; }
+  else
+    cp -a "$source_dir" "$staging" || { rm -rf "$staging"; return 1; }
+  fi
+  if [[ ! -f "$staging/dist/entry.js" ]]; then
+    rm -rf "$staging"
+    return 1
+  fi
+
+  rm -rf "$destination"
+  mv "$staging" "$destination" || { rm -rf "$staging"; return 1; }
+  apply_openclaw_postinstall_override
+  if ! "$(node_bin)" "$destination/dist/entry.js" --version >/dev/null 2>&1; then
+    log "Prepared OpenClaw package failed its CLI smoke check; falling back to npm installation."
+    rm -rf "$destination"
+    return 1
+  fi
+  log "Installed the complete OpenClaw package bundled with the app (no npm download required)."
+  return 0
+}
+
 install_openclaw() {
   local requested="${OPENCLAW_VERSION:-latest}"
   # App bundles built by scripts/build-mac-installer.sh ship their own CLI
   # build (Contents/Resources/openclaw-cli/*.tgz, packed from the same
   # checkout as the app). Installing that exact package keeps the CLI in
   # lockstep with the app instead of whatever the registry's --version tag
-  # resolves to today. Dependencies still come from the npm registry.
+  # resolves to today. A macOS pkg may additionally provide the app's complete
+  # dependency-resolved package through OPENCLAW_PREPARED_PACKAGE_DIR.
   local bundled_package_version=""
   if [[ -n "${OPENCLAW_PACKAGE_TGZ:-}" ]]; then
     local bundled_package="${OPENCLAW_PACKAGE_TGZ}"
@@ -1160,14 +1215,6 @@ install_openclaw() {
     fi
     fail "npm installs do not support OpenClaw GitHub source targets like '${requested}'. Use --install-method git --version main, latest, beta, an exact version, or a built .tgz package."
   fi
-  local freshness_flag
-  freshness_flag="$(npm_freshness_flag "$(npm_bin)")"
-  local npm_args=(
-    --loglevel "$NPM_LOGLEVEL"
-    --no-fund
-    --no-audit
-    "$freshness_flag"
-  )
   local resolved_requested="$requested"
   if [[ -n "$bundled_package_version" ]]; then
     # A local package has no registry tag to resolve; check its own version.
@@ -1185,34 +1232,54 @@ install_openclaw() {
   if [[ "$resolved_requested" == *"://"* || "$resolved_requested" == /* || "$resolved_requested" == ./* || "$resolved_requested" == ../* || "$resolved_requested" =~ ^(file|github|git\+|npm): || "$resolved_requested" =~ \.(tgz|tar\.gz)$ ]]; then
     install_spec="$resolved_requested"
   fi
-  local npm_cmd="" lifecycle_arg=""
-  npm_cmd="$(npm_bin)"
-  local npm_cwd="$PWD"
-  lifecycle_arg="$(npm_lifecycle_allow_arg "$npm_cmd" "$install_spec" "$npm_cwd")" || return 1
+  local freshness_flag="" npm_cmd="" lifecycle_arg="" npm_cwd=""
+  local -a npm_args=()
+  if [[ -z "${OPENCLAW_PREPARED_PACKAGE_DIR:-}" ]]; then
+    npm_cmd="$(npm_bin)"
+    freshness_flag="$(npm_freshness_flag "$npm_cmd")"
+    npm_args=(--loglevel "$NPM_LOGLEVEL" --no-fund --no-audit "$freshness_flag")
+    npm_cwd="$PWD"
+    lifecycle_arg="$(npm_lifecycle_allow_arg "$npm_cmd" "$install_spec" "$npm_cwd")" || return 1
+  fi
   emit_json step name openclaw status start version "$requested"
   log "Installing OpenClaw (${requested})..."
-  if [[ "$SET_NPM_PREFIX" -eq 1 ]]; then
-    fix_npm_prefix_if_needed
-  fi
 
   local installed_entry lifecycle_pending legacy_install_guard
   installed_entry="$(node_dir)/lib/node_modules/openclaw/dist/entry.js"
   lifecycle_pending="$(node_dir)/lib/node_modules/openclaw/.openclaw-lifecycle-pending"
   legacy_install_guard="$(node_dir)/lib/node_modules/openclaw/dist/openclaw-install-guard"
-  local npm_install_args=(install -g --prefix "$(node_dir)" "${npm_args[@]}")
-  [[ -z "$lifecycle_arg" ]] || npm_install_args+=("$lifecycle_arg")
-  npm_install_args+=("$install_spec")
-  local npm_install_ok=1
-  env -u NPM_CONFIG_BEFORE -u npm_config_before -u NPM_CONFIG_MIN_RELEASE_AGE -u npm_config_min_release_age -u npm_config_min-release-age "$npm_cmd" "${npm_install_args[@]}" || npm_install_ok=0
-  apply_openclaw_postinstall_override
-  if [[ "$npm_install_ok" != "1" || ! -f "$installed_entry" || -e "$lifecycle_pending" || -e "$legacy_install_guard" ]]; then
-    log "npm install openclaw@${resolved_requested} did not produce a usable package; retrying once"
-    npm_install_ok=1
+  local prepared_install_ok=0
+  if [[ -n "${OPENCLAW_PREPARED_PACKAGE_DIR:-}" ]] \
+    && install_prepared_openclaw_package "$OPENCLAW_PREPARED_PACKAGE_DIR" "$bundled_package_version"; then
+    prepared_install_ok=1
+  fi
+
+  if [[ "$prepared_install_ok" != "1" ]]; then
+    if [[ -z "$npm_cmd" ]]; then
+      npm_cmd="$(npm_bin)"
+      freshness_flag="$(npm_freshness_flag "$npm_cmd")"
+      npm_args=(--loglevel "$NPM_LOGLEVEL" --no-fund --no-audit "$freshness_flag")
+      npm_cwd="$PWD"
+      lifecycle_arg="$(npm_lifecycle_allow_arg "$npm_cmd" "$install_spec" "$npm_cwd")" || return 1
+    fi
+    if [[ "$SET_NPM_PREFIX" -eq 1 ]]; then
+      fix_npm_prefix_if_needed
+    fi
+    local npm_install_args=(install -g --prefix "$(node_dir)" "${npm_args[@]}")
+    [[ -z "$lifecycle_arg" ]] || npm_install_args+=("$lifecycle_arg")
+    npm_install_args+=("$install_spec")
+    local npm_install_ok=1
     env -u NPM_CONFIG_BEFORE -u npm_config_before -u NPM_CONFIG_MIN_RELEASE_AGE -u npm_config_min_release_age -u npm_config_min-release-age "$npm_cmd" "${npm_install_args[@]}" || npm_install_ok=0
     apply_openclaw_postinstall_override
     if [[ "$npm_install_ok" != "1" || ! -f "$installed_entry" || -e "$lifecycle_pending" || -e "$legacy_install_guard" ]]; then
-      installer_error "npm install did not produce a usable OpenClaw package"
-      return 1
+      log "npm install openclaw@${resolved_requested} did not produce a usable package; retrying once"
+      npm_install_ok=1
+      env -u NPM_CONFIG_BEFORE -u npm_config_before -u NPM_CONFIG_MIN_RELEASE_AGE -u npm_config_min_release_age -u npm_config_min-release-age "$npm_cmd" "${npm_install_args[@]}" || npm_install_ok=0
+      apply_openclaw_postinstall_override
+      if [[ "$npm_install_ok" != "1" || ! -f "$installed_entry" || -e "$lifecycle_pending" || -e "$legacy_install_guard" ]]; then
+        installer_error "npm install did not produce a usable OpenClaw package"
+        return 1
+      fi
     fi
   fi
 
