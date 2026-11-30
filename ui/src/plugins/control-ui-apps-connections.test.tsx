@@ -111,7 +111,14 @@ vi.mock("../pages/profile/email-accounts.tsx", () => ({
   ),
 }));
 vi.mock("../features/github-connections/github-connections.tsx", () => ({
-  GitHubConnections: () => <div data-surface="github">GitHub account</div>,
+  GitHubConnections: (props: { onAuthorizationSucceeded?: () => void }) => (
+    <div data-surface="github">
+      GitHub account
+      <button data-authorize-github onClick={() => props.onAuthorizationSucceeded?.()}>
+        Authorize
+      </button>
+    </div>
+  ),
 }));
 vi.mock("../components/solid/channel-icon.tsx", () => ({
   ChannelIcon: (props: { channelId: string }) => <span data-channel-icon={props.channelId} />,
@@ -310,6 +317,29 @@ it("opens mail and channel setup in the current page", async () => {
   expect(view.container.textContent).not.toContain("How channels work");
   expect(view.container.textContent).not.toContain("Direct-message");
 
+  view.unmount();
+});
+
+it("refreshes the GitHub card as soon as authorization succeeds in its dialog", async () => {
+  gatewayState.snapshot = {
+    client: { request: gatewayRequest },
+    phase: "connected",
+    sessionKey: "main",
+    hello: {
+      auth: { role: "operator", scopes: ["operator.read"] },
+      server: { connId: "test-connection" },
+    },
+  };
+  const view = mountConnections();
+
+  rowByTitle(view.container, "GitHub").querySelector("button")?.click();
+  await vi.waitFor(() =>
+    expect(view.container.querySelector("[data-authorize-github]")).not.toBeNull(),
+  );
+  githubVerify.mockClear();
+  view.container.querySelector<HTMLElement>("[data-authorize-github]")?.click();
+
+  await vi.waitFor(() => expect(githubVerify).toHaveBeenCalledOnce());
   view.unmount();
 });
 

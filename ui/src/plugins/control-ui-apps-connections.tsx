@@ -653,7 +653,10 @@ function AppsConnectionsSurface(
               </div>
               <div class="oc-dialog__body apps-connections__dialog-body">
                 {currentDialog === "github" ? (
-                  <GitHubConnections personalOnly />
+                  <GitHubConnections
+                    personalOnly
+                    onAuthorizationSucceeded={() => void github.verify()}
+                  />
                 ) : (
                   <EmailAccounts
                     initialAction={currentDialog === "email-add" ? "add" : undefined}

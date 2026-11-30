@@ -179,7 +179,9 @@ function AgentGitHubRow(props: {
 }
 
 /** Profile credentials have their own read-scoped lifecycle, independent of users.self edits. */
-export function GitHubConnections(props: { personalOnly?: boolean } = {}) {
+export function GitHubConnections(
+  props: { personalOnly?: boolean; onAuthorizationSucceeded?: () => void } = {},
+) {
   const context = useApplication();
   const gateway = projectGateway(context.gateway);
   const agents = projectAgents(context.agents);
@@ -192,7 +194,10 @@ export function GitHubConnections(props: { personalOnly?: boolean } = {}) {
   // Gateway snapshots may mutate in place; retain the previous profile transition fact.
   let observedProfileId: string | null = null;
   const agentIdentities = new Map<string, GitHubIdentityView>();
-  const authorizationSucceeded = () => setSetupKey(null);
+  const authorizationSucceeded = () => {
+    setSetupKey(null);
+    props.onAuthorizationSucceeded?.();
+  };
   const personal = createGitHubIdentityView({ authorizationSucceeded });
   const system = createGitHubIdentityView({
     authorizationSucceeded,
