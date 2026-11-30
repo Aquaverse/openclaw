@@ -12,7 +12,7 @@ import { resolveConfiguredGitHubApiBaseUrl } from "./github-host.js";
 import { clearNativeGitHubTokenCache } from "./github-read-identity.js";
 import type { GitHubToolAccount } from "./github-tool-account.js";
 
-const GITHUB_OAUTH_CLIENT_ID = "Ov23liUjOXHi28w2fDlH";
+const GITHUB_OAUTH_CLIENT_ID = "Ov23liyPrp7p5GgRVkXm";
 const GITHUB_OAUTH_DEVICE_CODE_URL = "https://github.com/login/device/code";
 const GITHUB_OAUTH_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_OAUTH_VERIFICATION_URL = "https://github.com/login/device";
