@@ -180,7 +180,7 @@ export async function writeRuntimePostBuildScaffold(tmp: string): Promise<void> 
   const files = {
     [DIST_PLUGIN_SDK_CORE]: "export const core = true;\n",
     [DIST_CHANNEL_CATALOG]: '{"entries":[]}\n',
-    [DIST_BUILD_INFO]: '{"buildId":"test-build"}\n',
+    [DIST_BUILD_INFO]: '{"commit":"abc123","buildId":"test-build"}\n',
     [DIST_LEGACY_UPDATE_NODE_RUNNER_COMPAT]: "export function resolveNodeRunner() {}\n",
     [DIST_LEGACY_UPDATE_NODE_RUNNER_COMPAT_ALT]: "export function resolveNodeRunner() {}\n",
     [DIST_LEGACY_UPDATE_NODE_RUNNER_COMPAT_0229A108]: "export function resolveNodeRunner() {}\n",
@@ -375,6 +375,10 @@ export async function trackProjectWithGit(tmp: string) {
     "--quiet",
     "-m",
     "test: track runner fixture",
+  );
+  fsSync.writeFileSync(
+    path.join(tmp, DIST_BUILD_INFO),
+    `${JSON.stringify({ commit: git("rev-parse", "HEAD"), buildId: "test-build" })}\n`,
   );
   writeBuildStamp({ cwd: tmp, spawnSync: realSpawnSync });
   writeRuntimePostBuildStamp({ cwd: tmp, spawnSync: realSpawnSync });

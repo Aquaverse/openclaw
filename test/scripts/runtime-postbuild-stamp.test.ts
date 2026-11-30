@@ -88,3 +88,20 @@ it("does not reuse skipped static assets for a full runtime reader", async () =>
   fs.writeFileSync(stamp, JSON.stringify({ ...recorded, staticAssets: "unknown" }));
   expect(requirement().reason).toBe("static_assets_not_prepared");
 });
+
+it("refreshes runtime identity when build info belongs to an older commit", async () => {
+  const cwd = tempDirs.make("runtime-stamp-build-info-");
+  await setupStampedProject(cwd, { files: {} });
+  const { deps, git } = await trackProjectWithGit(cwd);
+  const currentHead = git("rev-parse", "HEAD");
+  fs.writeFileSync(
+    path.join(cwd, "dist/build-info.json"),
+    `${JSON.stringify({ commit: "a".repeat(40), buildId: "stale-build" })}\n`,
+  );
+
+  expect(currentHead).not.toBe("a".repeat(40));
+  expect(resolveRuntimePostBuildRequirement(deps)).toEqual({
+    shouldSync: true,
+    reason: "runtime_identity_mismatch",
+  });
+});

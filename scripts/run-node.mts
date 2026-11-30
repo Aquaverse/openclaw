@@ -621,6 +621,23 @@ export const resolveRuntimePostBuildRequirement = (
   if (currentHead && !stamp.head) {
     return { shouldSync: true, reason: "runtime_postbuild_stamp_missing_head" };
   }
+  const buildInfoPath = path.join(deps.distRoot, "build-info.json");
+  if (deps.fs.existsSync(buildInfoPath)) {
+    try {
+      const buildInfo = JSON.parse(deps.fs.readFileSync(buildInfoPath, "utf8")) as {
+        commit?: unknown;
+      };
+      if (
+        stamp.head &&
+        (typeof buildInfo.commit !== "string" ||
+          buildInfo.commit.trim().toLowerCase() !== stamp.head.toLowerCase())
+      ) {
+        return { shouldSync: true, reason: "runtime_identity_mismatch" };
+      }
+    } catch {
+      return { shouldSync: true, reason: "runtime_identity_mismatch" };
+    }
+  }
   const headChanged = Boolean(currentHead && stamp.head && currentHead !== stamp.head);
   if (
     headChanged &&
@@ -703,6 +720,7 @@ const RUNTIME_POSTBUILD_REASON_LABELS = {
   missing_build_stamp: "build stamp missing",
   build_stamp_newer: "build stamp newer than runtime postbuild stamp",
   runtime_postbuild_stamp_missing_head: "runtime postbuild stamp missing git head",
+  runtime_identity_mismatch: "runtime identity differs from runtime postbuild stamp",
   static_assets_not_prepared: "runtime static assets were not verified",
   runtime_inputs_changed: "runtime input bytes or toolchain changed",
   runtime_inputs_unverified: "runtime postbuild inputs were not verified clean",
