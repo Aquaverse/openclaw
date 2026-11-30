@@ -23,14 +23,16 @@ import { GatewayRequestError } from "../../api/gateway-connect-errors.ts";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { ApplicationContext, ApplicationGatewaySnapshot } from "../../app/context.ts";
 import { readGatewayOperatorAccess } from "../../app/operator-access.ts";
-import { controlUiPublicAssetPath } from "../../app/public-assets.ts";
 import { useApplication } from "../../lib/reactive/context.ts";
 import { createDocumentTitle } from "../../lib/reactive/document-title.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { listen } from "../../lib/reactive/listener.ts";
 import { projectSource } from "../../lib/reactive/projection.ts";
 import { defineSolidBridge, type SolidBridgeElement } from "../../lib/solid-bridge.ts";
+import { generateUUID } from "../../lib/uuid.ts";
+import { brandProductText, productDisplayName } from "../../product-branding.ts";
 import {
+  ApprovalBrand,
   ApprovalContent,
   approvalSeverity,
   approvalTitle,
@@ -84,6 +86,7 @@ function createApprovalPage(
     approvalGrantAccess: boolean;
     resolvingDecision: ApprovalDecision | null;
     requestError: ApprovalRequestError;
+    retryState: "idle" | "retrying" | "sent" | "error";
     resolutionOrigin: ResolutionOrigin;
   } = {
     approval: null,
@@ -92,6 +95,7 @@ function createApprovalPage(
     approvalGrantAccess: false,
     resolvingDecision: null,
     requestError: null,
+    retryState: "idle",
     resolutionOrigin: "observed",
   };
   // Observe admitted foreground reads without starting requests from a computation.
@@ -124,6 +128,7 @@ function createApprovalPage(
   });
   let clientOwner: GatewayBrowserClient | null = null;
   let operationGeneration = 0;
+  let retryIdempotencyKey = generateUUID();
   // Refreshes during an in-flight approval.get queue one follow-up instead of another request.
   let activeLookup:
     | { client: GatewayBrowserClient; id: string; generation: number; followUp: boolean }
@@ -149,6 +154,12 @@ function createApprovalPage(
   const hasApprovalGrantAccess = (current = state) =>
     current.approvalGrantAccess &&
     readGatewayOperatorAccess(context.gateway.snapshot).canGrantApprovals;
+  const canRetryExpiredApproval = (current = state) =>
+    current.connected &&
+    readGatewayOperatorAccess(context.gateway.snapshot).canWrite &&
+    current.approval?.status === "expired" &&
+    Boolean(current.approval.source?.sessionKey) &&
+    current.retryState !== "sent";
 
   function bindApprovalId(force = false) {
     const id = approvalId();
@@ -158,6 +169,7 @@ function createApprovalPage(
       }
       boundApprovalId = id;
       operationGeneration += 1;
+      retryIdempotencyKey = generateUUID();
       retirePresentation();
       clearPollTimer();
       state.approval = null;
@@ -167,6 +179,7 @@ function createApprovalPage(
       }
       state.resolvingDecision = null;
       state.requestError = id ? null : "unavailable";
+      state.retryState = "idle";
       state.resolutionOrigin = "observed";
       if (id && state.connected && clientOwner && hasApprovalAccess()) {
         const generation = operationGeneration;
@@ -204,6 +217,9 @@ function createApprovalPage(
         completion.resolve();
         clearPollTimer();
         state.resolvingDecision = null;
+        if (state.retryState === "retrying") {
+          state.retryState = "error";
+        }
       }
       if (!state.approvalsAccess) {
         // A revoke can arrive in the same snapshot as disconnect; redact before
@@ -410,6 +426,57 @@ function createApprovalPage(
     }
   }
 
+  async function retryExpiredApproval() {
+    const approval = state.approval;
+    const client = clientOwner;
+    if (
+      !client ||
+      !state.connected ||
+      !readGatewayOperatorAccess(context.gateway.snapshot).canWrite ||
+      approval?.status !== "expired" ||
+      !approval.source?.sessionKey ||
+      state.retryState === "retrying" ||
+      state.retryState === "sent"
+    ) {
+      return;
+    }
+    const sessionKey = approval.source.sessionKey;
+    const agentId = approval.presentation.agentId ?? approval.source.agentId;
+    const generation = operationGeneration;
+    state.retryState = "retrying";
+    notify();
+    try {
+      const result = await client.request<{ status?: string }>("chat.send", {
+        sessionKey,
+        ...(agentId ? { agentId } : {}),
+        message: t("approvalPage.retryExpiredPrompt"),
+        deliver: false,
+        idempotencyKey: retryIdempotencyKey,
+      });
+      if (
+        clientOwner !== client ||
+        operationGeneration !== generation ||
+        state.approval?.id !== approval.id
+      ) {
+        return;
+      }
+      if (!Array.prototype.includes.call(["ok", "started", "in_flight", "queued"], result.status)) {
+        throw new Error("approval retry was not admitted");
+      }
+      state.retryState = "sent";
+    } catch {
+      if (
+        clientOwner === client &&
+        operationGeneration === generation &&
+        state.approval?.id === approval.id
+      ) {
+        state.retryState = "error";
+      }
+    } finally {
+      notify();
+    }
+  }
+
   async function focusTerminalState() {
     await Promise.resolve();
     if (state.approval?.status === "pending") {
@@ -495,17 +562,20 @@ function createApprovalPage(
             : current.approval
               ? approvalTitle(current.approval, current.resolutionOrigin)
               : t("approvalPage.loadingTitle");
-    return `${pageTitle} — ${t("approvalPage.brandName")}`;
+    return `${pageTitle} — ${productDisplayName}`;
   });
   return {
     read: view.read,
     resolvingDecision: () => optimisticDecision() ?? view.read().resolvingDecision,
+    retryState: () => view.read().retryState,
     request,
     hasGatewayConnection: () => hasGatewayConnection(view.read()),
     hasApprovalAccess: () => hasApprovalAccess(view.read()),
     hasApprovalGrantAccess: () => hasApprovalGrantAccess(view.read()),
+    canRetryExpiredApproval: () => canRetryExpiredApproval(view.read()),
     loadApproval,
     resolveApproval,
+    retryExpiredApproval,
     setHeading: (element: HTMLHeadingElement) => {
       heading = element;
     },
@@ -611,19 +681,13 @@ export const ApprovalPage = defineSolidBridge<ApprovalPageProps>(
           <section
             class={["approval-page__card", `approval-page__card--severity-${severity()}`]}
             aria-labelledby="approval-page-title"
-            aria-busy={props.loading || page.resolvingDecision() !== null ? "true" : "false"}
+            aria-busy={
+              props.loading || page.resolvingDecision() !== null || page.retryState() === "retrying"
+                ? "true"
+                : "false"
+            }
           >
-            <header class="approval-page__brand">
-              <img
-                class="approval-page__logo"
-                src={controlUiPublicAssetPath("apple-touch-icon.png", context.resourceBasePath)}
-                alt=""
-              />
-              <div>
-                <div class="approval-page__eyebrow">{t("approvalPage.eyebrow")}</div>
-                <div class="approval-page__brand-name">{t("approvalPage.brandName")}</div>
-              </div>
-            </header>
+            <ApprovalBrand resourceBasePath={context.resourceBasePath} />
             <div class="approval-page__content">
               {missingScope() ? (
                 renderState("missing-scope")
@@ -643,7 +707,7 @@ export const ApprovalPage = defineSolidBridge<ApprovalPageProps>(
             </div>
           </section>
           <a class="approval-page__back-link" href={`${context.basePath}/chat`}>
-            {t("approvalPage.openControlUi")}
+            {brandProductText(t("approvalPage.openControlUi"))}
           </a>
         </main>
       );

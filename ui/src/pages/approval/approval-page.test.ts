@@ -526,6 +526,114 @@ it.each(["applied", "reconciled"] as const)(
   },
 );
 
+it("restarts an expired approval through the owning session", async () => {
+  const expired = {
+    ...terminal("expired"),
+    source: { agentId: "main", sessionKey: "agent:main:main" },
+  };
+  const request = vi.fn<GatewayRequestHandler>(async (method) =>
+    method === "approval.get" ? get(expired) : { status: "started", runId: "retry-run" },
+  );
+  const { page } = await createPage(request, operator(["operator.approvals", "operator.write"]));
+  const retry = page.querySelector<HTMLButtonElement>(".approval-page__retry-expired")!;
+
+  expect(retry.textContent?.trim()).toBe("Request approval again");
+  retry.click();
+
+  await waitForSolid(() => expect(retry.textContent?.trim()).toBe("Retry requested"));
+  expect(retry.disabled).toBe(true);
+  expect(request).toHaveBeenLastCalledWith("chat.send", {
+    sessionKey: "agent:main:main",
+    agentId: "main",
+    message:
+      "Retry only the action that did not run because its approval request timed out. Before retrying, check which other actions in this turn already completed, and do not repeat them.",
+    deliver: false,
+    idempotencyKey: expect.any(String),
+  });
+});
+
+it("only retries after a click and reuses its idempotency key after an uncertain failure", async () => {
+  const expired = {
+    ...terminal("expired"),
+    source: { agentId: "main", sessionKey: "agent:main:main" },
+  };
+  let sendAttempts = 0;
+  const request = vi.fn<GatewayRequestHandler>(async (method) => {
+    if (method === "approval.get") {
+      return get(expired);
+    }
+    sendAttempts += 1;
+    if (sendAttempts === 1) {
+      throw new Error("response lost after admission");
+    }
+    return { status: "started", runId: "retry-run" };
+  });
+  const { page } = await createPage(request, operator(["operator.approvals", "operator.write"]));
+  const retry = page.querySelector<HTMLButtonElement>(".approval-page__retry-expired")!;
+
+  expect(request.mock.calls.filter(([method]) => method === "chat.send")).toHaveLength(0);
+  retry.click();
+  await waitForSolid(() => expect(page.textContent).toContain("could not be restarted"));
+  const firstSend = request.mock.calls.find(([method]) => method === "chat.send");
+
+  retry.click();
+  await waitForSolid(() => expect(retry.textContent?.trim()).toBe("Retry requested"));
+  const sends = request.mock.calls.filter(([method]) => method === "chat.send");
+
+  expect(sends).toHaveLength(2);
+  expect(sends[0]?.[1]).toMatchObject({ idempotencyKey: firstSend?.[1].idempotencyKey });
+  expect(sends[1]?.[1]).toMatchObject({ idempotencyKey: firstSend?.[1].idempotencyKey });
+});
+
+it("makes an interrupted manual retry available again after reconnecting", async () => {
+  const expired = {
+    ...terminal("expired"),
+    source: { agentId: "main", sessionKey: "agent:main:main" },
+  };
+  const firstSend = Promise.withResolvers<unknown>();
+  let sendAttempts = 0;
+  const request = vi.fn<GatewayRequestHandler>((method) => {
+    if (method === "approval.get") {
+      return Promise.resolve(get(expired));
+    }
+    sendAttempts += 1;
+    return sendAttempts === 1
+      ? firstSend.promise
+      : Promise.resolve({ status: "started", runId: "retry-run" });
+  });
+  const { page, source } = await createPage(
+    request,
+    operator(["operator.approvals", "operator.write"]),
+  );
+  const retry = page.querySelector<HTMLButtonElement>(".approval-page__retry-expired")!;
+
+  retry.click();
+  await waitForSolid(() => expect(retry.textContent?.trim()).toBe("Requesting retry…"));
+  source.update({ phase: "stopped" });
+  source.update({ phase: "connected" });
+  await waitForSolid(() => expect(retry.disabled).toBe(false));
+
+  retry.click();
+  await waitForSolid(() => expect(retry.textContent?.trim()).toBe("Retry requested"));
+  const sends = request.mock.calls.filter(([method]) => method === "chat.send");
+  expect(sends).toHaveLength(2);
+  expect(sends[1]?.[1]).toMatchObject({ idempotencyKey: sends[0]?.[1].idempotencyKey });
+
+  firstSend.resolve({ status: "started", runId: "stale-run" });
+  await settle(page);
+  expect(retry.textContent?.trim()).toBe("Retry requested");
+});
+
+it("does not offer an orphan retry when the expired approval has no source session", async () => {
+  const { page } = await createPage(
+    lookupRequest(terminal("expired")),
+    operator(["operator.approvals", "operator.write"]),
+  );
+
+  expect(page.querySelector(".approval-page__retry-expired")).toBeNull();
+  expect(text(page, ".approval-page__terminal")?.trim()).toBe("You can close this page.");
+});
+
 it.each([false, true])(
   "shows Retry progress and preserves context (join background=%s)",
   async (join) => {

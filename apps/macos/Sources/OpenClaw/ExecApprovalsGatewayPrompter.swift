@@ -110,9 +110,11 @@ final class ExecApprovalsGatewayPrompter {
         do {
             if kind == .plugin {
                 let request = try GatewayPayloadDecoding.decode(payload, as: GatewayPluginApprovalRequest.self)
-                guard self.shouldPresent(requestSession: request.request.sessionKey),
-                      request.expiresAtMs > Int(Date().timeIntervalSince1970 * 1000)
-                else { return }
+                // Plugin approvals have their own review page. Once the Gateway routes one to
+                // this authorized client, present it even when the dashboard is not represented
+                // by WebChatManager or the Mac has been idle. The old activity/session gate was
+                // for inline exec prompts and silently dropped email approvals after two minutes.
+                guard request.expiresAtMs > Int(Date().timeIntervalSince1970 * 1000) else { return }
                 let key = PromptKey(id: request.id, kind: kind, serverLease: delivery.serverLease)
                 guard self.pluginApprovalPages.insert(key).inserted else { return }
                 self.openPluginApproval(Self.pluginApprovalPath(id: request.id))

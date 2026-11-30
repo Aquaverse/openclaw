@@ -10,7 +10,7 @@ openclaw-question-page {
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(0, 720px);
+  grid-template-columns: minmax(0, 600px);
   grid-template-rows: max-content max-content;
   grid-auto-rows: max-content;
   height: 100%;

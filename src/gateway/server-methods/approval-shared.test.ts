@@ -505,6 +505,36 @@ describe("handlePendingApprovalRequest", () => {
     expectDecision(respond, record.id, "allow-once");
   });
 
+  it("returns timeout as the terminal reason for a delivered single-phase approval", async (testContext) => {
+    const { manager, record, respond, pending } = await createPendingFixture(
+      testContext,
+      "approval-delivered-timeout",
+    );
+    const requestPromise = handlePendingApprovalRequest({
+      ...pending,
+      twoPhase: false,
+      context: {
+        broadcast: vi.fn(),
+        hasExecApprovalClients: () => true,
+      } as unknown as GatewayRequestContext,
+      deliverRequest: () => true,
+    });
+
+    await Promise.resolve();
+    expect(await manager.expire(record.id)).toBe(true);
+    await requestPromise;
+
+    expect(respond).toHaveBeenCalledExactlyOnceWith(
+      true,
+      expect.objectContaining({
+        id: record.id,
+        decision: null,
+        terminalReason: "timeout",
+      }),
+      undefined,
+    );
+  });
+
   it("retains a concurrent approval binding through a delayed requester handoff", async (testContext) => {
     vi.useFakeTimers();
     try {

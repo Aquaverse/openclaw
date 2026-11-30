@@ -6,10 +6,13 @@ import type {
   ApprovalSnapshot,
 } from "../../../../packages/gateway-protocol/src/approval-result-validators.js";
 import { approvalHostLabel, summarizeApprovalScopeLabel } from "../../app/approval-presentation.ts";
+import { controlUiPublicAssetPath } from "../../app/public-assets.ts";
+import { Icon } from "../../components/solid/icon.tsx";
 import { registerApprovalsEnglish } from "../../i18n/locales/en-approvals.ts";
 import { registerPluginConsentEnglish } from "../../i18n/locales/en-plugin-consent.ts";
 import { formatDateTimeMs } from "../../lib/reactive/format.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import { isBrandedProduct, productDisplayName } from "../../product-branding.ts";
 
 registerEnglishCatalog(registerApprovalsEnglish);
 registerEnglishCatalog(registerPluginConsentEnglish);
@@ -23,10 +26,33 @@ type ApprovalPageView = {
   };
   setHeading: (element: HTMLHeadingElement) => void;
   hasApprovalGrantAccess: () => boolean;
+  canRetryExpiredApproval: () => boolean;
   hasGatewayConnection: () => boolean;
   resolvingDecision: () => ApprovalDecision | null;
   resolveApproval: (decision: ApprovalDecision) => Promise<void>;
+  retryState: () => "idle" | "retrying" | "sent" | "error";
+  retryExpiredApproval: () => Promise<void>;
 };
+
+export function ApprovalBrand(props: { resourceBasePath: string }) {
+  return (
+    <header class="approval-page__brand">
+      {isBrandedProduct ? (
+        <Icon class="approval-page__logo approval-page__logo--branded" name="shieldQuestion" />
+      ) : (
+        <img
+          class="approval-page__logo"
+          src={controlUiPublicAssetPath("apple-touch-icon.png", props.resourceBasePath)}
+          alt=""
+        />
+      )}
+      <div>
+        <div class="approval-page__eyebrow">{t("approvalPage.eyebrow")}</div>
+        <div class="approval-page__brand-name">{productDisplayName}</div>
+      </div>
+    </header>
+  );
+}
 
 /** Exec requests always read as a warning; a plugin names its own severity. */
 export function approvalSeverity(presentation?: ApprovalPresentation) {
@@ -306,7 +332,42 @@ export function ApprovalContent(props: {
         when={pending()}
         fallback={
           <div class="approval-page__terminal" role="status">
-            {t("approvalPage.safeToClose")}
+            <Show
+              when={
+                props.approval.status === "expired" &&
+                props.approval.reason === "timeout" &&
+                props.approval.source?.sessionKey
+              }
+              fallback={t("approvalPage.safeToClose")}
+            >
+              <p>
+                {t(
+                  props.page.retryState() === "sent"
+                    ? "approvalPage.retryExpiredSent"
+                    : props.page.retryState() === "error"
+                      ? "approvalPage.retryExpiredError"
+                      : "approvalPage.retryExpiredDescription",
+                )}
+              </p>
+              <button
+                type="button"
+                class="btn primary approval-page__retry-expired"
+                disabled={
+                  props.page.retryState() === "retrying" ||
+                  props.page.retryState() === "sent" ||
+                  !props.page.canRetryExpiredApproval()
+                }
+                onClick={() => void props.page.retryExpiredApproval()}
+              >
+                {t(
+                  props.page.retryState() === "retrying"
+                    ? "approvalPage.retryExpiredStarting"
+                    : props.page.retryState() === "sent"
+                      ? "approvalPage.retryExpiredStarted"
+                      : "approvalPage.retryExpired",
+                )}
+              </button>
+            </Show>
           </div>
         }
       >

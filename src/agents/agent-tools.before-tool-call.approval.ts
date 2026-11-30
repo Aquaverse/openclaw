@@ -363,6 +363,7 @@ async function requestPluginToolApprovalDecision(
       decision?: unknown;
       deliveryRoute?: string;
       expiresAtMs?: number;
+      terminalReason?: string | null;
     } = await withGatewayToolApprovalOwner(
       approval.pluginId,
       async () =>
@@ -402,6 +403,14 @@ async function requestPluginToolApprovalDecision(
     if (hasImmediateDecision) {
       decision = requestResult?.decision;
       if (decision === null) {
+        if (requestResult.terminalReason === "timeout") {
+          notifyPluginApprovalResolution(approval, PluginApprovalResolutions.TIMEOUT);
+          return pluginApprovalFailure(
+            params.baseParams,
+            approval.timeoutReason ?? "Approval timed out",
+            "timed_out",
+          );
+        }
         notifyPluginApprovalResolution(approval, PluginApprovalResolutions.CANCELLED);
         return pluginApprovalFailure(
           params.baseParams,

@@ -4,6 +4,7 @@ import type { BrowserContext, Page, Video } from "playwright";
 import { afterEach, expect, it } from "vitest";
 import type {
   AllowedApprovalSnapshot,
+  ApprovalSnapshot,
   PendingApprovalSnapshot,
 } from "../../../packages/gateway-protocol/src/index.js";
 import { createControlUiE2eArtifactDir } from "../test-helpers/control-ui-e2e-artifacts.ts";
@@ -91,7 +92,7 @@ async function createSurface(
   params: {
     basePath?: string;
     deferredMethods?: string[];
-    pending?: PendingApprovalSnapshot;
+    pending?: ApprovalSnapshot;
     recordVideo?: boolean;
     viewport?: { height: number; width: number };
   } = {},
@@ -376,6 +377,39 @@ suite.define(() => {
       "Critical ",
     );
     await captureProof(surface.page, "after-pending-plugin.png");
+    expect(surface.pageErrors).toEqual([]);
+  });
+
+  it("restarts an expired approval through its source session", async () => {
+    const expired: ApprovalSnapshot = {
+      ...pendingPluginApproval(""),
+      status: "expired",
+      reason: "timeout",
+      resolvedAtMs: APPROVAL_NOW_MS,
+      source: { agentId: "main", sessionKey: "agent:main:main" },
+    };
+    const surface = await createSurface({ pending: expired, viewport: DESKTOP_VIEWPORT });
+
+    expect((await surface.page.goto(approvalUrl("")))?.status()).toBe(200);
+    await surface.page.getByRole("heading", { name: "Expired", exact: true }).waitFor();
+    const retry = surface.page.getByRole("button", { name: "Request approval again" });
+    await captureProof(surface.page, "after-expired-approval.png");
+    await surface.gateway.setMethodResponse("chat.send", {
+      status: "started",
+      runId: "approval-retry-run",
+    });
+
+    await retry.click();
+
+    expect((await surface.gateway.waitForRequest("chat.send")).params).toMatchObject({
+      sessionKey: "agent:main:main",
+      agentId: "main",
+      deliver: false,
+    });
+    const restarted = surface.page.getByRole("button", { name: "Retry requested" });
+    await restarted.waitFor();
+    expect(await restarted.isDisabled()).toBe(true);
+    await captureProof(surface.page, "after-expired-approval-restarted.png");
     expect(surface.pageErrors).toEqual([]);
   });
 

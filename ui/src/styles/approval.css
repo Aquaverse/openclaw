@@ -53,6 +53,14 @@
   height: 36px;
 }
 
+.approval-page__logo--branded {
+  padding: 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+
 .approval-page__eyebrow {
   color: var(--accent);
   font-family: var(--mono);
@@ -324,6 +332,18 @@
   color: var(--muted-strong);
   font-size: var(--control-ui-text-sm);
   text-align: center;
+}
+
+.approval-page__terminal p {
+  max-width: 58ch;
+  margin: 0 auto;
+  line-height: 1.5;
+}
+
+.approval-page__retry-expired {
+  min-height: 44px;
+  justify-content: center;
+  margin-top: 14px;
 }
 
 .approval-page__state {

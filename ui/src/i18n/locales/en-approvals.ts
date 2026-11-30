@@ -97,6 +97,16 @@ const enApprovals = {
     actionsLabel: "Approval decisions",
     resolvingDecision: "Recording {decision}…",
     safeToClose: "You can close this page.",
+    retryExpired: "Request approval again",
+    retryExpiredStarting: "Requesting retry…",
+    retryExpiredStarted: "Retry requested",
+    retryExpiredDescription:
+      "Restart the interrupted action to create a new approval request. Completed actions will not be repeated.",
+    retryExpiredSent:
+      "The retry was requested. A new approval request will appear if the interrupted action reaches approval again.",
+    retryExpiredError: "The approval could not be restarted. Check the connection and try again.",
+    retryExpiredPrompt:
+      "Retry only the action that did not run because its approval request timed out. Before retrying, check which other actions in this turn already completed, and do not repeat them.",
     openControlUi: "Open OpenClaw",
   },
   standingGrants: {

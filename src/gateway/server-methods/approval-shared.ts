@@ -316,6 +316,7 @@ export async function handlePendingApprovalRequest<
         decision: projectedDecision,
         createdAtMs: params.record.createdAtMs,
         expiresAtMs: params.record.expiresAtMs,
+        terminalReason: params.record.terminalReason,
       },
       undefined,
     );

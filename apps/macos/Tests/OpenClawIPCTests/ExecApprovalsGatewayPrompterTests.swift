@@ -41,17 +41,24 @@ private final class ApprovalPrompterGatewayFixture {
             payload: payload)
     }
 
-    func pluginRequestedDelivery(id: String) async throws -> GatewayConnection.PushDelivery {
+    func pluginRequestedDelivery(
+        id: String,
+        sessionKey: String? = nil) async throws -> GatewayConnection.PushDelivery
+    {
         let nowMs = Int(Date().timeIntervalSince1970 * 1000)
+        var request: [String: Any] = [
+            "title": "Send email?",
+            "description": "Send a message through the configured mailbox.",
+        ]
+        if let sessionKey {
+            request["sessionKey"] = sessionKey
+        }
         let event = EventFrame(
             type: "event",
             event: "plugin.approval.requested",
             payload: AnyCodable([
                 "id": id,
-                "request": [
-                    "title": "Send email?",
-                    "description": "Send a message through the configured mailbox.",
-                ],
+                "request": request,
                 "createdAtMs": nowMs,
                 "expiresAtMs": nowMs + 60000,
             ]))
@@ -126,6 +133,22 @@ struct ExecApprovalsGatewayPrompterTests {
             let resolved = try await fixture.pluginResolvedDelivery(id: id)
             prompter._testHandle(deliveries: [resolved, requested])
             #expect(paths.count == 2)
+        }
+    }
+
+    @Test func `plugin approval opens even when its session is not the active chat`() async throws {
+        var paths: [String] = []
+        try await self.withPrompter(openPluginApproval: { paths.append($0) }) { fixture, prompter in
+            let previousMode = AppStateStore.shared.connectionMode
+            AppStateStore.shared.connectionMode = .remote
+            defer { AppStateStore.shared.connectionMode = previousMode }
+
+            let requested = try await fixture.pluginRequestedDelivery(
+                id: "plugin:mail-idle",
+                sessionKey: "agent:main:dashboard:another-session")
+            prompter._testHandle(deliveries: [requested])
+
+            #expect(paths == ["/approve/plugin%3Amail-idle"])
         }
     }
 
