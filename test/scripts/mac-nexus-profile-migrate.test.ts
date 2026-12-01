@@ -471,6 +471,12 @@ describe("scripts/mac-nexus-profile-migrate.mjs", () => {
       .prepare("INSERT INTO config_machine_state VALUES (?, ?, 1)")
       .run("legacy.defaultState", JSON.stringify({ stateDir: original }));
     stateDatabase
+      .prepare("INSERT INTO config_machine_state VALUES (?, ?, 1)")
+      .run(`${target}/machine-state`, JSON.stringify({ owner: "current" }));
+    stateDatabase
+      .prepare("INSERT INTO config_machine_state VALUES (?, ?, 1)")
+      .run(`${source}/machine-state`, JSON.stringify({ owner: "legacy" }));
+    stateDatabase
       .prepare("INSERT INTO plugin_state_entries VALUES (?, ?, ?, ?, 1, NULL)")
       .run(
         "memory-core",
@@ -546,6 +552,16 @@ describe("scripts/mac-nexus-profile-migrate.mjs", () => {
         .prepare("SELECT value_json FROM config_machine_state WHERE state_key = ?")
         .get("legacy.defaultState"),
     ).toEqual({ value_json: JSON.stringify({ stateDir: target }) });
+    expect(
+      stateDatabase
+        .prepare("SELECT value_json FROM config_machine_state WHERE state_key = ?")
+        .get(`${target}/machine-state`),
+    ).toEqual({ value_json: JSON.stringify({ owner: "current" }) });
+    expect(
+      stateDatabase
+        .prepare("SELECT state_key FROM config_machine_state WHERE state_key = ?")
+        .get(`${source}/machine-state`),
+    ).toBeUndefined();
     expect(
       agentDatabase
         .prepare("SELECT entry_json FROM session_nodes WHERE session_key = ?")

@@ -104,6 +104,29 @@ describe("restart health", () => {
     });
   });
 
+  it("reports the managed Gateway listener as owned instead of a port conflict", () => {
+    const diagnostics = renderRestartDiagnostics({
+      healthy: false,
+      runtime: { status: "running", pid: 5671 },
+      portUsage: {
+        port: 43384,
+        status: "busy",
+        listeners: [{ pid: 5671, command: "node", address: "127.0.0.1:43384" }],
+        hints: ["Another process is listening on this port."],
+      },
+      staleGatewayPids: [],
+      waitOutcome: "still-starting",
+      elapsedMs: 45_000,
+      startupPhase: "startup-sidecars",
+    });
+
+    expect(diagnostics).toContain(
+      "Gateway service pid 5671 owns port 43384; no port conflict detected.",
+    );
+    expect(diagnostics.join("\n")).not.toContain("already in use");
+    expect(diagnostics.join("\n")).not.toContain("Another process");
+  });
+
   it.each([
     [true, 100_000, 360],
     [false, 2000, 20],

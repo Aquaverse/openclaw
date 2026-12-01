@@ -222,12 +222,14 @@ async function rewriteDatabasePathColumns(databasePath, columnsByTable, sourceRo
         if (!columns.has(column)) {
           continue;
         }
-        // Version 4 could leave both the legacy and canonical config-health
-        // keys behind. Keep the canonical record: it reflects the newer path
-        // and may contain a more recent known-good snapshot. Removing only the
-        // colliding legacy key makes this repair repeatable without replacing
-        // current health data.
-        if (table === "config_health_entries" && column === "config_path") {
+        // Earlier repairs could leave both legacy and canonical path-keyed rows
+        // behind. Keep the canonical record: it belongs to the current state root
+        // and may contain newer state. Removing only the colliding legacy key makes
+        // this repair repeatable without replacing current data.
+        if (
+          (table === "config_health_entries" && column === "config_path") ||
+          (table === "config_machine_state" && column === "state_key")
+        ) {
           database.run(
             `DELETE FROM ${sqlIdentifier(table)} WHERE instr(${sqlIdentifier(column)}, ${sqlString(sourceRoot)}) > 0 AND EXISTS (SELECT 1 FROM ${sqlIdentifier(table)} AS canonical WHERE canonical.${sqlIdentifier(column)} = replace(${sqlIdentifier(table)}.${sqlIdentifier(column)}, ${sqlString(sourceRoot)}, ${sqlString(targetRoot)}))`,
           );

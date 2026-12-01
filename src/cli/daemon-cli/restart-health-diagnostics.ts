@@ -4,6 +4,7 @@ import type {
   GatewayRestartSnapshot,
   GatewayRestartWaitOutcome,
 } from "./restart-health.types.js";
+import { allListenersOwnedByRuntimePid } from "./restart-port-ownership.js";
 
 const restartFailureReasons: Partial<Record<GatewayRestartWaitOutcome, string>> = {
   "auth-rejected": "the Gateway rejected this CLI's credentials",
@@ -85,7 +86,17 @@ export function renderRestartDiagnostics(snapshot: GatewayRestartSnapshot): stri
   if (runtimeSummary) {
     lines.push(`Service runtime: ${runtimeSummary}`);
   }
-  lines.push(...renderGatewayPortHealthDiagnostics(snapshot));
+  if (
+    snapshot.portUsage.status === "busy" &&
+    snapshot.runtime.pid !== undefined &&
+    allListenersOwnedByRuntimePid(snapshot.portUsage.listeners, snapshot.runtime.pid)
+  ) {
+    lines.push(
+      `Gateway service pid ${snapshot.runtime.pid} owns port ${snapshot.portUsage.port}; no port conflict detected.`,
+    );
+  } else {
+    lines.push(...renderGatewayPortHealthDiagnostics(snapshot));
+  }
   return lines;
 }
 
