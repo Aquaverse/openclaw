@@ -153,6 +153,45 @@ struct ExecApprovalsGatewayPrompterTests {
             })
     }
 
+    @Test func `active plugin conversation owns approval without a second native prompt`() async throws {
+        var presentations: [ApprovalPromptPresentation] = []
+        try await self.withPrompter(
+            activeSessionKey: { "agent:main:dashboard:mail" },
+            promptApproval: { _, presentation, _, _ in
+                presentations.append(presentation)
+                return nil
+            },
+            { fixture, prompter in
+                let requested = try await fixture.pluginRequestedDelivery(
+                    id: "plugin:mail-inline",
+                    sessionKey: "agent:main:dashboard:mail")
+                prompter._testHandle(deliveries: [requested])
+
+                await Task.yield()
+                #expect(presentations.isEmpty)
+            })
+    }
+
+    @Test func `visible dashboard owns plugin approval without a second native prompt`() async throws {
+        var presentations: [ApprovalPromptPresentation] = []
+        try await self.withPrompter(
+            activeSessionKey: { nil },
+            hasVisibleDashboard: { true },
+            promptApproval: { _, presentation, _, _ in
+                presentations.append(presentation)
+                return nil
+            },
+            { fixture, prompter in
+                let requested = try await fixture.pluginRequestedDelivery(
+                    id: "plugin:mail-dashboard-inline",
+                    sessionKey: "agent:main:dashboard:mail")
+                prompter._testHandle(deliveries: [requested])
+
+                await Task.yield()
+                #expect(presentations.isEmpty)
+            })
+    }
+
     @Test func `plugin approval presents even when its session is not active and app is idle`() async throws {
         var presentations: [ApprovalPromptPresentation] = []
         try await self.withPrompter(
@@ -178,6 +217,25 @@ struct ExecApprovalsGatewayPrompterTests {
         #expect(ExecApprovalsGatewayPrompter.resolutionMethod(for: .plugin) == "plugin.approval.resolve")
         #expect(ExecApprovalsGatewayPrompter.resolutionMethod(for: .exec) == "exec.approval.resolve")
         #expect(ExecApprovalsGatewayPrompter.resolutionMethod(for: .systemAgent) == "approval.resolve")
+    }
+
+    @Test func `plugin fallback treats default main aliases as one visible conversation`() {
+        #expect(!ExecApprovalsGatewayPrompter.shouldPresentPluginFallback(
+            activeSession: "main",
+            requestSession: "agent:main:main",
+            hasVisibleDashboard: false))
+        #expect(ExecApprovalsGatewayPrompter.shouldPresentPluginFallback(
+            activeSession: nil,
+            requestSession: "agent:main:main",
+            hasVisibleDashboard: false))
+        #expect(ExecApprovalsGatewayPrompter.shouldPresentPluginFallback(
+            activeSession: "agent:main:other",
+            requestSession: "agent:main:main",
+            hasVisibleDashboard: false))
+        #expect(!ExecApprovalsGatewayPrompter.shouldPresentPluginFallback(
+            activeSession: nil,
+            requestSession: "agent:main:main",
+            hasVisibleDashboard: true))
     }
 
     @Test func `session match prefers active session`() {
@@ -278,6 +336,8 @@ struct ExecApprovalsGatewayPrompterTests {
     }
 
     private func withPrompter(
+        activeSessionKey: @escaping @MainActor () -> String? = { nil },
+        hasVisibleDashboard: @escaping @MainActor () -> Bool = { false },
         promptApproval: (@MainActor (
             ExecApprovalPromptRequest,
             ApprovalPromptPresentation,
@@ -293,9 +353,16 @@ struct ExecApprovalsGatewayPrompterTests {
             let reservation = try #require(ExecApprovalsPromptPresenter.reservePromptForTesting())
             let fixture = ApprovalPrompterGatewayFixture()
             let prompter = if let promptApproval {
-                ExecApprovalsGatewayPrompter(gateway: fixture.gateway, promptApproval: promptApproval)
+                ExecApprovalsGatewayPrompter(
+                    gateway: fixture.gateway,
+                    activeSessionKey: activeSessionKey,
+                    hasVisibleDashboard: hasVisibleDashboard,
+                    promptApproval: promptApproval)
             } else {
-                ExecApprovalsGatewayPrompter(gateway: fixture.gateway)
+                ExecApprovalsGatewayPrompter(
+                    gateway: fixture.gateway,
+                    activeSessionKey: activeSessionKey,
+                    hasVisibleDashboard: hasVisibleDashboard)
             }
             try await fixture.connect()
             prompter.start()

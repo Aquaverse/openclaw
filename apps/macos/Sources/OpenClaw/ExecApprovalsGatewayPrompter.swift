@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import OpenClawChatUI
 import OpenClawKit
 import OpenClawProtocol
 import OSLog
@@ -10,6 +11,8 @@ final class ExecApprovalsGatewayPrompter {
 
     private let logger = Logger(subsystem: "ai.openclaw", category: "exec-approvals.gateway")
     private let gateway: GatewayConnection
+    private let activeSessionKey: @MainActor () -> String?
+    private let hasVisibleDashboard: @MainActor () -> Bool
     private let promptApproval: @MainActor (
         ExecApprovalPromptRequest,
         ApprovalPromptPresentation,
@@ -37,6 +40,8 @@ final class ExecApprovalsGatewayPrompter {
 
     init(
         gateway: GatewayConnection = .shared,
+        activeSessionKey: @escaping @MainActor () -> String? = { WebChatManager.shared.activeSessionKey },
+        hasVisibleDashboard: @escaping @MainActor () -> Bool = { DashboardManager.shared.hasVisibleWindows },
         promptApproval: @escaping @MainActor (
             ExecApprovalPromptRequest,
             ApprovalPromptPresentation,
@@ -51,6 +56,8 @@ final class ExecApprovalsGatewayPrompter {
             })
     {
         self.gateway = gateway
+        self.activeSessionKey = activeSessionKey
+        self.hasVisibleDashboard = hasVisibleDashboard
         self.promptApproval = promptApproval
     }
 
@@ -131,9 +138,9 @@ final class ExecApprovalsGatewayPrompter {
             // The Gateway emitted this event because its own policy requires a
             // decision. If this Mac cannot present UI, leave the request
             // unresolved so the Gateway applies its current timeout fallback.
-            // Plugin approvals must always present: applying the old active-chat/idle
-            // gate here silently dropped mail approvals and left only the timeout UI.
-            guard kind == .plugin || self.shouldPresent(request: request) else { return }
+            // A visible Control UI owns plugin approval UI. The native panel is
+            // only a fallback when no Control UI window is visible on this Mac.
+            guard self.shouldPresent(request: request, kind: kind) else { return }
             let nowMs = Int(Date().timeIntervalSince1970 * 1000)
             let (remainingMs, overflow) = request.expiresAtMs.subtractingReportingOverflow(nowMs)
             guard !overflow, remainingMs > 0 else { return }
@@ -173,7 +180,7 @@ final class ExecApprovalsGatewayPrompter {
                 request.request,
                 kind == .plugin ? .plugin : .command,
                 remainingMs,
-                { kind == .plugin || self.shouldPresent(request: request) })
+                { self.shouldPresent(request: request, kind: kind) })
             else {
                 return
             }
@@ -275,19 +282,39 @@ final class ExecApprovalsGatewayPrompter {
         }
     }
 
-    private func shouldPresent(request: GatewayApprovalRequest) -> Bool {
-        self.shouldPresent(requestSession: request.request.sessionKey)
+    private func shouldPresent(
+        request: GatewayApprovalRequest,
+        kind: ExecApprovalQueueItem.ApprovalKind) -> Bool
+    {
+        if kind == .plugin {
+            return Self.shouldPresentPluginFallback(
+                activeSession: self.activeSessionKey(),
+                requestSession: request.request.sessionKey,
+                hasVisibleDashboard: self.hasVisibleDashboard())
+        }
+        return self.shouldPresent(requestSession: request.request.sessionKey)
     }
 
     private func shouldPresent(requestSession: String?) -> Bool {
         let mode = AppStateStore.shared.connectionMode
-        let activeSession = WebChatManager.shared.activeSessionKey
+        let activeSession = self.activeSessionKey()
         return Self.shouldPresent(
             mode: mode,
             activeSession: activeSession,
             requestSession: requestSession,
             lastInputSeconds: Self.lastInputSeconds(),
             thresholdSeconds: 120)
+    }
+
+    static func shouldPresentPluginFallback(
+        activeSession: String?,
+        requestSession: String?,
+        hasVisibleDashboard: Bool) -> Bool
+    {
+        if hasVisibleDashboard { return false }
+        guard let active = activeSession?.nonEmpty else { return true }
+        guard let requested = requestSession?.nonEmpty else { return false }
+        return !OpenClawChatSessionKey.matchesIncludingDefaultMainAlias(requested, active)
     }
 
     static func shouldPresent(
