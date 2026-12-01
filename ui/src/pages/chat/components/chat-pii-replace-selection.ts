@@ -1,4 +1,4 @@
-import { createEffect, createSignal } from "solid-js";
+import { createSignal } from "solid-js";
 
 type OptimisticPiiReplace = {
   sessionKey: string;
@@ -18,18 +18,6 @@ export function createPiiReplaceSelection(params: {
       ? selection.value
       : params.piiReplace === true;
   };
-  createEffect(
-    () => ({
-      selection: optimistic(),
-      sessionKey: params.sessionKey,
-      committed: params.piiReplace === true,
-    }),
-    ({ selection, sessionKey, committed }) => {
-      if (selection && (selection.sessionKey !== sessionKey || selection.value === committed)) {
-        setOptimistic(undefined);
-      }
-    },
-  );
   return {
     read,
     select: async (value: boolean) => {
