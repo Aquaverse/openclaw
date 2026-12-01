@@ -83,12 +83,12 @@ export const PEOPLE_MESSAGES = {
   "pp.via.participant": ["作为参与人", "as a participant"],
   "pp.alias": ["别名：{names}", "Also known as: {names}"],
   "pp.contact.none": [
-    "还没有联系方式。联系方式只是记给你自己看的资料，Ask Pepio 不会用它给任何人发消息。",
-    "No contact notes. They are only notes for you; Ask Pepio never uses them to message anyone.",
+    "还没有联系方式。添加邮箱、电话等联系方式后，Ask Pepio 可在你要求联系此人时读取并使用。",
+    "No contact details yet. Add an email address, phone number, or another contact method so Ask Pepio can retrieve and use it when you ask to contact this person.",
   ],
   "pp.contact.note": [
-    "联系方式只是记给你自己看的资料，Ask Pepio 不会用它给任何人发消息，也不会因此读取任何账号。",
-    "Contact notes are only for you. Ask Pepio never messages anyone with them or reads any account because of them.",
+    "Ask Pepio 可在你要求联系此人时读取这些联系方式（包括邮箱）；实际发送仍遵循现有授权规则。",
+    "Ask Pepio can retrieve these contact details, including email addresses, when you ask to contact this person. Sending still follows the existing approval rules.",
   ],
   "pp.btn.edit": ["编辑", "Edit"],
   "pp.btn.off": ["删除", "Delete"],
