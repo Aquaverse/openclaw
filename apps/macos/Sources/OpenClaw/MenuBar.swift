@@ -225,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingOpenURLs: [URL] = []
     private var pendingDashboardOpen = false
     private var connectionStartupPanel: NSPanel?
+    private var connectionStartupPanelTask: Task<Void, Never>?
     private var terminationCleanupFinished = false
     private var profileInstanceLock: AppInstanceLock?
     private let credentialLogger = Logger(subsystem: "ai.openclaw", category: "credentials")
@@ -385,8 +386,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // health-probe/ControlChannel.configure() finishing, showing "Dashboard
                 // unavailable" for a Gateway that is genuinely still coming up rather
                 // than actually failed. Wait for the in-flight apply() to settle first.
-                traceLog("openDashboardOrResumeProvisioning: ConnectionModeCoordinator still applying; showing startup status before dashboard open")
-                self.showConnectionStartupPanel()
+                traceLog("openDashboardOrResumeProvisioning: ConnectionModeCoordinator still applying; retaining delayed startup fallback")
+                self.scheduleConnectionStartupPanel(after: .seconds(10))
                 Task { @MainActor in
                     await ConnectionModeCoordinator.shared.waitUntilIdle()
                     guard !self.isProvisioningOrUnconfigured else { return }
@@ -447,7 +448,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         traceLog("showConnectionStartupPanel: panel ordered front")
     }
 
+    private func scheduleConnectionStartupPanel(after delay: Duration) {
+        guard self.connectionStartupPanel == nil, self.connectionStartupPanelTask == nil else { return }
+        self.connectionStartupPanelTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, !Task.isCancelled else { return }
+            self.connectionStartupPanelTask = nil
+            guard ConnectionModeCoordinator.shared.isApplying else { return }
+            self.showConnectionStartupPanel()
+        }
+    }
+
     private func closeConnectionStartupPanel() {
+        self.connectionStartupPanelTask?.cancel()
+        self.connectionStartupPanelTask = nil
         self.connectionStartupPanel?.close()
         self.connectionStartupPanel = nil
     }
@@ -605,7 +619,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         traceLog("applicationDidFinishLaunching: status menu started")
         let shouldWaitForConnection = state.connectionMode != .unconfigured
-        let shouldPresentConnectionStartup = launchPlan.shouldPresentConnectionStartup(
+        let connectionStartupPresentationDelay = launchPlan.connectionStartupPresentationDelay(
             connectionConfigured: shouldWaitForConnection)
         if !shouldWaitForConnection, launchPlan.allowsAutomaticPresentation {
             Self.logger.notice("applicationDidFinishLaunching: creating auto-onboard Task")
@@ -640,8 +654,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 traceLog("applicationDidFinishLaunching: shouldWaitForConnection path calling scheduleFirstRunOnboardingIfNeeded() (before ConnectionModeCoordinator.apply())")
                 await self.scheduleFirstRunOnboardingIfNeeded()
             }
-            if shouldPresentConnectionStartup, !AutoOnboardBootstrap.shared.isProvisioning {
-                self.showConnectionStartupPanel()
+            if let connectionStartupPresentationDelay, !AutoOnboardBootstrap.shared.isProvisioning {
+                self.scheduleConnectionStartupPanel(after: connectionStartupPresentationDelay)
             }
             traceLog("applicationDidFinishLaunching: awaiting ConnectionModeCoordinator.apply()")
             await ConnectionModeCoordinator.shared.apply(

@@ -202,8 +202,9 @@ struct AppLaunchRuntimePlan: Equatable {
         !self.isElevationHost
     }
 
-    func shouldPresentConnectionStartup(connectionConfigured: Bool) -> Bool {
-        self.allowsAutomaticPresentation && connectionConfigured
+    func connectionStartupPresentationDelay(connectionConfigured: Bool) -> Duration? {
+        guard self.allowsAutomaticPresentation, connectionConfigured else { return nil }
+        return .seconds(10)
     }
 
     var allowsCuaComputerControl: Bool {

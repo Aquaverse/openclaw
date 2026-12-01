@@ -109,13 +109,13 @@ struct AppLaunchRuntimePlanTests {
         #expect(policy.shouldAutoOpenDashboard(arguments: ["OpenClaw", "--dashboard"]))
     }
 
-    @Test func `configured interactive launch presents startup while gateway reconnects`() {
+    @Test func `configured interactive launch delays startup fallback past normal reconnects`() {
         let interactive = AppLaunchRuntimePlan(arguments: ["OpenClaw"])
         let background = AppLaunchRuntimePlan(arguments: ["OpenClaw", "--background-only"])
 
-        #expect(interactive.shouldPresentConnectionStartup(connectionConfigured: true))
-        #expect(!interactive.shouldPresentConnectionStartup(connectionConfigured: false))
-        #expect(!background.shouldPresentConnectionStartup(connectionConfigured: true))
+        #expect(interactive.connectionStartupPresentationDelay(connectionConfigured: true) == .seconds(10))
+        #expect(interactive.connectionStartupPresentationDelay(connectionConfigured: false) == nil)
+        #expect(background.connectionStartupPresentationDelay(connectionConfigured: true) == nil)
     }
 
     @Test func `background-only wins over automatic presentation flags`() {
