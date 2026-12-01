@@ -132,6 +132,58 @@ describe("stageSandboxMedia", () => {
   });
 
   it.for([
+    ["managed-report.pdf", "application/pdf"],
+    ["managed-photo.png", "image/png"],
+    ["managed-notes.txt", "text/plain"],
+    [
+      "managed-document.docx",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
+  ])(
+    "uses a managed media claim instead of its stale runtime-local path: %s",
+    async ([fileName, contentType], { media: m }) => {
+      await m.inbound(fileName, "canonical attachment");
+      const stalePath = await m.write(`.askpepio/media/inbound/${fileName}`, "stale attachment");
+      const { ctx, sessionCtx } = createSandboxMediaContexts(stalePath);
+      ctx.media = [
+        {
+          ...ctx.media![0],
+          url: `media://inbound/${fileName}`,
+          contentType,
+        },
+      ];
+      sessionCtx.media = structuredClone(ctx.media);
+
+      const stagedPath = expectStaged(
+        { ctx, sessionCtx, result: await m.run({ ctx, sessionCtx }) },
+        m.sandboxDir,
+      );
+
+      await expect(fs.readFile(join(m.sandboxDir, stagedPath), "utf8")).resolves.toBe(
+        "canonical attachment",
+      );
+    },
+  );
+
+  it("stages a managed media claim that has no runtime-local path", async ({ media: m }) => {
+    const fileName = "managed-only.zip";
+    await m.inbound(fileName, "archive bytes");
+    const ctx = {
+      media: [{ url: `media://inbound/${fileName}`, contentType: "application/zip" }],
+    };
+    const sessionCtx = structuredClone(ctx);
+
+    const stagedPath = expectStaged(
+      { ctx, sessionCtx, result: await m.run({ ctx, sessionCtx }) },
+      m.sandboxDir,
+    );
+
+    await expect(fs.readFile(join(m.sandboxDir, stagedPath), "utf8")).resolves.toBe(
+      "archive bytes",
+    );
+  });
+
+  it.for([
     { bytes: 64 * 1024, cloned: false },
     { bytes: 32 * 1024 * 1024, cloned: true },
   ])(

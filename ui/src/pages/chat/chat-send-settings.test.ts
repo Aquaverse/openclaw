@@ -15,6 +15,7 @@ import { handleSendChat } from "./chat-send-submit.ts";
 import { switchChatModel } from "./chat-session.ts";
 import {
   getPendingChatPickerPatch,
+  prepareChatPickerPatch,
   readDeferredChatPiiReplace,
   setDeferredChatPiiReplace,
 } from "./chat-settings-patches.ts";
@@ -94,6 +95,7 @@ it.each([true, false])(
         piiReplace,
       }),
     );
+    expect(readDeferredChatPiiReplace(host, host.sessionKey)).toBe(piiReplace);
     expect(host.request.mock.calls.some(([method]) => method === "chat.send")).toBe(false);
 
     patch.resolve({
@@ -104,8 +106,54 @@ it.each([true, false])(
     });
     await waitForFast(() => expectRpc(host.request, "chat.send"));
     await send;
+    expect(readDeferredChatPiiReplace(host, host.sessionKey)).toBeUndefined();
   },
 );
+
+it("materializes one PII draft once while the first session patch is pending", async () => {
+  const patch = createDeferred<SessionsPatchResult>();
+  const sessionsResult = createSessionsListResult();
+  sessionsResult.sessions = [];
+  const host = modelHost({
+    requestHandlers: {
+      "sessions.patch": () => patch.promise,
+      "sessions.list": sessionsResult,
+    },
+    sessionsResult,
+  });
+  setDeferredChatPiiReplace(host, host.sessionKey, true, "main");
+
+  const first = prepareChatPickerPatch(host, host.sessionKey, "main");
+  const second = prepareChatPickerPatch(host, host.sessionKey, "main");
+
+  expect(second).toBe(first);
+  expect(requestCalls(host.request, "sessions.patch")).toHaveLength(1);
+  patch.resolve({
+    ok: true,
+    key: host.sessionKey,
+    path: "",
+    entry: { sessionId: "main", piiReplace: true },
+  });
+  await expect(first).resolves.toBe(true);
+  expect(readDeferredChatPiiReplace(host, host.sessionKey)).toBeUndefined();
+});
+
+it("retains a new-conversation PII draft when its session patch fails", async () => {
+  const sessionsResult = createSessionsListResult();
+  sessionsResult.sessions = [];
+  const host = modelHost({
+    requestHandlers: {
+      "sessions.patch": () => Promise.reject(new Error("patch unavailable")),
+      "sessions.list": sessionsResult,
+    },
+    sessionsResult,
+  });
+  setDeferredChatPiiReplace(host, host.sessionKey, true, "main");
+
+  await expect(prepareChatPickerPatch(host, host.sessionKey, "main")).resolves.toBe(false);
+
+  expect(readDeferredChatPiiReplace(host, host.sessionKey)).toBe(true);
+});
 
 it.each(["success", "failure"] as const)(
   "settles picker %s before later refresh",

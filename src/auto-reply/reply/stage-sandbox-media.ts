@@ -118,9 +118,11 @@ async function stageSandboxMediaIntoWorkspace(
   );
   assertInputCurrent();
   const media = normalizeMediaFacts(ctx.media);
-  const pathEntries = media.flatMap((fact, index) =>
-    fact.path ? [{ index, path: fact.path }] : [],
-  );
+  const pathEntries = media.flatMap((fact, index) => {
+    const managedUrl = !ctx.MediaRemoteHost && isManagedInboundMedia(fact) ? fact.url : undefined;
+    const sourcePath = fact.path ?? managedUrl;
+    return sourcePath ? [{ index, path: sourcePath, managedUrl }] : [];
+  });
   if (pathEntries.length === 0 || !sessionKey) {
     if (pathEntries.length === 0 && media.length > 0) {
       console.warn(`Staging skipped: ${media.length} media fact(s) have no path`);
@@ -226,9 +228,12 @@ async function stageSandboxMediaIntoWorkspace(
 
   for (const entry of pathEntries) {
     assertCurrent();
-    const source = await resolveStageableMediaSource(entry.path);
+    // The managed URI is the media store's authoritative identity. Runtime-local paths are
+    // transient projections and can retain an older branded state root across startup/reload.
+    const sourceReference = entry.managedUrl ?? entry.path;
+    const source = await resolveStageableMediaSource(sourceReference);
     if (!source) {
-      console.warn(`Staging skipped for ${entry.path}: unable to resolve a stageable source`);
+      console.warn(`Staging skipped for ${sourceReference}: unable to resolve a stageable source`);
       continue;
     }
     const allowed = await isAllowedSourcePath({
@@ -391,7 +396,7 @@ async function stageSandboxMediaIntoWorkspace(
     const originalUrl = media[entry.index]?.url;
     const rewritesUrl = await isUrlAliasForStagedSource({
       url: originalUrl,
-      sourcePath: entry.path,
+      sourcePath: sourceReference,
       source,
       mediaRemoteHost: ctx.MediaRemoteHost,
     });
@@ -400,7 +405,9 @@ async function stageSandboxMediaIntoWorkspace(
     const inboundUri =
       downloadedMediaUri ??
       (!ctx.MediaRemoteHost && (!originalUrl || rewritesUrl)
-        ? buildInboundMediaUriFromPath(source)
+        ? (entry.managedUrl ??
+          buildInboundMediaUriFromPath(entry.path) ??
+          buildInboundMediaUriFromPath(source))
         : undefined);
     if (inboundUri || rewritesUrl) {
       stagedUrls.set(entry.index, inboundUri ?? stagedPath);

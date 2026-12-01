@@ -34,6 +34,10 @@ const pendingChatPickerPatches = new WeakMap<
   Map<string, PendingChatPickerPatch>
 >();
 const deferredChatPiiReplace = new WeakMap<object, Map<string, boolean>>();
+const materializingDeferredChatPiiReplace = new WeakMap<
+  object,
+  Map<string, { value: boolean; ready: Promise<boolean> }>
+>();
 
 function createChatPickerPatchReceipt(sessions: SessionCapability) {
   const scope = sessions.captureConnectionScope();
@@ -136,20 +140,31 @@ export function materializeDeferredChatPiiReplace(
   if (value === undefined) {
     return undefined;
   }
-  drafts?.delete(key);
+  const materializing =
+    materializingDeferredChatPiiReplace.get(host) ??
+    new Map<string, { value: boolean; ready: Promise<boolean> }>();
+  materializingDeferredChatPiiReplace.set(host, materializing);
+  const active = materializing.get(key);
+  if (active?.value === value) {
+    return active.ready;
+  }
   const operation = patchChatSessionSettings(host, sessionKey, { piiReplace: value }, { agentId });
   const ready = operation.then(
     (result) => {
-      if (!result) {
-        setDeferredChatPiiReplace(host, sessionKey, value, agentId);
+      if (result && drafts?.get(key) === value) {
+        drafts.delete(key);
       }
       return result !== null;
     },
-    () => {
-      setDeferredChatPiiReplace(host, sessionKey, value, agentId);
-      return false;
-    },
+    () => false,
   );
+  const pending = { value, ready };
+  materializing.set(key, pending);
+  void ready.finally(() => {
+    if (materializing.get(key) === pending) {
+      materializing.delete(key);
+    }
+  });
   return ready;
 }
 
@@ -158,7 +173,7 @@ export function prepareChatPickerPatch(
   sessionKey: string,
   agentId?: string,
 ): Promise<boolean> | undefined {
-  materializeDeferredChatPiiReplace(host, sessionKey, agentId);
+  void materializeDeferredChatPiiReplace(host, sessionKey, agentId);
   return getPendingChatPickerPatch(host, sessionKey, agentId);
 }
 
