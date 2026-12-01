@@ -112,7 +112,11 @@ export function readTranscriptMediaEntries(message: unknown) {
     return [];
   }
   return (readPersistedMediaFacts(message) ?? []).flatMap((fact, factIndex) => {
-    const path = fact.path ?? fact.url;
+    // The URL is the durable cross-device reference. A fact may also carry the
+    // runtime-local staging path used by the active agent turn; rendering that
+    // path makes the same attachment intermittently fail after placement or
+    // history recovery with "Blocked local file".
+    const path = fact.url ?? fact.path;
     return path
       ? [
           {
