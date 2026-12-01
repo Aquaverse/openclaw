@@ -179,7 +179,6 @@ export class NewSessionModelControl extends NewSessionModelSelection {
   }
 
   private configuredDefaults = false;
-
   private get catalog(): ModelCatalogEntry[] {
     return this.metadataState.catalog;
   }
@@ -643,7 +642,6 @@ export class NewSessionModelControl extends NewSessionModelSelection {
     const snapshot = options.context?.gateway.snapshot;
     const sessionKey = `new-session:${normalizeAgentId(options.agentId)}`;
     const sourceResult = options.context?.sessions.state.result ?? null;
-    const agentDefaultsAvailable = options.agent !== undefined;
     const { defaultTarget: _defaultTarget, ...modelControls } = resolveDraftModelControls({
       model: this.effectiveModel,
       selection: this,
@@ -702,8 +700,9 @@ export class NewSessionModelControl extends NewSessionModelSelection {
           ? modelControls.accessProgramDefault
           : undefined),
       daybreakAccessProgram: this.daybreakAccessProgram,
+      piiReplace: this.piiReplace,
       selectedAgentRuntime: this.agentRuntime,
-      sessionsResult: agentDefaultsAvailable ? sourceResult : null,
+      sessionsResult: options.agent !== undefined ? sourceResult : null,
       stream: null,
       onModelSelect: (value, _sessionKey, agentRuntime) => {
         this.selectModel(value, agentRuntime ?? undefined);
@@ -720,6 +719,7 @@ export class NewSessionModelControl extends NewSessionModelSelection {
       },
       onThinkingSelect: this.selectThinkingLevel,
       onAccessProgramSelect: this.selectAccessProgram,
+      onPiiReplaceSelect: this.selectPiiReplace,
       onFastModeSelect: this.selectFastMode,
       onContextWindowSelect: (value) => {
         this.selectionGeneration += 1;

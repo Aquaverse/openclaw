@@ -102,6 +102,7 @@ export abstract class NewSessionModelSelection {
   contextWindow = "";
   thinkingLevel = "";
   fastMode: FastMode | undefined;
+  piiReplace: boolean | undefined;
   cyberAccessProgram: CyberAccessProgram | undefined;
   daybreakAccessProgram: Exclude<CyberAccessProgram, "standard"> | undefined;
 
@@ -145,6 +146,12 @@ export abstract class NewSessionModelSelection {
     this.notify();
   };
 
+  protected readonly selectPiiReplace = (value: boolean) => {
+    this.piiReplace = value;
+    this.notify();
+    return true;
+  };
+
   protected readonly selectAccessProgram = (
     value: CyberAccessProgram,
     _sessionKey: string,
@@ -175,6 +182,7 @@ export abstract class NewSessionModelSelection {
     this.contextWindow = "";
     this.thinkingLevel = "";
     this.fastMode = undefined;
+    this.piiReplace = undefined;
     this.cyberAccessProgram = undefined;
     this.daybreakAccessProgram = undefined;
     this.selectionOrigin = "none";

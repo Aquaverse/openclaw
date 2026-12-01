@@ -46,6 +46,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("owns and submits the PII replacement choice before the first session exists", () => {
+  const { state } = createRepositoryFixture();
+  const initial = state.modelControl.renderProps({
+    agentId: "main",
+    context: undefined,
+    sending: false,
+  });
+  expect(initial.onPiiReplaceSelect).toBeTypeOf("function");
+  expect(initial.onPiiReplaceSelect?.(true, initial.sessionKey)).toBe(true);
+  expect(
+    state.modelControl.renderProps({ agentId: "main", context: undefined, sending: false })
+      .piiReplace,
+  ).toBe(true);
+  expect(
+    buildSelectedSessionCreateParams(state, { message: "first turn", visibility: "normal" }),
+  ).toMatchObject({ piiReplace: true });
+  state.modelControl.reset();
+});
+
 it("reuses runtime resolution until model inputs change, including mutable defaults", async () => {
   const local = { id: "local", source: "model" as const };
   const hosted = { id: "hosted", source: "model" as const };

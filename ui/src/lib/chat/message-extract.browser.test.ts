@@ -19,16 +19,22 @@ it("reads persisted media through the browser transcript entry point", () => {
   ]);
 });
 
-it("prefers the durable URL when a media fact also carries a runtime-local path", () => {
+it.each([
+  ["report.pdf", "application/pdf"],
+  ["photo.png", "image/png"],
+  ["notes.txt", "text/plain"],
+  ["document.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  ["archive.zip", "application/zip"],
+] as const)("prefers the durable URL over a runtime-local path for %s", (fileName, contentType) => {
   expect(
     readTranscriptMediaEntries({
       role: "user",
       __openclaw: {
         media: [
           {
-            path: "/Users/someone/Downloads/report.pdf",
-            url: "media://inbound/report.pdf",
-            contentType: "application/pdf",
+            path: `/Users/someone/Downloads/${fileName}`,
+            url: `media://inbound/${fileName}`,
+            contentType,
           },
         ],
       },
@@ -36,8 +42,8 @@ it("prefers the durable URL when a media fact also carries a runtime-local path"
   ).toEqual([
     {
       factIndex: 0,
-      path: "media://inbound/report.pdf",
-      mediaType: "application/pdf",
+      path: `media://inbound/${fileName}`,
+      mediaType: contentType,
       fileName: undefined,
     },
   ]);
