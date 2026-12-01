@@ -182,7 +182,6 @@ export abstract class NewSessionModelSelection {
     this.contextWindow = "";
     this.thinkingLevel = "";
     this.fastMode = undefined;
-    this.piiReplace = undefined;
     this.cyberAccessProgram = undefined;
     this.daybreakAccessProgram = undefined;
     this.selectionOrigin = "none";

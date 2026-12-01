@@ -46,7 +46,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("owns and submits the PII replacement choice before the first session exists", () => {
+it("retains the PII replacement choice through draft model resets and submission", () => {
   const { state } = createRepositoryFixture();
   const initial = state.modelControl.renderProps({
     agentId: "main",
@@ -62,7 +62,28 @@ it("owns and submits the PII replacement choice before the first session exists"
   expect(
     buildSelectedSessionCreateParams(state, { message: "first turn", visibility: "normal" }),
   ).toMatchObject({ piiReplace: true });
+
+  // Model and agent discovery reset independently while the same /new draft remains open.
+  // Only an explicit user choice may change this composer setting.
   state.modelControl.reset();
+  expect(
+    state.modelControl.renderProps({ agentId: "main", context: undefined, sending: false })
+      .piiReplace,
+  ).toBe(true);
+  expect(
+    buildSelectedSessionCreateParams(state, { message: "first turn", visibility: "normal" }),
+  ).toMatchObject({ piiReplace: true });
+
+  const retained = state.modelControl.renderProps({
+    agentId: "main",
+    context: undefined,
+    sending: false,
+  });
+  expect(retained.onPiiReplaceSelect?.(false, retained.sessionKey)).toBe(true);
+  expect(
+    state.modelControl.renderProps({ agentId: "main", context: undefined, sending: false })
+      .piiReplace,
+  ).toBe(false);
 });
 
 it("reuses runtime resolution until model inputs change, including mutable defaults", async () => {

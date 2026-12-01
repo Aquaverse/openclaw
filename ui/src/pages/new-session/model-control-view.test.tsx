@@ -31,6 +31,42 @@ async function focusModelSearch(container: HTMLElement) {
   return input;
 }
 
+it("keeps the /new PII choice visible through model-control resets", async () => {
+  installModelPickerLayout();
+  const model = {
+    id: "gpt-5.6-luna",
+    name: "Private model",
+    provider: "openai",
+    supportsPiiReplace: true,
+    agentRuntime: { id: "openclaw", source: "model" as const },
+  };
+  const { context } = contextWith([model]);
+  const control = new NewSessionModelControl(() => undefined);
+  const agent = { id: "main", model: { primary: "openai/gpt-5.6-luna" } };
+  const options = { agent, agentId: "main", context, sending: false };
+  control.load(context, "main", true, { agent });
+  await waitForFast(() => expect(control.renderProps(options).modelCatalog).toHaveLength(1));
+  control.selectModel("openai/gpt-5.6-luna");
+  const view = mountSolid(() => <NewSessionModelControlView control={control} options={options} />);
+  const toggle = () => view.container.querySelector<HTMLButtonElement>("[data-pii-replace]");
+  try {
+    await waitForSolid(() => expect(toggle()?.dataset.piiReplace).toBe("false"));
+    toggle()?.click();
+    await waitForSolid(() => expect(toggle()?.dataset.piiReplace).toBe("true"));
+
+    control.reset();
+    control.load(context, "main", true, { agent });
+    await waitForFast(() => expect(control.renderProps(options).modelCatalog).toHaveLength(1));
+    control.selectModel("openai/gpt-5.6-luna");
+    await waitForSolid(() => expect(toggle()?.dataset.piiReplace).toBe("true"));
+
+    toggle()?.click();
+    await waitForSolid(() => expect(toggle()?.dataset.piiReplace).toBe("false"));
+  } finally {
+    control.reset();
+  }
+});
+
 it("keeps one mounted model view live without depending on draft revisions", async () => {
   installModelPickerLayout();
   const model = { id: "gpt-5.5", name: "GPT 5.5", provider: "openai", reasoning: true };
