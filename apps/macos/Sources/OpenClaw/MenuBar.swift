@@ -224,6 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var credentialsReady = false
     private var pendingOpenURLs: [URL] = []
     private var pendingDashboardOpen = false
+    private var connectionStartupPanel: NSPanel?
     private var terminationCleanupFinished = false
     private var profileInstanceLock: AppInstanceLock?
     private let credentialLogger = Logger(subsystem: "ai.openclaw", category: "credentials")
@@ -384,10 +385,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // health-probe/ControlChannel.configure() finishing, showing "Dashboard
                 // unavailable" for a Gateway that is genuinely still coming up rather
                 // than actually failed. Wait for the in-flight apply() to settle first.
-                traceLog("openDashboardOrResumeProvisioning: ConnectionModeCoordinator still applying; deferring dashboard open")
+                traceLog("openDashboardOrResumeProvisioning: ConnectionModeCoordinator still applying; showing startup status before dashboard open")
+                self.showConnectionStartupPanel()
                 Task { @MainActor in
                     await ConnectionModeCoordinator.shared.waitUntilIdle()
                     guard !self.isProvisioningOrUnconfigured else { return }
+                    self.closeConnectionStartupPanel()
                     self.openDashboardAction()
                 }
                 return
@@ -414,6 +417,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var isProvisioningOrUnconfigured: Bool {
         AutoOnboardBootstrap.shared.isProvisioning || AppStateStore.shared.connectionMode == .unconfigured
+    }
+
+    private func showConnectionStartupPanel() {
+        if let panel = self.connectionStartupPanel {
+            panel.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 120),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false)
+        panel.title = AppDistribution.current.displayName
+        panel.isReleasedWhenClosed = false
+        panel.isRestorable = false
+        panel.level = .floating
+        panel.collectionBehavior = [.moveToActiveSpace]
+        panel.hidesOnDeactivate = false
+        let hostingView = NSHostingView(rootView: ConnectionStartupStatusView())
+        panel.contentView = hostingView
+        panel.setContentSize(hostingView.fittingSize)
+        panel.center()
+        DockIconManager.shared.temporarilyShowDock()
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.connectionStartupPanel = panel
+        traceLog("showConnectionStartupPanel: panel ordered front")
+    }
+
+    private func closeConnectionStartupPanel() {
+        self.connectionStartupPanel?.close()
+        self.connectionStartupPanel = nil
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
@@ -569,6 +605,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         traceLog("applicationDidFinishLaunching: status menu started")
         let shouldWaitForConnection = state.connectionMode != .unconfigured
+        let shouldPresentConnectionStartup = launchPlan.shouldPresentConnectionStartup(
+            connectionConfigured: shouldWaitForConnection)
         if !shouldWaitForConnection, launchPlan.allowsAutomaticPresentation {
             Self.logger.notice("applicationDidFinishLaunching: creating auto-onboard Task")
             traceLog("applicationDidFinishLaunching: creating auto-onboard Task")
@@ -602,11 +640,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 traceLog("applicationDidFinishLaunching: shouldWaitForConnection path calling scheduleFirstRunOnboardingIfNeeded() (before ConnectionModeCoordinator.apply())")
                 await self.scheduleFirstRunOnboardingIfNeeded()
             }
+            if shouldPresentConnectionStartup, !AutoOnboardBootstrap.shared.isProvisioning {
+                self.showConnectionStartupPanel()
+            }
             traceLog("applicationDidFinishLaunching: awaiting ConnectionModeCoordinator.apply()")
             await ConnectionModeCoordinator.shared.apply(
                 mode: state.connectionMode,
                 paused: state.isPaused)
             traceLog("applicationDidFinishLaunching: ConnectionModeCoordinator.apply() returned")
+            self.closeConnectionStartupPanel()
             guard launchPlan.allowsAutomaticPresentation else { return }
             // Bring the dashboard to the front on a normal, already-configured launch
             // (was: DashboardManager.shared.preloadIfConfigured(), which loads in the
@@ -700,6 +742,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CookieSyncManager.shared.stop()
         TerminationSignalWatcher.shared.stop()
         VoiceWakeGlobalSettingsSync.shared.stop()
+        self.closeConnectionStartupPanel()
         DashboardManager.shared.close()
         WebChatManager.shared.close()
     }
@@ -819,5 +862,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             openDashboard: { AppNavigationActions.openDashboard() },
             showRemoval: { DashboardManager.shared.showFailure(OpenClawIDNodeTransportError.removed) })
+    }
+}
+
+@MainActor
+private struct ConnectionStartupStatusView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(AppDistribution.current.displayName)
+                    .font(.headline)
+            }
+            Text(AppDistribution.current.branded(String(localized: "Starting OpenClaw Gateway…")))
+                .font(.body)
+                .foregroundStyle(.secondary)
+        }
+        .padding(20)
+        .frame(width: 360, alignment: .leading)
     }
 }

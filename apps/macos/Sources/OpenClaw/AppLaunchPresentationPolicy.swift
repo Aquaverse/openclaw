@@ -202,6 +202,10 @@ struct AppLaunchRuntimePlan: Equatable {
         !self.isElevationHost
     }
 
+    func shouldPresentConnectionStartup(connectionConfigured: Bool) -> Bool {
+        self.allowsAutomaticPresentation && connectionConfigured
+    }
+
     var allowsCuaComputerControl: Bool {
         !self.isElevationHost
     }

@@ -109,6 +109,15 @@ struct AppLaunchRuntimePlanTests {
         #expect(policy.shouldAutoOpenDashboard(arguments: ["OpenClaw", "--dashboard"]))
     }
 
+    @Test func `configured interactive launch presents startup while gateway reconnects`() {
+        let interactive = AppLaunchRuntimePlan(arguments: ["OpenClaw"])
+        let background = AppLaunchRuntimePlan(arguments: ["OpenClaw", "--background-only"])
+
+        #expect(interactive.shouldPresentConnectionStartup(connectionConfigured: true))
+        #expect(!interactive.shouldPresentConnectionStartup(connectionConfigured: false))
+        #expect(!background.shouldPresentConnectionStartup(connectionConfigured: true))
+    }
+
     @Test func `background-only wins over automatic presentation flags`() {
         let arguments = ["OpenClaw", "--attach-only", "--background-only", "--chat", "--dashboard"]
         let policy = AppLaunchRuntimePlan(arguments: arguments)
