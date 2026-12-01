@@ -49,6 +49,9 @@ private final class ApprovalPrompterGatewayFixture {
         var request: [String: Any] = [
             "title": "Send email?",
             "description": "Send a message through the configured mailbox.",
+            "detail": "To: reviewer@example.com",
+            "pluginId": "imap",
+            "allowedDecisions": ["allow-once", "deny"],
         ]
         if let sessionKey {
             request["sessionKey"] = sessionKey
@@ -119,37 +122,62 @@ private final class ApprovalPrompterGatewayFixture {
 
 @MainActor
 struct ExecApprovalsGatewayPrompterTests {
-    @Test func `plugin approval opens its dedicated review page and deduplicates until resolution`() async throws {
-        var paths: [String] = []
-        try await self.withPrompter(openPluginApproval: { paths.append($0) }) { fixture, prompter in
-            let id = "plugin:mail/东京 100%"
-            let requested = try await fixture.pluginRequestedDelivery(id: id)
-            prompter._testHandle(deliveries: [requested])
-            #expect(paths == ["/approve/plugin%3Amail%2F%E4%B8%9C%E4%BA%AC%20100%25"])
+    @Test func `plugin approval immediately presents compact prompt and deduplicates until resolution`() async throws {
+        var prompts: [(ExecApprovalPromptRequest, ApprovalPromptPresentation)] = []
+        try await self.withPrompter(
+            promptApproval: { request, presentation, _, _ in
+                prompts.append((request, presentation))
+                try? await Task.sleep(for: .seconds(10))
+                return nil
+            },
+            { fixture, prompter in
+                let id = "plugin:mail/东京 100%"
+                let requested = try await fixture.pluginRequestedDelivery(
+                    id: id,
+                    sessionKey: "agent:main:dashboard:mail")
+                prompter._testHandle(deliveries: [requested])
+                try await TestWait.observed("plugin approval prompt") { prompts.count == 1 }
+                #expect(prompts[0].1 == .plugin)
+                #expect(prompts[0].0
+                    .command ==
+                    "Send email?\n\nSend a message through the configured mailbox.\n\nTo: reviewer@example.com")
+                #expect(prompts[0].0.sessionKey == "agent:main:dashboard:mail")
+                #expect(prompts[0].0.allowedDecisions == [.allowOnce, .deny])
 
-            prompter._testHandle(deliveries: [requested])
-            #expect(paths.count == 1)
+                prompter._testHandle(deliveries: [requested])
+                #expect(prompts.count == 1)
 
-            let resolved = try await fixture.pluginResolvedDelivery(id: id)
-            prompter._testHandle(deliveries: [resolved, requested])
-            #expect(paths.count == 2)
-        }
+                let resolved = try await fixture.pluginResolvedDelivery(id: id)
+                prompter._testHandle(deliveries: [resolved, requested])
+                try await TestWait.observed("replacement plugin approval prompt") { prompts.count == 2 }
+            })
     }
 
-    @Test func `plugin approval opens even when its session is not the active chat`() async throws {
-        var paths: [String] = []
-        try await self.withPrompter(openPluginApproval: { paths.append($0) }) { fixture, prompter in
-            let previousMode = AppStateStore.shared.connectionMode
-            AppStateStore.shared.connectionMode = .remote
-            defer { AppStateStore.shared.connectionMode = previousMode }
+    @Test func `plugin approval presents even when its session is not active and app is idle`() async throws {
+        var presentations: [ApprovalPromptPresentation] = []
+        try await self.withPrompter(
+            promptApproval: { _, presentation, _, _ in
+                presentations.append(presentation)
+                return nil
+            },
+            { fixture, prompter in
+                let previousMode = AppStateStore.shared.connectionMode
+                AppStateStore.shared.connectionMode = .remote
+                defer { AppStateStore.shared.connectionMode = previousMode }
 
-            let requested = try await fixture.pluginRequestedDelivery(
-                id: "plugin:mail-idle",
-                sessionKey: "agent:main:dashboard:another-session")
-            prompter._testHandle(deliveries: [requested])
+                let requested = try await fixture.pluginRequestedDelivery(
+                    id: "plugin:mail-idle",
+                    sessionKey: "agent:main:dashboard:another-session")
+                prompter._testHandle(deliveries: [requested])
 
-            #expect(paths == ["/approve/plugin%3Amail-idle"])
-        }
+                try await TestWait.observed("idle plugin approval prompt") { presentations == [.plugin] }
+            })
+    }
+
+    @Test func `plugin decisions use plugin approval resolver`() {
+        #expect(ExecApprovalsGatewayPrompter.resolutionMethod(for: .plugin) == "plugin.approval.resolve")
+        #expect(ExecApprovalsGatewayPrompter.resolutionMethod(for: .exec) == "exec.approval.resolve")
+        #expect(ExecApprovalsGatewayPrompter.resolutionMethod(for: .systemAgent) == "approval.resolve")
     }
 
     @Test func `session match prefers active session`() {
@@ -250,7 +278,11 @@ struct ExecApprovalsGatewayPrompterTests {
     }
 
     private func withPrompter(
-        openPluginApproval: @escaping @MainActor (String) -> Void = { _ in },
+        promptApproval: (@MainActor (
+            ExecApprovalPromptRequest,
+            ApprovalPromptPresentation,
+            Int,
+            @escaping @MainActor () -> Bool) async -> ExecApprovalDecision?)? = nil,
         _ body: (ApprovalPrompterGatewayFixture, ExecApprovalsGatewayPrompter) async throws -> Void) async throws
     {
         try await TestIsolation.withIsolatedState {
@@ -260,9 +292,11 @@ struct ExecApprovalsGatewayPrompterTests {
 
             let reservation = try #require(ExecApprovalsPromptPresenter.reservePromptForTesting())
             let fixture = ApprovalPrompterGatewayFixture()
-            let prompter = ExecApprovalsGatewayPrompter(
-                gateway: fixture.gateway,
-                openPluginApproval: openPluginApproval)
+            let prompter = if let promptApproval {
+                ExecApprovalsGatewayPrompter(gateway: fixture.gateway, promptApproval: promptApproval)
+            } else {
+                ExecApprovalsGatewayPrompter(gateway: fixture.gateway)
+            }
             try await fixture.connect()
             prompter.start()
             await fixture.waitForSubscriber()

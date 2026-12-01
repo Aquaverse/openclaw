@@ -1,6 +1,12 @@
 import AppKit
 import Foundation
+import OpenClawKit
 import SwiftUI
+
+enum ApprovalPromptPresentation: Equatable {
+    case command
+    case plugin
+}
 
 @MainActor
 enum ExecApprovalsPromptPresenter {
@@ -36,6 +42,7 @@ enum ExecApprovalsPromptPresenter {
 
     static func prompt(
         _ request: ExecApprovalPromptRequest,
+        presentation: ApprovalPromptPresentation = .command,
         timeoutMs: Int? = nil,
         isStillEligible: @MainActor () -> Bool = { true }) async -> ExecApprovalDecision?
     {
@@ -64,7 +71,7 @@ enum ExecApprovalsPromptPresenter {
                 self.releasePrompt(id: promptID)
                 return nil
             }
-            let decision = await self.runPrompt(request, id: promptID)
+            let decision = await self.runPrompt(request, presentation: presentation, id: promptID)
             let cancelled = self.activePrompt?.id == promptID && self.activePrompt?.cancelled == true
             self.releasePrompt(id: promptID)
             return Task.isCancelled || cancelled ? nil : decision
@@ -81,6 +88,7 @@ enum ExecApprovalsPromptPresenter {
 
     private static func runPrompt(
         _ request: ExecApprovalPromptRequest,
+        presentation: ApprovalPromptPresentation,
         id: UUID) async -> ExecApprovalDecision?
     {
         await withCheckedContinuation { continuation in
@@ -88,7 +96,7 @@ enum ExecApprovalsPromptPresenter {
                 continuation.resume(returning: nil)
                 return
             }
-            let panel = self.buildPanel(request) { decision in
+            let panel = self.buildPanel(request, presentation: presentation) { decision in
                 self.finishPrompt(id: id, decision: decision)
             }
             self.activePrompt?.panel = panel
@@ -159,6 +167,7 @@ enum ExecApprovalsPromptPresenter {
 
     static func buildPanel(
         _ request: ExecApprovalPromptRequest,
+        presentation: ApprovalPromptPresentation = .command,
         onDecision: @escaping (ExecApprovalDecision?) -> Void) -> NSPanel
     {
         let screenSize = NSScreen.main?.visibleFrame.size ?? NSSize(width: 800, height: 700)
@@ -182,7 +191,10 @@ enum ExecApprovalsPromptPresenter {
         panel.sharingType = .none
         panel.level = .modalPanel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.title = String(localized: "OpenClaw Command Approval")
+        let productName = AppDistribution.current.displayName
+        panel.title = presentation == .plugin
+            ? "\(productName) Action Approval"
+            : "\(productName) Command Approval"
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isReleasedWhenClosed = false
@@ -195,6 +207,7 @@ enum ExecApprovalsPromptPresenter {
         }
         let host = NSHostingView(rootView: ExecApprovalPanelView(
             request: request,
+            presentation: presentation,
             decisions: decisions,
             onDecision: { onDecision($0) }))
         // The panel owns the bounds; long commands and paths scroll within them.

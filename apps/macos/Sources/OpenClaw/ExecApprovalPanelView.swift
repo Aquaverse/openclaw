@@ -1,8 +1,10 @@
 import AppKit
+import OpenClawKit
 import SwiftUI
 
 struct ExecApprovalPanelView: View {
     let request: ExecApprovalPromptRequest
+    let presentation: ApprovalPromptPresentation
     let decisions: [ExecApprovalDecision]
     let onDecision: (ExecApprovalDecision) -> Void
 
@@ -37,9 +39,9 @@ struct ExecApprovalPanelView: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 5) {
-                Text("OpenClaw")
+                Text(verbatim: AppDistribution.current.displayName)
                     .font(.system(size: 13, weight: .semibold))
-                Text("Allow this command?")
+                Text(self.presentation == .plugin ? "Allow this action?" : "Allow this command?")
                     .font(.system(size: 23, weight: .semibold))
                 let agent = ExecApprovalsPromptPresenter.sanitizedContextValue(self.request.agentId)
                 let host = ExecApprovalsPromptPresenter.sanitizedContextValue(self.request.host)
@@ -64,7 +66,7 @@ struct ExecApprovalPanelView: View {
     private var commandCard: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("COMMAND")
+                Text(self.presentation == .plugin ? "REQUEST" : "COMMAND")
                     .font(.system(size: 10, weight: .semibold))
                     .tracking(1.2)
                     .foregroundStyle(.secondary)
@@ -78,7 +80,7 @@ struct ExecApprovalPanelView: View {
                         .font(.system(size: 11))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Copy displayed command")
+                .accessibilityLabel(self.presentation == .plugin ? "Copy displayed request" : "Copy displayed command")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)

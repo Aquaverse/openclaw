@@ -10,10 +10,13 @@ final class ExecApprovalsGatewayPrompter {
 
     private let logger = Logger(subsystem: "ai.openclaw", category: "exec-approvals.gateway")
     private let gateway: GatewayConnection
-    private let openPluginApproval: @MainActor (String) -> Void
+    private let promptApproval: @MainActor (
+        ExecApprovalPromptRequest,
+        ApprovalPromptPresentation,
+        Int,
+        @escaping @MainActor () -> Bool) async -> ExecApprovalDecision?
     private var task: Task<Void, Never>?
     private var promptTasks: [PromptKey: PromptTask] = [:]
-    private var pluginApprovalPages: Set<PromptKey> = []
 
     private struct PromptKey: Hashable {
         let id: String
@@ -34,12 +37,21 @@ final class ExecApprovalsGatewayPrompter {
 
     init(
         gateway: GatewayConnection = .shared,
-        openPluginApproval: @escaping @MainActor (String) -> Void = { path in
-            Task { await DashboardManager.shared.show(atPath: path, target: .primary) }
-        })
+        promptApproval: @escaping @MainActor (
+            ExecApprovalPromptRequest,
+            ApprovalPromptPresentation,
+            Int,
+            @escaping @MainActor () -> Bool) async
+            -> ExecApprovalDecision? = { request, presentation, timeoutMs, isStillEligible in
+                await ExecApprovalsPromptPresenter.prompt(
+                    request,
+                    presentation: presentation,
+                    timeoutMs: timeoutMs,
+                    isStillEligible: isStillEligible)
+            })
     {
         self.gateway = gateway
-        self.openPluginApproval = openPluginApproval
+        self.promptApproval = promptApproval
     }
 
     struct GatewayApprovalRequest: Codable {
@@ -51,7 +63,14 @@ final class ExecApprovalsGatewayPrompter {
 
     private struct GatewayPluginApprovalRequest: Decodable {
         struct Request: Decodable {
+            var title: String
+            var description: String?
+            var detail: String?
+            var severity: String?
+            var pluginId: String?
             var sessionKey: String?
+            var agentId: String?
+            var allowedDecisions: [String]?
         }
 
         var id: String
@@ -97,10 +116,6 @@ final class ExecApprovalsGatewayPrompter {
                 return
             }
             let key = PromptKey(id: resolved.id, kind: kind, serverLease: delivery.serverLease)
-            if kind == .plugin {
-                self.pluginApprovalPages.remove(key)
-                return
-            }
             // The Gateway echoes our own successful resolution before its RPC response.
             // Dismiss pending UI, but let an in-flight decision observe that response.
             self.cancelPrompt(key, ifPresentingOnly: true)
@@ -108,23 +123,17 @@ final class ExecApprovalsGatewayPrompter {
         }
 
         do {
-            if kind == .plugin {
-                let request = try GatewayPayloadDecoding.decode(payload, as: GatewayPluginApprovalRequest.self)
-                // Plugin approvals have their own review page. Once the Gateway routes one to
-                // this authorized client, present it even when the dashboard is not represented
-                // by WebChatManager or the Mac has been idle. The old activity/session gate was
-                // for inline exec prompts and silently dropped email approvals after two minutes.
-                guard request.expiresAtMs > Int(Date().timeIntervalSince1970 * 1000) else { return }
-                let key = PromptKey(id: request.id, kind: kind, serverLease: delivery.serverLease)
-                guard self.pluginApprovalPages.insert(key).inserted else { return }
-                self.openPluginApproval(Self.pluginApprovalPath(id: request.id))
-                return
-            }
-            let request = try GatewayPayloadDecoding.decode(payload, as: GatewayApprovalRequest.self)
+            let request = kind == .plugin
+                ? try Self.promptRequest(from: GatewayPayloadDecoding.decode(
+                    payload,
+                    as: GatewayPluginApprovalRequest.self))
+                : try GatewayPayloadDecoding.decode(payload, as: GatewayApprovalRequest.self)
             // The Gateway emitted this event because its own policy requires a
             // decision. If this Mac cannot present UI, leave the request
             // unresolved so the Gateway applies its current timeout fallback.
-            guard self.shouldPresent(request: request) else { return }
+            // Plugin approvals must always present: applying the old active-chat/idle
+            // gate here silently dropped mail approvals and left only the timeout UI.
+            guard kind == .plugin || self.shouldPresent(request: request) else { return }
             let nowMs = Int(Date().timeIntervalSince1970 * 1000)
             let (remainingMs, overflow) = request.expiresAtMs.subtractingReportingOverflow(nowMs)
             guard !overflow, remainingMs > 0 else { return }
@@ -160,10 +169,11 @@ final class ExecApprovalsGatewayPrompter {
             let nowMs = Int(Date().timeIntervalSince1970 * 1000)
             let (remainingMs, overflow) = request.expiresAtMs.subtractingReportingOverflow(nowMs)
             guard !overflow, remainingMs > 0 else { return }
-            guard let decision = await ExecApprovalsPromptPresenter.prompt(
+            guard let decision = await self.promptApproval(
                 request.request,
-                timeoutMs: remainingMs,
-                isStillEligible: { self.shouldPresent(request: request) })
+                kind == .plugin ? .plugin : .command,
+                remainingMs,
+                { kind == .plugin || self.shouldPresent(request: request) })
             else {
                 return
             }
@@ -173,11 +183,11 @@ final class ExecApprovalsGatewayPrompter {
             }
             var params = ["id": AnyCodable(request.id), "decision": AnyCodable(decision.rawValue)]
             if kind == .systemAgent { params["kind"] = AnyCodable("system-agent") }
-            let method: GatewayConnection.Method = kind == .systemAgent ? .approvalResolve : .execApprovalResolve
+            let method = Self.resolutionMethod(for: kind)
             hasLocalDecision = true
             self.markResolving(key: key, token: token)
             _ = try await gateway.request(
-                method: method.rawValue,
+                method: method,
                 params: params,
                 timeoutMs: 10000,
                 ifCurrentServerLease: key.serverLease)
@@ -205,7 +215,6 @@ final class ExecApprovalsGatewayPrompter {
         for key in keys {
             self.cancelPrompt(key)
         }
-        self.pluginApprovalPages = self.pluginApprovalPages.filter { $0.serverLease != serverLease }
     }
 
     private func cancelAllPrompts() {
@@ -214,7 +223,6 @@ final class ExecApprovalsGatewayPrompter {
         for task in tasks {
             task.cancel()
         }
-        self.pluginApprovalPages.removeAll()
     }
 
     private func finishPrompt(key: PromptKey, token: UUID) {
@@ -231,6 +239,42 @@ final class ExecApprovalsGatewayPrompter {
         let id: String
     }
 
+    private static func promptRequest(from approval: GatewayPluginApprovalRequest) -> GatewayApprovalRequest {
+        let text = [approval.request.title, approval.request.description, approval.request.detail]
+            .compactMap { value in
+                let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return trimmed.isEmpty ? nil : trimmed
+            }
+            .joined(separator: "\n\n")
+        let decodedDecisions = approval.request.allowedDecisions?
+            .compactMap(ExecApprovalDecision.init(rawValue:)) ?? []
+        let decisions: [ExecApprovalDecision] = decodedDecisions.isEmpty
+            ? [.allowOnce, .deny]
+            : decodedDecisions
+        return GatewayApprovalRequest(
+            id: approval.id,
+            request: ExecApprovalPromptRequest(
+                command: text,
+                cwd: nil,
+                host: nil,
+                security: approval.request.severity,
+                ask: nil,
+                agentId: approval.request.agentId ?? approval.request.pluginId,
+                resolvedPath: nil,
+                sessionKey: approval.request.sessionKey,
+                allowedDecisions: decisions),
+            createdAtMs: approval.createdAtMs,
+            expiresAtMs: approval.expiresAtMs)
+    }
+
+    static func resolutionMethod(for kind: ExecApprovalQueueItem.ApprovalKind) -> String {
+        switch kind {
+        case .exec: GatewayConnection.Method.execApprovalResolve.rawValue
+        case .plugin: "plugin.approval.resolve"
+        case .systemAgent: GatewayConnection.Method.approvalResolve.rawValue
+        }
+    }
+
     private func shouldPresent(request: GatewayApprovalRequest) -> Bool {
         self.shouldPresent(requestSession: request.request.sessionKey)
     }
@@ -244,12 +288,6 @@ final class ExecApprovalsGatewayPrompter {
             requestSession: requestSession,
             lastInputSeconds: Self.lastInputSeconds(),
             thresholdSeconds: 120)
-    }
-
-    static func pluginApprovalPath(id: String) -> String {
-        let unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-        let encoded = id.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
-        return "/approve/\(encoded)"
     }
 
     static func shouldPresent(
