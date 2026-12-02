@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { ChannelLegacyStateMigrationPlan } from "../channels/plugins/types.core.js";
+import type {
+  ChannelLegacyStateMigrationContext,
+  ChannelLegacyStateMigrationPlan,
+} from "../channels/plugins/types.core.js";
+import { registerPluginMigrationMediaDir } from "../media/store-path.js";
 import {
   createPluginStateKeyedStore,
   registerMigratedPluginStateEntry,
@@ -25,23 +29,6 @@ function compareImportEntriesNewestFirst(
     return b.ttlMs - a.ttlMs;
   }
   return 0;
-}
-
-async function withPluginStateImportEnv(stateDir: string | undefined, run: () => Promise<void>) {
-  if (!stateDir) {
-    return await run();
-  }
-  const previous = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  try {
-    return await run();
-  } finally {
-    if (previous === undefined) {
-      delete process.env.OPENCLAW_STATE_DIR;
-    } else {
-      process.env.OPENCLAW_STATE_DIR = previous;
-    }
-  }
 }
 
 export async function runLegacyMigrationPlans(
@@ -70,12 +57,21 @@ export async function runLegacyMigrationPlans(
         continue;
       }
       if (plan.kind === "plugin-state-import") {
-        const stateDir = plan.stateDir;
-        await withPluginStateImportEnv(stateDir, async () => {
+        if (plan.stateDir) {
+          registerPluginMigrationMediaDir(plan.stateDir);
+        }
+        const context: ChannelLegacyStateMigrationContext = {
+          env: {
+            ...process.env,
+            ...(plan.stateDir ? { OPENCLAW_STATE_DIR: plan.stateDir } : {}),
+          },
+        };
+        await (async () => {
           const store = createPluginStateKeyedStore<unknown>(plan.pluginId, {
             namespace: plan.namespace,
             maxEntries: plan.maxEntries,
             ...(plan.defaultTtlMs != null ? { defaultTtlMs: plan.defaultTtlMs } : {}),
+            env: context.env,
           });
           operation = `reading ${plan.label} plugin state before migration`;
           const storeEntries = await store.entries();
@@ -83,7 +79,7 @@ export async function runLegacyMigrationPlans(
           const expectedKeys = new Set(existingEntriesByKey.keys());
           const namespaceRemainingCapacity = Math.max(0, plan.maxEntries - storeEntries.length);
           operation = `reading ${plan.label} legacy source`;
-          const entries = await plan.readEntries();
+          const entries = await plan.readEntries(context);
           operation = `migrating ${plan.label} (${plan.sourcePath})`;
           type CandidateEntry = (typeof entries)[number] & { targetKey: string };
           const replacementEntries: CandidateEntry[] = [];
@@ -152,6 +148,7 @@ export async function runLegacyMigrationPlans(
               value: params.value,
               ...(params.ttlMs != null ? { ttlMs: params.ttlMs } : {}),
               createdAtMs: params.createdAtMs,
+              env: context.env,
             });
           };
           // Offline migration assumes no same-destination writes after capacity preflight.
@@ -189,31 +186,28 @@ export async function runLegacyMigrationPlans(
           pending.push(async () => {
             const cleanupWarnings: string[] = [];
             try {
-              // Deferred callbacks may open stores implicitly; re-enter the import's owner scope.
-              await withPluginStateImportEnv(stateDir, async () => {
-                if (plan.cleanupSource === "rename" && safeStatSync(plan.sourcePath)?.isFile()) {
-                  archiveLegacyImportSource({
-                    sourcePath: plan.sourcePath,
-                    label: plan.label,
-                    changes,
-                    warnings: cleanupWarnings,
-                  });
-                }
-                if (plan.cleanupSource === "remove" && safeStatSync(plan.sourcePath)?.isFile()) {
-                  try {
-                    fs.unlinkSync(plan.sourcePath);
-                    changes.push(`Removed ${plan.label} legacy source (${plan.sourcePath})`);
-                  } catch (err) {
-                    cleanupWarnings.push(
-                      `Failed removing ${plan.label} legacy source: ${String(err)}`,
-                    );
-                  }
-                }
-                if (plan.removeSource) {
-                  await plan.removeSource();
+              if (plan.cleanupSource === "rename" && safeStatSync(plan.sourcePath)?.isFile()) {
+                archiveLegacyImportSource({
+                  sourcePath: plan.sourcePath,
+                  label: plan.label,
+                  changes,
+                  warnings: cleanupWarnings,
+                });
+              }
+              if (plan.cleanupSource === "remove" && safeStatSync(plan.sourcePath)?.isFile()) {
+                try {
+                  fs.unlinkSync(plan.sourcePath);
                   changes.push(`Removed ${plan.label} legacy source (${plan.sourcePath})`);
+                } catch (err) {
+                  cleanupWarnings.push(
+                    `Failed removing ${plan.label} legacy source: ${String(err)}`,
+                  );
                 }
-              });
+              }
+              if (plan.removeSource) {
+                await plan.removeSource(context);
+                changes.push(`Removed ${plan.label} legacy source (${plan.sourcePath})`);
+              }
             } catch (err) {
               cleanupWarnings.push(`Failed removing ${plan.label} legacy source: ${String(err)}`);
             }
@@ -236,7 +230,7 @@ export async function runLegacyMigrationPlans(
             }
           });
           cleanups.set(plan.sourcePath, pending);
-        });
+        })();
         continue;
       }
       if (safeStatSync(plan.targetPath)?.isFile()) {

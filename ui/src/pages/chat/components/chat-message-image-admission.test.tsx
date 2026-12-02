@@ -7,7 +7,10 @@ import type { ImageLightboxItem } from "../../../components/image-lightbox.types
 import { ContentPresentation } from "../../../lib/solid/presentation.ts";
 import { mountSolid } from "../../../test-helpers/mount-solid.ts";
 import { flush } from "../../../test-helpers/solid-settle.ts";
-import { resolveAssistantAttachmentAvailability } from "./chat-message-attachment-availability.ts";
+import {
+  ASSISTANT_ATTACHMENT_UNAVAILABLE_RETRY_MS,
+  resolveAssistantAttachmentAvailability,
+} from "./chat-message-attachment-availability.ts";
 import { AssistantAttachments } from "./chat-message-attachments-solid.tsx";
 import { MessageImages, type MessageImagesProps } from "./chat-message-images-solid.tsx";
 import {
@@ -246,6 +249,44 @@ it.each(["render", "click"] as const)(
     expect(vi.getTimerCount()).toBe(0);
   },
 );
+
+it("rechecks a transient local-file denial when a parked chat is presented again", async () => {
+  const images = [{ url: `/tmp/${crypto.randomUUID()}.png` }];
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        available: false,
+        code: "blocked-local-file",
+        reason: "Blocked local file",
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        available: false,
+        code: "blocked-local-file",
+        reason: "Blocked local file",
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ available: true }));
+  vi.stubGlobal("fetch", fetch);
+  onMediaChange = () => draw([...images]);
+  draw(images);
+  intersections[0]!();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(fetch).toHaveBeenCalledTimes(1);
+
+  await vi.advanceTimersByTimeAsync(ASSISTANT_ATTACHMENT_UNAVAILABLE_RETRY_MS);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toContain("Blocked local file");
+
+  vi.setSystemTime(Date.now() + ASSISTANT_ATTACHMENT_UNAVAILABLE_RETRY_MS);
+  onMediaChange();
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(container.textContent).not.toContain("Blocked local file");
+});
 
 it("replaces failed native images with unavailable cards and offers local retry", async () => {
   vi.stubGlobal(

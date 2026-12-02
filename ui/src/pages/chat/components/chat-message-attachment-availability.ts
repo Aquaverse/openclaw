@@ -83,9 +83,13 @@ export function resolveAssistantAttachmentAvailability(
     if (
       cached.status === "unavailable" &&
       cached.recoverable &&
-      !cached.retryAttempted &&
+      !cached.requiresExplicitRetry &&
       now - cached.checkedAt >= ASSISTANT_ATTACHMENT_UNAVAILABLE_RETRY_MS
     ) {
+      // A parked chat pane can survive navigation with its settled resource still attached.
+      // Re-rendering that pane after the cooldown must recheck the Gateway instead of preserving
+      // a transient media-store miss forever. No timer is scheduled after the first retry, so this
+      // only runs when the pane is presented again (or otherwise rendered), not in a retry loop.
       resource.retryAttempted = true;
       resource.value = undefined;
     } else if (

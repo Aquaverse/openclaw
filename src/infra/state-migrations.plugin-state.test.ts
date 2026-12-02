@@ -1,6 +1,8 @@
 import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ChannelLegacyStateMigrationPlan } from "../channels/plugins/legacy-state-migration.types.js";
+import { resolveMediaBufferPath, saveMediaBuffer } from "../media/store.js";
 import {
   createPluginStateKeyedStore,
   resetPluginStateStoreForTests,
@@ -174,12 +176,15 @@ describe("legacy migration plan failure isolation", () => {
           sourcePath: "plugin state:old-rows",
           namespace: "first-import",
           readEntries: () => [{ key: "first", value: "imported" }],
-          removeSource: async () => {
-            cleanupScopes.push(process.env.OPENCLAW_STATE_DIR);
+          removeSource: async ({ env }) => {
+            cleanupScopes.push(env.OPENCLAW_STATE_DIR);
             if (cleanupThrows) {
               throw new Error("synthetic cleanup failure");
             }
-            const scopedStore = createPluginStateKeyedStore("migration-fixture", storeOptions);
+            const scopedStore = createPluginStateKeyedStore("migration-fixture", {
+              ...storeOptions,
+              env,
+            });
             await scopedStore.delete("legacy");
           },
         }),
@@ -187,8 +192,11 @@ describe("legacy migration plan failure isolation", () => {
           label: "Later rows",
           sourcePath: "plugin state:unrelated-rows",
           namespace: "later-import",
-          readEntries: async () => {
-            const scopedStore = createPluginStateKeyedStore("migration-fixture", storeOptions);
+          readEntries: async ({ env }) => {
+            const scopedStore = createPluginStateKeyedStore("migration-fixture", {
+              ...storeOptions,
+              env,
+            });
             laterObservedCleanup.push((await scopedStore.lookup("legacy")) === undefined);
             return [{ key: "later", value: "completed" }];
           },
@@ -208,4 +216,107 @@ describe("legacy migration plan failure isolation", () => {
       );
     },
   );
+
+  it("does not redirect concurrent media reads or writes while importing legacy plugin state", async () => {
+    const preexisting = await saveMediaBuffer(
+      Buffer.from("persisted before plugin migration"),
+      "application/pdf",
+      "inbound",
+      undefined,
+      "existing-report.pdf",
+    );
+    let markReaderEntered!: () => void;
+    let releaseReader!: () => void;
+    const readerEntered = new Promise<void>((resolve) => {
+      markReaderEntered = resolve;
+    });
+    const readerRelease = new Promise<void>((resolve) => {
+      releaseReader = resolve;
+    });
+    const migration = runLegacyMigrationPlans([
+      importPlan({
+        label: "Blocked legacy rows",
+        sourcePath: "plugin state:blocked-legacy-rows",
+        namespace: "blocked-import",
+        readEntries: async () => {
+          markReaderEntered();
+          await readerRelease;
+          return [];
+        },
+      }),
+    ]);
+
+    await readerEntered;
+    await expect(resolveMediaBufferPath(preexisting.id)).resolves.toBe(preexisting.path);
+    let saved: Array<{
+      media: Awaited<ReturnType<typeof saveMediaBuffer>>;
+      expected: string;
+    }> = [];
+    try {
+      saved = await Promise.all(
+        [
+          { contentType: "application/pdf", filename: "report.pdf" },
+          { contentType: "image/png", filename: "diagram.png" },
+          {
+            contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            filename: "notes.docx",
+          },
+          { contentType: "application/zip", filename: "archive.zip" },
+        ].map(async ({ contentType, filename }) => {
+          const expected = `fixture:${filename}`;
+          const media = await saveMediaBuffer(
+            Buffer.from(expected),
+            contentType,
+            "inbound",
+            undefined,
+            filename,
+          );
+          return { media, expected };
+        }),
+      );
+    } finally {
+      releaseReader();
+      await migration;
+    }
+
+    await Promise.all(
+      saved.map(async ({ media, expected }) => {
+        await expect(resolveMediaBufferPath(media.id)).resolves.toBe(media.path);
+        expect(fs.readFileSync(media.path, "utf8")).toBe(expected);
+      }),
+    );
+    expect(process.env.OPENCLAW_STATE_DIR).toBe(state.stateDir);
+  });
+
+  it("recovers media written under the plugin migration state owner", async () => {
+    const id = "misdirected-during-plugin-migration.pdf";
+    const content = Buffer.from("attachment bytes");
+    const misplacedPath = path.join(importStateDir, "media", "inbound", id);
+    fs.mkdirSync(path.dirname(misplacedPath), { recursive: true });
+    fs.writeFileSync(misplacedPath, content);
+
+    const unregisteredStateDir = state.statePath("unregistered-owner");
+    const unregisteredId = "unregistered.pdf";
+    const unregisteredPath = path.join(unregisteredStateDir, "media", "inbound", unregisteredId);
+    fs.mkdirSync(path.dirname(unregisteredPath), { recursive: true });
+    fs.writeFileSync(unregisteredPath, "private");
+    await expect(resolveMediaBufferPath(unregisteredId)).rejects.toThrow(
+      "media ID does not resolve to a file",
+    );
+
+    await runLegacyMigrationPlans([
+      importPlan({
+        label: "Observed migration owner",
+        sourcePath: "plugin state:observed-owner",
+        namespace: "observed-owner",
+        readEntries: () => [],
+      }),
+    ]);
+
+    const resolved = await resolveMediaBufferPath(id);
+    const restoredPath = path.join(state.stateDir, "media", "inbound", id);
+    expect(fs.realpathSync(resolved)).toBe(fs.realpathSync(restoredPath));
+    expect(fs.readFileSync(resolved)).toEqual(content);
+    expect(fs.readFileSync(misplacedPath)).toEqual(content);
+  });
 });

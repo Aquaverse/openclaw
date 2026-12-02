@@ -33,7 +33,10 @@ import type { ChannelMessageCapability } from "./message-capabilities.js";
 
 export type { ChannelId } from "./channel-id.types.js";
 export type { ChannelMeta } from "./channel-meta.types.js";
-export type { ChannelLegacyStateMigrationPlan } from "./legacy-state-migration.types.js";
+export type {
+  ChannelLegacyStateMigrationContext,
+  ChannelLegacyStateMigrationPlan,
+} from "./legacy-state-migration.types.js";
 export type { ChannelSetupInput } from "./setup-input.js";
 
 export type ChannelOutboundTargetMode = "explicit" | "implicit" | "heartbeat";

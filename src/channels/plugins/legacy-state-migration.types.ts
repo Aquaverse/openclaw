@@ -1,3 +1,8 @@
+export type ChannelLegacyStateMigrationContext = {
+  /** Explicit state owner for migration reads and cleanup; never mutate the process environment. */
+  env: NodeJS.ProcessEnv;
+};
+
 export type ChannelLegacyStateMigrationPlan =
   | {
       kind: "copy" | "move";
@@ -21,7 +26,7 @@ export type ChannelLegacyStateMigrationPlan =
       /** Only for unused artifacts whose retained bytes cannot affect runtime state. */
       cleanupWarningDisposition?: "recoverable";
       /** Deletes a non-file legacy source (e.g. plugin-state rows) once all entries are covered. */
-      removeSource?: () => void | Promise<void>;
+      removeSource?: (context: ChannelLegacyStateMigrationContext) => void | Promise<void>;
       preview?: string;
       shouldReplaceExistingEntry?: (params: {
         key: string;
@@ -33,7 +38,9 @@ export type ChannelLegacyStateMigrationPlan =
        * partial import; `timestamp` is also persisted as the migrated row's creation time so
        * cap eviction keeps treating imported rows as old as their legacy source.
        */
-      readEntries: () =>
+      readEntries: (
+        context: ChannelLegacyStateMigrationContext,
+      ) =>
         | Array<{ key: string; value: unknown; ttlMs?: number; timestamp?: number }>
         | Promise<Array<{ key: string; value: unknown; ttlMs?: number; timestamp?: number }>>;
     };

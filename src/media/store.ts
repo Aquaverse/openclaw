@@ -26,7 +26,7 @@ import { writeSiblingTempFile } from "../infra/sibling-temp-file.js";
 import { captureChannelReadScope } from "../shared/channel-read-authority.js";
 import { captureOpenClawStateWorkerContext } from "../state/openclaw-state-worker-context.js";
 import { pruneGeneratedHtmlProvenance } from "./generated-html-provenance.js";
-import { getMediaDir } from "./store-path.js";
+import { getMediaDir, getPluginMigrationMediaDirs } from "./store-path.js";
 import { MEDIA_FILE_MODE, SaveMediaSourceError } from "./store.shared.js";
 
 // Keep the public media-runtime SDK export on its existing store path.
@@ -103,6 +103,40 @@ function openMediaStore(maxBytes = MEDIA_MAX_BYTES, rootDir = getMediaDir()) {
     maxBytes,
     mode: MEDIA_FILE_MODE,
   });
+}
+
+async function recoverPluginMigrationMedia(relativePath: string): Promise<boolean> {
+  for (const migrationMediaDir of getPluginMigrationMediaDirs()) {
+    await using legacy = await openMediaStore(Number.MAX_SAFE_INTEGER, migrationMediaDir)
+      .open(relativePath)
+      .catch(() => null);
+    if (!legacy?.stat.isFile()) {
+      continue;
+    }
+    const maxBytes = Math.max(1, legacy.stat.size);
+    await openMediaStore(maxBytes).copyIn(relativePath, legacy.realPath, {
+      maxBytes,
+      tempPrefix: ".plugin-migration-media",
+    });
+    return true;
+  }
+  return false;
+}
+
+async function openMediaWithPluginMigrationRecovery(
+  relativePath: string,
+  maxBytes = MEDIA_MAX_BYTES,
+): Promise<OpenResult | null> {
+  const currentStore = openMediaStore(maxBytes);
+  const current = await currentStore.open(relativePath).catch(() => null);
+  if (current?.stat.isFile()) {
+    return current;
+  }
+  await current?.[Symbol.asyncDispose]();
+  if (!(await recoverPluginMigrationMedia(relativePath))) {
+    return null;
+  }
+  return await currentStore.open(relativePath).catch(() => null);
 }
 
 /**
@@ -664,9 +698,7 @@ export async function saveMediaStream(
  */
 export async function resolveMediaBufferPath(id: string, subdir = "inbound"): Promise<string> {
   const relativePath = resolveMediaRelativePath(id, subdir, "resolveMediaBufferPath");
-  await using opened = await openMediaStore()
-    .open(relativePath)
-    .catch(() => null);
+  await using opened = await openMediaWithPluginMigrationRecovery(relativePath);
   if (!opened?.stat.isFile()) {
     throw new Error(
       `resolveMediaBufferPath: media ID does not resolve to a file: ${JSON.stringify(id)}`,
@@ -689,9 +721,7 @@ export async function readMediaBuffer(
   maxBytes = MEDIA_MAX_BYTES,
 ): Promise<ReadMediaBufferResult> {
   const relativePath = resolveMediaRelativePath(id, subdir, "readMediaBuffer");
-  await using opened = await openMediaStore(maxBytes)
-    .open(relativePath)
-    .catch(() => null);
+  await using opened = await openMediaWithPluginMigrationRecovery(relativePath, maxBytes);
   if (!opened?.stat.isFile()) {
     throw new Error(`readMediaBuffer: media ID does not resolve to a file: ${JSON.stringify(id)}`);
   }
