@@ -114,6 +114,10 @@ final class WebChatManager {
         return instance.route.sessionKey
     }
 
+    func hasVisibleInlineApproval(id: String) -> Bool {
+        self.gatewayWindows.values.contains { $0.controller.visibleInlineApprovalId == id }
+    }
+
     @discardableResult
     private func showExistingWindow(for target: DashboardGatewayTarget) -> Bool {
         guard let instance = self.gatewayWindowOrder.reversed().lazy.compactMap({ self.gatewayWindows[$0] })

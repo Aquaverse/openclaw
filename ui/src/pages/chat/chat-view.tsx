@@ -43,6 +43,7 @@ import { ChatComposer } from "./components/chat-composer.tsx";
 import { ChatConversationHistoryError } from "./components/chat-conversation-history-error.tsx";
 import { ChatConversationMobile } from "./components/chat-conversation-presentation.ts";
 import { isImageLightboxEvent, openInlineChatImage } from "./components/chat-image-lightbox.ts";
+import { ChatInlineApproval } from "./components/chat-inline-approval.tsx";
 import { ChatLazyBoundary } from "./components/chat-lazy-boundary.tsx";
 import { ChatPullRequests } from "./components/chat-pull-requests.tsx";
 import { ChatSelectionAnnotations } from "./components/chat-selection-annotations.tsx";
@@ -152,30 +153,28 @@ function ChatFooterContent(
       </Show>
       <Show
         when={
-          !input.mobileComposition && input.props.inlineApproval && input.props.onApprovalDecision
+          !input.mobileComposition && input.props.onApprovalDecision
+            ? input.props.inlineApproval
+            : null
         }
+        keyed
       >
-        <div class="chat-inline-approval">
-          <ChatLazyBoundary>
-            <ExecApprovalCard
-              props={{
-                approval: input.props.inlineApproval!,
-                sourceSession: input.frame.approvalSourceSession,
-                nodeDisplayName: input.props.approvalNodeNames?.get(
-                  input.props.inlineApproval!.request.nodeId ?? "",
-                ),
-                pendingCount: input.props.approvalPendingCount,
-                onOpenPending: input.props.onOpenPendingApprovals,
-                busy: input.props.approvalBusy === true,
-                connected: input.props.connected,
-                canGrant: input.props.approvalCanGrant,
-                error: input.props.approvalErrors?.get(input.props.inlineApproval!.id) ?? null,
-                variant: "inline",
-                onDecision: input.props.onApprovalDecision!,
-              }}
-            />
-          </ChatLazyBoundary>
-        </div>
+        {(approval) => (
+          <ChatInlineApproval
+            approval={approval}
+            sessionKey={input.props.sessionKey}
+            presented={input.presented}
+            sourceSession={input.frame.approvalSourceSession}
+            nodeDisplayName={input.props.approvalNodeNames?.get(approval.request.nodeId ?? "")}
+            pendingCount={input.props.approvalPendingCount}
+            onOpenPending={input.props.onOpenPendingApprovals}
+            busy={input.props.approvalBusy === true}
+            connected={input.props.connected}
+            canGrant={input.props.approvalCanGrant}
+            error={input.props.approvalErrors?.get(approval.id) ?? null}
+            onDecision={input.props.onApprovalDecision!}
+          />
+        )}
       </Show>
       <Show when={!input.props.detailsEnabled}>
         <ChatPullRequests

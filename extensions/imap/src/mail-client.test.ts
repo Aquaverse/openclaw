@@ -13,6 +13,7 @@ const smtp = vi.hoisted(() => ({
   verify: vi.fn(),
   close: vi.fn(),
 }));
+const createSmtpTransport = vi.hoisted(() => vi.fn(() => smtp));
 const imap = vi.hoisted(() => ({
   connect: vi.fn(),
   mailboxOpen: vi.fn(),
@@ -24,7 +25,7 @@ const imap = vi.hoisted(() => ({
 }));
 
 vi.mock("nodemailer", () => ({
-  createTransport: vi.fn(() => smtp),
+  createTransport: createSmtpTransport,
 }));
 
 vi.mock("imapflow", () => ({
@@ -66,12 +67,12 @@ const account = (overrides: Partial<ImapAccountConfig> = {}): ImapAccountConfig 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  smtp.sendMail.mockResolvedValue({
+  smtp.sendMail.mockReset().mockResolvedValue({
     accepted: ["recipient@example.com"],
     rejected: [],
     messageId: "<message@example.com>",
   });
-  smtp.verify.mockResolvedValue(true);
+  smtp.verify.mockReset().mockResolvedValue(true);
   imap.connect.mockResolvedValue(undefined);
   imap.mailboxOpen.mockResolvedValue(undefined);
   imap.list.mockResolvedValue([{ path: "INBOX" }, { path: "Sent Items", specialUse: "\\Sent" }]);
@@ -98,6 +99,42 @@ it("reports SMTP connection details when verification fails", async () => {
   await expect(testEmailConnection(account())).rejects.toThrow(
     "SMTP connection to smtp.example.com:587 failed: ECONNREFUSED: Connection refused",
   );
+});
+
+it("reconnects once when SMTP closes before its greeting during verification", async () => {
+  smtp.verify
+    .mockRejectedValueOnce(
+      Object.assign(new Error("Greeting never received"), { code: "ETIMEDOUT" }),
+    )
+    .mockResolvedValueOnce(true);
+
+  await expect(testEmailConnection(account())).resolves.toEqual({ imap: "ok", smtp: "ok" });
+  expect(createSmtpTransport).toHaveBeenCalledTimes(2);
+  expect(smtp.verify).toHaveBeenCalledTimes(2);
+  expect(smtp.close).toHaveBeenCalledTimes(2);
+});
+
+it("reconnects once before sending when SMTP closes before its greeting", async () => {
+  smtp.sendMail
+    .mockRejectedValueOnce(
+      Object.assign(new Error("Greeting never received"), { code: "ETIMEDOUT" }),
+    )
+    .mockResolvedValueOnce({
+      accepted: ["recipient@example.com"],
+      rejected: [],
+      messageId: "<retried@example.com>",
+    });
+
+  const result = await sendEmail(account({ saveSentCopy: false }), {
+    to: ["recipient@example.com"],
+    subject: "Status",
+    text: "Ready",
+  });
+
+  expect(createSmtpTransport).toHaveBeenCalledTimes(2);
+  expect(smtp.sendMail).toHaveBeenCalledTimes(2);
+  expect(smtp.close).toHaveBeenCalledTimes(2);
+  expect(result).toMatchObject({ delivery: "sent", messageId: "<retried@example.com>" });
 });
 
 it("sends one message and archives the same RFC822 bytes in the discovered Sent mailbox", async () => {

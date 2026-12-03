@@ -40,6 +40,45 @@ function smtpTransport(account: ImapAccountConfig) {
   });
 }
 
+function isGreetingTimeout(error: unknown): boolean {
+  let current: unknown = error;
+  const seen = new Set<unknown>();
+  while (current !== undefined && current !== null && !seen.has(current)) {
+    seen.add(current);
+    const record = asOptionalRecord(current);
+    if (!record) {
+      return false;
+    }
+    const message = typeof record.message === "string" ? record.message.toLowerCase() : "";
+    if (record.code === "ETIMEDOUT" && message.includes("greeting never received")) {
+      return true;
+    }
+    current = record.cause;
+  }
+  return false;
+}
+
+async function withSmtpGreetingRetry<T>(
+  account: ImapAccountConfig,
+  operation: (transport: ReturnType<typeof smtpTransport>) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const transport = smtpTransport(account);
+    try {
+      return await operation(transport);
+    } catch (error) {
+      // No SMTP command can have run before the server greeting, so one fresh
+      // connection is safe and cannot duplicate a message.
+      if (attempt === 0 && isGreetingTimeout(error)) {
+        continue;
+      }
+      throw error;
+    } finally {
+      transport.close();
+    }
+  }
+}
+
 function connectionErrorDetail(error: unknown): string {
   let current: unknown = error;
   const seen = new Set<unknown>();
@@ -92,10 +131,8 @@ export async function testEmailConnection(account: ImapAccountConfig) {
   } finally {
     client.close();
   }
-  let transport: ReturnType<typeof smtpTransport> | undefined;
   try {
-    transport = smtpTransport(account);
-    await transport.verify();
+    await withSmtpGreetingRetry(account, (transport) => transport.verify());
   } catch (cause) {
     throw mailConnectionError(
       "SMTP",
@@ -103,8 +140,6 @@ export async function testEmailConnection(account: ImapAccountConfig) {
       account.smtp?.port ?? 0,
       cause,
     );
-  } finally {
-    transport?.close();
   }
   return { imap: "ok" as const, smtp: "ok" as const };
 }
@@ -291,16 +326,15 @@ export async function sendEmail(
   input: { to: string[]; cc?: string[]; bcc?: string[]; subject: string; text: string },
 ) {
   const { raw, createdAt: sentAt } = await composeMessage(account, input, false);
-  const transport = smtpTransport(account);
-  const result = await transport
-    .sendMail({
+  const result = await withSmtpGreetingRetry(account, (transport) =>
+    transport.sendMail({
       envelope: {
         from: account.from,
         to: [...input.to, ...(input.cc ?? []), ...(input.bcc ?? [])],
       },
       raw,
-    })
-    .finally(() => transport.close());
+    }),
+  );
 
   const sent = {
     delivery: "sent" as const,

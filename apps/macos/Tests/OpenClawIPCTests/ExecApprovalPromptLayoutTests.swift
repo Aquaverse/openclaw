@@ -219,6 +219,34 @@ struct ExecApprovalPromptLayoutTests {
         }
     }
 
+    @Test func `active fallback closes when its inline approval becomes visible`() async throws {
+        try await TestIsolation.withIsolatedState {
+            var eligible = true
+            var eligibilityChecks = 0
+            let started = ContinuousClock.now
+            let prompt = Task {
+                await ExecApprovalsPromptPresenter.prompt(
+                    ExecApprovalPromptRequest(command: "/usr/bin/printf stale"),
+                    timeoutMs: 500,
+                    isStillEligible: {
+                        eligibilityChecks += 1
+                        return eligible
+                    })
+            }
+            try await TestWait.observed("initial approval eligibility check") {
+                eligibilityChecks == 1
+            }
+
+            eligible = false
+
+            #expect(await prompt.value == nil)
+            #expect(ContinuousClock.now - started < .milliseconds(300))
+            #expect(eligibilityChecks > 1)
+            let nextReservation = try #require(ExecApprovalsPromptPresenter.reservePromptForTesting())
+            ExecApprovalsPromptPresenter.releasePromptForTesting(id: nextReservation)
+        }
+    }
+
     @Test func `allowed decisions omit durable approval even when ask allows it`() {
         let decisions = ExecApprovalsPromptPresenter.allowedPromptDecisions(
             ExecApprovalPromptRequest(

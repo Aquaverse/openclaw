@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDeferred } from "../../../test/helpers/promise.js";
 import { isSessionRunStateActive } from "../lib/session-run-state.ts";
 import { showToast } from "../lib/toast.ts";
+import {
+  CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT,
+  type ChatInlineApprovalPresentationDetail,
+} from "../pages/chat/chat-history-events.ts";
 import { makeBootRoster } from "./bootstrap.test-support.ts";
 import type { ApplicationContext } from "./context.ts";
 import { createNativeConversationBridge } from "./native-conversation-bridge.ts";
@@ -306,6 +310,38 @@ describe("native conversation contract", () => {
     expect(
       f.messages.every((message) => message.documentId === f.documentId && message.contract === 1),
     ).toBe(true);
+  });
+
+  it("reports an inline approval only while its card is mounted in the selected conversation", async () => {
+    const f = fixture();
+    const pane = f.mountPane();
+    pane.sessionKey = f.data.sessionKey;
+    await flush();
+
+    const presentation = (presented: boolean) =>
+      document.dispatchEvent(
+        new CustomEvent<ChatInlineApprovalPresentationDetail>(
+          CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT,
+          {
+            detail: {
+              sessionKey: f.data.sessionKey,
+              approvalId: "plugin:mail-inline",
+              presented,
+            },
+          },
+        ),
+      );
+    presentation(true);
+    await flush();
+    expect(f.messages.findLast((message) => message.type === "state")).toMatchObject({
+      inlineApprovalId: "plugin:mail-inline",
+    });
+
+    presentation(false);
+    await flush();
+    expect(f.messages.findLast((message) => message.type === "state")).not.toHaveProperty(
+      "inlineApprovalId",
+    );
   });
 
   it.each([

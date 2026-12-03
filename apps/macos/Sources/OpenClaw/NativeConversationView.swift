@@ -34,6 +34,10 @@ final class NativeConversationController {
     private var visible = false
     private var active = false
 
+    var presentedInlineApprovalId: String? {
+        self.bridge?.state?.inlineApprovalId
+    }
+
     init(
         owner: OpenClawWebConversation,
         viewModel: OpenClawChatViewModel,

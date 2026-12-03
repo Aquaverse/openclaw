@@ -5,6 +5,10 @@ import type { GatewaySessionRow } from "../../api/types.ts";
 import type { ExecApprovalRequest } from "../../app/exec-approval.ts";
 import type { SolidBridgeElement } from "../../lib/solid-bridge.ts";
 import { flush, waitForSolid } from "../../test-helpers/solid-settle.ts";
+import {
+  CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT,
+  type ChatInlineApprovalPresentationDetail,
+} from "./chat-history-events.ts";
 import { resetChatViewState } from "./chat-view-state.test-support.ts";
 import {
   createTestTranscript,
@@ -228,4 +232,41 @@ it("places inline approval above the composer and enforces its grant projection"
     .querySelector<HTMLButtonElement>('.exec-approval-actions button[aria-label="Allow once"]')
     ?.click();
   expect(onApprovalDecision).toHaveBeenCalledWith("approval-inline", "allow-once");
+});
+
+it("publishes the exact inline approval presentation lifecycle", async () => {
+  const events: ChatInlineApprovalPresentationDetail[] = [];
+  const capture = (event: Event) => {
+    if (event instanceof CustomEvent) {
+      events.push(event.detail as ChatInlineApprovalPresentationDetail);
+    }
+  };
+  document.addEventListener(CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT, capture);
+  onTestFinished(() =>
+    document.removeEventListener(CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT, capture),
+  );
+  const inlineApproval = {
+    id: "approval-presentation",
+    kind: "plugin",
+    request: { command: "Send mail" },
+    createdAtMs: 1,
+    expiresAtMs: 61_000,
+  } satisfies ExecApprovalRequest;
+  const props = {
+    sessionKey: "agent:main:approval-presentation",
+    inlineApproval,
+    onApprovalDecision: vi.fn(),
+  };
+
+  const container = renderChatView(props);
+  await waitForSolid(() => expect(events.at(-1)?.presented).toBe(true));
+  expect(events.at(-1)).toEqual({
+    sessionKey: props.sessionKey,
+    approvalId: inlineApproval.id,
+    presented: true,
+  });
+
+  renderChatInto(container, { ...props, inlineApproval: null });
+  await waitForSolid(() => expect(events.at(-1)?.presented).toBe(false));
+  expect(events.at(-1)?.approvalId).toBe(inlineApproval.id);
 });

@@ -141,6 +141,8 @@ public struct NativeConversationState: Codable, Equatable, Sendable {
     public let title: String
     public let run: Run
     public let connection: Connection
+    /// Set only while the matching inline approval card is mounted in the conversation DOM.
+    public let inlineApprovalId: String?
 }
 
 /// A complete, bounded projection of the current web sidebar's composer badges.

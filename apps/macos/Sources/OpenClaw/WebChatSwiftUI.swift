@@ -995,6 +995,11 @@ final class WebChatSwiftUIWindowController: NSObject, NSWindowDelegate {
         return window.isVisible || window.isMiniaturized
     }
 
+    var visibleInlineApprovalId: String? {
+        guard let window, !window.isHiddenForExperience, window.isVisible, !window.isMiniaturized else { return nil }
+        return self.conversationController?.presentedInlineApprovalId
+    }
+
     var onClosed: (() -> Void)?
     var onVisibilityChanged: ((Bool) -> Void)?
     /// Fires when the hosted chat switches sessions in place (sidebar,

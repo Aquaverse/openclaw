@@ -12,8 +12,8 @@ final class ExecApprovalsGatewayPrompter {
     private let logger = Logger(subsystem: "ai.openclaw", category: "exec-approvals.gateway")
     private let gateway: GatewayConnection
     private let activeSessionKey: @MainActor () -> String?
-    private let hasVisibleDashboard: @MainActor () -> Bool
-    private let hasVisibleChat: @MainActor () -> Bool
+    private let hasVisibleInlineApproval: @MainActor (String) -> Bool
+    private let awaitInlineApprovalPresentation: @MainActor () async -> Void
     private let promptApproval: @MainActor (
         ExecApprovalPromptRequest,
         ApprovalPromptPresentation,
@@ -42,8 +42,12 @@ final class ExecApprovalsGatewayPrompter {
     init(
         gateway: GatewayConnection = .shared,
         activeSessionKey: @escaping @MainActor () -> String? = { WebChatManager.shared.activeSessionKey },
-        hasVisibleDashboard: @escaping @MainActor () -> Bool = { DashboardManager.shared.hasVisibleWindows },
-        hasVisibleChat: @escaping @MainActor () -> Bool = { WebChatManager.shared.hasVisibleWindows },
+        hasVisibleInlineApproval: @escaping @MainActor (String) -> Bool = {
+            WebChatManager.shared.hasVisibleInlineApproval(id: $0)
+        },
+        awaitInlineApprovalPresentation: @escaping @MainActor () async -> Void = {
+            try? await Task.sleep(for: .milliseconds(750))
+        },
         promptApproval: @escaping @MainActor (
             ExecApprovalPromptRequest,
             ApprovalPromptPresentation,
@@ -59,8 +63,8 @@ final class ExecApprovalsGatewayPrompter {
     {
         self.gateway = gateway
         self.activeSessionKey = activeSessionKey
-        self.hasVisibleDashboard = hasVisibleDashboard
-        self.hasVisibleChat = hasVisibleChat
+        self.hasVisibleInlineApproval = hasVisibleInlineApproval
+        self.awaitInlineApprovalPresentation = awaitInlineApprovalPresentation
         self.promptApproval = promptApproval
     }
 
@@ -141,8 +145,8 @@ final class ExecApprovalsGatewayPrompter {
             // The Gateway emitted this event because its own policy requires a
             // decision. If this Mac cannot present UI, leave the request
             // unresolved so the Gateway applies its current timeout fallback.
-            // A visible Control UI owns plugin approval UI. The native panel is
-            // only a fallback when no Control UI window is visible on this Mac.
+            // A mounted inline card owns plugin approval UI. Window visibility alone
+            // cannot prove that the session subscription delivered or rendered it.
             guard self.shouldPresent(request: request, kind: kind) else { return }
             let nowMs = Int(Date().timeIntervalSince1970 * 1000)
             let (remainingMs, overflow) = request.expiresAtMs.subtractingReportingOverflow(nowMs)
@@ -176,6 +180,11 @@ final class ExecApprovalsGatewayPrompter {
     {
         var hasLocalDecision = false
         do {
+            if kind == .plugin {
+                await self.awaitInlineApprovalPresentation()
+                try Task.checkCancellation()
+                guard self.shouldPresent(request: request, kind: kind) else { return }
+            }
             let nowMs = Int(Date().timeIntervalSince1970 * 1000)
             let (remainingMs, overflow) = request.expiresAtMs.subtractingReportingOverflow(nowMs)
             guard !overflow, remainingMs > 0 else { return }
@@ -290,10 +299,7 @@ final class ExecApprovalsGatewayPrompter {
         kind: ExecApprovalQueueItem.ApprovalKind) -> Bool
     {
         if kind == .plugin {
-            return Self.shouldPresentPluginFallback(
-                activeSession: self.activeSessionKey(),
-                requestSession: request.request.sessionKey,
-                hasVisibleControlUI: self.hasVisibleDashboard() || self.hasVisibleChat())
+            return !self.hasVisibleInlineApproval(request.id)
         }
         return self.shouldPresent(requestSession: request.request.sessionKey)
     }
@@ -307,17 +313,6 @@ final class ExecApprovalsGatewayPrompter {
             requestSession: requestSession,
             lastInputSeconds: Self.lastInputSeconds(),
             thresholdSeconds: 120)
-    }
-
-    static func shouldPresentPluginFallback(
-        activeSession: String?,
-        requestSession: String?,
-        hasVisibleControlUI: Bool) -> Bool
-    {
-        if hasVisibleControlUI { return false }
-        guard let active = activeSession?.nonEmpty else { return true }
-        guard let requested = requestSession?.nonEmpty else { return false }
-        return !OpenClawChatSessionKey.matchesIncludingDefaultMainAlias(requested, active)
     }
 
     static func shouldPresent(

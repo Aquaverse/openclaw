@@ -44,7 +44,7 @@ enum ExecApprovalsPromptPresenter {
         _ request: ExecApprovalPromptRequest,
         presentation: ApprovalPromptPresentation = .command,
         timeoutMs: Int? = nil,
-        isStillEligible: @MainActor () -> Bool = { true }) async -> ExecApprovalDecision?
+        isStillEligible: @escaping @MainActor () -> Bool = { true }) async -> ExecApprovalDecision?
     {
         if let timeoutMs, timeoutMs <= 0 { return nil }
         let promptID = UUID()
@@ -71,6 +71,17 @@ enum ExecApprovalsPromptPresenter {
                 self.releasePrompt(id: promptID)
                 return nil
             }
+            let eligibilityMonitor = Task { @MainActor in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard !Task.isCancelled, self.activePrompt?.id == promptID else { return }
+                    if !isStillEligible() {
+                        self.cancelPrompt(id: promptID)
+                        return
+                    }
+                }
+            }
+            defer { eligibilityMonitor.cancel() }
             let decision = await self.runPrompt(request, presentation: presentation, id: promptID)
             let cancelled = self.activePrompt?.id == promptID && self.activePrompt?.cancelled == true
             self.releasePrompt(id: promptID)

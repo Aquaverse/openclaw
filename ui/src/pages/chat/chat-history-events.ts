@@ -12,3 +12,13 @@ export const CHAT_HISTORY_RECOVERY_CHANGED_EVENT = "openclaw-chat-history-recove
 
 /** Run activity stays observable while hidden panes defer their Lit render. */
 export const CHAT_RUN_ACTIVITY_CHANGED_EVENT = "openclaw-chat-run-activity-changed";
+
+/** The selected chat mounted or unmounted its exact inline approval card. */
+export const CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT =
+  "openclaw-chat-inline-approval-presentation-changed";
+
+export type ChatInlineApprovalPresentationDetail = {
+  sessionKey: string;
+  approvalId: string;
+  presented: boolean;
+};

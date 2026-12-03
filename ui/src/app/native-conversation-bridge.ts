@@ -28,8 +28,10 @@ import {
 } from "../lib/sessions/session-key.ts";
 import { showToast } from "../lib/toast.ts";
 import {
+  CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT,
   CHAT_RUN_ACTIVITY_CHANGED_EVENT,
   CHAT_PANE_LIFECYCLE_CHANGED_EVENT,
+  type ChatInlineApprovalPresentationDetail,
 } from "../pages/chat/chat-history-events.ts";
 import type { ChatRouteData } from "../pages/chat/session-route-data.ts";
 import type { ApplicationContext } from "./context.ts";
@@ -73,6 +75,7 @@ type Conversation = {
   context: { agentId: string; sessionKey: string };
   title: string;
   run: { active: boolean };
+  inlineApprovalId?: string;
 };
 type Connection = "connected" | "connecting" | "offline" | "signed-out";
 type Binding = { contract: 1; documentId: string };
@@ -141,6 +144,7 @@ export function createNativeConversationBridge(
   let presentation = { visible: true, active: true };
   let conversation: Conversation | undefined;
   let reportedRoute: Conversation["context"] | undefined;
+  const inlineApprovalsBySession = new Map<string, string>();
   let lastState = "";
   let revision = 0;
   let factsRevision = 0;
@@ -299,6 +303,9 @@ export function createNativeConversationBridge(
       const pane = chatPanes().find((candidate) =>
         areUiSessionKeysEquivalent(candidate.sessionKey, sessionKey),
       );
+      // Native fallback suppression needs the Solid owner's presentation receipt,
+      // not a guess from route or overlay state.
+      const inlineApprovalId = inlineApprovalsBySession.get(sessionKey);
       const activity = pane?.runActivity;
       const paneActive =
         activity?.client === context.gateway.snapshot.client && activity?.agentId === agentId
@@ -308,6 +315,7 @@ export function createNativeConversationBridge(
         context: { agentId, sessionKey },
         title: resolveSessionDisplayName(sessionKey, row),
         run: { active: paneActive || (row ? context.sessions.isRunVisuallyActive(row) : false) },
+        ...(inlineApprovalId ? { inlineApprovalId } : {}),
       };
     }
     // Keep the last settled owner through pending loaders so web navigation
@@ -550,6 +558,25 @@ export function createNativeConversationBridge(
     }
   };
   const stops = [listen(window, COMMAND_EVENT, onCommand), listen(document, "click", onClick)];
+  const onInlineApprovalPresentation = (event: Event) => {
+    const detail =
+      event instanceof CustomEvent
+        ? (event.detail as Partial<ChatInlineApprovalPresentationDetail> | undefined)
+        : undefined;
+    if (
+      typeof detail?.sessionKey !== "string" ||
+      typeof detail.approvalId !== "string" ||
+      typeof detail.presented !== "boolean"
+    ) {
+      return;
+    }
+    if (detail.presented) {
+      inlineApprovalsBySession.set(detail.sessionKey, detail.approvalId);
+    } else if (inlineApprovalsBySession.get(detail.sessionKey) === detail.approvalId) {
+      inlineApprovalsBySession.delete(detail.sessionKey);
+    }
+    refreshConversation();
+  };
   void send({
     ...binding,
     type: "ready",
@@ -560,6 +587,7 @@ export function createNativeConversationBridge(
   stops.push(
     listen(document, CHAT_RUN_ACTIVITY_CHANGED_EVENT, refreshConversation),
     listen(document, CHAT_PANE_LIFECYCLE_CHANGED_EVENT, refreshConversation),
+    listen(document, CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT, onInlineApprovalPresentation),
     ...(["gateway", "router", "sessions"] as const).map((key) =>
       context[key].subscribe(refreshConversation),
     ),
