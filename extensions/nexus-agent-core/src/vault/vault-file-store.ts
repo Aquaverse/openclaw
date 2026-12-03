@@ -8,7 +8,7 @@
 //
 // Keys are validated against a strict pattern before any path is built, so a display name, a folder or any user text can
 // never reach the filesystem (names live in metadata only). Directories are 0700 and files 0600.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -27,16 +27,6 @@ export type VaultStagingWriter = {
 export type VaultFileStore = {
   /** Exclusive create: fails if the key exists, so two writers can never share a staging file. */
   createStaging(stagingKey: string): Promise<VaultStagingWriter>;
-  /**
-   * Hard link an existing file to `staging/<id>` instead of copying it, and hash it there. Returns undefined when the link
-   * is impossible (another filesystem, a missing source, a permission rule) and the caller copies as usual. The linked
-   * inode keeps the source's mode: the vault directory is 0700, and changing it would change the file the rest of the
-   * system is still using.
-   */
-  linkStaging(
-    stagingKey: string,
-    sourcePath: string,
-  ): Promise<{ hash: string; size: number } | undefined>;
   /** Atomic rename `staging/<id>` -> `objects/<aa>/<id>`. Never overwrites an existing object. */
   promote(stagingKey: string, objectKey: string): Promise<void>;
   stat(key: string): Promise<{ size: number } | undefined>;
@@ -81,6 +71,56 @@ function resolveKey(root: string, key: string): string {
 
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
+
+/** Detach vault objects created by the retired hard-link intake path. Returns the number repaired. */
+export async function repairFsVaultLegacyHardlinks(root: string): Promise<number> {
+  const objectsDir = path.join(path.resolve(root), "objects");
+  await fs.promises.mkdir(objectsDir, { recursive: true, mode: DIR_MODE });
+  let repaired = 0;
+  for (const shard of await fs.promises.readdir(objectsDir)) {
+    const dir = path.join(objectsDir, shard);
+    const dirStat = await fs.promises.lstat(dir).catch(() => undefined);
+    if (!dirStat?.isDirectory()) {
+      continue;
+    }
+    for (const name of await fs.promises.readdir(dir)) {
+      if (name.startsWith(".")) {
+        continue;
+      }
+      const file = path.join(dir, name);
+      const before = await fs.promises.lstat(file).catch(() => undefined);
+      if (!before?.isFile() || before.nlink <= 1) {
+        continue;
+      }
+      const temporary = path.join(dir, `.${name}.detach-${process.pid}-${randomUUID()}`);
+      try {
+        await fs.promises.copyFile(file, temporary, fs.constants.COPYFILE_EXCL);
+        await fs.promises.chmod(temporary, FILE_MODE);
+        const after = await fs.promises.lstat(file);
+        if (
+          !after.isFile() ||
+          after.dev !== before.dev ||
+          after.ino !== before.ino ||
+          after.size !== before.size ||
+          after.mtimeMs !== before.mtimeMs
+        ) {
+          continue;
+        }
+        const handle = await fs.promises.open(temporary, "r");
+        try {
+          await handle.sync();
+        } finally {
+          await handle.close();
+        }
+        await fs.promises.rename(temporary, file);
+        repaired += 1;
+      } finally {
+        await fs.promises.rm(temporary, { force: true }).catch(() => undefined);
+      }
+    }
+  }
+  return repaired;
+}
 
 /** SHA-256 and size of a file on disk, or undefined when it is not a regular file. */
 async function hashedFile(file: string): Promise<{ hash: string; size: number } | undefined> {
@@ -168,22 +208,6 @@ export function createFsVaultFileStore(root: string): VaultFileStore {
       };
     },
 
-    async linkStaging(stagingKey, sourcePath) {
-      await prepare();
-      if (!STAGING_KEY.test(stagingKey)) {
-        throw new VaultKeyError(stagingKey);
-      }
-      const file = resolveKey(absoluteRoot, stagingKey);
-      try {
-        // Hard link only: the vault and the media store share a volume in the default layout, so this costs no bytes and
-        // leaves both paths pointing at the same inode. A later unlink on the source side cannot take the vault's copy.
-        await fs.promises.link(sourcePath, file);
-      } catch {
-        return undefined;
-      }
-      return hashedFile(file);
-    },
-
     async promote(stagingKey, objectKey) {
       await prepare();
       if (!STAGING_KEY.test(stagingKey) || !OBJECT_KEY.test(objectKey)) {
@@ -267,7 +291,9 @@ export function createFsVaultFileStore(root: string): VaultFileStore {
           continue;
         }
         for (const name of await fs.promises.readdir(dir)) {
-          keys.push(`objects/${shard}/${name}`);
+          if (!name.startsWith(".")) {
+            keys.push(`objects/${shard}/${name}`);
+          }
         }
       }
       return keys;
@@ -280,18 +306,10 @@ export function createFsVaultFileStore(root: string): VaultFileStore {
 export type VaultStoreFaults = {
   /** Throw on the next call of this method (once). */
   failNext(
-    method:
-      | "createStaging"
-      | "linkStaging"
-      | "write"
-      | "finish"
-      | "promote"
-      | "remove"
-      | "hash"
-      | "readRange",
+    method: "createStaging" | "write" | "finish" | "promote" | "remove" | "hash" | "readRange",
   ): void;
   /** Hold the next call of this method until `release()`; `started` resolves when the call arrived. */
-  holdNext(method: "linkStaging" | "promote" | "remove" | "write"): {
+  holdNext(method: "promote" | "remove" | "write"): {
     release(): void;
     started: Promise<void>;
   };
@@ -361,10 +379,6 @@ export function withVaultStoreFaults(inner: VaultFileStore): VaultFileStore & Va
     async promote(from, to) {
       await gate("promote", `${from}->${to}`);
       return inner.promote(from, to);
-    },
-    async linkStaging(key, sourcePath) {
-      await gate("linkStaging", key);
-      return inner.linkStaging(key, sourcePath);
     },
     stat: (key) => inner.stat(key),
     async hash(key) {

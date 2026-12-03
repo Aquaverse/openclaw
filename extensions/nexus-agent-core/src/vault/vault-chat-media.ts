@@ -26,8 +26,8 @@ export type ChatMediaDeps = {
 
 /**
  * A file that travelled with a chat message, in either direction. The media store keeps its own copy under a path its
- * reaper may delete, so the vault takes an independent hold: a hard link when the two live on the same volume (no extra
- * bytes, and unlinking the media side cannot take the vault's copy), a copy otherwise. The entry lands in the library
+ * reaper may delete, so the vault takes an independent copy. It must not hard-link the media-store inode: the host's safe
+ * history reader rejects hard-linked files. The entry lands in the library
  * itself, not the inbox: a file the user sent or received is a file they expect to still be there next month, while the
  * inbox is for arrivals nobody has looked at yet. `sourceRef` remembers the message it came from.
  *
@@ -78,12 +78,10 @@ export function createChatMediaIngest(deps: ChatMediaDeps): (
     }
     return deps.ingest(principal, {
       displayName: input.displayName,
-      // Only read when the link is refused; the usual path never touches these bytes.
       bytes: fs.createReadStream(real),
       expectedSize: stat.size,
       source: "chat",
       sourceRef: chatSourceRef(input.sessionKey, input.messageId),
-      adoptPath: real,
       collection: "vault",
       importedBy: input.importedBy,
     });

@@ -1,8 +1,7 @@
 // W of the vault write protocol: bytes to `staging/<reservation>`, hashed on the way (Vault design 5.2).
 //
-// Extracted from the service so the protocol's "where do the bytes come from" question lives in one place: either a stream
-// the caller hands in, or — when a chat attachment already sits on the same volume — a hard link to that file, which costs
-// no bytes and is hashed where it now sits.
+// Extracted from the service so the protocol's "where do the bytes come from" question lives in one place. Every source is
+// copied into a vault-owned inode: sharing an inode with the media store makes the host's safe replay reader reject it.
 import { createHash } from "node:crypto";
 import type { VaultFileStore } from "./vault-file-store.js";
 import type { VaultBytes } from "./vault-service.js";
@@ -36,26 +35,14 @@ async function* chunksOf(bytes: VaultBytes): AsyncGenerator<Uint8Array> {
 /**
  * Fill `stagingKey` with the bytes, returning the content hash, the size and the first `HEAD_BYTES` (for mime sniffing).
  *
- * With `adoptPath` the bytes are not read at all when the filesystem can hard-link the source: the vault then owns a second
- * name for the same inode. `bytes` stays the fallback for another volume or a refused link.
+ * The bytes are always copied into vault-owned staging before promotion.
  */
 export async function writeStaging(
   files: VaultFileStore,
   stagingKey: string,
   bytes: VaultBytes,
   maxBytes: number,
-  adoptPath?: string | null,
 ): Promise<{ hash: string; size: number; head: Uint8Array }> {
-  if (adoptPath !== undefined && adoptPath !== null) {
-    const linked = await files.linkStaging(stagingKey, adoptPath);
-    if (linked !== undefined) {
-      if (linked.size > maxBytes) {
-        await files.remove(stagingKey).catch(() => undefined);
-        throw new TooLargeError(linked.size);
-      }
-      return { ...linked, head: await files.readRange(stagingKey, 0, HEAD_BYTES) };
-    }
-  }
   const writer = await files.createStaging(stagingKey);
   const digest = createHash("sha256");
   const head = Buffer.alloc(HEAD_BYTES);

@@ -1,6 +1,5 @@
-// Chat attachment intake (Vault design 4, `source: "chat"`): the hook filter, the library placement in both directions, and
-// the hard link that keeps a chat file from being stored twice. Runs against a real directory tree and real SQL in memory,
-// like the service tests, so the inode assertion means what it says.
+// Chat attachment intake (Vault design 4, `source: "chat"`): the hook filter and the library placement in both directions.
+// Runs against a real directory tree and real SQL in memory, so the inode assertion means what it says.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,7 +11,7 @@ import { createNexusKernel } from "../store/nexus-kernel.js";
 import type { Principal } from "../store/types.js";
 import { vaultObjectKey } from "../store/vault-types.js";
 import { createChatIntake, createReplyIntake } from "./vault-chat.js";
-import { createFsVaultFileStore } from "./vault-file-store.js";
+import { createFsVaultFileStore, repairFsVaultLegacyHardlinks } from "./vault-file-store.js";
 import { createVaultService, type VaultConfig, type VaultStore } from "./vault-service.js";
 
 const A: Principal = { ownerId: "owner-a" };
@@ -63,9 +62,10 @@ const tile = () => {
   };
   const warnings: string[] = [];
   let clock = 1_000;
+  const files = createFsVaultFileStore(root);
   const service = createVaultService({
     getStore: async () => store,
-    files: createFsVaultFileStore(root),
+    files,
     incarnationId: () => "inc-1",
     incarnationGoneEnabled: false,
     config: () => config,
@@ -96,7 +96,7 @@ const flush = async (rounds = 8) => {
 };
 
 describe("chat media intake: ingestChatMedia", () => {
-  it("puts an attachment in the library, records the message it came from, and links instead of copying", async () => {
+  it("puts an attachment in the library without changing the media store file identity", async () => {
     const world = tile();
     const file = write(world.media, "invoice.pdf", "pdf bytes here");
     const out = await world.service.ingestChatMedia(A, {
@@ -118,13 +118,33 @@ describe("chat media intake: ingestChatMedia", () => {
     const objectPath = path.join(world.root, vaultObjectKey(out.file.objectId));
     assert.equal(fs.readFileSync(objectPath, "utf8"), "pdf bytes here");
     if (process.platform !== "win32") {
-      // Same inode: the vault holds its own name for the file without a second copy of the bytes.
-      assert.equal(fs.statSync(objectPath).ino, fs.statSync(file).ino);
+      // The media store rejects hard links when replaying history. The vault must own an independent inode.
+      assert.notEqual(fs.statSync(objectPath).ino, fs.statSync(file).ino);
+      assert.equal(fs.statSync(file).nlink, 1);
     }
     // The media side going away cannot take the vault's copy with it.
     fs.rmSync(file);
     assert.equal(fs.readFileSync(objectPath, "utf8"), "pdf bytes here");
   });
+
+  it.runIf(process.platform !== "win32")(
+    "detaches legacy hard-linked vault objects so historical media becomes readable again",
+    async () => {
+      const world = tile();
+      const mediaFile = write(world.media, "legacy.pdf", "legacy bytes");
+      const objectId = "CE0BQKW2GVKYSKF2PN91";
+      const objectPath = path.join(world.root, vaultObjectKey(objectId));
+      fs.mkdirSync(path.dirname(objectPath), { recursive: true });
+      fs.linkSync(mediaFile, objectPath);
+      assert.equal(fs.statSync(mediaFile).nlink, 2);
+
+      assert.equal(await repairFsVaultLegacyHardlinks(world.root), 1);
+      assert.equal(fs.readFileSync(objectPath, "utf8"), "legacy bytes");
+      assert.notEqual(fs.statSync(objectPath).ino, fs.statSync(mediaFile).ino);
+      assert.equal(fs.statSync(mediaFile).nlink, 1);
+      assert.equal(await repairFsVaultLegacyHardlinks(world.root), 0);
+    },
+  );
 
   it("refuses a path outside the media directory and a relative one", async () => {
     const world = tile();

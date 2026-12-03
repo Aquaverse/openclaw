@@ -103,11 +103,6 @@ export type VaultIngestInput = {
   expectedSize?: number | null;
   source: VaultSource;
   sourceRef?: string | null;
-  /**
-   * Link an existing file into staging instead of copying its bytes, when the caller knows the source is already a local
-   * file on the same volume (a chat attachment). Undefined means "copy the bytes as usual".
-   */
-  adoptPath?: string | null;
   collection?: VaultCollection;
   folder?: string;
   importedBy: string;
@@ -417,7 +412,6 @@ export function createVaultService(deps: VaultServiceDeps) {
         vaultStagingKey(reservation.id),
         input.bytes,
         cfg.limits.maxFileBytes,
-        input.adoptPath,
       );
     } catch (error) {
       await fail(error instanceof TooLargeError ? "rejected" : "write_failed");
