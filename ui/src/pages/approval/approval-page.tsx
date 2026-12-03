@@ -10,6 +10,7 @@ import {
   Loading,
   onSettled,
   For,
+  Show,
 } from "solid-js";
 import {
   validateApprovalGetResult,
@@ -587,6 +588,7 @@ export const ApprovalPage = defineSolidBridge<ApprovalPageProps>(
   (_props, host) => {
     const context = useApplication();
     const page = createApprovalPage(context, host);
+    const closePage = () => window.close();
     const initialRead = createMemo(() => (page.read().approval ? null : page.request()));
     function ReadyFrame() {
       const ready = createMemo(() => page.request().completion);
@@ -687,7 +689,7 @@ export const ApprovalPage = defineSolidBridge<ApprovalPageProps>(
                 : "false"
             }
           >
-            <ApprovalBrand resourceBasePath={context.resourceBasePath} />
+            <ApprovalBrand resourceBasePath={context.resourceBasePath} onClose={closePage} />
             <div class="approval-page__content">
               {missingScope() ? (
                 renderState("missing-scope")
@@ -700,15 +702,22 @@ export const ApprovalPage = defineSolidBridge<ApprovalPageProps>(
               ) : (
                 <For each={approvals()} keyed={(approval) => approval.id}>
                   {(approval) => (
-                    <ApprovalContent approval={approval()} page={page} retry={retry} />
+                    <ApprovalContent
+                      approval={approval()}
+                      page={page}
+                      retry={retry}
+                      onClose={closePage}
+                    />
                   )}
                 </For>
               )}
             </div>
           </section>
-          <a class="approval-page__back-link" href={`${context.basePath}/chat`}>
-            {brandProductText(t("approvalPage.openControlUi"))}
-          </a>
+          <Show when={!read().approval || read().approval?.status === "pending"}>
+            <a class="approval-page__back-link" href={`${context.basePath}/chat`}>
+              {brandProductText(t("approvalPage.openControlUi"))}
+            </a>
+          </Show>
         </main>
       );
     }

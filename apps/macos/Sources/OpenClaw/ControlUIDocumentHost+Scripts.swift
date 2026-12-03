@@ -74,7 +74,7 @@ extension ControlUIDocumentHost {
         """
     }
 
-    static func originString(for url: URL) -> String {
+    nonisolated static func originString(for url: URL) -> String {
         guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else { return "" }
         let hostPart = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
         var out = "\(scheme)://\(hostPart)"
@@ -85,7 +85,7 @@ extension ControlUIDocumentHost {
         return out
     }
 
-    static func allowedPath(for url: URL) -> String {
+    nonisolated static func allowedPath(for url: URL) -> String {
         // Match location.pathname; URL.path decodes escapes and removes the mount's trailing slash.
         let path = url.path(percentEncoded: true).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return "/" }

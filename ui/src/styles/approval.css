@@ -43,9 +43,31 @@
   align-items: center;
   gap: 12px;
   min-height: 64px;
-  padding: 12px 24px;
+  padding: 12px 72px 12px 24px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--bg-elevated) 66%, transparent);
+}
+
+.approval-page__close {
+  position: absolute;
+  z-index: 2;
+  top: 14px;
+  right: 16px;
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--muted-strong);
+  cursor: pointer;
+}
+
+.approval-page__close:hover {
+  border-color: var(--border-strong);
+  color: var(--text-strong);
 }
 
 .approval-page__logo {
@@ -346,6 +368,13 @@
   margin-top: 14px;
 }
 
+.approval-page__close-terminal {
+  min-width: 120px;
+  min-height: 44px;
+  justify-content: center;
+  margin-top: 14px;
+}
+
 .approval-page__state {
   display: grid;
   min-height: 330px;
@@ -414,7 +443,14 @@
 
   .approval-page__brand {
     min-height: 52px;
-    padding: 8px 14px;
+    padding: 8px 58px 8px 14px;
+  }
+
+  .approval-page__close {
+    top: 8px;
+    right: 10px;
+    width: 34px;
+    height: 34px;
   }
 
   .approval-page__logo {

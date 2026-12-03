@@ -369,13 +369,15 @@ type ServiceWorkerNotificationEventStub = {
 function createNotificationServiceWorker(
   scope: string,
   clientUrls: string[],
-  options: { rejectNavigation?: boolean } = {},
+  options: { rejectNavigation?: boolean; visibleClientIndexes?: number[] } = {},
 ) {
   const listeners = new Map<string, (event: ServiceWorkerNotificationEventStub) => void>();
-  const windowClients = clientUrls.map((url) => {
+  const visibleClientIndexes = new Set(options.visibleClientIndexes ?? []);
+  const windowClients = clientUrls.map((url, index) => {
     const focus = vi.fn(async () => undefined);
     return {
       url,
+      visibilityState: visibleClientIndexes.has(index) ? "visible" : "hidden",
       focus,
       navigate: vi.fn(async (_url: string) => {
         if (options.rejectNavigation) {
@@ -416,37 +418,46 @@ function createNotificationServiceWorker(
     filename: "ui/public/sw.js",
   }).runInContext(context);
 
+  const dispatchPushIfShown = async (payload: ServiceWorkerPushPayload) => {
+    const listener = listeners.get("push");
+    if (!listener) {
+      throw new Error("Service worker did not register a push handler");
+    }
+
+    const notificationCount = showNotification.mock.calls.length;
+    let completion: Promise<unknown> | undefined;
+    listener({
+      data: {
+        json: () => payload,
+        text: () => payload.body,
+      },
+      waitUntil(promise) {
+        completion = promise;
+      },
+    });
+
+    if (!completion) {
+      throw new Error("Service worker push did not register a completion promise");
+    }
+    await completion;
+
+    if (showNotification.mock.calls.length === notificationCount) {
+      return null;
+    }
+    const notification = showNotification.mock.calls.at(-1)!;
+    return { title: notification[0], options: notification[1] };
+  };
+
   return {
     clients,
     windowClients,
+    dispatchPushIfShown,
     async dispatchPush(payload: ServiceWorkerPushPayload) {
-      const listener = listeners.get("push");
-      if (!listener) {
-        throw new Error("Service worker did not register a push handler");
-      }
-
-      let completion: Promise<unknown> | undefined;
-      listener({
-        data: {
-          json: () => payload,
-          text: () => payload.body,
-        },
-        waitUntil(promise) {
-          completion = promise;
-        },
-      });
-
-      if (!completion) {
-        throw new Error("Service worker push did not register a completion promise");
-      }
-      await completion;
-
-      const notification = showNotification.mock.calls.at(-1);
+      const notification = await dispatchPushIfShown(payload);
       if (!notification) {
         throw new Error("Service worker push did not show a notification");
       }
-
-      return { title: notification[0], options: notification[1] };
+      return notification;
     },
     async dispatchNotificationClick(data: { url: string; explicitUrl?: boolean }) {
       const listener = listeners.get("notificationclick");
@@ -483,5 +494,61 @@ describe("notification avatars", () => {
     const notification = await worker.dispatchPush({ title: "Agent finished", body: "Done", icon });
     expect(notification.options.icon).toBe(accepted ? icon : "./apple-touch-icon.png");
     expect(notification.options.badge).toBe("./favicon-32.png");
+  });
+
+  it("suppresses only approval pushes while a conversation is visible", async () => {
+    const worker = createNotificationServiceWorker(
+      "https://gateway.example.test/control/",
+      ["https://gateway.example.test/control/chat/main"],
+      { visibleClientIndexes: [0] },
+    );
+
+    expect(
+      await worker.dispatchPushIfShown({
+        title: "Approval requested",
+        body: "Review this request",
+        tag: "openclaw-approval-plugin%3Amail",
+        url: "approve/plugin%3Amail",
+      }),
+    ).toBeNull();
+    expect(
+      await worker.dispatchPush({
+        title: "Agent finished",
+        body: "Done",
+        tag: "openclaw-agent-finished",
+      }),
+    ).toMatchObject({ title: "Agent finished" });
+  });
+
+  it("keeps approval pushes when no visible Control UI window can present them", async () => {
+    const hidden = createNotificationServiceWorker("https://gateway.example.test/control/", [
+      "https://gateway.example.test/control/chat/main",
+    ]);
+    const otherOrigin = createNotificationServiceWorker(
+      "https://gateway.example.test/control/",
+      ["https://other.example.test/control/chat/main"],
+      { visibleClientIndexes: [0] },
+    );
+    const settings = createNotificationServiceWorker(
+      "https://gateway.example.test/control/",
+      ["https://gateway.example.test/control/settings"],
+      { visibleClientIndexes: [0] },
+    );
+    const payload = {
+      title: "Approval requested",
+      body: "Review this request",
+      tag: "openclaw-approval-plugin%3Amail",
+      url: "approve/plugin%3Amail",
+    };
+
+    await expect(hidden.dispatchPush(payload)).resolves.toMatchObject({
+      title: "Approval requested",
+    });
+    await expect(otherOrigin.dispatchPush(payload)).resolves.toMatchObject({
+      title: "Approval requested",
+    });
+    await expect(settings.dispatchPush(payload)).resolves.toMatchObject({
+      title: "Approval requested",
+    });
   });
 });

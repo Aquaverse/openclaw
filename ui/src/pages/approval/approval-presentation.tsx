@@ -34,7 +34,7 @@ type ApprovalPageView = {
   retryExpiredApproval: () => Promise<void>;
 };
 
-export function ApprovalBrand(props: { resourceBasePath: string }) {
+export function ApprovalBrand(props: { resourceBasePath: string; onClose: () => void }) {
   return (
     <header class="approval-page__brand">
       {isBrandedProduct ? (
@@ -50,6 +50,16 @@ export function ApprovalBrand(props: { resourceBasePath: string }) {
         <div class="approval-page__eyebrow">{t("approvalPage.eyebrow")}</div>
         <div class="approval-page__brand-name">{productDisplayName}</div>
       </div>
+      <button
+        type="button"
+        class="approval-page__close"
+        data-action="close-approval-top"
+        aria-label={t("common.close")}
+        title={t("common.close")}
+        onClick={() => props.onClose()}
+      >
+        <Icon name="x" />
+      </button>
     </header>
   );
 }
@@ -251,6 +261,7 @@ export function ApprovalContent(props: {
   approval: ApprovalSnapshot;
   page: ApprovalPageView;
   retry: (className: string) => JSX.Element;
+  onClose: () => void;
 }) {
   const pending = () => props.approval.status === "pending";
   const presentation = () => props.approval.presentation;
@@ -338,7 +349,7 @@ export function ApprovalContent(props: {
                 props.approval.reason === "timeout" &&
                 props.approval.source?.sessionKey
               }
-              fallback={t("approvalPage.safeToClose")}
+              fallback={null}
             >
               <p>
                 {t(
@@ -368,6 +379,14 @@ export function ApprovalContent(props: {
                 )}
               </button>
             </Show>
+            <button
+              type="button"
+              class="btn primary approval-page__close-terminal"
+              data-action="close-approval-terminal"
+              onClick={props.onClose}
+            >
+              {t("common.close")}
+            </button>
           </div>
         }
       >

@@ -7,6 +7,11 @@ import {
 import { expect, it, vi } from "vitest";
 import plugin from "./index.js";
 import manifest from "./openclaw.plugin.json" with { type: "json" };
+import { testEmailConnection } from "./src/mail-client.js";
+
+vi.mock("./src/mail-client.js", () => ({
+  testEmailConnection: vi.fn(async () => ({ imap: "ok", smtp: "ok" })),
+}));
 
 function register(registrationMode: "full" | "tool-discovery" = "full") {
   const registerTool = vi.fn();
@@ -54,6 +59,37 @@ it("registers email tools, connectivity testing, and the optional watcher servic
     { scope: "operator.admin", profileAccess: "required" },
   );
   expect(registered.registerService).toHaveBeenCalledOnce();
+});
+
+it("tests edited settings with the existing account password", async () => {
+  const registered = register();
+  const handler = registered.registerGatewayMethod.mock.calls.find(
+    ([method]) => method === "email.testConnection",
+  )?.[1];
+  assert(handler, "missing email.testConnection handler");
+  const respond = vi.fn();
+  await handler({
+    params: {
+      accountId: "work",
+      account: {
+        email: "person@example.com",
+        from: "person@example.com",
+        host: "new-imap.example.com",
+        user: "person",
+        password: { source: "store", provider: "default", id: "OPENCLAW_EMAIL_EXISTING" },
+        smtp: { host: "new-smtp.example.com", port: 587, security: "starttls" },
+      },
+    },
+    respond,
+  });
+  expect(testEmailConnection).toHaveBeenCalledWith(
+    expect.objectContaining({
+      host: "new-imap.example.com",
+      password: "fixture-password",
+      smtp: expect.objectContaining({ host: "new-smtp.example.com" }),
+    }),
+  );
+  expect(respond).toHaveBeenCalledWith(true, { imap: "ok", smtp: "ok" });
 });
 
 it("exposes email tools during tool discovery without starting runtime services", () => {

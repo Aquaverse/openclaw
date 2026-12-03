@@ -187,6 +187,15 @@ async function expectNoDecisionButtons(page: Page): Promise<void> {
   await expect.poll(() => decisions.count()).toBe(0);
 }
 
+async function expectTerminalCloseControls(page: Page): Promise<void> {
+  const top = page.locator('[data-action="close-approval-top"]');
+  const terminal = page.locator('[data-action="close-approval-terminal"]');
+  await Promise.all([top.waitFor(), terminal.waitFor()]);
+  expect(await top.count()).toBe(1);
+  expect(await terminal.count()).toBe(1);
+  expect(await page.locator(".approval-page__back-link").count()).toBe(0);
+}
+
 async function captureProof(page: Page, name: string, documentOnly = false): Promise<void> {
   if (!CAPTURE_UI_PROOF) {
     return;
@@ -328,6 +337,7 @@ suite.define(() => {
           .waitFor(),
       ]);
       await Promise.all(surfaces.map(({ page }) => expectNoDecisionButtons(page)));
+      await Promise.all(surfaces.map(({ page }) => expectTerminalCloseControls(page)));
       const terminalFocus = await mobile.page.evaluate(() => {
         const active = document.activeElement;
         const bounds = active?.getBoundingClientRect();
@@ -349,6 +359,7 @@ suite.define(() => {
       expect(new URL(mobile.page.url()).pathname).toBe(approvalPath(""));
       await expectStandaloneApprovalPage(mobile.page);
       await expectNoDecisionButtons(mobile.page);
+      await expectTerminalCloseControls(mobile.page);
       await captureProof(mobile.page, "after-terminal-reload-mobile.png");
 
       expect(mobile.pageErrors).toEqual([]);

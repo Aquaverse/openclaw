@@ -52,6 +52,27 @@ struct WebChatDocumentRouteTests {
         ])
     }
 
+    @Test func `native canonical chat reloads reenter the private shell`() throws {
+        let base = try #require(URL(string: "https://gateway.invalid/control/"))
+        let canonical = try #require(URL(
+            string: "https://gateway.invalid/control/chat/main?draft=C%2B%2B#latest"))
+        let entry = try #require(ControlUIDocumentHost.privateChatEntryURL(
+            for: canonical,
+            dashboardURL: base))
+        let components = try #require(URLComponents(url: entry, resolvingAgainstBaseURL: false))
+        #expect(components.path == "/control/__openclaw__/session-entry")
+        #expect(components.queryItems == [.init(
+            name: "path",
+            value: "/control/chat/main?draft=C%2B%2B")])
+        #expect(components.fragment == "latest")
+        #expect(ControlUIDocumentHost.privateChatEntryURL(
+            for: try #require(URL(string: "https://gateway.invalid/control/settings")),
+            dashboardURL: base) == nil)
+        #expect(ControlUIDocumentHost.privateChatEntryURL(
+            for: try #require(URL(string: "https://other.invalid/control/chat/main")),
+            dashboardURL: base) == nil)
+    }
+
     @Test func `global aliases and qualified exact sessions retain their canonical destinations`() throws {
         let base = try #require(URL(string: "https://gateway.invalid/"))
         for (key, path) in [

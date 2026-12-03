@@ -138,6 +138,109 @@ it("tests both mail protocols before storing the password and account config", a
   }
 });
 
+it("reuses the saved password when managing and testing an existing account", async () => {
+  const request = vi.fn(async (method: string) => {
+    if (method === "email.testConnection") {
+      return { imap: "ok", smtp: "ok" };
+    }
+    throw new Error(`unexpected method: ${method}`);
+  });
+  const harness = createConnectedContext(request as GatewayBrowserClient["request"]);
+  harness.emitHello(
+    gatewayHelloForMethods(
+      ["config.get", "config.patch", "email.testConnection", "secrets.store.set"],
+      ["operator.admin"],
+    ),
+  );
+  const passwordRef = {
+    source: "store",
+    provider: "default",
+    id: "OPENCLAW_EMAIL_EXISTING",
+  };
+  let built: unknown;
+  const patchFromSnapshot = vi.fn(async (build) => {
+    built = build();
+    return true;
+  });
+  Object.assign(harness.context.runtimeConfig, {
+    canPatch: true,
+    patchFromSnapshot,
+    state: {
+      configForm: null,
+      configSnapshot: {
+        sourceConfig: {
+          plugins: {
+            entries: {
+              imap: {
+                config: {
+                  accounts: {
+                    work: {
+                      email: "person@example.com",
+                      from: "person@example.com",
+                      host: "imap.example.com",
+                      port: 993,
+                      secure: true,
+                      user: "person",
+                      password: passwordRef,
+                      smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  const provider = createSolidApplicationContextProvider(harness.context);
+  const view = mountSolid(() => <EmailAccounts />, { wrapper: provider.wrapper });
+  try {
+    const edit = await waitForSolid(() => {
+      const button = [...view.container.querySelectorAll("button")].find(
+        (candidate) => candidate.textContent?.trim() === "Edit",
+      );
+      expect(button).toBeDefined();
+      return button!;
+    });
+    edit.click();
+    const password = await waitForSolid(() => {
+      const input = view.container.querySelector<HTMLInputElement>("#email-account-password");
+      expect(input?.value).not.toBe("");
+      return input!;
+    });
+    expect(password.type).toBe("password");
+    const test = [...view.container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Test connection",
+    );
+    test!.click();
+    await waitForSolid(() => expect(view.container.textContent).toContain("connections succeeded"));
+    expect(request).toHaveBeenCalledWith("email.testConnection", {
+      accountId: "work",
+      account: expect.objectContaining({ password: passwordRef }),
+    });
+    const save = [...view.container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Save",
+    );
+    save!.click();
+    await waitForSolid(() => expect(patchFromSnapshot).toHaveBeenCalledOnce());
+    expect(built).toMatchObject({
+      options: {
+        raw: {
+          plugins: {
+            entries: {
+              imap: { config: { accounts: { work: { password: passwordRef } } } },
+            },
+          },
+        },
+      },
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+  }
+});
+
 it("loads the Simplified Chinese email account copy", async () => {
   onTestFinished(() => i18n.setLocale("en"));
   await i18n.setLocale("zh-CN");

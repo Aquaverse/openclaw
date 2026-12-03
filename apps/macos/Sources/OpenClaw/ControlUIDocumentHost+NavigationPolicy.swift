@@ -10,7 +10,7 @@ enum DashboardBrowserResponseAction: Equatable {
 }
 
 extension ControlUIDocumentHost {
-    static func appPath(fromDocumentPath path: String, baseURL: URL) -> String? {
+    nonisolated static func appPath(fromDocumentPath path: String, baseURL: URL) -> String? {
         guard DashboardRouteMap.isValidSameAppPath(path) else { return nil }
         let mount = self.allowedPath(for: baseURL)
         guard mount != "/" else { return path }
@@ -18,10 +18,29 @@ extension ControlUIDocumentHost {
         return "/" + path.dropFirst(mount.count)
     }
 
-    static func isTrustedLinkSource(_ sourceURL: URL?, dashboardURL: URL) -> Bool {
+    nonisolated static func isTrustedLinkSource(_ sourceURL: URL?, dashboardURL: URL) -> Bool {
         guard let sourceURL, sameOrigin(sourceURL, dashboardURL) else { return false }
         let allowedPath = Self.allowedPath(for: dashboardURL)
         return allowedPath == "/" || sourceURL.path(percentEncoded: true).hasPrefix(allowedPath)
+    }
+
+    nonisolated static func privateChatEntryURL(for destination: URL, dashboardURL: URL) -> URL? {
+        guard self.isTrustedLinkSource(destination, dashboardURL: dashboardURL),
+              let appPath = self.appPath(
+                  fromDocumentPath: destination.path(percentEncoded: true),
+                  baseURL: dashboardURL),
+              appPath == "/chat" || appPath.hasPrefix("/chat/"),
+              let entry = DashboardRouteMap.dashboardURL(
+                  byAppendingSameAppPath: "/__openclaw__/session-entry",
+                  to: dashboardURL),
+              var components = URLComponents(url: entry, resolvingAgainstBaseURL: false)
+        else { return nil }
+        let search = destination.query.map { "?" + $0.replacingOccurrences(of: "+", with: "%2B") } ?? ""
+        components.queryItems = [.init(
+            name: "path",
+            value: destination.path(percentEncoded: true) + search)]
+        components.fragment = destination.fragment
+        return components.url
     }
 
     static func shouldAllowEditorURLLaunch(
@@ -181,7 +200,7 @@ extension ControlUIDocumentHost {
         return sourceIsNativeReadingTab ? .openTab(url) : .openExternal(url)
     }
 
-    private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
+    nonisolated private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
         self.isHTTPURL(lhs) && self.isHTTPURL(rhs) &&
             self.originString(for: lhs) == self.originString(for: rhs)
     }
@@ -202,7 +221,7 @@ extension ControlUIDocumentHost {
         return requestedPort == dashboardPort
     }
 
-    static func defaultPort(for scheme: String?) -> Int? {
+    nonisolated static func defaultPort(for scheme: String?) -> Int? {
         switch scheme?.lowercased() {
         case "http": 80
         case "https": 443
@@ -239,6 +258,16 @@ extension ControlUIDocumentHost {
                 buttonNumber: navigationAction.buttonNumber,
                 allowEditorURLs: allowEditorURLs,
                 decisionHandler: decisionHandler)
+            return
+        }
+        if self.auth.usesNativeDevice,
+           navigationAction.targetFrame?.isMainFrame == true,
+           let entry = Self.privateChatEntryURL(for: url, dashboardURL: self.currentURL)
+        {
+            // Canonical /chat URLs are public HTTP documents. A reload or WebKit
+            // restoration must bootstrap the private shell before native socket auth.
+            decisionHandler(.cancel)
+            self.load(entry)
             return
         }
         let trustedMainFrame = navigationAction.sourceFrame.isMainFrame &&

@@ -13,6 +13,7 @@ final class ExecApprovalsGatewayPrompter {
     private let gateway: GatewayConnection
     private let activeSessionKey: @MainActor () -> String?
     private let hasVisibleDashboard: @MainActor () -> Bool
+    private let hasVisibleChat: @MainActor () -> Bool
     private let promptApproval: @MainActor (
         ExecApprovalPromptRequest,
         ApprovalPromptPresentation,
@@ -42,6 +43,7 @@ final class ExecApprovalsGatewayPrompter {
         gateway: GatewayConnection = .shared,
         activeSessionKey: @escaping @MainActor () -> String? = { WebChatManager.shared.activeSessionKey },
         hasVisibleDashboard: @escaping @MainActor () -> Bool = { DashboardManager.shared.hasVisibleWindows },
+        hasVisibleChat: @escaping @MainActor () -> Bool = { WebChatManager.shared.hasVisibleWindows },
         promptApproval: @escaping @MainActor (
             ExecApprovalPromptRequest,
             ApprovalPromptPresentation,
@@ -58,6 +60,7 @@ final class ExecApprovalsGatewayPrompter {
         self.gateway = gateway
         self.activeSessionKey = activeSessionKey
         self.hasVisibleDashboard = hasVisibleDashboard
+        self.hasVisibleChat = hasVisibleChat
         self.promptApproval = promptApproval
     }
 
@@ -290,7 +293,7 @@ final class ExecApprovalsGatewayPrompter {
             return Self.shouldPresentPluginFallback(
                 activeSession: self.activeSessionKey(),
                 requestSession: request.request.sessionKey,
-                hasVisibleDashboard: self.hasVisibleDashboard())
+                hasVisibleControlUI: self.hasVisibleDashboard() || self.hasVisibleChat())
         }
         return self.shouldPresent(requestSession: request.request.sessionKey)
     }
@@ -309,9 +312,9 @@ final class ExecApprovalsGatewayPrompter {
     static func shouldPresentPluginFallback(
         activeSession: String?,
         requestSession: String?,
-        hasVisibleDashboard: Bool) -> Bool
+        hasVisibleControlUI: Bool) -> Bool
     {
-        if hasVisibleDashboard { return false }
+        if hasVisibleControlUI { return false }
         guard let active = activeSession?.nonEmpty else { return true }
         guard let requested = requestSession?.nonEmpty else { return false }
         return !OpenClawChatSessionKey.matchesIncludingDefaultMainAlias(requested, active)

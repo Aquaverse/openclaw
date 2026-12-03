@@ -353,11 +353,28 @@ it.each(["expired", "cancelled"] as const)(
         : { ...base, status, reason: "run-aborted" };
     const request = lookupRequest(approval);
     const { page } = await createPage(request);
-    expect(text(page, ".approval-page__terminal")).toBe("You can close this page.");
+    expect(text(page, ".approval-page__terminal")?.trim()).toBe("Close");
     expect(page.querySelectorAll("[data-decision]")).toHaveLength(0);
     expect(request.mock.calls).toEqual([["approval.get", { id: approval.id }]]);
   },
 );
+
+it("closes a terminal standalone approval from either close control", async () => {
+  const close = vi.spyOn(window, "close").mockImplementation(() => {});
+  const { page } = await createPage(lookupRequest(terminal()));
+
+  const topClose = page.querySelector<HTMLButtonElement>('[data-action="close-approval-top"]');
+  const bottomClose = page.querySelector<HTMLButtonElement>(
+    '[data-action="close-approval-terminal"]',
+  );
+  expect(topClose?.getAttribute("aria-label")).toBe("Close");
+  expect(bottomClose?.textContent?.trim()).toBe("Close");
+  expect(page.querySelector(".approval-page__back-link")).toBeNull();
+
+  topClose?.click();
+  bottomClose?.click();
+  expect(close).toHaveBeenCalledTimes(2);
+});
 
 it.each(["anonymous", "ungranted", "revoked", "disconnected"])(
   "enforces approval visibility and decision authority for %s",
@@ -631,7 +648,7 @@ it("does not offer an orphan retry when the expired approval has no source sessi
   );
 
   expect(page.querySelector(".approval-page__retry-expired")).toBeNull();
-  expect(text(page, ".approval-page__terminal")?.trim()).toBe("You can close this page.");
+  expect(text(page, ".approval-page__terminal")?.trim()).toBe("Close");
 });
 
 it.each([false, true])(

@@ -648,7 +648,20 @@ self.addEventListener("push", (event) => {
     },
   };
 
-  event.waitUntil(self.registration.showNotification(data.title || "OpenClaw", options));
+  const show = () => self.registration.showNotification(data.title || "OpenClaw", options);
+  if (typeof data.tag === "string" && data.tag.startsWith("openclaw-approval-")) {
+    event.waitUntil(
+      self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+        const approvalIsAlreadyVisible = clients.some(
+          (client) => client.visibilityState === "visible" && isControlUiChatClient(client.url),
+        );
+        return approvalIsAlreadyVisible ? undefined : show();
+      }),
+    );
+    return;
+  }
+
+  event.waitUntil(show());
 });
 
 self.addEventListener("notificationclick", (event) => {

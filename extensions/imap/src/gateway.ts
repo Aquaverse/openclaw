@@ -18,15 +18,24 @@ function assertCurrent(options: {
   options.sessionMutationAuthorization?.assertCurrent();
 }
 
-export function registerEmailGatewayMethods(api: OpenClawPluginApi) {
+export function registerEmailGatewayMethods(
+  api: OpenClawPluginApi,
+  currentConfig: () => ReturnType<typeof resolveImapConfig>,
+) {
   api.registerGatewayMethod(
     "email.testConnection",
     async (options) => {
       const input = asOptionalRecord(options.params.account);
-      if (!input || typeof input.password !== "string") {
+      const accountId =
+        typeof options.params.accountId === "string" ? options.params.accountId : "";
+      const savedPassword = accountId ? currentConfig().accounts[accountId]?.password : undefined;
+      const password = typeof input?.password === "string" ? input.password : savedPassword;
+      if (!input || typeof password !== "string") {
         throw new Error("Email account settings and password are required");
       }
-      const account = resolveImapConfig({ accounts: { test: input } }).accounts.test;
+      const account = resolveImapConfig({
+        accounts: { test: { ...input, password } },
+      }).accounts.test;
       if (!account) {
         throw new Error("Email account settings are unavailable");
       }

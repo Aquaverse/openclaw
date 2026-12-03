@@ -25,7 +25,7 @@ export default definePluginEntry({
     if (api.registrationMode === "tool-discovery") {
       return;
     }
-    registerEmailGatewayMethods(api);
+    registerEmailGatewayMethods(api, currentConfig);
     let watchers: ImapAccountWatcher[] = [];
     api.registerService({
       id: "imap-watch",

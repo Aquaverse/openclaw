@@ -223,19 +223,19 @@ struct ExecApprovalsGatewayPrompterTests {
         #expect(!ExecApprovalsGatewayPrompter.shouldPresentPluginFallback(
             activeSession: "main",
             requestSession: "agent:main:main",
-            hasVisibleDashboard: false))
+            hasVisibleControlUI: false))
         #expect(ExecApprovalsGatewayPrompter.shouldPresentPluginFallback(
             activeSession: nil,
             requestSession: "agent:main:main",
-            hasVisibleDashboard: false))
+            hasVisibleControlUI: false))
         #expect(ExecApprovalsGatewayPrompter.shouldPresentPluginFallback(
             activeSession: "agent:main:other",
             requestSession: "agent:main:main",
-            hasVisibleDashboard: false))
+            hasVisibleControlUI: false))
         #expect(!ExecApprovalsGatewayPrompter.shouldPresentPluginFallback(
             activeSession: nil,
             requestSession: "agent:main:main",
-            hasVisibleDashboard: true))
+            hasVisibleControlUI: true))
     }
 
     @Test func `session match prefers active session`() {
@@ -306,6 +306,26 @@ struct ExecApprovalsGatewayPrompterTests {
         }
     }
 
+    @Test func `visible chat window owns plugin approval without a second native prompt`() async throws {
+        var presentations: [ApprovalPromptPresentation] = []
+        try await self.withPrompter(
+            activeSessionKey: { nil },
+            hasVisibleChat: { true },
+            promptApproval: { _, presentation, _, _ in
+                presentations.append(presentation)
+                return nil
+            },
+            { fixture, prompter in
+                let requested = try await fixture.pluginRequestedDelivery(
+                    id: "plugin:mail-chat-inline",
+                    sessionKey: "agent:main:dashboard:mail")
+                prompter._testHandle(deliveries: [requested])
+
+                await Task.yield()
+                #expect(presentations.isEmpty)
+            })
+    }
+
     @Test func `connection retirement cancels its queued prompt`() async throws {
         try await self.withPrompter { fixture, _ in
             await fixture.sendRequested(id: "approval-a")
@@ -338,6 +358,7 @@ struct ExecApprovalsGatewayPrompterTests {
     private func withPrompter(
         activeSessionKey: @escaping @MainActor () -> String? = { nil },
         hasVisibleDashboard: @escaping @MainActor () -> Bool = { false },
+        hasVisibleChat: @escaping @MainActor () -> Bool = { false },
         promptApproval: (@MainActor (
             ExecApprovalPromptRequest,
             ApprovalPromptPresentation,
@@ -357,12 +378,14 @@ struct ExecApprovalsGatewayPrompterTests {
                     gateway: fixture.gateway,
                     activeSessionKey: activeSessionKey,
                     hasVisibleDashboard: hasVisibleDashboard,
+                    hasVisibleChat: hasVisibleChat,
                     promptApproval: promptApproval)
             } else {
                 ExecApprovalsGatewayPrompter(
                     gateway: fixture.gateway,
                     activeSessionKey: activeSessionKey,
-                    hasVisibleDashboard: hasVisibleDashboard)
+                    hasVisibleDashboard: hasVisibleDashboard,
+                    hasVisibleChat: hasVisibleChat)
             }
             try await fixture.connect()
             prompter.start()

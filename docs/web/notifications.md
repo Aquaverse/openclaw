@@ -40,6 +40,8 @@ Browser registration and notification settings reads do not wait for background 
 
 Approval notifications use generic lock-screen text. Command, working-directory, prompt, and plugin details stay out of the push payload. Selecting the notification opens the authenticated `/approve/<approvalId>` page. Before each send, the Gateway rechecks the paired device's current approval scopes, operator role, user profile, and approval visibility. A revoked or downgraded browser stops receiving approval pushes without needing to unsubscribe first.
 
+When this browser already has a visible Control UI conversation, that conversation presents the live approval and the service worker suppresses the duplicate approval notification. Hidden conversations and other Control UI pages still receive the notification, and this does not suppress other notification categories.
+
 ### Choose what reaches each device
 
 After subscribing, **Settings → Notifications** exposes two preference layers:

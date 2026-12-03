@@ -20,6 +20,7 @@ type Draft = {
   id?: string;
   email: string;
   password: string;
+  savedPassword?: unknown;
   user: string;
   from: string;
   imapHost: string;
@@ -30,6 +31,8 @@ type Draft = {
   saveSentCopy: boolean;
   sentMailbox: string;
 };
+
+const SAVED_PASSWORD_MASK = "••••••••••••";
 
 const emptyDraft = (): Draft => ({
   email: "",
@@ -124,7 +127,8 @@ function draftFromAccount(id: string, value: unknown): Draft {
   return {
     id,
     email: typeof account?.email === "string" ? account.email : "",
-    password: "",
+    password: account?.password === undefined ? "" : SAVED_PASSWORD_MASK,
+    ...(account?.password === undefined ? {} : { savedPassword: account.password }),
     user: typeof account?.user === "string" ? account.user : "",
     from: typeof account?.from === "string" ? account.from : "",
     imapHost: typeof account?.host === "string" ? account.host : "",
@@ -197,7 +201,8 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
       setBusy("test");
       setError(null);
       await client.request("email.testConnection", {
-        account: draftAccount(current, current.password),
+        ...(current.id && current.savedPassword !== undefined ? { accountId: current.id } : {}),
+        account: draftAccount(current, current.savedPassword ?? current.password),
       });
       setTested(fingerprint(current));
     } catch (cause) {
@@ -217,20 +222,30 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
     }
     const old = current.id ? configuredEmailAccounts(config())[current.id] : undefined;
     const oldSecret = passwordSecretName(old);
-    const secretName = `OPENCLAW_EMAIL_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
+    const usesSavedPassword = current.savedPassword !== undefined;
+    const secretName = usesSavedPassword
+      ? undefined
+      : `OPENCLAW_EMAIL_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
     let staged = false;
     try {
       setBusy("save");
       setError(null);
-      await client.request("secrets.store.set", {
-        name: secretName,
-        value: current.password,
-        kind: "secret",
-        allowedHosts: [],
-      });
-      staged = true;
+      if (secretName) {
+        await client.request("secrets.store.set", {
+          name: secretName,
+          value: current.password,
+          kind: "secret",
+          allowedHosts: [],
+        });
+        staged = true;
+      }
       const id = current.id ?? `mail_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
       const currentAccounts = configuredEmailAccounts(config());
+      const password = current.savedPassword ?? {
+        source: "store",
+        provider: "default",
+        id: secretName,
+      };
       const saved = await context.runtimeConfig.patchFromSnapshot(() => ({
         options: {
           note: current.id ? "Update email account" : "Add email account",
@@ -242,11 +257,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                   config: {
                     accounts: {
                       ...currentAccounts,
-                      [id]: draftAccount(current, {
-                        source: "store",
-                        provider: "default",
-                        id: secretName,
-                      }),
+                      [id]: draftAccount(current, password),
                     },
                   },
                 },
@@ -259,7 +270,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
         throw new Error(t("profilePage.email.saveFailed"));
       }
       staged = false;
-      if (oldSecret && oldSecret !== secretName) {
+      if (secretName && oldSecret && oldSecret !== secretName) {
         await client.request("secrets.store.delete", { name: oldSecret }).catch(() => undefined);
       }
       setDraft(null);
@@ -268,7 +279,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
     } catch (cause) {
       setError(formatUiError(cause));
     } finally {
-      if (staged) {
+      if (staged && secretName) {
         await client.request("secrets.store.delete", { name: secretName }).catch(() => undefined);
       }
       setBusy(null);
@@ -367,7 +378,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                   id="email-account-password"
                   value={current().password}
                   revealed={passwordRevealed()}
-                  onInput={(value) => update({ password: value })}
+                  onInput={(value) => update({ password: value, savedPassword: undefined })}
                   onToggle={() => setPasswordRevealed((value) => !value)}
                 />
               </div>
