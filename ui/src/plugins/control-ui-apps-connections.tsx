@@ -1,15 +1,12 @@
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { ApplicationGatewaySnapshot } from "../app/context.ts";
-import { hasOperatorReadAccess } from "../app/operator-access.ts";
 import { showConfirmDialog } from "../components/confirm-dialog.ts";
-import "../components/modal-dialog.tsx";
 import { ChannelIcon } from "../components/solid/channel-icon.tsx";
 import { Icon } from "../components/solid/icon.tsx";
 import { InlineAlert } from "../components/solid/inline-alert.tsx";
 import { SettingsPage, SettingsPageHeader } from "../components/solid/settings-ui.tsx";
 import { createWizardLogin, WizardLogin } from "../components/wizard-login-controller.tsx";
-import { GitHubConnections } from "../features/github-connections/github-connections.tsx";
 import { channelSnapshotEntryIsActive } from "../lib/channels/index.ts";
 import { currentConfigObject } from "../lib/config/config-state-model.ts";
 import {
@@ -35,10 +32,12 @@ import {
 import type { ChannelsProps } from "../pages/channels/view.types.ts";
 import {
   configuredEmailAccounts,
-  EmailAccounts,
   removeConfiguredEmailAccount,
 } from "../pages/profile/email-accounts.tsx";
+import { AppsConnectionsDialog } from "./control-ui-apps-connections-dialog.tsx";
+import { syncPersonalGitHub } from "./control-ui-apps-connections-github.ts";
 import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
+import { createGmailConnectionsController } from "./control-ui-gmail-connections.tsx";
 import "./control-ui-apps-connections.css";
 
 export type AppsConnectionsCopy = {
@@ -47,6 +46,13 @@ export type AppsConnectionsCopy = {
   companyCatalog: string;
   mail: string;
   mailDescription: string;
+  gmail: string;
+  gmailDescription: string;
+  gmailAddAccount: string;
+  gmailAddSendingAccess: string;
+  gmailReadAccess: string;
+  gmailSendAccess: string;
+  disconnectAll: string;
   slack: string;
   slackDescription: string;
   slackBotIdentity: string;
@@ -90,6 +96,13 @@ const emptyCopy: AppsConnectionsCopy = {
   companyCatalog: "",
   mail: "",
   mailDescription: "",
+  gmail: "",
+  gmailDescription: "",
+  gmailAddAccount: "",
+  gmailAddSendingAccess: "",
+  gmailReadAccess: "",
+  gmailSendAccess: "",
+  disconnectAll: "",
   slack: "",
   slackDescription: "",
   slackBotIdentity: "",
@@ -120,7 +133,7 @@ const emptyCopy: AppsConnectionsCopy = {
   saveToSent: "",
 };
 
-type ConnectionDialog = "email-add" | "email-manage" | "github" | null;
+type ConnectionDialog = "email-add" | "email-manage" | "github" | "gmail" | null;
 
 const presentationRefreshHandlers = new WeakMap<HTMLElement, () => void>();
 
@@ -138,36 +151,6 @@ type McpAuthStatusResult = {
   expiresAt?: number;
 };
 
-function syncPersonalGitHub(
-  identity: ReturnType<typeof createGitHubIdentityView>,
-  snapshot: ApplicationGatewaySnapshot,
-  clientRevision: number,
-) {
-  const connected = snapshot.phase === "connected";
-  // Local Gateways can expose personal GitHub authorization before their
-  // optional user profile projection is populated. The users.github methods
-  // are scoped by the authenticated socket, so retain a connection-local owner
-  // until the durable profile id arrives instead of suppressing the status read.
-  const profileId = connected
-    ? (snapshot.selfUser?.id ?? snapshot.hello?.server?.connId ?? null)
-    : null;
-  const canRead =
-    connected &&
-    Boolean(snapshot.hello?.auth) &&
-    hasOperatorReadAccess(snapshot.hello?.auth ?? null);
-  identity.sync({
-    client: snapshot.client,
-    connected,
-    permissionsReady: connected && Boolean(snapshot.hello),
-    target: profileId ? { kind: "personal", profileId } : null,
-    statusReadable: canRead,
-    configurable: false,
-    authorizable: canRead,
-    clientRevision,
-  });
-  identity.ensureVerified();
-}
-
 function AppsConnectionsSurface(
   props: AppsConnectionsProps & {
     channels: ChannelsProps;
@@ -184,6 +167,7 @@ function AppsConnectionsSurface(
   const [firefliesAuthStatus, setFirefliesAuthStatus] = createSignal<McpAuthStatusResult | null>(
     null,
   );
+  const gmail = createGmailConnectionsController(() => props.copy.notConnected);
   let githubClientRevision = 0;
   let githubSnapshot: ApplicationGatewaySnapshot | null = null;
   let firefliesStatusReadId = 0;
@@ -269,21 +253,36 @@ function AppsConnectionsSurface(
         firefliesLogin.reset();
       }
       void readFirefliesAuthStatus();
+      void gmail.refresh();
     });
     const stopConfig = context.runtimeConfig.subscribe(() => void readFirefliesAuthStatus());
     apply(context.gateway.snapshot);
     void context.runtimeConfig.ensureLoaded();
     void readFirefliesAuthStatus();
-    presentationRefreshHandlers.set(props.host, () => void github.verify());
+    void gmail.refresh();
+    presentationRefreshHandlers.set(props.host, () => {
+      void github.verify();
+      void gmail.refresh();
+    });
     return () => {
       presentationRefreshHandlers.delete(props.host);
       active = false;
+      gmail.dispose();
       stopGateway();
       stopConfig();
     };
   });
 
-  const emailAccounts = createMemo(() => Object.entries(configuredEmailAccounts(config())));
+  const gmailAddresses = createMemo(
+    () => new Set(gmail.accounts().map((account) => account.email.trim().toLowerCase())),
+  );
+  const emailAccounts = createMemo(() =>
+    Object.entries(configuredEmailAccounts(config())).filter(([, value]) => {
+      const account = asOptionalRecord(value);
+      const email = typeof account?.email === "string" ? account.email.trim().toLowerCase() : "";
+      return !email || !gmailAddresses().has(email);
+    }),
+  );
   const channelSnapshot = () => props.channels.channels.channelsSnapshot;
   const channelOrder = createMemo(() => resolveChannelOrder(channelSnapshot()));
   const connectedChannels = createMemo(() =>
@@ -319,7 +318,8 @@ function AppsConnectionsSurface(
     emailAccounts().length +
     connectedChannels().length +
     (githubConnected() ? 1 : 0) +
-    (firefliesConnected() ? 1 : 0);
+    (firefliesConnected() ? 1 : 0) +
+    gmail.accounts().length;
   const connectionMeta = () =>
     `${props.copy.lastSynced} ${formatCompactMs(channelSnapshot()?.ts)} · ${props.copy.providedByAskPepio}`;
   const availableOtherChannels = createMemo(() =>
@@ -402,7 +402,6 @@ function AppsConnectionsSurface(
     await client.request("mcp.authLogout", { serverName: server.name });
     await refreshFireflies();
   };
-
   return (
     <div hidden={!props.presented}>
       <SettingsPage wide>
@@ -425,6 +424,26 @@ function AppsConnectionsSurface(
             </Show>
             <Show when={connectedCount() > 0}>
               <div class="apps-connections__cards">
+                <For each={gmail.accounts()}>
+                  {(account) => (
+                    <ConnectedCard
+                      title={props.copy.gmail}
+                      description={account.email}
+                      icon={<Icon name="mail" />}
+                      status={props.copy.connected}
+                      meta={connectionMeta()}
+                      disconnectAction={props.copy.disconnect}
+                      manageAction={props.copy.manage}
+                      disconnectDisabled={disconnecting() !== null || gmail.busy()}
+                      onDisconnect={() => {
+                        void confirmDisconnect(account.accountId, account.email, () =>
+                          gmail.disconnectAccount(account.accountId),
+                        );
+                      }}
+                      onManage={() => setDialog("gmail")}
+                    />
+                  )}
+                </For>
                 <For each={emailAccounts()} keyed={(account) => account[0]}>
                   {(entry) => {
                     const account = createMemo(() => asOptionalRecord(entry()[1]));
@@ -536,6 +555,16 @@ function AppsConnectionsSurface(
               <span class="apps-connections__catalog-badge">{props.copy.companyCatalog}</span>
             </div>
             <div class="apps-connections__list">
+              <Show when={gmail.available()}>
+                <ConnectionRow
+                  title={props.copy.gmail}
+                  description={props.copy.gmailDescription}
+                  icon={<Icon name="mail" />}
+                  status={props.copy.multipleAccounts}
+                  action={props.copy.add}
+                  onAction={() => setDialog("gmail")}
+                />
+              </Show>
               <ConnectionRow
                 title={props.copy.mail}
                 description={props.copy.mailDescription}
@@ -632,40 +661,18 @@ function AppsConnectionsSurface(
 
       <Show when={dialog()} keyed>
         {(currentDialog) => (
-          <openclaw-modal-dialog
-            label={currentDialog === "github" ? props.copy.github : props.copy.mail}
-            style={{ "--openclaw-modal-width": "640px" }}
-            onModal-cancel={() => setDialog(null)}
-          >
-            <div class="oc-dialog apps-connections__dialog">
-              <div class="oc-dialog__header">
-                <h2 class="oc-dialog__title">
-                  {currentDialog === "github" ? props.copy.github : props.copy.mail}
-                </h2>
-                <button
-                  type="button"
-                  class="btn btn--sm oc-dialog__close"
-                  aria-label="Close"
-                  onClick={() => setDialog(null)}
-                >
-                  <Icon name="x" />
-                </button>
-              </div>
-              <div class="oc-dialog__body apps-connections__dialog-body">
-                {currentDialog === "github" ? (
-                  <GitHubConnections
-                    personalOnly
-                    onAuthorizationSucceeded={() => void github.verify()}
-                  />
-                ) : (
-                  <EmailAccounts
-                    initialAction={currentDialog === "email-add" ? "add" : undefined}
-                    saveSentCopyLabel={props.copy.saveToSent}
-                  />
-                )}
-              </div>
-            </div>
-          </openclaw-modal-dialog>
+          <AppsConnectionsDialog
+            current={currentDialog}
+            copy={props.copy}
+            gmail={gmail}
+            github={github}
+            disconnecting={disconnecting() !== null}
+            close={() => {
+              gmail.cancelAuthorization();
+              setDialog(null);
+            }}
+            confirmDisconnect={confirmDisconnect}
+          />
         )}
       </Show>
 

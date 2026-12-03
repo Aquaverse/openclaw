@@ -99,6 +99,11 @@ if [[ -f "$NEXUS_PRESET_SCRIPT" ]]; then
   /bin/bash "$NEXUS_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" || true
 fi
 
+GOOGLE_WORKSPACE_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-google-workspace-preset.sh"
+if [[ -f "$GOOGLE_WORKSPACE_PRESET_SCRIPT" ]]; then
+  /bin/bash "$GOOGLE_WORKSPACE_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" || true
+fi
+
 # The app (and pkg) launch this script on every app start. When the bundle
 # also carries the local-AI orchestrator (LiteLLM hybrid mode), hand off to
 # it; it calls back into this script, with OPENCLAW_LOCAL_AI_ORCHESTRATED=1,

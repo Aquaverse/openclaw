@@ -1,0 +1,70 @@
+import "../components/modal-dialog.tsx";
+import { Icon } from "../components/solid/icon.tsx";
+import { GitHubConnections } from "../features/github-connections/github-connections.tsx";
+import type { createGitHubIdentityView } from "../lib/reactive/domain-github-identity.ts";
+import { EmailAccounts } from "../pages/profile/email-accounts.tsx";
+import type { AppsConnectionsCopy } from "./control-ui-apps-connections.tsx";
+import {
+  GmailConnectionsDialog,
+  type GmailConnectionsController,
+} from "./control-ui-gmail-connections.tsx";
+
+type ConnectionDialog = "email-add" | "email-manage" | "github" | "gmail";
+
+export function AppsConnectionsDialog(props: {
+  current: ConnectionDialog;
+  copy: AppsConnectionsCopy;
+  gmail: GmailConnectionsController;
+  github: ReturnType<typeof createGitHubIdentityView>;
+  disconnecting: boolean;
+  close: () => void;
+  confirmDisconnect: (key: string, title: string, disconnect: () => Promise<void>) => Promise<void>;
+}) {
+  const title = () =>
+    props.current === "github"
+      ? props.copy.github
+      : props.current === "gmail"
+        ? props.copy.gmail
+        : props.copy.mail;
+  return (
+    <openclaw-modal-dialog
+      label={title()}
+      style={{ "--openclaw-modal-width": "640px" }}
+      onModal-cancel={() => props.close()}
+    >
+      <div class="oc-dialog apps-connections__dialog">
+        <div class="oc-dialog__header">
+          <h2 class="oc-dialog__title">{title()}</h2>
+          <button
+            type="button"
+            class="btn btn--sm oc-dialog__close"
+            aria-label="Close"
+            onClick={() => props.close()}
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+        <div class="oc-dialog__body apps-connections__dialog-body">
+          {props.current === "github" ? (
+            <GitHubConnections
+              personalOnly
+              onAuthorizationSucceeded={() => void props.github.verify()}
+            />
+          ) : props.current === "gmail" ? (
+            <GmailConnectionsDialog
+              controller={props.gmail}
+              copy={props.copy}
+              disconnecting={props.disconnecting}
+              confirmDisconnect={props.confirmDisconnect}
+            />
+          ) : (
+            <EmailAccounts
+              initialAction={props.current === "email-add" ? "add" : undefined}
+              saveSentCopyLabel={props.copy.saveToSent}
+            />
+          )}
+        </div>
+      </div>
+    </openclaw-modal-dialog>
+  );
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@openclaw/google-workspace",
+  "version": "2026.11.5",
+  "private": true,
+  "description": "Google Workspace account connections and Gmail tools",
+  "type": "module",
+  "devDependencies": {
+    "@openclaw/plugin-sdk": "workspace:*"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}

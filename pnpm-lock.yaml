@@ -1447,6 +1447,12 @@ importers:
         specifier: workspace:*
         version: link:../..
 
+  extensions/google-workspace:
+    devDependencies:
+      '@openclaw/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+
   extensions/googlechat:
     dependencies:
       google-auth-library:

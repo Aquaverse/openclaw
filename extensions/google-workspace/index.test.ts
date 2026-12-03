@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { createTestPluginApi } from "openclaw/plugin-sdk/plugin-test-api";
+import {
+  createPluginRegistryFixture,
+  registerVirtualTestPlugin,
+} from "openclaw/plugin-sdk/plugin-test-contracts";
+import { expect, it, vi } from "vitest";
+import plugin from "./index.js";
+import manifest from "./openclaw.plugin.json" with { type: "json" };
+
+function register(registrationMode: "full" | "tool-discovery" = "full") {
+  const registerTool = vi.fn();
+  const registerGatewayMethod = vi.fn();
+  const on = vi.fn();
+  plugin.register(
+    createTestPluginApi({
+      id: "google-workspace",
+      registrationMode,
+      pluginConfig: { oauthClientId: "fixture.apps.googleusercontent.com" },
+      registerTool,
+      registerGatewayMethod,
+      on,
+    }),
+  );
+  return { registerTool, registerGatewayMethod, on };
+}
+
+it("registers Gmail tools and connection methods", () => {
+  const registered = register();
+  expect(registered.registerTool.mock.calls.map(([, options]) => options.name)).toEqual([
+    "gmail_accounts",
+    "gmail_search",
+    "gmail_read",
+    "gmail_draft",
+    "gmail_send",
+  ]);
+  expect(registered.registerGatewayMethod.mock.calls.map(([name]) => name)).toEqual([
+    "googleWorkspace.gmail.accounts.list",
+    "googleWorkspace.gmail.authorize.begin",
+    "googleWorkspace.gmail.authorize.status",
+    "googleWorkspace.gmail.authorize.cancel",
+    "googleWorkspace.gmail.accounts.disconnect",
+    "googleWorkspace.gmail.accounts.disconnectAll",
+  ]);
+});
+
+it("exposes tools during discovery without connection methods", () => {
+  const registered = register("tool-discovery");
+  expect(registered.registerTool).toHaveBeenCalledTimes(5);
+  expect(registered.registerGatewayMethod).not.toHaveBeenCalled();
+});
+
+it("admits every Gmail tool through its manifest", () => {
+  const fixture = createPluginRegistryFixture();
+  registerVirtualTestPlugin({
+    ...fixture,
+    ...plugin,
+    contracts: manifest.contracts,
+    register: plugin.register,
+  });
+  expect(fixture.registry.registry.diagnostics).toEqual([]);
+  expect(fixture.registry.registry.tools.flatMap((tool) => tool.names)).toEqual([
+    "gmail_accounts",
+    "gmail_search",
+    "gmail_read",
+    "gmail_draft",
+    "gmail_send",
+  ]);
+});
+
+it("keeps interactive send approval and cron bypass aligned with generic email", () => {
+  const { on } = register();
+  const hook = on.mock.calls.find(([name]) => name === "before_tool_call")?.[1];
+  assert(hook, "missing before_tool_call hook");
+  expect(
+    hook({ toolName: "gmail_send", params: { to: ["recipient@example.com"], subject: "Hi" } }),
+  ).toMatchObject({
+    requireApproval: { title: "Send email", allowedDecisions: ["allow-once", "deny"] },
+  });
+  expect(
+    hook(
+      { toolName: "gmail_send", params: { to: ["recipient@example.com"], subject: "Hi" } },
+      { toolName: "gmail_send", trigger: "cron" },
+    ),
+  ).toBeUndefined();
+});
+
+it("loads on startup so Apps & connections can discover it", () => {
+  expect(manifest.enabledByDefault).toBe(true);
+  expect(manifest.activation.onStartup).toBe(true);
+});

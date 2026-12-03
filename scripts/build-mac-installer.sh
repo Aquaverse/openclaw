@@ -308,6 +308,8 @@ chmod 0755 "$APP/Contents/Resources/mac-default-provider-setup.sh"
 # Nexus Agent Core preset (enables the bundled Nexus plugin; a no-op unless step 4 below bakes nexus-preset.env).
 cp "$ROOT_DIR/scripts/mac-nexus-preset.sh" "$APP/Contents/Resources/mac-nexus-preset.sh"
 chmod 0644 "$APP/Contents/Resources/mac-nexus-preset.sh"
+cp "$ROOT_DIR/scripts/mac-google-workspace-preset.sh" "$APP/Contents/Resources/mac-google-workspace-preset.sh"
+chmod 0644 "$APP/Contents/Resources/mac-google-workspace-preset.sh"
 cp "$ROOT_DIR/scripts/mac-nexus-profile-migrate.mjs" "$APP/Contents/Resources/mac-nexus-profile-migrate.mjs"
 chmod 0644 "$APP/Contents/Resources/mac-nexus-profile-migrate.mjs"
 # Hardware-tiered local AI orchestrator and the LiteLLM router setup it
@@ -862,6 +864,34 @@ if [[ -f "$ENV_FILE" ]]; then
   emit_default_ai_provider_env > "$APP/Contents/Resources/default-ai-provider.env" || exit 1
 else
   echo "==> No $ENV_FILE -- skipping default AI provider config"
+fi
+
+# Google Desktop OAuth application metadata. Desktop clients are public clients;
+# their generated client secret cannot be confidential, so PKCE protects the
+# authorization code. PKG postinstall and app first-launch setup project both
+# values into plugin config so fresh and upgraded installs converge.
+GMAIL_OAUTH_CLIENT_ID_FOR_BUNDLE="${ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID:-$(read_env_var ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID)}"
+GMAIL_OAUTH_CLIENT_SECRET_FOR_BUNDLE="${ASK_PEPIO_GMAIL_OAUTH_CLIENT_SECRET:-$(read_env_var ASK_PEPIO_GMAIL_OAUTH_CLIENT_SECRET)}"
+rm -f "$APP/Contents/Resources/google-workspace.env"
+if [[ -n "$GMAIL_OAUTH_CLIENT_ID_FOR_BUNDLE" || -n "$GMAIL_OAUTH_CLIENT_SECRET_FOR_BUNDLE" ]]; then
+  if [[ -z "$GMAIL_OAUTH_CLIENT_ID_FOR_BUNDLE" || -z "$GMAIL_OAUTH_CLIENT_SECRET_FOR_BUNDLE" ]]; then
+    echo "ERROR: ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID and ASK_PEPIO_GMAIL_OAUTH_CLIENT_SECRET must be configured together" >&2
+    exit 1
+  fi
+  case "$GMAIL_OAUTH_CLIENT_ID_FOR_BUNDLE" in
+    *.apps.googleusercontent.com) ;;
+    *)
+      echo "ERROR: ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID must be a Google OAuth client id ending in .apps.googleusercontent.com" >&2
+      exit 1
+      ;;
+  esac
+  {
+    printf 'ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID=%s\n' "$GMAIL_OAUTH_CLIENT_ID_FOR_BUNDLE"
+    printf 'ASK_PEPIO_GMAIL_OAUTH_CLIENT_SECRET=%s\n' "$GMAIL_OAUTH_CLIENT_SECRET_FOR_BUNDLE"
+  } > "$APP/Contents/Resources/google-workspace.env"
+  echo "==> Baking Ask Pepio Gmail OAuth client metadata"
+else
+  echo "==> No ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID -- Gmail OAuth remains unavailable"
 fi
 
 # ---------------------------------------------------------------------

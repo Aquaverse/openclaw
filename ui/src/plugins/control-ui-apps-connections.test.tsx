@@ -159,6 +159,13 @@ const copy: AppsConnectionsCopy = {
   companyCatalog: "Company catalog",
   mail: "Mail",
   mailDescription: "Manage email accounts",
+  gmail: "Gmail",
+  gmailDescription: "Connect Gmail with Google OAuth",
+  gmailAddAccount: "Add Gmail account",
+  gmailAddSendingAccess: "Add sending access",
+  gmailReadAccess: "Mail read access",
+  gmailSendAccess: "Send and draft access",
+  disconnectAll: "Disconnect all accounts",
   slack: "Slack",
   slackDescription: "Connect Slack",
   slackBotIdentity: "Bot identity",
@@ -378,6 +385,199 @@ it("confirms email and GitHub disconnects while retaining their settings actions
   githubActions[1]?.click();
   await vi.waitFor(() => expect(view.container.textContent).toContain("GitHub account"));
 
+  view.unmount();
+});
+
+it("lists multiple Gmail accounts, hides a duplicate generic account, and disconnects one", async () => {
+  emailAccountsState.accounts = {
+    duplicate: { email: "first@gmail.com", password: { source: "store", id: "EMAIL_KEY" } },
+  };
+  let gmailAccounts = [
+    {
+      accountId: "first",
+      email: "first@gmail.com",
+      connectedAt: 1,
+      updatedAt: 1,
+      permissions: { read: true, send: true, manage: false },
+    },
+    {
+      accountId: "second",
+      email: "second@gmail.com",
+      connectedAt: 2,
+      updatedAt: 2,
+      permissions: { read: true, send: false, manage: false },
+    },
+  ];
+  gatewayRequest.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+    if (method === "googleWorkspace.gmail.accounts.list") {
+      return { accounts: gmailAccounts };
+    }
+    if (method === "googleWorkspace.gmail.accounts.disconnect") {
+      gmailAccounts = gmailAccounts.filter((account) => account.accountId !== params.accountId);
+      return { disconnected: true };
+    }
+    throw new Error(`Unexpected method: ${method}`);
+  });
+  gatewayState.snapshot = {
+    client: { request: gatewayRequest },
+    phase: "connected",
+    sessionKey: "main",
+    hello: {
+      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
+      features: {
+        methods: [
+          "googleWorkspace.gmail.accounts.list",
+          "googleWorkspace.gmail.accounts.disconnect",
+        ],
+      },
+      server: { connId: "test-connection" },
+    },
+  };
+  const view = mountConnections();
+
+  await vi.waitFor(() => {
+    expect(view.container.textContent).toContain("first@gmail.com");
+    expect(view.container.textContent).toContain("second@gmail.com");
+  });
+  expect(view.container.querySelector(".apps-connections__count")?.textContent?.trim()).toBe("3");
+  expect(removeEmailAccount).not.toHaveBeenCalled();
+  expect(
+    [...view.container.querySelectorAll<HTMLElement>(".apps-connections__card")].filter((card) =>
+      card.textContent?.includes("first@gmail.com"),
+    ),
+  ).toHaveLength(1);
+
+  const firstCard = [
+    ...view.container.querySelectorAll<HTMLElement>(".apps-connections__card"),
+  ].find((card) => card.textContent?.includes("first@gmail.com"));
+  firstCard?.querySelector("button")?.click();
+  await vi.waitFor(() => {
+    expect(gatewayRequest).toHaveBeenCalledWith("googleWorkspace.gmail.accounts.disconnect", {
+      accountId: "first",
+    });
+    expect(
+      gatewayRequest.mock.calls.filter(
+        ([method]) => method === "googleWorkspace.gmail.accounts.list",
+      ),
+    ).toHaveLength(2);
+    expect(
+      [...view.container.querySelectorAll(".apps-connections__row-title")].filter(
+        (title) => title.textContent === "Gmail",
+      ),
+    ).toHaveLength(2);
+  });
+  expect(cardByTitle(view.container, "first@gmail.com")).toBeDefined();
+  expect(showConfirmation).toHaveBeenCalledOnce();
+
+  view.unmount();
+});
+
+it("opens Gmail authorization in a normal browser tab", async () => {
+  const authorizationTab = {
+    close: vi.fn(),
+    location: { href: "about:blank" },
+    opener: window,
+  } as unknown as WindowProxy;
+  const open = vi.spyOn(window, "open").mockReturnValue(authorizationTab);
+  gatewayRequest.mockImplementation(async (method: string) => {
+    if (method === "googleWorkspace.gmail.accounts.list") {
+      return { accounts: [] };
+    }
+    if (method === "googleWorkspace.gmail.authorize.begin") {
+      return {
+        flowId: "gmail-flow",
+        authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?client_id=test",
+        expiresAt: Date.now() + 60_000,
+      };
+    }
+    if (method === "googleWorkspace.gmail.authorize.cancel") {
+      return { cancelled: true };
+    }
+    throw new Error(`Unexpected method: ${method}`);
+  });
+  gatewayState.snapshot = {
+    client: { request: gatewayRequest },
+    phase: "connected",
+    sessionKey: "main",
+    hello: {
+      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
+      features: {
+        methods: [
+          "googleWorkspace.gmail.accounts.list",
+          "googleWorkspace.gmail.authorize.begin",
+          "googleWorkspace.gmail.authorize.cancel",
+        ],
+      },
+      server: { connId: "test-connection" },
+    },
+  };
+  const view = mountConnections();
+
+  const gmailRow = rowByTitle(view.container, "Gmail");
+  expect(gmailRow.querySelector("button")?.textContent?.trim()).toBe("Add");
+  gmailRow.querySelector("button")?.click();
+  await vi.waitFor(() => expect(view.container.textContent).toContain("Add Gmail account"));
+  [...view.container.querySelectorAll("button")]
+    .find((button) => button.textContent?.trim() === "Add Gmail account")
+    ?.click();
+
+  expect(open).toHaveBeenCalledWith("about:blank", "_blank", undefined);
+  await vi.waitFor(() => {
+    expect(gatewayRequest).toHaveBeenCalledWith("googleWorkspace.gmail.authorize.begin", {
+      permissions: ["read", "send"],
+    });
+    expect(authorizationTab.location.href).toBe(
+      "https://accounts.google.com/o/oauth2/v2/auth?client_id=test",
+    );
+  });
+
+  view.unmount();
+});
+
+it("clears a previous Gmail authorization error when the dialog is reopened", async () => {
+  const authorizationTab = {
+    close: vi.fn(),
+    location: { href: "about:blank" },
+    opener: window,
+  } as unknown as WindowProxy;
+  vi.spyOn(window, "open").mockReturnValue(authorizationTab);
+  gatewayRequest.mockImplementation(async (method: string) => {
+    if (method === "googleWorkspace.gmail.accounts.list") {
+      return { accounts: [] };
+    }
+    if (method === "googleWorkspace.gmail.authorize.begin") {
+      throw new Error("request timed out");
+    }
+    throw new Error(`Unexpected method: ${method}`);
+  });
+  gatewayState.snapshot = {
+    client: { request: gatewayRequest },
+    phase: "connected",
+    sessionKey: "main",
+    hello: {
+      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
+      features: {
+        methods: ["googleWorkspace.gmail.accounts.list", "googleWorkspace.gmail.authorize.begin"],
+      },
+      server: { connId: "test-connection" },
+    },
+  };
+  const view = mountConnections();
+
+  rowByTitle(view.container, "Gmail").querySelector("button")?.click();
+  await vi.waitFor(() => expect(view.container.textContent).toContain("Add Gmail account"));
+  [...view.container.querySelectorAll("button")]
+    .find((button) => button.textContent?.trim() === "Add Gmail account")
+    ?.click();
+  await vi.waitFor(() => expect(view.container.textContent).toContain("request timed out"));
+
+  view.container.querySelector<HTMLButtonElement>("button[aria-label='Close']")?.click();
+  rowByTitle(view.container, "Gmail").querySelector("button")?.click();
+
+  await vi.waitFor(() => {
+    expect(view.container.textContent).toContain("Add Gmail account");
+    expect(view.container.textContent).not.toContain("request timed out");
+  });
   view.unmount();
 });
 

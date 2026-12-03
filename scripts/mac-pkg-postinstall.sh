@@ -1111,6 +1111,13 @@ if [[ -f "$NEXUS_PRESET_SCRIPT" ]]; then
     || log "WARN: Nexus preset script failed (non-fatal)"
 fi
 
+GOOGLE_WORKSPACE_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-google-workspace-preset.sh"
+if [[ -f "$GOOGLE_WORKSPACE_PRESET_SCRIPT" ]]; then
+  run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
+      /bin/bash "$GOOGLE_WORKSPACE_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
+    || log "WARN: Google Workspace preset script failed (non-fatal)"
+fi
+
 # ---------------------------------------------------------------------
 # Prime the app's own saved state so it skips straight to chat on first
 # launch instead of showing its onboarding windows again. The connection

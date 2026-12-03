@@ -27,7 +27,9 @@ export async function createControlUiBuildInputs(
           })
       : undefined;
   const paths: BuildCacheEntry[] = [
-    { path: "ui", excludeDirectories: ["node_modules"] },
+    // .cache holds vitest's transient state; a parallel test run can delete a
+    // file after inventory but before hashing, causing ENOENT in hashInputFiles.
+    { path: "ui", excludeDirectories: ["node_modules", ".cache"] },
     { path: "packages", excludeDirectories: ["node_modules", "dist", ".artifacts"] },
     ...fs
       .readdirSync(path.join(repoRoot, "scripts/lib"))

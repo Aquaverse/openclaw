@@ -1,0 +1,40 @@
+{
+  "id": "google-workspace",
+  "categories": ["inbox-collaboration"],
+  "name": "Google Workspace",
+  "description": "Connect Google accounts for Gmail and future Drive, Sheets, and Docs capabilities.",
+  "contracts": {
+    "tools": ["gmail_accounts", "gmail_search", "gmail_read", "gmail_draft", "gmail_send"]
+  },
+  "activation": { "onStartup": true },
+  "enabledByDefault": true,
+  "uiHints": {
+    "oauthClientSecret": {
+      "label": "Google Desktop OAuth client secret",
+      "help": "Public-client metadata generated with the Desktop OAuth client. PKCE protects authorization codes.",
+      "sensitive": true,
+      "advanced": true
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "oauthClientId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Google Desktop OAuth client ID. The macOS installer supplies this value for Ask Pepio builds."
+      },
+      "oauthClientSecret": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Google Desktop OAuth public-client secret. The macOS installer supplies this value for Ask Pepio builds; PKCE protects authorization codes."
+      }
+    }
+  },
+  "recommendedPrompts": [
+    "Search Gmail for recent messages about a project.",
+    "Save a Gmail draft for me to review.",
+    "Send an email from my connected Gmail account after I approve it."
+  ]
+}

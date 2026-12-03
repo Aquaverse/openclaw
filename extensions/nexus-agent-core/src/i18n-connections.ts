@@ -13,6 +13,16 @@ export const CONNECTION_MESSAGES = {
     "管理邮箱账户和收发邮件能力。",
     "Manage email accounts and mail access.",
   ],
+  "connections.gmail": ["Gmail", "Gmail"],
+  "connections.gmailDescription": [
+    "通过 Google 安全授权连接 Gmail，支持多个账户。",
+    "Connect Gmail securely with Google OAuth. Multiple accounts are supported.",
+  ],
+  "connections.gmailAddAccount": ["添加 Gmail 账户", "Add Gmail account"],
+  "connections.gmailAddSendingAccess": ["添加发送权限", "Add sending access"],
+  "connections.gmailReadAccess": ["可读取邮件", "Mail read access"],
+  "connections.gmailSendAccess": ["可发送和保存草稿", "Send and draft access"],
+  "connections.disconnectAll": ["断开所有账户", "Disconnect all accounts"],
   "connections.slack": ["Slack", "Slack"],
   "connections.slackDescription": [
     "连接 Slack 工作区和消息。",

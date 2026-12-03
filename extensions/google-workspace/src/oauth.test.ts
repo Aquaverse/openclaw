@@ -1,0 +1,132 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+
+const { guardedFetch } = vi.hoisted(() => ({
+  guardedFetch: vi.fn(async () => ({
+    response: new Response(JSON.stringify({ messages: [] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+    finalUrl: "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+    release: vi.fn(async () => undefined),
+  })),
+}));
+
+vi.mock("openclaw/plugin-sdk/ssrf-runtime", () => ({ fetchWithSsrFGuard: guardedFetch }));
+
+import {
+  buildGmailAuthorizationUrl,
+  buildGoogleOAuthTokenRequestBody,
+  gmailApiJson,
+} from "./oauth.js";
+import { GMAIL_PERMISSION_SCOPES, GOOGLE_IDENTITY_SCOPES } from "./types.js";
+
+describe("Gmail Desktop OAuth authorization URL", () => {
+  it("uses the allocated loopback callback, PKCE, offline access, and requested scopes", () => {
+    const verifier = "fixture-verifier";
+    const redirectUri = "http://127.0.0.1:43197/oauth2/callback";
+    const authorizationUrl = new URL(
+      buildGmailAuthorizationUrl({
+        clientId: "fixture.apps.googleusercontent.com",
+        redirectUri,
+        scopes: [
+          ...GOOGLE_IDENTITY_SCOPES,
+          ...GMAIL_PERMISSION_SCOPES.read,
+          ...GMAIL_PERMISSION_SCOPES.send,
+        ],
+        state: "fixture-state",
+        verifier,
+      }),
+    );
+
+    expect(authorizationUrl.origin + authorizationUrl.pathname).toBe(
+      "https://accounts.google.com/o/oauth2/v2/auth",
+    );
+    expect(authorizationUrl.searchParams.get("client_id")).toBe(
+      "fixture.apps.googleusercontent.com",
+    );
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(redirectUri);
+    expect(authorizationUrl.searchParams.get("access_type")).toBe("offline");
+    expect(authorizationUrl.searchParams.get("prompt")).toBe("consent select_account");
+    expect(authorizationUrl.searchParams.get("state")).toBe("fixture-state");
+    expect(authorizationUrl.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(authorizationUrl.searchParams.get("code_challenge")).toBe(
+      createHash("sha256").update(verifier).digest("base64url"),
+    );
+    expect(new Set(authorizationUrl.searchParams.get("scope")?.split(" "))).toEqual(
+      new Set([
+        ...GOOGLE_IDENTITY_SCOPES,
+        ...GMAIL_PERMISSION_SCOPES.read,
+        ...GMAIL_PERMISSION_SCOPES.send,
+      ]),
+    );
+  });
+});
+
+it("sends Desktop OAuth client metadata for authorization-code and refresh exchanges", () => {
+  expect(
+    Object.fromEntries(
+      buildGoogleOAuthTokenRequestBody({
+        clientId: "fixture.apps.googleusercontent.com",
+        clientSecret: "fixture-desktop-client-secret",
+        code: "fixture-code",
+        verifier: "fixture-verifier",
+        redirectUri: "http://127.0.0.1:43197/oauth2/callback",
+      }),
+    ),
+  ).toEqual({
+    client_id: "fixture.apps.googleusercontent.com",
+    client_secret: "fixture-desktop-client-secret",
+    code: "fixture-code",
+    code_verifier: "fixture-verifier",
+    redirect_uri: "http://127.0.0.1:43197/oauth2/callback",
+    grant_type: "authorization_code",
+  });
+  expect(
+    Object.fromEntries(
+      buildGoogleOAuthTokenRequestBody({
+        clientId: "fixture.apps.googleusercontent.com",
+        clientSecret: "fixture-desktop-client-secret",
+        refreshToken: "fixture-refresh-token",
+      }),
+    ),
+  ).toEqual({
+    client_id: "fixture.apps.googleusercontent.com",
+    client_secret: "fixture-desktop-client-secret",
+    refresh_token: "fixture-refresh-token",
+    grant_type: "refresh_token",
+  });
+});
+
+it("uses the trusted environment proxy mode for fixed Google API endpoints", async () => {
+  guardedFetch.mockClear();
+
+  await gmailApiJson({
+    accessToken: "synthetic-token",
+    path: "users/me/messages",
+    auditContext: "google-workspace.gmail.test",
+  });
+
+  expect(guardedFetch).toHaveBeenCalledWith(
+    expect.objectContaining({
+      url: "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+      mode: "trusted_env_proxy",
+    }),
+  );
+});
+
+it("explains how to restore Gateway access when a Google request times out", async () => {
+  guardedFetch.mockRejectedValueOnce(
+    Object.assign(new Error("request timed out"), { name: "TimeoutError" }),
+  );
+
+  await expect(
+    gmailApiJson({
+      accessToken: "synthetic-token",
+      path: "users/me/messages",
+      auditContext: "google-workspace.gmail.test",
+    }),
+  ).rejects.toThrow(
+    "Ask Pepio Gateway could not reach gmail.googleapis.com. If this network requires a proxy, configure HTTPS_PROXY, HTTP_PROXY, or ALL_PROXY for the Gateway and try again.",
+  );
+});

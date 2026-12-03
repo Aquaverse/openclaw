@@ -1,0 +1,475 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
+import {
+  buildOAuthCallbackOriginResolver,
+  generateOAuthState,
+  startProviderOAuthLoopbackCallbackServer,
+} from "openclaw/plugin-sdk/provider-auth-runtime";
+import { readProviderJsonResponse } from "openclaw/plugin-sdk/provider-http";
+import { fetchWithSsrFGuard } from "openclaw/plugin-sdk/ssrf-runtime";
+import {
+  GMAIL_PERMISSION_SCOPES,
+  GOOGLE_IDENTITY_SCOPES,
+  type GmailAccountView,
+  type GmailCredential,
+  type GmailPermission,
+  type OAuthFlowView,
+} from "./types.js";
+
+const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
+const CALLBACK_TIMEOUT_MS = 10 * 60_000;
+const TOKEN_MAX_BYTES = 256 * 1024;
+const CREDENTIAL_NAMESPACE = "gmail-oauth-account-v1";
+
+type TokenResponse = {
+  access_token?: string;
+  refresh_token?: string;
+  expires_in?: number;
+  scope?: string;
+};
+
+type GmailProfileResponse = { emailAddress?: string };
+
+type PendingFlow = OAuthFlowView & { close?: () => Promise<void> };
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+export function resolveGoogleWorkspaceClientId(api: OpenClawPluginApi): string {
+  const configured = asRecord(api.pluginConfig).oauthClientId;
+  const value =
+    (typeof configured === "string" ? configured : undefined) ??
+    process.env.ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID;
+  return value?.trim() ?? "";
+}
+
+export function resolveGoogleWorkspaceClientSecret(api: OpenClawPluginApi): string {
+  const configured = asRecord(api.pluginConfig).oauthClientSecret;
+  const value =
+    (typeof configured === "string" ? configured : undefined) ??
+    process.env.ASK_PEPIO_GMAIL_OAUTH_CLIENT_SECRET;
+  return value?.trim() ?? "";
+}
+
+function credentialStore(api: OpenClawPluginApi) {
+  return api.runtime.state.openKeyedStoreV2<GmailCredential>({
+    namespace: CREDENTIAL_NAMESPACE,
+    maxEntries: 32,
+    overflowPolicy: "reject-new",
+  });
+}
+
+function permissionScopes(permissions: readonly GmailPermission[]): string[] {
+  return permissions.flatMap((permission) => [...GMAIL_PERMISSION_SCOPES[permission]]);
+}
+
+export function projectGmailAccount(credential: GmailCredential): GmailAccountView {
+  const scopes = new Set(credential.scopes);
+  return {
+    accountId: credential.accountId,
+    email: credential.email,
+    scopes: [...credential.scopes],
+    connectedAt: credential.connectedAt,
+    updatedAt: credential.updatedAt,
+    permissions: {
+      read: GMAIL_PERMISSION_SCOPES.read.every((scope) => scopes.has(scope)),
+      send: GMAIL_PERMISSION_SCOPES.send.every((scope) => scopes.has(scope)),
+      manage: GMAIL_PERMISSION_SCOPES.manage.every((scope) => scopes.has(scope)),
+    },
+  };
+}
+
+export async function listGmailCredentials(api: OpenClawPluginApi): Promise<GmailCredential[]> {
+  return (await credentialStore(api).entries())
+    .map((entry) => entry.value)
+    .toSorted((a, b) => a.email.localeCompare(b.email));
+}
+
+export async function listGmailAccounts(api: OpenClawPluginApi): Promise<GmailAccountView[]> {
+  return (await listGmailCredentials(api)).map(projectGmailAccount);
+}
+
+export async function deleteGmailAccount(api: OpenClawPluginApi, accountId: string): Promise<void> {
+  await credentialStore(api).delete(accountId);
+}
+
+export async function deleteAllGmailAccounts(api: OpenClawPluginApi): Promise<void> {
+  await credentialStore(api).clear();
+}
+
+function accountKey(email: string): string {
+  return createHash("sha256").update(email.toLowerCase()).digest("hex");
+}
+
+function codeChallenge(verifier: string): string {
+  return createHash("sha256").update(verifier).digest("base64url");
+}
+
+export function buildGmailAuthorizationUrl(params: {
+  clientId: string;
+  redirectUri: string;
+  scopes: readonly string[];
+  state: string;
+  verifier: string;
+}): string {
+  return `${AUTH_URL}?${new URLSearchParams({
+    client_id: params.clientId,
+    redirect_uri: params.redirectUri,
+    response_type: "code",
+    scope: params.scopes.join(" "),
+    access_type: "offline",
+    prompt: "consent select_account",
+    include_granted_scopes: "true",
+    code_challenge: codeChallenge(params.verifier),
+    code_challenge_method: "S256",
+    state: params.state,
+  }).toString()}`;
+}
+
+export function buildGoogleOAuthTokenRequestBody(params: {
+  clientId: string;
+  clientSecret: string;
+  code?: string;
+  verifier?: string;
+  redirectUri?: string;
+  refreshToken?: string;
+}): URLSearchParams {
+  const body = new URLSearchParams({
+    client_id: params.clientId,
+    client_secret: params.clientSecret,
+    grant_type: params.refreshToken ? "refresh_token" : "authorization_code",
+  });
+  if (params.refreshToken) {
+    body.set("refresh_token", params.refreshToken);
+  } else {
+    body.set("code", params.code ?? "");
+    body.set("code_verifier", params.verifier ?? "");
+    body.set("redirect_uri", params.redirectUri ?? "");
+  }
+  return body;
+}
+
+async function guardedJson<T>(params: {
+  url: string;
+  hostname: string;
+  auditContext: string;
+  init: RequestInit;
+}): Promise<T> {
+  let guarded: Awaited<ReturnType<typeof fetchWithSsrFGuard>>;
+  try {
+    guarded = await fetchWithSsrFGuard({
+      url: params.url,
+      init: params.init,
+      mode: "trusted_env_proxy",
+      policy: { allowedHostnames: [params.hostname] },
+      auditContext: params.auditContext,
+      timeoutMs: 30_000,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (
+      error instanceof Error &&
+      (error.name === "TimeoutError" || /timed? out|timeout/iu.test(message))
+    ) {
+      throw new Error(
+        `Ask Pepio Gateway could not reach ${params.hostname}. If this network requires a proxy, configure HTTPS_PROXY, HTTP_PROXY, or ALL_PROXY for the Gateway and try again.`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+  const { response, release } = guarded;
+  try {
+    const payload = await readProviderJsonResponse<T>(response, params.auditContext, {
+      maxBytes: TOKEN_MAX_BYTES,
+    });
+    if (!response.ok) {
+      throw new Error(`${params.auditContext} failed (${response.status})`);
+    }
+    return payload;
+  } finally {
+    await release();
+  }
+}
+
+async function exchangeCode(params: {
+  clientId: string;
+  clientSecret: string;
+  code: string;
+  verifier: string;
+  redirectUri: string;
+}): Promise<TokenResponse> {
+  return await guardedJson<TokenResponse>({
+    url: TOKEN_URL,
+    hostname: "oauth2.googleapis.com",
+    auditContext: "google-workspace.oauth.token",
+    init: {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: buildGoogleOAuthTokenRequestBody({
+        clientId: params.clientId,
+        clientSecret: params.clientSecret,
+        code: params.code,
+        verifier: params.verifier,
+        redirectUri: params.redirectUri,
+      }),
+    },
+  });
+}
+
+async function refreshAccessToken(
+  clientId: string,
+  clientSecret: string,
+  credential: GmailCredential,
+): Promise<GmailCredential> {
+  const token = await guardedJson<TokenResponse>({
+    url: TOKEN_URL,
+    hostname: "oauth2.googleapis.com",
+    auditContext: "google-workspace.oauth.refresh",
+    init: {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: buildGoogleOAuthTokenRequestBody({
+        clientId,
+        clientSecret,
+        refreshToken: credential.refreshToken,
+      }),
+    },
+  });
+  const accessToken = token.access_token?.trim();
+  if (!accessToken) {
+    throw new Error("Google OAuth refresh did not return an access token; reconnect Gmail");
+  }
+  const now = Date.now();
+  return {
+    ...credential,
+    accessToken,
+    refreshToken: token.refresh_token?.trim() || credential.refreshToken,
+    expiresAt: now + Math.max(0, token.expires_in ?? 3600) * 1000,
+    scopes: token.scope?.split(/\s+/u).filter(Boolean).toSorted() ?? credential.scopes,
+    updatedAt: now,
+  };
+}
+
+export async function resolveGmailCredential(
+  api: OpenClawPluginApi,
+  selector: unknown,
+): Promise<GmailCredential> {
+  const credentials = await listGmailCredentials(api);
+  if (credentials.length === 0) {
+    throw new Error("No Gmail account is connected. Connect Gmail in Apps & connections.");
+  }
+  const query = typeof selector === "string" ? selector.trim().toLowerCase() : "";
+  const matches = query
+    ? credentials.filter(
+        (credential) => credential.accountId === query || credential.email.toLowerCase() === query,
+      )
+    : credentials;
+  if (matches.length !== 1) {
+    if (matches.length === 0) {
+      throw new Error(`No connected Gmail account matches ${JSON.stringify(selector)}`);
+    }
+    throw new Error(
+      `Multiple Gmail accounts are connected: ${matches.map((entry) => entry.email).join(", ")}. Choose an account email.`,
+    );
+  }
+  const credential = matches[0]!;
+  if (credential.expiresAt > Date.now() + 60_000) {
+    return credential;
+  }
+  const clientId = resolveGoogleWorkspaceClientId(api);
+  const clientSecret = resolveGoogleWorkspaceClientSecret(api);
+  if (!clientId || !clientSecret) {
+    throw new Error("Ask Pepio Gmail OAuth is not configured in this build");
+  }
+  const refreshed = await refreshAccessToken(clientId, clientSecret, credential);
+  await credentialStore(api).register(refreshed.accountId, refreshed);
+  return refreshed;
+}
+
+export async function gmailApiJson<T>(params: {
+  accessToken: string;
+  path: string;
+  method?: "GET" | "POST";
+  body?: unknown;
+  auditContext: string;
+}): Promise<T> {
+  const url = new URL(params.path, "https://gmail.googleapis.com/gmail/v1/");
+  if (url.origin !== "https://gmail.googleapis.com") {
+    throw new Error("Invalid Gmail API path");
+  }
+  return await guardedJson<T>({
+    url: url.toString(),
+    hostname: "gmail.googleapis.com",
+    auditContext: params.auditContext,
+    init: {
+      method: params.method ?? "GET",
+      headers: {
+        Authorization: `Bearer ${params.accessToken}`,
+        Accept: "application/json",
+        ...(params.body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(params.body === undefined ? {} : { body: JSON.stringify(params.body) }),
+    },
+  });
+}
+
+async function readProfile(accessToken: string): Promise<GmailProfileResponse> {
+  return await guardedJson<GmailProfileResponse>({
+    url: PROFILE_URL,
+    hostname: "gmail.googleapis.com",
+    auditContext: "google-workspace.gmail.profile",
+    init: { headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" } },
+  });
+}
+
+export function createGmailOAuthOwner(api: OpenClawPluginApi) {
+  const flows = new Map<string, PendingFlow>();
+  const finishFlow = (flow: PendingFlow) => {
+    flows.set(flow.flowId, flow);
+    const timer = setTimeout(() => flows.delete(flow.flowId), CALLBACK_TIMEOUT_MS);
+    timer.unref();
+  };
+
+  const begin = async (params: {
+    permissions?: GmailPermission[];
+    accountId?: string;
+  }): Promise<{ flowId: string; authorizationUrl: string; expiresAt: number }> => {
+    const clientId = resolveGoogleWorkspaceClientId(api);
+    const clientSecret = resolveGoogleWorkspaceClientSecret(api);
+    if (!clientId || !clientSecret) {
+      throw new Error("Ask Pepio Gmail OAuth is not configured in this build");
+    }
+    const requestedPermissions: readonly GmailPermission[] = params.permissions?.length
+      ? params.permissions
+      : ["read"];
+    const existing = params.accountId
+      ? await credentialStore(api).lookup(params.accountId)
+      : undefined;
+    const scopes = new Set<string>([
+      ...GOOGLE_IDENTITY_SCOPES,
+      ...permissionScopes(requestedPermissions),
+      ...(existing?.scopes ?? []),
+    ]);
+    const flowId = randomUUID();
+    const state = generateOAuthState();
+    const verifier = randomBytes(48).toString("base64url");
+    const server = await startProviderOAuthLoopbackCallbackServer({
+      redirectUrl: "http://127.0.0.1:0/oauth2/callback",
+      expectedState: state,
+      timeoutMs: CALLBACK_TIMEOUT_MS,
+      deferResponse: true,
+      bindOnlyHostname: "127.0.0.1",
+      resolveCorsOrigin: buildOAuthCallbackOriginResolver(["accounts.google.com"]),
+    });
+    const expiresAt = Date.now() + CALLBACK_TIMEOUT_MS;
+    flows.set(flowId, { flowId, state: "pending", close: server.close });
+    const authorizationUrl = buildGmailAuthorizationUrl({
+      clientId,
+      redirectUri: server.redirectUrl,
+      scopes: [...scopes],
+      state,
+      verifier,
+    });
+
+    void (async () => {
+      try {
+        const callback = await server.waitForCallback();
+        if (callback.type !== "authorization_code") {
+          throw new Error(callback.errorDescription ?? callback.error);
+        }
+        const token = await exchangeCode({
+          clientId,
+          clientSecret,
+          code: callback.code,
+          verifier,
+          redirectUri: server.redirectUrl,
+        });
+        const accessToken = token.access_token?.trim();
+        if (!accessToken) {
+          throw new Error("Google OAuth did not return an access token");
+        }
+        const profile = await readProfile(accessToken);
+        const email = profile.emailAddress?.trim().toLowerCase();
+        if (!email) {
+          throw new Error("Google did not return the Gmail account address");
+        }
+        const key = accountKey(email);
+        if (params.accountId && params.accountId !== key) {
+          throw new Error(
+            "A different Google account was selected. Return to Ask Pepio and choose the account you are updating.",
+          );
+        }
+        const prior = await credentialStore(api).lookup(key);
+        const refreshToken = token.refresh_token?.trim() || prior?.refreshToken;
+        if (!refreshToken) {
+          throw new Error("Google did not return a refresh token; reconnect the Gmail account");
+        }
+        const now = Date.now();
+        const grantedScopes = (
+          token.scope?.split(/\s+/u).filter(Boolean) ?? [...scopes]
+        ).toSorted();
+        const credential: GmailCredential = {
+          accountId: key,
+          email,
+          accessToken,
+          refreshToken,
+          expiresAt: now + Math.max(0, token.expires_in ?? 3600) * 1000,
+          scopes: grantedScopes,
+          connectedAt: prior?.connectedAt ?? now,
+          updatedAt: now,
+        };
+        await credentialStore(api).register(key, credential);
+        const account = projectGmailAccount(credential);
+        finishFlow({ flowId, state: "connected", account });
+        try {
+          await server.complete({
+            status: 200,
+            body: "<!doctype html><meta charset=utf-8><title>Ask Pepio</title><h1>Gmail connected</h1><p>You can close this window and return to Ask Pepio.</p>",
+            contentType: "text/html; charset=utf-8",
+          });
+        } catch {
+          // The browser may close after redirect; the stored credential is already authoritative.
+        }
+      } catch (error) {
+        if (flows.get(flowId)?.state === "cancelled") {
+          return;
+        }
+        finishFlow({
+          flowId,
+          state: "failed",
+          error: error instanceof Error ? error.message : "Gmail authorization failed",
+        });
+        try {
+          await server.complete({
+            status: 400,
+            body: "<!doctype html><meta charset=utf-8><title>Ask Pepio</title><h1>Gmail connection failed</h1><p>Return to Ask Pepio and try again.</p>",
+            contentType: "text/html; charset=utf-8",
+          });
+        } catch {
+          // The callback listener may already be closed after timeout or cancellation.
+        }
+      }
+    })();
+    return { flowId, authorizationUrl, expiresAt };
+  };
+
+  return {
+    begin,
+    status(flowId: string): OAuthFlowView {
+      return flows.get(flowId) ?? { flowId, state: "failed", error: "Authorization expired" };
+    },
+    async cancel(flowId: string): Promise<void> {
+      const flow = flows.get(flowId);
+      if (flow?.state === "pending") {
+        await flow.close?.();
+        finishFlow({ flowId, state: "cancelled" });
+      }
+    },
+  };
+}

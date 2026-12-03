@@ -99,7 +99,7 @@ export function registerEmailTools(api: OpenClawPluginApi, currentConfig: () => 
         name: "email_accounts",
         label: "Find email accounts",
         description:
-          "List or search configured email accounts by account id, email address, or username without exposing credentials. Mail tools automatically use the account when only one is configured.",
+          "List or search generic IMAP email accounts by account id, email address, or username without exposing credentials. When the same Gmail address is connected through Google OAuth, prefer gmail_accounts and the dedicated Gmail tools.",
         parameters: {
           type: "object",
           properties: {
