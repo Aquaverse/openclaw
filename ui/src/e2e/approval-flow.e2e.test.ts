@@ -43,6 +43,32 @@ async function openChat(options: Parameters<typeof installMockGateway>[1] = {}) 
 }
 
 suite.define(() => {
+  it("renders plugin email approval in the active conversation", async () => {
+    const { page, gateway } = await openChat({ sessionKey: activeSessionKey });
+    const id = "plugin:imap-email-send";
+    await gateway.emitGatewayEvent("plugin.approval.requested", {
+      id,
+      createdAtMs: Date.now(),
+      expiresAtMs: Date.now() + 60_000,
+      request: {
+        title: "Send email",
+        description: "Send the prepared email message.",
+        detail: "To: reviewer@example.com",
+        pluginId: "imap",
+        agentId: "main",
+        sessionKey: activeSessionKey,
+        allowedDecisions: ["allow-once", "deny"],
+      },
+    });
+
+    const card = inlineApproval(page, id);
+    await card.getByText("Send email", { exact: true }).waitFor();
+    await card.getByText("To: reviewer@example.com", { exact: true }).waitFor();
+    await card.locator(".exec-approval-actions .btn.primary").click();
+    const decision = await gateway.waitForRequest("plugin.approval.resolve");
+    expect(decision.params).toEqual({ id, decision: "allow-once" });
+  });
+
   it("keeps approvals passive through detail review and queued decisions", async () => {
     const currentSession = {
       key: activeSessionKey,

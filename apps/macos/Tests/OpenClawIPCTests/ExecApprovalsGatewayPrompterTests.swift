@@ -172,6 +172,25 @@ struct ExecApprovalsGatewayPrompterTests {
             })
     }
 
+    @Test func `visible chat owns plugin approval before the inline receipt arrives`() async throws {
+        var presentations: [ApprovalPromptPresentation] = []
+        try await self.withPrompter(
+            hasVisibleChat: { true },
+            promptApproval: { _, presentation, _, _ in
+                presentations.append(presentation)
+                return nil
+            },
+            { fixture, prompter in
+                let requested = try await fixture.pluginRequestedDelivery(
+                    id: "plugin:mail-visible-chat",
+                    sessionKey: "agent:main:dashboard:mail")
+                prompter._testHandle(deliveries: [requested])
+
+                await Task.yield()
+                #expect(presentations.isEmpty)
+            })
+    }
+
     @Test func `visible dashboard without inline approval presents native fallback`() async throws {
         var presentations: [ApprovalPromptPresentation] = []
         try await self.withPrompter(
@@ -338,6 +357,7 @@ struct ExecApprovalsGatewayPrompterTests {
 
     private func withPrompter(
         activeSessionKey: @escaping @MainActor () -> String? = { nil },
+        hasVisibleChat: @escaping @MainActor () -> Bool = { false },
         hasVisibleInlineApproval: @escaping @MainActor (String) -> Bool = { _ in false },
         promptApproval: (@MainActor (
             ExecApprovalPromptRequest,
@@ -357,6 +377,7 @@ struct ExecApprovalsGatewayPrompterTests {
                 ExecApprovalsGatewayPrompter(
                     gateway: fixture.gateway,
                     activeSessionKey: activeSessionKey,
+                    hasVisibleChat: hasVisibleChat,
                     hasVisibleInlineApproval: hasVisibleInlineApproval,
                     awaitInlineApprovalPresentation: {},
                     promptApproval: promptApproval)
@@ -364,6 +385,7 @@ struct ExecApprovalsGatewayPrompterTests {
                 ExecApprovalsGatewayPrompter(
                     gateway: fixture.gateway,
                     activeSessionKey: activeSessionKey,
+                    hasVisibleChat: hasVisibleChat,
                     hasVisibleInlineApproval: hasVisibleInlineApproval,
                     awaitInlineApprovalPresentation: {})
             }

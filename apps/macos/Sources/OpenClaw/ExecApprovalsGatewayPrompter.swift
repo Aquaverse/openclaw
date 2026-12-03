@@ -12,6 +12,7 @@ final class ExecApprovalsGatewayPrompter {
     private let logger = Logger(subsystem: "ai.openclaw", category: "exec-approvals.gateway")
     private let gateway: GatewayConnection
     private let activeSessionKey: @MainActor () -> String?
+    private let hasVisibleChat: @MainActor () -> Bool
     private let hasVisibleInlineApproval: @MainActor (String) -> Bool
     private let awaitInlineApprovalPresentation: @MainActor () async -> Void
     private let promptApproval: @MainActor (
@@ -42,6 +43,7 @@ final class ExecApprovalsGatewayPrompter {
     init(
         gateway: GatewayConnection = .shared,
         activeSessionKey: @escaping @MainActor () -> String? = { WebChatManager.shared.activeSessionKey },
+        hasVisibleChat: @escaping @MainActor () -> Bool = { WebChatManager.shared.hasVisibleWindows },
         hasVisibleInlineApproval: @escaping @MainActor (String) -> Bool = {
             WebChatManager.shared.hasVisibleInlineApproval(id: $0)
         },
@@ -63,6 +65,7 @@ final class ExecApprovalsGatewayPrompter {
     {
         self.gateway = gateway
         self.activeSessionKey = activeSessionKey
+        self.hasVisibleChat = hasVisibleChat
         self.hasVisibleInlineApproval = hasVisibleInlineApproval
         self.awaitInlineApprovalPresentation = awaitInlineApprovalPresentation
         self.promptApproval = promptApproval
@@ -145,8 +148,8 @@ final class ExecApprovalsGatewayPrompter {
             // The Gateway emitted this event because its own policy requires a
             // decision. If this Mac cannot present UI, leave the request
             // unresolved so the Gateway applies its current timeout fallback.
-            // A mounted inline card owns plugin approval UI. Window visibility alone
-            // cannot prove that the session subscription delivered or rendered it.
+            // A visible chat owns plugin approval presentation. The exact card receipt
+            // also retires a fallback when the chat becomes visible after this event.
             guard self.shouldPresent(request: request, kind: kind) else { return }
             let nowMs = Int(Date().timeIntervalSince1970 * 1000)
             let (remainingMs, overflow) = request.expiresAtMs.subtractingReportingOverflow(nowMs)
@@ -299,7 +302,7 @@ final class ExecApprovalsGatewayPrompter {
         kind: ExecApprovalQueueItem.ApprovalKind) -> Bool
     {
         if kind == .plugin {
-            return !self.hasVisibleInlineApproval(request.id)
+            return !self.hasVisibleChat() && !self.hasVisibleInlineApproval(request.id)
         }
         return self.shouldPresent(requestSession: request.request.sessionKey)
     }
