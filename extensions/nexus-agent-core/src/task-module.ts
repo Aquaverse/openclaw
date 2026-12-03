@@ -1,4 +1,3 @@
-/* oxlint-disable max-lines -- TODO: split this grandfathered oversized file. */
 // Stage 1 wiring: Task store, tools, prompt hook, RPC and event bridge, all behind `worksEnabled`.
 // Stage 2 wiring (behind `decisionsEnabled`, which needs `worksEnabled`): action/decision tools, the decision hook,
 // run-trigger ledger, outbox delivery, decision RPC and startup reconciliation.
@@ -40,13 +39,13 @@ import { createPurgeReceiptsRpcHandlers, createPurgeRpcHandlers } from "./purge-
 import { createPurgeService, type PurgeService } from "./purge/purge-service.js";
 import { createTaskRpcHandlers } from "./rpc.js";
 import { registerScheduleModule } from "./schedule-module.js";
-import { recordProcessIncarnation, reconcileEvidenceAtStart } from "./startup-passes.js";
 import {
   createStoreHost,
   resolveNexusDatabasePath,
   resolveStoreWorkerUrl,
   type StoreHost,
 } from "./store/host.js";
+import { registerTaskStoreService } from "./task-module-service.js";
 import { createTokenLedger } from "./tokens.js";
 import { ACTION_TOOL_NAMES, createActionTools } from "./tools/action-tools.js";
 import { CLAIM_TOOL_NAMES, createClaimTools } from "./tools/claim-tools.js";
@@ -99,7 +98,7 @@ export type TaskModuleConfig = {
   /** Folders nexus.vault.importPath may read from (default: Downloads and Documents). */
   vaultImportRoots?: string[];
   /**
-   * Where the host stages media that travels with a chat message. Files are taken (hard-linked or copied) into the library
+   * Where the host stages media that travels with a chat message. Files are copied into the library
    * from below this directory only; default `<state>/media`. Point this elsewhere when the host keeps media on another
    * path, otherwise chat intake refuses every file with `outside_roots`.
    */
@@ -138,15 +137,7 @@ export type TaskModuleConfig = {
   approvalTimeoutMs?: number;
 };
 
-const TICK_MS = 15_000;
-/** Evidence reclaim runs every 4th tick (about once a minute) besides gateway_start and the explicit RPC. */
-const MAINTAIN_EVERY_TICKS = 4;
-
 const OPEN_TASKS_IN_PROMPT = 8;
-/** Goal purges a crash left half way are finished about once a minute (and at start). */
-const GOAL_MAINTAIN_MS = 60_000;
-/** The vault's maintenance pass (recovery, reclaim, retention, integrity check) runs about once a minute. */
-const VAULT_MAINTAIN_MS = 60_000;
 // Module-level on purpose: reload and replacement re-run register() in the same module, and the store
 // connection, the token ledger and the event bridge must outlive one registration generation.
 const hosts = new Map<string, StoreHost>();
@@ -497,13 +488,16 @@ export function registerTaskModule(
 
   // ---- Stage 5: the personal file vault (Vault design). Files stay on this computer, next to nexus.sqlite. ----
   let vault: VaultService | undefined;
+  let vaultRoot: string | undefined;
   let vaultUploads: VaultUploadHandler | undefined;
   if (vaultEnabled) {
     const stateDir = path.dirname(resolveNexusDatabasePath());
     const vaultConfig = resolveVaultConfig(config, stateDir);
+    vaultRoot = path.join(stateDir, "vault");
+    const files = createFsVaultFileStore(vaultRoot);
     const created = createVaultService({
       getStore,
-      files: createFsVaultFileStore(path.join(stateDir, "vault")),
+      files,
       incarnationId,
       incarnationGoneEnabled: config.evidenceIncarnationGoneEnabled === true,
       config: () => vaultConfig,
@@ -512,11 +506,10 @@ export function registerTaskModule(
     });
     vault = created;
     if (config.vaultHttpUploadEnabled !== false) {
-      const uploadFiles = createFsVaultFileStore(path.join(stateDir, "vault"));
       vaultUploads = createVaultUploadHandler({
         dir: path.join(stateDir, "vault", "uploads"),
         ingest: (who, input) => created.ingest(who, input),
-        freeBytes: () => uploadFiles.freeBytes(),
+        freeBytes: () => files.freeBytes(),
         resolvePrincipal: () => principalFor(),
         readScopes: () => getPluginRuntimeGatewayRequestScope()?.client?.connect?.scopes ?? [],
         maxFileBytes: () => vaultConfig.limits.maxFileBytes,
@@ -722,238 +715,27 @@ export function registerTaskModule(
     }
   }
 
-  // Only the live registration owns the service; discovery passes must not open the database.
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let incarnationRegistered = false;
-  let vaultTimer: ReturnType<typeof setInterval> | undefined;
-  let vaultMaintaining = false;
-  let goalTimer: ReturnType<typeof setInterval> | undefined;
-  let goalMaintaining = false;
-  const maintainGoals = async () => {
-    const principal = principalFor();
-    if (!goals || !principal || goalMaintaining) {
-      return;
-    }
-    goalMaintaining = true;
-    try {
-      const report = await goals.maintain(principal);
-      if (report.resumed > 0) {
-        api.logger.info(`nexus-agent-core: goal maintain resumed ${report.resumed} purge(s)`);
-      }
-    } catch (error) {
-      api.logger.warn(
-        `nexus-agent-core: goal maintain failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    } finally {
-      goalMaintaining = false;
-    }
-  };
-  let maintaining = false;
-  let resuming = false;
-  const resumePurges = async () => {
-    const principal = principalFor();
-    if (!purge || !principal || resuming || evidenceBytesUnavailable !== undefined) {
-      return;
-    }
-    resuming = true;
-    try {
-      const resumed = await purge.resume(principal);
-      if (resumed > 0) {
-        api.logger.info(`nexus-agent-core: resumed ${resumed} purge run(s)`);
-      }
-    } catch (error) {
-      api.logger.warn(
-        `nexus-agent-core: purge resume failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    } finally {
-      resuming = false;
-    }
-  };
-  const maintainVault = async () => {
-    const principal = principalFor();
-    if (!vault || !principal || !incarnationRegistered || vaultMaintaining) {
-      return;
-    }
-    vaultMaintaining = true;
-    try {
-      const report = await vault.maintain(principal);
-      await vaultUploads?.sweep().catch(() => 0);
-      const changed =
-        report.reclaimed +
-        report.purgesResumed +
-        report.inboxDiscarded +
-        report.trashPurged +
-        report.extracted +
-        report.damaged;
-      if (changed > 0 || report.errors.length > 0) {
-        api.logger.info(
-          `nexus-agent-core: vault maintain reclaimed=${report.reclaimed} purgesResumed=${report.purgesResumed} inboxDiscarded=${report.inboxDiscarded} trashPurged=${report.trashPurged} extracted=${report.extracted} damaged=${report.damaged} errors=${report.errors.length}`,
-        );
-      }
-      for (const message of report.errors) {
-        api.logger.warn(`nexus-agent-core: vault maintain: ${message}`);
-      }
-    } catch (error) {
-      api.logger.warn(
-        `nexus-agent-core: vault maintain failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    } finally {
-      vaultMaintaining = false;
-    }
-  };
-  const maintainEvidence = async () => {
-    const principal = principalFor();
-    if (!evidence || !principal || maintaining || evidenceBytesUnavailable !== undefined) {
-      return;
-    }
-    maintaining = true;
-    try {
-      const report = await evidence.maintain(principal);
-      if (report.claimed > 0 || report.deleted > 0 || report.tombstonesChecked > 0) {
-        api.logger.info(
-          `nexus-agent-core: evidence maintain claimed=${report.claimed} deleted=${report.deleted} abandoned=${report.abandonedWithoutObject} skipped=${report.skipped.length} tombstones=${report.tombstonesChecked} reappeared=${report.tombstonesReappeared}`,
-        );
-      }
-    } catch (error) {
-      api.logger.warn(
-        `nexus-agent-core: evidence maintain failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    } finally {
-      maintaining = false;
-    }
-  };
-  if (api.registrationMode === "full") {
-    api.registerService({
-      id: "nexus-task-store",
-      reload: { configPrefixes: ["plugins.entries.nexus-agent-core"] },
-      async start(ctx) {
-        const gatewayEmit = ctx.gatewayEvents?.emit;
-        events.attach(
-          gatewayEmit
-            ? (event, payload, opts) =>
-                gatewayEmit(event, payload as Parameters<typeof gatewayEmit>[1], opts)
-            : undefined,
-        );
-        try {
-          await host.ready();
-        } catch (error) {
-          // Tools and RPC report the failure per call; a failed start must not take the gateway service down.
-          api.logger.error(
-            `nexus-agent-core: Task store failed to open: ${error instanceof Error ? error.message : String(error)}`,
-          );
-          return;
-        }
-        if (claimsEnabled || vaultEnabled) {
-          incarnationRegistered = await recordProcessIncarnation({
-            store: host.store,
-            principal: principalFor(),
-            incarnationId: ownIncarnationId,
-            bootId,
-            supersedeOthers: config.evidenceIncarnationGoneEnabled === true,
-            logger: api.logger,
-          });
-          if (incarnationRegistered) {
-            processIncarnation.id = ownIncarnationId;
-          }
-        }
-        await scheduleModule.start();
-        if (goals) {
-          await maintainGoals();
-          goalTimer = setInterval(() => void maintainGoals(), GOAL_MAINTAIN_MS);
-          goalTimer.unref?.();
-        }
-        if (vault && incarnationRegistered) {
-          // The vault has its own clock: it must run with or without the decision runtime.
-          await maintainVault();
-          vaultTimer = setInterval(() => void maintainVault(), VAULT_MAINTAIN_MS);
-          vaultTimer.unref?.();
-        }
-        if (runtime) {
-          // gateway_start reconciliation (section 8.9.1 #3): nothing is inferred from the Control UI or from core.
-          try {
-            await runtime.startup();
-            await runtime.tick();
-            await watchRuntime?.sync({ healExhausted: true });
-          } catch (error) {
-            api.logger.warn(
-              `nexus-agent-core: startup reconciliation failed: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          }
-          let ticks = 0;
-          timer = setInterval(() => {
-            void runtime.tick();
-            void watchRuntime?.sync();
-            ticks += 1;
-            if (evidence && ticks % MAINTAIN_EVERY_TICKS === 0) {
-              void maintainEvidence().then(() => resumePurges());
-            }
-          }, TICK_MS);
-          timer.unref?.();
-          if (evidence && evidenceBlobs) {
-            // Open the store once now: a host refusal is then logged at startup, once, and skips the passes below.
-            const probePrincipal = principalFor();
-            if (probePrincipal) {
-              try {
-                await evidenceBlobs.production(probePrincipal.ownerId);
-              } catch {
-                // The guard already logged a refusal; any other failure is reported by the reconcile pass.
-              }
-            }
-          }
-          if (evidence && incarnationRegistered && evidenceBytesUnavailable === undefined) {
-            // gateway_start (DESIGN 9.4): look for orphans in both directions, then run one reclaim pass.
-            await reconcileEvidenceAtStart({
-              evidence,
-              principal: principalFor(),
-              logger: api.logger,
-            });
-            await maintainEvidence();
-            await resumePurges();
-          }
-        }
-      },
-      async stop() {
-        scheduleModule.stop();
-        if (timer) {
-          clearInterval(timer);
-          timer = undefined;
-        }
-        if (vaultTimer) {
-          clearInterval(vaultTimer);
-          vaultTimer = undefined;
-        }
-        if (goalTimer) {
-          clearInterval(goalTimer);
-          goalTimer = undefined;
-        }
-        events.attach(undefined);
-        // A clean shutdown may only be recorded after every in-flight writer's real Promise has settled (DESIGN 9.5.1);
-        // stop() has a 5 s observation window, so wait for part of it and otherwise leave the row open.
-        // The vault's writers are the same kind of promise; both drains share the same window.
-        const [writersSettled, vaultSettled] = await Promise.all([
-          evidence ? evidence.drain(3_500) : true,
-          vault ? vault.drain(3_500) : true,
-        ]);
-        if (incarnationRegistered && writersSettled && vaultSettled) {
-          try {
-            const principal = principalFor();
-            if (principal) {
-              await host.store.closeIncarnation({
-                principal,
-                incarnationId: ownIncarnationId,
-                now: Date.now(),
-              });
-            }
-          } catch {
-            // best effort: a missing clean-shutdown mark only means the row stays open
-          }
-          incarnationRegistered = false;
-          if (processIncarnation.id === ownIncarnationId) {
-            processIncarnation.id = undefined;
-          }
-        }
-        await host.close();
-      },
-    });
-  }
+  registerTaskStoreService({
+    api,
+    host,
+    events,
+    principalFor,
+    scheduleModule,
+    goals,
+    ...(vault ? { vault } : {}),
+    ...(vaultRoot ? { vaultRoot } : {}),
+    ...(vaultUploads ? { vaultUploads } : {}),
+    ...(runtime ? { runtime } : {}),
+    ...(watchRuntime ? { watchRuntime } : {}),
+    ...(evidence ? { evidence } : {}),
+    ...(evidenceBlobs ? { evidenceBlobs } : {}),
+    evidenceBytesUnavailable: () => evidenceBytesUnavailable,
+    ...(purge ? { purge } : {}),
+    bootId,
+    ownIncarnationId,
+    processIncarnation,
+    claimsEnabled,
+    vaultEnabled,
+    evidenceIncarnationGoneEnabled: config.evidenceIncarnationGoneEnabled === true,
+  });
 }

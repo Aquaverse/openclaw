@@ -510,6 +510,25 @@ describe("CronService failure repair", () => {
       ]);
     });
 
+    it("repairs a recurring agent job whose saved timeout is shorter than the default", () => {
+      const { deferredNotifications } = applyError(
+        {
+          schedule: { kind: "every", everyMs: 3_600_000, anchorMs: runningAtMs },
+          payload: { kind: "agentTurn", message: "Sync mail", timeoutSeconds: 300 },
+        },
+        {
+          error: "cron: job execution timed out (last phase: model-call-started)",
+          errorClassification: { kind: "reason", reason: "timeout" },
+        },
+      );
+      const repair = deferredNotifications.find(
+        (notification) => notification.kind === "failure-repair",
+      );
+      expect(repair?.text).toContain("payload:{timeoutSeconds:null}");
+      expect(repair?.text).toContain("Do not run it now");
+      expect(repair?.text).toContain("20-minute default");
+    });
+
     it.each<[string, Partial<CronJob>, string[]]>([
       ["disabled within retry budget", { enabled: false }, ["failure-alert"]],
       [

@@ -145,6 +145,10 @@ describe("cron model schema regressions", () => {
         }),
       ).toBe(accepted);
     }
+    expect(propertyAt(schema, "job.payload.timeoutSeconds")?.description).toContain(
+      "20-minute scheduler default",
+    );
+    expect(schemaTool.description).toContain("scheduler uses its 20-minute default");
   });
 
   it("projects portable job keys and the complete schema into llama.cpp's GBNF subset", () => {

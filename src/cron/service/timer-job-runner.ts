@@ -30,7 +30,7 @@ import {
   isSetupTimeoutErrorText,
 } from "./execution-errors.js";
 import type { CronIdleAdmissionSource, CronServiceState } from "./state.js";
-import { resolveCronJobTimeoutMs } from "./timeout-policy.js";
+import { describeCronJobExecutionTimeout, resolveCronJobTimeoutMs } from "./timeout-policy.js";
 import type { CronJobRunResult, ExecuteJobCoreOptions } from "./timer-execution-timeout.js";
 import { executeJobCore } from "./timer-execution.js";
 import {
@@ -357,10 +357,11 @@ async function executeJobCoreWithTimeoutUnfinalized(
             deferUntilRunner: deferTimeoutUntilExecutionStart,
             jobTimeoutMs,
             triggerTimeout: (reason) => {
-              const timeoutError = new Error(reason);
+              const visibleReason = describeCronJobExecutionTimeout(job, reason);
+              const timeoutError = new Error(visibleReason);
               timeoutError.name = "TimeoutError";
               runAbortController.abort(timeoutError);
-              timeout.resolve({ timeoutMs: jobTimeoutMs, reason });
+              timeout.resolve({ timeoutMs: jobTimeoutMs, reason: visibleReason });
             },
           });
     // Unlimited runs still retain attribution when cancellation wins the race.

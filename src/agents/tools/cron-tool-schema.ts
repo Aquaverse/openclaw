@@ -230,7 +230,7 @@ function createCronPayloadSchema(params: {
         timeoutSeconds: Type.Optional(
           Type.Union([Type.Number({ minimum: 0 }), Type.Null()], {
             description:
-              "Timeout seconds; null restores the default on update (omission preserves it)",
+              "Timeout seconds; omit for ordinary agentTurn jobs to use the 20-minute scheduler default, and set a shorter limit only when the user explicitly requests one; null restores the default on update (omission preserves it)",
           }),
         ),
         ...(params.triggersEnabled

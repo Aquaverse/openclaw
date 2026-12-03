@@ -2,7 +2,9 @@
 import type { FailoverReason } from "../../agents/failover/signal.js";
 import { wrapUntrustedPromptDataBlock } from "../../agents/sanitize-for-prompt.js";
 import { SILENT_REPLY_TOKEN } from "../../auto-reply/tokens.js";
+import { isCronTimeoutErrorText } from "../execution-error-constants.js";
 import type { CronJob } from "../types.js";
+import { AGENT_TURN_SAFETY_TIMEOUT_MS } from "./timeout-policy.js";
 
 const REPAIR_PAYLOAD_MAX_CHARS = 4_000;
 const REPAIR_ERROR_MAX_CHARS = 1_000;
@@ -27,6 +29,14 @@ export function buildCronFailureRepairBrief(params: {
   const error = [params.errorReason ? `cause: ${params.errorReason}` : "", params.error?.trim()]
     .filter(Boolean)
     .join("\n");
+  const savedTimeoutSeconds =
+    payload.kind === "agentTurn" &&
+    typeof payload.timeoutSeconds === "number" &&
+    payload.timeoutSeconds > 0 &&
+    payload.timeoutSeconds * 1_000 < AGENT_TURN_SAFETY_TIMEOUT_MS &&
+    isCronTimeoutErrorText(params.error)
+      ? payload.timeoutSeconds
+      : undefined;
   return [
     `Automation repair request from the scheduler, not a user message. Do not relay it; follow the steps below.`,
     params.terminal
@@ -48,18 +58,26 @@ export function buildCronFailureRepairBrief(params: {
       truncationMarker: " [truncated]",
     }),
     "",
-    "Diagnose the failure, then do exactly one:",
-    ...(params.terminal
+    ...(savedTimeoutSeconds !== undefined && !params.terminal
       ? [
-          `1. If its work is still needed, do that work now or add a new automation; the failed one stays disabled, so do not update it. To resume this conversation later, use automations add with an at schedule, payload {kind:"agentTurn",message:"instructions for your next turn"}, and sessionTarget ${JSON.stringify(`session:${job.owner?.sessionKey?.trim()}`)}.`,
-          `2. If the work is no longer needed, reply with exactly ${SILENT_REPLY_TOKEN} as the entire final answer.`,
-          "3. Otherwise, ask the user for what you need to continue.",
+          `This recurring agent job reached its saved ${savedTimeoutSeconds}-second execution limit, which is shorter than the scheduler's 20-minute default. This is a job configuration failure, not a transient provider outage.`,
+          `Use automations update for job ${job.id} with job:{payload:{timeoutSeconds:null}} to clear only the saved timeout override. Do not run it now because the timed-out attempt may already have performed external actions. The next scheduled occurrence will use the 20-minute default.`,
+          `After the update succeeds, tell the user in one plain sentence that the short timeout was removed and the next scheduled run will verify the repair. If the update fails, tell the user exactly that instead.`,
         ]
       : [
-          `1. Transient (provider outage, network, rate limit, or temporary upstream error): change nothing and reply with exactly ${SILENT_REPLY_TOKEN} as the entire final answer.`,
-          "2. Fixable in the workspace (for example the helper script or instructions file the payload follows): change it, then reply with one line saying what you changed. Do not claim the automation is fixed; a later run must verify it.",
-          "3. Otherwise: tell the user in one or two plain sentences what is broken and exactly what you need from them. Do not paste the raw error.",
-          "If the same failure happens again, you will get this request again.",
+          "Diagnose the failure, then do exactly one:",
+          ...(params.terminal
+            ? [
+                `1. If its work is still needed, do that work now or add a new automation; the failed one stays disabled, so do not update it. To resume this conversation later, use automations add with an at schedule, payload {kind:"agentTurn",message:"instructions for your next turn"}, and sessionTarget ${JSON.stringify(`session:${job.owner?.sessionKey?.trim()}`)}.`,
+                `2. If the work is no longer needed, reply with exactly ${SILENT_REPLY_TOKEN} as the entire final answer.`,
+                "3. Otherwise, ask the user for what you need to continue.",
+              ]
+            : [
+                `1. Transient (provider outage, network, rate limit, or temporary upstream error): change nothing and reply with exactly ${SILENT_REPLY_TOKEN} as the entire final answer.`,
+                "2. Fixable in the workspace (for example the helper script or instructions file the payload follows): change it, then reply with one line saying what you changed. Do not claim the automation is fixed; a later run must verify it.",
+                "3. Otherwise: tell the user in one or two plain sentences what is broken and exactly what you need from them. Do not paste the raw error.",
+                "If the same failure happens again, you will get this request again.",
+              ]),
         ]),
     `${SILENT_REPLY_TOKEN} discards anything written this turn that was not sent, so send confirmations before ending silently.`,
   ].join("\n");
