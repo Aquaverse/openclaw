@@ -191,10 +191,10 @@ struct ExecApprovalsGatewayPrompterTests {
             })
     }
 
-    @Test func `visible dashboard without inline approval presents native fallback`() async throws {
+    @Test func `visible dashboard owns plugin approval before the inline receipt arrives`() async throws {
         var presentations: [ApprovalPromptPresentation] = []
         try await self.withPrompter(
-            activeSessionKey: { nil },
+            hasVisibleDashboard: { true },
             promptApproval: { _, presentation, _, _ in
                 presentations.append(presentation)
                 return nil
@@ -205,9 +205,8 @@ struct ExecApprovalsGatewayPrompterTests {
                     sessionKey: "agent:main:dashboard:mail")
                 prompter._testHandle(deliveries: [requested])
 
-                try await TestWait.observed("dashboard plugin approval fallback") {
-                    presentations == [.plugin]
-                }
+                await Task.yield()
+                #expect(presentations.isEmpty)
             })
     }
 
@@ -357,6 +356,7 @@ struct ExecApprovalsGatewayPrompterTests {
 
     private func withPrompter(
         activeSessionKey: @escaping @MainActor () -> String? = { nil },
+        hasVisibleDashboard: @escaping @MainActor () -> Bool = { false },
         hasVisibleChat: @escaping @MainActor () -> Bool = { false },
         hasVisibleInlineApproval: @escaping @MainActor (String) -> Bool = { _ in false },
         promptApproval: (@MainActor (
@@ -377,6 +377,7 @@ struct ExecApprovalsGatewayPrompterTests {
                 ExecApprovalsGatewayPrompter(
                     gateway: fixture.gateway,
                     activeSessionKey: activeSessionKey,
+                    hasVisibleDashboard: hasVisibleDashboard,
                     hasVisibleChat: hasVisibleChat,
                     hasVisibleInlineApproval: hasVisibleInlineApproval,
                     awaitInlineApprovalPresentation: {},
@@ -385,6 +386,7 @@ struct ExecApprovalsGatewayPrompterTests {
                 ExecApprovalsGatewayPrompter(
                     gateway: fixture.gateway,
                     activeSessionKey: activeSessionKey,
+                    hasVisibleDashboard: hasVisibleDashboard,
                     hasVisibleChat: hasVisibleChat,
                     hasVisibleInlineApproval: hasVisibleInlineApproval,
                     awaitInlineApprovalPresentation: {})

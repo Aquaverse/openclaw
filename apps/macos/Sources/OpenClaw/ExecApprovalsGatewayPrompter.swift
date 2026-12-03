@@ -12,6 +12,7 @@ final class ExecApprovalsGatewayPrompter {
     private let logger = Logger(subsystem: "ai.openclaw", category: "exec-approvals.gateway")
     private let gateway: GatewayConnection
     private let activeSessionKey: @MainActor () -> String?
+    private let hasVisibleDashboard: @MainActor () -> Bool
     private let hasVisibleChat: @MainActor () -> Bool
     private let hasVisibleInlineApproval: @MainActor (String) -> Bool
     private let awaitInlineApprovalPresentation: @MainActor () async -> Void
@@ -43,6 +44,7 @@ final class ExecApprovalsGatewayPrompter {
     init(
         gateway: GatewayConnection = .shared,
         activeSessionKey: @escaping @MainActor () -> String? = { WebChatManager.shared.activeSessionKey },
+        hasVisibleDashboard: @escaping @MainActor () -> Bool = { DashboardManager.shared.hasVisibleWindows },
         hasVisibleChat: @escaping @MainActor () -> Bool = { WebChatManager.shared.hasVisibleWindows },
         hasVisibleInlineApproval: @escaping @MainActor (String) -> Bool = {
             WebChatManager.shared.hasVisibleInlineApproval(id: $0)
@@ -65,6 +67,7 @@ final class ExecApprovalsGatewayPrompter {
     {
         self.gateway = gateway
         self.activeSessionKey = activeSessionKey
+        self.hasVisibleDashboard = hasVisibleDashboard
         self.hasVisibleChat = hasVisibleChat
         self.hasVisibleInlineApproval = hasVisibleInlineApproval
         self.awaitInlineApprovalPresentation = awaitInlineApprovalPresentation
@@ -148,9 +151,14 @@ final class ExecApprovalsGatewayPrompter {
             // The Gateway emitted this event because its own policy requires a
             // decision. If this Mac cannot present UI, leave the request
             // unresolved so the Gateway applies its current timeout fallback.
-            // A visible chat owns plugin approval presentation. The exact card receipt
-            // also retires a fallback when the chat becomes visible after this event.
-            guard self.shouldPresent(request: request, kind: kind) else { return }
+            // Either main window can show the conversation's original approval.
+            // Decide before scheduling a fallback, even if the card has yet to render.
+            guard self.shouldPresent(request: request, kind: kind) else {
+                if kind == .plugin {
+                    self.logger.debug("plugin approval uses in-app presentation")
+                }
+                return
+            }
             let nowMs = Int(Date().timeIntervalSince1970 * 1000)
             let (remainingMs, overflow) = request.expiresAtMs.subtractingReportingOverflow(nowMs)
             guard !overflow, remainingMs > 0 else { return }
@@ -302,7 +310,9 @@ final class ExecApprovalsGatewayPrompter {
         kind: ExecApprovalQueueItem.ApprovalKind) -> Bool
     {
         if kind == .plugin {
-            return !self.hasVisibleChat() && !self.hasVisibleInlineApproval(request.id)
+            return !self.hasVisibleDashboard() &&
+                !self.hasVisibleChat() &&
+                !self.hasVisibleInlineApproval(request.id)
         }
         return self.shouldPresent(requestSession: request.request.sessionKey)
     }
