@@ -50,6 +50,7 @@ import {
   stripExistingContext,
 } from "./cron-tool-context.js";
 import {
+  applyCronCreateDefaults,
   applyCronToolDefaults,
   assertInheritedCronToolCaptureReady,
   capCronJobToolsAllowOnCreate,
@@ -450,7 +451,7 @@ export function createCronTool(opts?: CronToolOptions): AnyAgentTool {
               ) {
                 delete job.enabled;
               }
-              applyCronToolDefaults(job, runtimeConfig.cron?.defaultTools, params.toolsAllowMode);
+              applyCronCreateDefaults(job, runtimeConfig.cron?.defaultTools, params.toolsAllowMode);
               const requiresCreatorAuthority = cronCreateRequiresCreatorAuthority(
                 job,
                 opts?.creatorToolAllowlist,

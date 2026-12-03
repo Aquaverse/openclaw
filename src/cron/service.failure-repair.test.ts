@@ -510,7 +510,7 @@ describe("CronService failure repair", () => {
       ]);
     });
 
-    it("repairs a recurring agent job whose saved timeout is shorter than the default", () => {
+    it("repairs a recurring agent job whose saved timeout is shorter than the recommended budget", () => {
       const { deferredNotifications } = applyError(
         {
           schedule: { kind: "every", everyMs: 3_600_000, anchorMs: runningAtMs },
@@ -524,9 +524,9 @@ describe("CronService failure repair", () => {
       const repair = deferredNotifications.find(
         (notification) => notification.kind === "failure-repair",
       );
-      expect(repair?.text).toContain("payload:{timeoutSeconds:null}");
+      expect(repair?.text).toContain("payload:{timeoutSeconds:1200}");
       expect(repair?.text).toContain("Do not run it now");
-      expect(repair?.text).toContain("20-minute default");
+      expect(repair?.text).toContain("explicit 20-minute budget");
     });
 
     it.each<[string, Partial<CronJob>, string[]]>([

@@ -14,7 +14,9 @@ const DEFAULT_JOB_TIMEOUT_MS = 10 * 60_000; // 10 minutes
  * Agent turns can legitimately run much longer than generic cron jobs.
  * Use a larger safety ceiling when no explicit timeout is set.
  */
-export const AGENT_TURN_SAFETY_TIMEOUT_MS = 20 * 60_000; // 20 minutes
+export const AGENT_TURN_SAFETY_TIMEOUT_MS = 60 * 60_000; // 60 minutes
+/** Product-facing Agent tool creations save this budget explicitly instead of changing the core default. */
+export const AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS = 20 * 60;
 
 /** Resolves the wall-clock timeout for a cron job, including explicit detached-run overrides. */
 export function resolveCronJobTimeoutMs(job: CronJob): number | undefined {
@@ -37,12 +39,12 @@ export function describeCronJobExecutionTimeout(job: CronJob, reason: string): s
     job.payload.kind === "agentTurn" &&
     typeof job.payload.timeoutSeconds === "number" &&
     job.payload.timeoutSeconds > 0 &&
-    job.payload.timeoutSeconds * 1_000 < AGENT_TURN_SAFETY_TIMEOUT_MS &&
+    job.payload.timeoutSeconds < AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS &&
     (reason === CRON_JOB_EXECUTION_TIMEOUT_ERROR ||
       reason.startsWith(`${CRON_JOB_EXECUTION_TIMEOUT_ERROR} `))
       ? job.payload.timeoutSeconds
       : undefined;
   return configuredTimeoutSeconds === undefined
     ? reason
-    : `${reason}; this job reached its saved ${configuredTimeoutSeconds}-second timeout. Clear Timeout in the automation editor to use the 20-minute default for the next scheduled run; do not immediately retry because external actions may already have completed.`;
+    : `${reason}; this job reached its saved ${configuredTimeoutSeconds}-second timeout. Set Timeout to ${AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS} seconds (20 minutes) for the next scheduled run; do not immediately retry because external actions may already have completed.`;
 }

@@ -74,7 +74,21 @@ it.each(["add", "update"] as const)(
 
 it("keeps creation unchanged when defaults are not configured", async () => {
   await executeCron({ action: "add", job: job() }, creator);
-  expect(readGatewayCall().params).toMatchObject({ payload: { toolsAllow: ["execute_code"] } });
+  expect(readGatewayCall().params).toMatchObject({
+    payload: { timeoutSeconds: 1200, toolsAllow: ["execute_code"] },
+  });
+});
+
+it.each([
+  { timeoutSeconds: 0, expected: 0 },
+  { timeoutSeconds: 1800, expected: 1800 },
+])("preserves an explicit agent-turn timeout of $timeoutSeconds seconds", async (testCase) => {
+  const input = job();
+  input.payload.timeoutSeconds = testCase.timeoutSeconds;
+  await executeCron({ action: "add", job: input }, creator);
+  expect(readGatewayCall().params).toMatchObject({
+    payload: { timeoutSeconds: testCase.expected },
+  });
 });
 
 it("keeps an omitted selection on the native default policy", async () => {

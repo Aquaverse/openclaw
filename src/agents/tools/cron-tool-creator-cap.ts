@@ -1,3 +1,4 @@
+import { AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS } from "../../cron/service/timeout-policy.js";
 import {
   cronCreateRequiresStreamExecAuthority,
   cronUpdateNeedsCurrentJobForStreamAuthority,
@@ -297,6 +298,19 @@ export function applyCronToolDefaults(
     toolsAllow.every((entry) => typeof entry === "string")
   ) {
     payload.toolsAllow = resolveCronToolDefaults({ toolsAllow, defaultTools, mode });
+  }
+}
+
+/** Apply defaults owned by the model-facing creation path, without affecting Gateway/API creates. */
+export function applyCronCreateDefaults(
+  value: unknown,
+  defaultTools: readonly string[] | undefined,
+  mode: unknown,
+): void {
+  applyCronToolDefaults(value, defaultTools, mode);
+  const payload = isRecord(value) && isRecord(value.payload) ? value.payload : undefined;
+  if (payload?.kind === "agentTurn" && payload.timeoutSeconds === undefined) {
+    payload.timeoutSeconds = AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS;
   }
 }
 

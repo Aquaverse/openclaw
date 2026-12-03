@@ -19,9 +19,9 @@ function makeJob(payload: CronJob["payload"]): CronJob {
 }
 
 describe("timeout-policy", () => {
-  it("uses a 20-minute default for agent turns without an explicit timeout", () => {
+  it("keeps the 60-minute core default for agent turns without an explicit timeout", () => {
     expect(resolveCronJobTimeoutMs(makeJob({ kind: "agentTurn", message: "hi" }))).toBe(
-      20 * 60_000,
+      60 * 60_000,
     );
   });
 
@@ -38,8 +38,7 @@ describe("timeout-policy", () => {
       "cron: job execution timed out (last phase: model-call-started)",
     );
     expect(message).toContain("saved 300-second timeout");
-    expect(message).toContain("Clear Timeout");
-    expect(message).toContain("20-minute default");
+    expect(message).toContain("1200 seconds (20 minutes)");
     expect(message).toContain("do not immediately retry");
   });
 

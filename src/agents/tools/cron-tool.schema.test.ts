@@ -146,9 +146,9 @@ describe("cron model schema regressions", () => {
       ).toBe(accepted);
     }
     expect(propertyAt(schema, "job.payload.timeoutSeconds")?.description).toContain(
-      "20-minute scheduler default",
+      "save 1200 (20 minutes)",
     );
-    expect(schemaTool.description).toContain("scheduler uses its 20-minute default");
+    expect(schemaTool.description).toContain("timeoutSeconds:1200");
   });
 
   it("projects portable job keys and the complete schema into llama.cpp's GBNF subset", () => {
@@ -471,7 +471,10 @@ describe("cron shorthand and schedule recovery", () => {
         action: "add",
         job: { schedule: job.schedule, "payload ": job.payload },
       });
-      expectAdd({ schedule: job.schedule, payload: job.payload });
+      expectAdd({
+        schedule: job.schedule,
+        payload: { ...job.payload, timeoutSeconds: 1200 },
+      });
       expect(gatewayCalls()[0]?.[2]).not.toHaveProperty("payload ");
     });
 
@@ -486,7 +489,7 @@ describe("cron shorthand and schedule recovery", () => {
     it("preserves canonical/padded conflicts for gateway rejection (#95407)", async () => {
       const conflict = { "payload ": { kind: "systemEvent", text: "conflict" } };
       await execute({ action: "add", job: { ...job, ...conflict } });
-      expectAdd({ payload: job.payload, ...conflict });
+      expectAdd({ payload: { ...job.payload, timeoutSeconds: 1200 }, ...conflict });
     });
 
     it.each([
