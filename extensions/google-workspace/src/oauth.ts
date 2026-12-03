@@ -40,6 +40,43 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function googleApiFailureMessage(payload: unknown, status: number, auditContext: string): string {
+  const error = asRecord(asRecord(payload).error);
+  const message = typeof error.message === "string" ? error.message : "";
+  const reasons = Array.isArray(error.details)
+    ? error.details
+        .map((detail) => asRecord(detail).reason)
+        .filter((reason): reason is string => typeof reason === "string")
+    : [];
+  if (
+    reasons.includes("SERVICE_DISABLED") ||
+    /gmail api.*(?:has not been used|disabled)/iu.test(message)
+  ) {
+    return "Gmail API is not enabled for the Google Cloud project used by Ask Pepio. Enable Gmail API in that project, then try again.";
+  }
+  if (status === 403) {
+    return "Google denied Gmail access (403). Verify that Gmail API is enabled in the OAuth client's Google Cloud project and that the selected account has Gmail enabled, then try again.";
+  }
+  return `${auditContext} failed (${status})`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/gu, (character) => {
+    switch (character) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+}
+
 export function resolveGoogleWorkspaceClientId(api: OpenClawPluginApi): string {
   const configured = asRecord(api.pluginConfig).oauthClientId;
   const value =
@@ -189,7 +226,7 @@ async function guardedJson<T>(params: {
       maxBytes: TOKEN_MAX_BYTES,
     });
     if (!response.ok) {
-      throw new Error(`${params.auditContext} failed (${response.status})`);
+      throw new Error(googleApiFailureMessage(payload, response.status, params.auditContext));
     }
     return payload;
   } finally {
@@ -440,15 +477,16 @@ export function createGmailOAuthOwner(api: OpenClawPluginApi) {
         if (flows.get(flowId)?.state === "cancelled") {
           return;
         }
+        const message = error instanceof Error ? error.message : "Gmail authorization failed";
         finishFlow({
           flowId,
           state: "failed",
-          error: error instanceof Error ? error.message : "Gmail authorization failed",
+          error: message,
         });
         try {
           await server.complete({
             status: 400,
-            body: "<!doctype html><meta charset=utf-8><title>Ask Pepio</title><h1>Gmail connection failed</h1><p>Return to Ask Pepio and try again.</p>",
+            body: `<!doctype html><meta charset=utf-8><title>Ask Pepio</title><h1>Gmail connection failed</h1><p>${escapeHtml(message)}</p><p>Return to Ask Pepio and try again.</p>`,
             contentType: "text/html; charset=utf-8",
           });
         } catch {

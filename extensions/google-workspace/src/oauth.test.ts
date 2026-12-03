@@ -130,3 +130,38 @@ it("explains how to restore Gateway access when a Google request times out", asy
     "Ask Pepio Gateway could not reach gmail.googleapis.com. If this network requires a proxy, configure HTTPS_PROXY, HTTP_PROXY, or ALL_PROXY for the Gateway and try again.",
   );
 });
+
+it("explains a disabled Gmail API instead of hiding the Google 403 reason", async () => {
+  guardedFetch.mockResolvedValueOnce({
+    response: new Response(
+      JSON.stringify({
+        error: {
+          code: 403,
+          message: "Gmail API has not been used in project 123 before or it is disabled.",
+          status: "PERMISSION_DENIED",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+              reason: "SERVICE_DISABLED",
+              domain: "googleapis.com",
+              metadata: { service: "gmail.googleapis.com" },
+            },
+          ],
+        },
+      }),
+      { status: 403, headers: { "Content-Type": "application/json" } },
+    ),
+    finalUrl: "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+    release: vi.fn(async () => undefined),
+  });
+
+  await expect(
+    gmailApiJson({
+      accessToken: "synthetic-token",
+      path: "users/me/profile",
+      auditContext: "google-workspace.gmail.profile",
+    }),
+  ).rejects.toThrow(
+    "Gmail API is not enabled for the Google Cloud project used by Ask Pepio. Enable Gmail API in that project, then try again.",
+  );
+});
