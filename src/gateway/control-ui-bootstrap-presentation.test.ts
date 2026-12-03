@@ -1,6 +1,30 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { resolveControlUiBootstrapPresentation } from "./control-ui-bootstrap-presentation.js";
 
+describe("Control UI community invitation", () => {
+  it("keeps the OpenClaw invitation on by default", () => {
+    expect(resolveControlUiBootstrapPresentation(undefined).communityInvite).toBe(true);
+  });
+
+  it("hides the OpenClaw invitation in branded distributions", () => {
+    vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", "Ask Pepio");
+    onTestFinished(() => vi.unstubAllEnvs());
+
+    expect(resolveControlUiBootstrapPresentation(undefined).communityInvite).toBe(false);
+  });
+
+  it.each([false, true])("honors an explicit deployment override: %s", (communityInvite) => {
+    vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", "Ask Pepio");
+    onTestFinished(() => vi.unstubAllEnvs());
+
+    expect(
+      resolveControlUiBootstrapPresentation({
+        gateway: { controlUi: { communityInvite } },
+      }).communityInvite,
+    ).toBe(communityInvite);
+  });
+});
+
 it.each([
   { readOnly: "1", notice: "  Edit in Console. ", enabled: true, guidance: "Edit in Console." },
   { nixMode: "1", notice: " ", enabled: true, guidance: undefined },

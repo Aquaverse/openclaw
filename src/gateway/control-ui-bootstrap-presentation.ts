@@ -1,6 +1,10 @@
 import { resolveIsConfigReadOnly } from "../config/paths.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { isOpenClawIdEnabled } from "../shared/openclaw-id-policy.js";
+import {
+  DEFAULT_PRODUCT_DISPLAY_NAME,
+  resolveProductDisplayName,
+} from "../shared/product-branding.js";
 import type { ControlUiBootstrapConfig } from "./control-ui-bootstrap-contract.js";
 
 /** Public presentation settings of the Gateway serving the UI, never model permissions. */
@@ -20,7 +24,9 @@ export function resolveControlUiBootstrapPresentation(config: OpenClawConfig | u
     chatBubblesEnabled: config?.gateway?.controlUi?.experimental?.chatBubbles === true,
     composerPredictionsEnabled:
       config?.gateway?.controlUi?.experimental?.composerPredictions?.enabled === true,
-    communityInvite: config?.gateway?.controlUi?.communityInvite !== false,
+    communityInvite:
+      config?.gateway?.controlUi?.communityInvite ??
+      resolveProductDisplayName() === DEFAULT_PRODUCT_DISPLAY_NAME,
     newSessionModelDefaults: config?.gateway?.controlUi?.newSessionModelDefaults ?? "last-used",
     uploadsEnabled: config?.gateway?.uploads?.enabled !== false,
   } satisfies Partial<ControlUiBootstrapConfig>;

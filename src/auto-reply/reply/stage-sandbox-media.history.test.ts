@@ -188,6 +188,30 @@ it.each(["copied", "missing"] as const)(
     }),
 );
 
+it("logs the underlying managed-media resolution error before rejecting the attachment", () =>
+  withHome("managed-stage-diagnostic-", async (home) => {
+    const fixture = await mediaFixture(home, true);
+    fixture.ctx.media = [
+      {
+        path: fixture.source,
+        url: "media://inbound/missing.txt",
+        contentType: "text/plain",
+      },
+    ];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(stageSandboxMedia(fixture)).rejects.toThrow("Failed to prepare attachments");
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'resolveMediaBufferPath: media ID does not resolve to a file: "missing.txt"',
+        ),
+      );
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("invalid-path"));
+    } finally {
+      warn.mockRestore();
+    }
+  }));
+
 it.each(["pdf", "zip", "aborted"] as const)(
   "handles workspace preparation failure for managed %s",
   (kind) =>
