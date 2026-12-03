@@ -142,15 +142,15 @@ struct ExecApprovalPanelView: View {
                     Button("Always Allow Here") { self.onDecision(.allowAlways) }
                 }
                 Spacer(minLength: 8)
-                if self.decisions.contains(.deny) {
-                    Button("Don't Allow") { self.onDecision(.deny) }
-                        .keyboardShortcut(.cancelAction)
-                }
                 if self.decisions.contains(.allowOnce) {
                     Button("Allow Once") { self.onDecision(.allowOnce) }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.return, modifiers: .command)
                         .help("⌘↩")
+                }
+                if self.decisions.contains(.deny) {
+                    Button("Don't Allow") { self.onDecision(.deny) }
+                        .keyboardShortcut(.cancelAction)
                 }
             }
             .controlSize(.large)

@@ -344,6 +344,39 @@ describe("native conversation contract", () => {
     );
   });
 
+  it("recovers an already mounted inline approval and accepts an equivalent session alias", async () => {
+    const f = fixture();
+    const pane = f.mountPane();
+    pane.sessionKey = f.data.sessionKey;
+    const receipt = document.createElement("div");
+    receipt.dataset.inlineApprovalId = "plugin:mail-mounted";
+    pane.append(receipt);
+
+    f.changed();
+    await flush();
+    expect(f.messages.findLast((message) => message.type === "state")).toMatchObject({
+      inlineApprovalId: "plugin:mail-mounted",
+    });
+
+    receipt.remove();
+    document.dispatchEvent(
+      new CustomEvent<ChatInlineApprovalPresentationDetail>(
+        CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT,
+        {
+          detail: {
+            sessionKey: "main",
+            approvalId: "plugin:mail-alias",
+            presented: true,
+          },
+        },
+      ),
+    );
+    await flush();
+    expect(f.messages.findLast((message) => message.type === "state")).toMatchObject({
+      inlineApprovalId: "plugin:mail-alias",
+    });
+  });
+
   it.each([
     ["presentation", { visible: "yes", active: true }, {}, "invalid-command"],
     ["navigate", { agentId: "main" }, {}, "invalid-command"],

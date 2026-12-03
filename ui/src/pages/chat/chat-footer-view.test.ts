@@ -260,6 +260,9 @@ it("publishes the exact inline approval presentation lifecycle", async () => {
 
   const container = renderChatView(props);
   await waitForSolid(() => expect(events.at(-1)?.presented).toBe(true));
+  expect(
+    container.querySelector<HTMLElement>(".chat-inline-approval")?.dataset.inlineApprovalId,
+  ).toBe(inlineApproval.id);
   expect(events.at(-1)).toEqual({
     sessionKey: props.sessionKey,
     approvalId: inlineApproval.id,
@@ -268,5 +271,6 @@ it("publishes the exact inline approval presentation lifecycle", async () => {
 
   renderChatInto(container, { ...props, inlineApproval: null });
   await waitForSolid(() => expect(events.at(-1)?.presented).toBe(false));
+  expect(container.querySelector("[data-inline-approval-id]")).toBeNull();
   expect(events.at(-1)?.approvalId).toBe(inlineApproval.id);
 });

@@ -145,6 +145,19 @@ struct ExecApprovalPromptLayoutTests {
         try state.checkScreenCapture(excludesApplication: true)
     }
 
+    @Test func `standalone approval remains visible in user screenshots`() {
+        _ = AppKitTestSupport.application
+        let panel = ExecApprovalsPromptPresenter.buildPanel(
+            ExecApprovalPromptRequest(
+                command: "email_send",
+                allowedDecisions: [.allowOnce, .deny]),
+            presentation: .plugin,
+            onDecision: { _ in })
+        defer { panel.close() }
+
+        #expect(panel.sharingType == .readOnly)
+    }
+
     @Test func `queued prompt expires without later presentation`() async throws {
         try await TestIsolation.withIsolatedState {
             let reservation = try #require(ExecApprovalsPromptPresenter.reservePromptForTesting())

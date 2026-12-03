@@ -36,7 +36,10 @@ export function ChatInlineApproval(
   };
 
   return (
-    <div class="chat-inline-approval">
+    <div
+      class="chat-inline-approval"
+      data-inline-approval-id={props.presented ? props.approval.id : undefined}
+    >
       <Show when={props.presented}>
         <span ref={elementRef(publishPresentation)} hidden aria-hidden="true" />
       </Show>

@@ -199,7 +199,9 @@ enum ExecApprovalsPromptPresenter {
             backing: .buffered,
             defer: false)
         panel.onDismiss = { onDecision(decisions.contains(.deny) ? .deny : nil) }
-        panel.sharingType = .none
+        // The approval remains protected from Ask Pepio's computer-use capture by
+        // ApprovalPromptState, while ordinary user screenshots must include it.
+        panel.sharingType = .readOnly
         panel.level = .modalPanel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let productName = AppDistribution.current.displayName

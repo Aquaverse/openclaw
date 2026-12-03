@@ -305,7 +305,13 @@ export function createNativeConversationBridge(
       );
       // Native fallback suppression needs the Solid owner's presentation receipt,
       // not a guess from route or overlay state.
-      const inlineApprovalId = inlineApprovalsBySession.get(sessionKey);
+      const inlineApprovalId =
+        [...inlineApprovalsBySession].find(([candidate]) =>
+          areUiSessionKeysEquivalent(candidate, sessionKey),
+        )?.[1] ??
+        pane
+          ?.querySelector<HTMLElement>("[data-inline-approval-id]")
+          ?.dataset.inlineApprovalId?.trim();
       const activity = pane?.runActivity;
       const paneActive =
         activity?.client === context.gateway.snapshot.client && activity?.agentId === agentId
@@ -572,8 +578,22 @@ export function createNativeConversationBridge(
     }
     if (detail.presented) {
       inlineApprovalsBySession.set(detail.sessionKey, detail.approvalId);
-    } else if (inlineApprovalsBySession.get(detail.sessionKey) === detail.approvalId) {
-      inlineApprovalsBySession.delete(detail.sessionKey);
+    } else {
+      for (const [candidate, approvalId] of inlineApprovalsBySession) {
+        if (
+          approvalId === detail.approvalId &&
+          areUiSessionKeysEquivalent(candidate, detail.sessionKey)
+        ) {
+          inlineApprovalsBySession.delete(candidate);
+        }
+      }
+      // Solid runs the cleanup before removing the receipt node. Reconcile once
+      // the DOM commit finishes so the native host cannot retain a stale owner.
+      queueMicrotask(() => {
+        if (current()) {
+          refreshConversation();
+        }
+      });
     }
     refreshConversation();
   };
