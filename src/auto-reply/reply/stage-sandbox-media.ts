@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { safeFileURLToPath } from "@openclaw/fs-safe/advanced";
 import { isInboundPathAllowed } from "@openclaw/media-core/inbound-path-policy";
+import { formatErrorMessage } from "@openclaw/normalization-core/error-coercion";
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { sliceUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
@@ -231,9 +232,15 @@ async function stageSandboxMediaIntoWorkspace(
     // The managed URI is the media store's authoritative identity. Runtime-local paths are
     // transient projections and can retain an older branded state root across startup/reload.
     const sourceReference = entry.managedUrl ?? entry.path;
-    const source = await resolveStageableMediaSource(sourceReference);
+    const resolution = await resolveStageableMediaSource(sourceReference);
+    const { source } = resolution;
     if (!source) {
-      console.warn(`Staging skipped for ${sourceReference}: unable to resolve a stageable source`);
+      const detail = resolution.error
+        ? `: ${formatErrorMessage(resolution.error, { includeCode: true })}`
+        : "";
+      console.warn(
+        `Staging skipped for ${sourceReference}: unable to resolve a stageable source${detail}`,
+      );
       continue;
     }
     const allowed = await isAllowedSourcePath({
@@ -482,7 +489,7 @@ async function isUrlAliasForStagedSource(params: {
   if (params.mediaRemoteHost) {
     return false;
   }
-  const urlSource = await resolveStageableMediaSource(url);
+  const { source: urlSource } = await resolveStageableMediaSource(url);
   if (!urlSource) {
     return false;
   }
@@ -494,13 +501,19 @@ async function isUrlAliasForStagedSource(params: {
   return sourceIdentity === urlIdentity;
 }
 
-async function resolveStageableMediaSource(value: string): Promise<string | null> {
+async function resolveStageableMediaSource(
+  value: string,
+): Promise<{ source: string | null; error?: unknown }> {
   const raw = value.trim();
   if (!raw) {
-    return null;
+    return { source: null };
   }
-  const inboundReference = await resolveInboundMediaReference(raw).catch(() => null);
-  return inboundReference?.physicalPath ?? resolveAbsolutePath(raw);
+  try {
+    const inboundReference = await resolveInboundMediaReference(raw);
+    return { source: inboundReference?.physicalPath ?? resolveAbsolutePath(raw) };
+  } catch (error) {
+    return { source: resolveAbsolutePath(raw), error };
+  }
 }
 
 function resolveAbsolutePath(value: string): string | null {
