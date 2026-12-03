@@ -40,7 +40,34 @@ function requirePermission(credential: GmailCredential, permission: GmailPermiss
   );
 }
 
-function encodeMessage(input: {
+function cleanHeader(value: string): string {
+  return value.replace(/[\r\n]+/gu, " ").trim();
+}
+
+function encodeSubject(value: string): string {
+  const subject = cleanHeader(value);
+  if (/^[\x20-\x7e]*$/u.test(subject)) {
+    return subject;
+  }
+  const chunks: string[] = [];
+  let chunk = "";
+  for (const character of subject) {
+    if (chunk && Buffer.byteLength(chunk + character, "utf8") > 42) {
+      chunks.push(chunk);
+      chunk = character;
+    } else {
+      chunk += character;
+    }
+  }
+  if (chunk) {
+    chunks.push(chunk);
+  }
+  return chunks
+    .map((value) => `=?UTF-8?B?${Buffer.from(value, "utf8").toString("base64")}?=`)
+    .join("\r\n ");
+}
+
+export function encodeGmailMessage(input: {
   from: string;
   to?: string[];
   cc?: string[];
@@ -48,13 +75,12 @@ function encodeMessage(input: {
   subject?: string;
   text: string;
 }): string {
-  const cleanHeader = (value: string) => value.replace(/[\r\n]+/gu, " ").trim();
   const headers = [
     `From: ${cleanHeader(input.from)}`,
     ...(input.to?.length ? [`To: ${input.to.map(cleanHeader).join(", ")}`] : []),
     ...(input.cc?.length ? [`Cc: ${input.cc.map(cleanHeader).join(", ")}`] : []),
     ...(input.bcc?.length ? [`Bcc: ${input.bcc.map(cleanHeader).join(", ")}`] : []),
-    `Subject: ${cleanHeader(input.subject ?? "")}`,
+    `Subject: ${encodeSubject(input.subject ?? "")}`,
     "MIME-Version: 1.0",
     "Content-Type: text/plain; charset=UTF-8",
     "Content-Transfer-Encoding: 8bit",
@@ -232,7 +258,7 @@ export function registerGmailTools(api: OpenClawPluginApi) {
             const params = record(input);
             const credential = await resolveGmailCredential(api, params.account);
             requirePermission(credential, "send");
-            const raw = encodeMessage({
+            const raw = encodeGmailMessage({
               from: credential.email,
               ...(Array.isArray(params.to) ? { to: strings(params.to, "to") } : {}),
               ...(Array.isArray(params.cc) ? { cc: strings(params.cc, "cc") } : {}),
