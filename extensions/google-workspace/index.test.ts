@@ -117,47 +117,36 @@ it("admits every Gmail tool through its manifest", () => {
   ]);
 });
 
-it("applies per-account Gmail policy while cron bypasses Ask but not Deny", async () => {
+it("applies the Gmail send policy to interactive and cron calls", async () => {
   const { on } = register();
   const hook = on.mock.calls.find(([name]) => name === "before_tool_call")?.[1];
   assert(hook, "missing before_tool_call hook");
+  const send = (trigger?: "cron") =>
+    hook(
+      {
+        toolName: "gmail_send",
+        params: { account: "sender@example.com", to: ["recipient@example.com"], subject: "Hi" },
+      },
+      trigger ? { toolName: "gmail_send", trigger } : undefined,
+    );
+
   gmailPolicyMocks.decision = "ask";
-  await expect(
-    hook({
-      toolName: "gmail_send",
-      params: { account: "sender@example.com", to: ["recipient@example.com"], subject: "Hi" },
-    }),
-  ).resolves.toMatchObject({
+  await expect(send()).resolves.toMatchObject({
     requireApproval: { title: "Send email", allowedDecisions: ["allow-once", "deny"] },
   });
-  await expect(
-    hook(
-      {
-        toolName: "gmail_send",
-        params: { account: "sender@example.com", to: ["recipient@example.com"], subject: "Hi" },
-      },
-      { toolName: "gmail_send", trigger: "cron" },
-    ),
-  ).resolves.toBeUndefined();
+  await expect(send("cron")).resolves.toBeUndefined();
 
   gmailPolicyMocks.decision = "allow";
-  await expect(
-    hook({
-      toolName: "gmail_send",
-      params: { account: "sender@example.com", to: ["recipient@example.com"], subject: "Hi" },
-    }),
-  ).resolves.toBeUndefined();
+  await expect(send()).resolves.toBeUndefined();
+  await expect(send("cron")).resolves.toBeUndefined();
 
   gmailPolicyMocks.decision = "deny";
-  await expect(
-    hook(
-      {
-        toolName: "gmail_send",
-        params: { account: "sender@example.com", to: ["recipient@example.com"], subject: "Hi" },
-      },
-      { toolName: "gmail_send", trigger: "cron" },
-    ),
-  ).resolves.toMatchObject({ block: true, blockReason: expect.stringContaining("denied") });
+  const denied = {
+    block: true,
+    blockReason: "Gmail sending is set to Deny for sender@example.com in Apps & connections.",
+  };
+  await expect(send()).resolves.toEqual(denied);
+  await expect(send("cron")).resolves.toEqual(denied);
 });
 
 it("loads on startup so Apps & connections can discover it", () => {

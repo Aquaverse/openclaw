@@ -603,7 +603,10 @@ export function registerGmailTools(api: OpenClawPluginApi) {
     if (decision === "deny") {
       return {
         block: true,
-        blockReason: `${event.toolName} is denied for ${credential.email} in Apps & connections.`,
+        blockReason:
+          action === "send"
+            ? `Gmail sending is set to Deny for ${credential.email} in Apps & connections.`
+            : `${event.toolName} is denied for ${credential.email} in Apps & connections.`,
       };
     }
     if (decision === "ask" && context?.trigger !== "cron") {
