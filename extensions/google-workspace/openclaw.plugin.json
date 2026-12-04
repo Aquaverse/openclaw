@@ -68,11 +68,8 @@
     }
   },
   "recommendedPrompts": [
-    "Search Gmail for recent messages about a project.",
-    "Save a Gmail draft for me to review.",
-    "Send an email from my connected Gmail account after I approve it.",
-    "List the files in a folder in my connected Google Drive.",
-    "List my Google Sheets and read values from one spreadsheet.",
-    "Find a Google Doc and summarize its contents."
+    "Check, search, draft, or send email with my connected Gmail account.",
+    "View and work with files in my connected Google Drive.",
+    "Read or update a Google Sheet or Google Doc."
   ]
 }

@@ -293,7 +293,12 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
           type: "object",
           properties: {
             spreadsheetId: { type: "string", minLength: 1, maxLength: 256 },
-            requests: { type: "array", minItems: 1, maxItems: 100, items: { type: "object" } },
+            requests: {
+              type: "array",
+              minItems: 1,
+              maxItems: 100,
+              items: { type: "object", additionalProperties: true },
+            },
           },
           required: ["spreadsheetId", "requests"],
           additionalProperties: false,
@@ -465,7 +470,12 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
           type: "object",
           properties: {
             documentId: { type: "string", minLength: 1, maxLength: 256 },
-            requests: { type: "array", minItems: 1, maxItems: 100, items: { type: "object" } },
+            requests: {
+              type: "array",
+              minItems: 1,
+              maxItems: 100,
+              items: { type: "object", additionalProperties: true },
+            },
           },
           required: ["documentId", "requests"],
           additionalProperties: false,

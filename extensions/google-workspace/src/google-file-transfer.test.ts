@@ -67,7 +67,10 @@ it("streams a Drive binary into managed media and returns a conversation attachm
   mocks.saveMediaStream.mockImplementationOnce(async (stream) => {
     const chunks: Buffer[] = [];
     for await (const chunk of stream) {
-      chunks.push(Buffer.from(chunk as Uint8Array));
+      if (!(chunk instanceof Uint8Array)) {
+        throw new TypeError("expected a binary download chunk");
+      }
+      chunks.push(Buffer.from(chunk));
     }
     expect(Buffer.concat(chunks).toString("utf8")).toBe("archive-data");
     return {
