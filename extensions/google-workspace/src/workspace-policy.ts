@@ -14,6 +14,28 @@ type WorkspaceActionPolicyRecord = {
   updatedAt: number;
 };
 
+const LEGACY_ACTION_FALLBACKS: Partial<Record<GoogleWorkspaceService, Record<string, string>>> = {
+  drive: {
+    createPrivateFiles: "manageFiles",
+    createSharedFiles: "manageFiles",
+    updatePrivateFiles: "manageFiles",
+    updateSharedFiles: "manageFiles",
+    trashFiles: "manageFiles",
+    deleteFiles: "manageFiles",
+  },
+  sheets: {
+    updatePrivateSpreadsheetValues: "editSpreadsheets",
+    updateSharedSpreadsheetValues: "editSpreadsheets",
+    editPrivateSpreadsheets: "editSpreadsheets",
+    editSharedSpreadsheets: "editSpreadsheets",
+    clearSpreadsheetValues: "editSpreadsheets",
+  },
+  docs: {
+    editPrivateDocuments: "editDocuments",
+    editSharedDocuments: "editDocuments",
+  },
+};
+
 function policyStore(api: OpenClawPluginApi, service: GoogleWorkspaceService) {
   return api.runtime.state.openKeyedStoreV2<WorkspaceActionPolicyRecord>({
     namespace: `google-workspace-${service}-action-policy-v1`,
@@ -33,11 +55,13 @@ function projectDecisions(
   return Object.fromEntries(
     GOOGLE_WORKSPACE_ACTIONS[service].map((action) => {
       const saved = value?.decisions?.[action];
+      const legacy = LEGACY_ACTION_FALLBACKS[service]?.[action];
+      const savedLegacy = legacy ? value?.decisions?.[legacy] : undefined;
       const fallback = DEFAULT_GOOGLE_WORKSPACE_ACTION_POLICY[service][action];
       if (!isDecision(fallback)) {
         throw new Error(`Missing default ${service} action policy for ${action}`);
       }
-      return [action, isDecision(saved) ? saved : fallback];
+      return [action, isDecision(saved) ? saved : isDecision(savedLegacy) ? savedLegacy : fallback];
     }),
   );
 }

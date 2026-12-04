@@ -47,14 +47,24 @@ export type GoogleWorkspaceConnectionsCopy = {
   googleWritePermissions: string;
   googleAccessFiles: string;
   googleViewSharing: string;
-  googleManageFiles: string;
+  googleCreatePrivateFiles: string;
+  googleCreateSharedFiles: string;
+  googleUpdatePrivateFiles: string;
+  googleUpdateSharedFiles: string;
+  googleTrashFiles: string;
   googleManageSharing: string;
+  googleDeleteFiles: string;
   googleAccessSpreadsheets: string;
   googleCreateSpreadsheets: string;
-  googleEditSpreadsheets: string;
+  googleUpdatePrivateSpreadsheetValues: string;
+  googleUpdateSharedSpreadsheetValues: string;
+  googleEditPrivateSpreadsheets: string;
+  googleEditSharedSpreadsheets: string;
+  googleClearSpreadsheetValues: string;
   googleAccessDocuments: string;
   googleCreateDocuments: string;
-  googleEditDocuments: string;
+  googleEditPrivateDocuments: string;
+  googleEditSharedDocuments: string;
 };
 
 export const emptyGoogleWorkspaceConnectionsCopy: GoogleWorkspaceConnectionsCopy = {
@@ -70,28 +80,53 @@ export const emptyGoogleWorkspaceConnectionsCopy: GoogleWorkspaceConnectionsCopy
   googleWritePermissions: "",
   googleAccessFiles: "",
   googleViewSharing: "",
-  googleManageFiles: "",
+  googleCreatePrivateFiles: "",
+  googleCreateSharedFiles: "",
+  googleUpdatePrivateFiles: "",
+  googleUpdateSharedFiles: "",
+  googleTrashFiles: "",
   googleManageSharing: "",
+  googleDeleteFiles: "",
   googleAccessSpreadsheets: "",
   googleCreateSpreadsheets: "",
-  googleEditSpreadsheets: "",
+  googleUpdatePrivateSpreadsheetValues: "",
+  googleUpdateSharedSpreadsheetValues: "",
+  googleEditPrivateSpreadsheets: "",
+  googleEditSharedSpreadsheets: "",
+  googleClearSpreadsheetValues: "",
   googleAccessDocuments: "",
   googleCreateDocuments: "",
-  googleEditDocuments: "",
+  googleEditPrivateDocuments: "",
+  googleEditSharedDocuments: "",
 };
 
 const SERVICE_ACTIONS: Record<GoogleWorkspaceService, { read: string[]; write: string[] }> = {
   drive: {
     read: ["accessFiles", "viewSharing"],
-    write: ["manageFiles", "manageSharing"],
+    write: [
+      "createPrivateFiles",
+      "createSharedFiles",
+      "updatePrivateFiles",
+      "updateSharedFiles",
+      "trashFiles",
+      "manageSharing",
+      "deleteFiles",
+    ],
   },
   sheets: {
     read: ["accessSpreadsheets"],
-    write: ["createSpreadsheets", "editSpreadsheets"],
+    write: [
+      "createSpreadsheets",
+      "updatePrivateSpreadsheetValues",
+      "updateSharedSpreadsheetValues",
+      "editPrivateSpreadsheets",
+      "editSharedSpreadsheets",
+      "clearSpreadsheetValues",
+    ],
   },
   docs: {
     read: ["accessDocuments"],
-    write: ["createDocuments", "editDocuments"],
+    write: ["createDocuments", "editPrivateDocuments", "editSharedDocuments"],
   },
 };
 
@@ -390,14 +425,24 @@ function actionLabel(copy: GoogleWorkspaceConnectionsCopy, action: string): stri
   const labels: Record<string, string> = {
     accessFiles: copy.googleAccessFiles,
     viewSharing: copy.googleViewSharing,
-    manageFiles: copy.googleManageFiles,
+    createPrivateFiles: copy.googleCreatePrivateFiles,
+    createSharedFiles: copy.googleCreateSharedFiles,
+    updatePrivateFiles: copy.googleUpdatePrivateFiles,
+    updateSharedFiles: copy.googleUpdateSharedFiles,
+    trashFiles: copy.googleTrashFiles,
     manageSharing: copy.googleManageSharing,
+    deleteFiles: copy.googleDeleteFiles,
     accessSpreadsheets: copy.googleAccessSpreadsheets,
     createSpreadsheets: copy.googleCreateSpreadsheets,
-    editSpreadsheets: copy.googleEditSpreadsheets,
+    updatePrivateSpreadsheetValues: copy.googleUpdatePrivateSpreadsheetValues,
+    updateSharedSpreadsheetValues: copy.googleUpdateSharedSpreadsheetValues,
+    editPrivateSpreadsheets: copy.googleEditPrivateSpreadsheets,
+    editSharedSpreadsheets: copy.googleEditSharedSpreadsheets,
+    clearSpreadsheetValues: copy.googleClearSpreadsheetValues,
     accessDocuments: copy.googleAccessDocuments,
     createDocuments: copy.googleCreateDocuments,
-    editDocuments: copy.googleEditDocuments,
+    editPrivateDocuments: copy.googleEditPrivateDocuments,
+    editSharedDocuments: copy.googleEditSharedDocuments,
   };
   return labels[action] ?? action;
 }

@@ -253,8 +253,42 @@ suite.define(() => {
                   actionPolicies: {
                     accessFiles: "allow",
                     viewSharing: "allow",
-                    manageFiles: "ask",
+                    createPrivateFiles: "allow",
+                    createSharedFiles: "ask",
+                    updatePrivateFiles: "allow",
+                    updateSharedFiles: "ask",
+                    trashFiles: "allow",
                     manageSharing: "ask",
+                    deleteFiles: "allow",
+                  },
+                },
+                sheets: {
+                  service: "sheets",
+                  email: "sheets-owner@example.test",
+                  connectedAt: 1,
+                  updatedAt: 1,
+                  googleAuthorized: true,
+                  actionPolicies: {
+                    accessSpreadsheets: "allow",
+                    createSpreadsheets: "allow",
+                    updatePrivateSpreadsheetValues: "allow",
+                    updateSharedSpreadsheetValues: "ask",
+                    editPrivateSpreadsheets: "allow",
+                    editSharedSpreadsheets: "ask",
+                    clearSpreadsheetValues: "allow",
+                  },
+                },
+                docs: {
+                  service: "docs",
+                  email: "docs-owner@example.test",
+                  connectedAt: 1,
+                  updatedAt: 1,
+                  googleAuthorized: true,
+                  actionPolicies: {
+                    accessDocuments: "allow",
+                    createDocuments: "allow",
+                    editPrivateDocuments: "allow",
+                    editSharedDocuments: "ask",
                   },
                 },
               },
@@ -286,7 +320,7 @@ suite.define(() => {
         }
 
         const driveCard = surface.locator(".apps-connections__card").filter({
-          hasText: "owner@example.test",
+          has: page.getByText("owner@example.test", { exact: true }),
         });
         await driveCard.getByRole("button", { name: "Manage" }).click();
         const dialog = page.getByRole("dialog", { name: "Google Drive" });
@@ -295,6 +329,11 @@ suite.define(() => {
           dialog.getByRole("heading", { name: "Write and delete permissions" }),
         ).toBeVisible();
         await expect(dialog.getByText("Google authorized", { exact: true }).first()).toBeVisible();
+        await expect(
+          dialog.getByText("Create or upload private files", { exact: true }),
+        ).toBeVisible();
+        await expect(dialog.getByText("Update shared files", { exact: true })).toBeVisible();
+        await expect(dialog.getByText("Delete files permanently", { exact: true })).toBeVisible();
         if (captureUiProof) {
           const dialogFrame = await takeControlUiScreenshotFrame(page, dialog, [dialog], {
             animations: "disabled",
@@ -302,6 +341,50 @@ suite.define(() => {
           await writeFile(
             path.join(suite.artifactDir, "google-workspace-drive-management.png"),
             dialogFrame.png,
+          );
+        }
+
+        await dialog.getByRole("button", { name: "Close" }).click();
+        const sheetsCard = surface.locator(".apps-connections__card").filter({
+          hasText: "sheets-owner@example.test",
+        });
+        await sheetsCard.getByRole("button", { name: "Manage" }).click();
+        const sheetsDialog = page.getByRole("dialog", { name: "Google Sheets" });
+        await expect(
+          sheetsDialog.getByText("Update private spreadsheet values", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          sheetsDialog.getByText("Edit shared spreadsheets", { exact: true }),
+        ).toBeVisible();
+        await expect(sheetsDialog.getByText("Clear cell values", { exact: true })).toBeVisible();
+        if (captureUiProof) {
+          const sheetsFrame = await takeControlUiScreenshotFrame(
+            page,
+            sheetsDialog,
+            [sheetsDialog],
+            { animations: "disabled" },
+          );
+          await writeFile(
+            path.join(suite.artifactDir, "google-workspace-sheets-management.png"),
+            sheetsFrame.png,
+          );
+        }
+
+        await sheetsDialog.getByRole("button", { name: "Close" }).click();
+        const docsCard = surface.locator(".apps-connections__card").filter({
+          hasText: "docs-owner@example.test",
+        });
+        await docsCard.getByRole("button", { name: "Manage" }).click();
+        const docsDialog = page.getByRole("dialog", { name: "Google Docs" });
+        await expect(docsDialog.getByText("Edit private documents", { exact: true })).toBeVisible();
+        await expect(docsDialog.getByText("Edit shared documents", { exact: true })).toBeVisible();
+        if (captureUiProof) {
+          const docsFrame = await takeControlUiScreenshotFrame(page, docsDialog, [docsDialog], {
+            animations: "disabled",
+          });
+          await writeFile(
+            path.join(suite.artifactDir, "google-workspace-docs-management.png"),
+            docsFrame.png,
           );
         }
       },

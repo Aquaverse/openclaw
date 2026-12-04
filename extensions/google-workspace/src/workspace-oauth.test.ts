@@ -102,11 +102,19 @@ it("keeps Drive, Sheets, and Docs credentials independent and disconnects only o
     new Map([["primary", credential("docs", "docs@example.com")]]),
   );
 
-  await setWorkspaceActionPolicy(api, "drive", "manageFiles", "deny");
+  await setWorkspaceActionPolicy(api, "drive", "updateSharedFiles", "deny");
   await expect(getWorkspaceConnection(api, "drive")).resolves.toMatchObject({
     email: "drive@example.com",
     googleAuthorized: true,
-    actionPolicies: { manageFiles: "deny" },
+    actionPolicies: {
+      createPrivateFiles: "allow",
+      createSharedFiles: "ask",
+      updatePrivateFiles: "allow",
+      updateSharedFiles: "deny",
+      trashFiles: "allow",
+      manageSharing: "ask",
+      deleteFiles: "allow",
+    },
   });
 
   await disconnectWorkspaceService(api, "drive");

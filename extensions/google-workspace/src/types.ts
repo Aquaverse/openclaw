@@ -78,9 +78,27 @@ export const GOOGLE_WORKSPACE_SERVICE_SCOPES: Record<GoogleWorkspaceService, rea
 };
 
 export const GOOGLE_WORKSPACE_ACTIONS = {
-  drive: ["accessFiles", "viewSharing", "manageFiles", "manageSharing"],
-  sheets: ["accessSpreadsheets", "createSpreadsheets", "editSpreadsheets"],
-  docs: ["accessDocuments", "createDocuments", "editDocuments"],
+  drive: [
+    "accessFiles",
+    "viewSharing",
+    "createPrivateFiles",
+    "createSharedFiles",
+    "updatePrivateFiles",
+    "updateSharedFiles",
+    "trashFiles",
+    "manageSharing",
+    "deleteFiles",
+  ],
+  sheets: [
+    "accessSpreadsheets",
+    "createSpreadsheets",
+    "updatePrivateSpreadsheetValues",
+    "updateSharedSpreadsheetValues",
+    "editPrivateSpreadsheets",
+    "editSharedSpreadsheets",
+    "clearSpreadsheetValues",
+  ],
+  docs: ["accessDocuments", "createDocuments", "editPrivateDocuments", "editSharedDocuments"],
 } as const satisfies Record<GoogleWorkspaceService, readonly string[]>;
 
 export type GoogleWorkspaceAction =
@@ -95,18 +113,28 @@ export const DEFAULT_GOOGLE_WORKSPACE_ACTION_POLICY: Record<
   drive: {
     accessFiles: "allow",
     viewSharing: "allow",
-    manageFiles: "ask",
+    createPrivateFiles: "allow",
+    createSharedFiles: "ask",
+    updatePrivateFiles: "allow",
+    updateSharedFiles: "ask",
+    trashFiles: "allow",
     manageSharing: "ask",
+    deleteFiles: "allow",
   },
   sheets: {
     accessSpreadsheets: "allow",
     createSpreadsheets: "allow",
-    editSpreadsheets: "ask",
+    updatePrivateSpreadsheetValues: "allow",
+    updateSharedSpreadsheetValues: "ask",
+    editPrivateSpreadsheets: "allow",
+    editSharedSpreadsheets: "ask",
+    clearSpreadsheetValues: "allow",
   },
   docs: {
     accessDocuments: "allow",
     createDocuments: "allow",
-    editDocuments: "ask",
+    editPrivateDocuments: "allow",
+    editSharedDocuments: "ask",
   },
 };
 

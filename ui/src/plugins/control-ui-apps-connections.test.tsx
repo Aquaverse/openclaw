@@ -683,8 +683,8 @@ it("clears a previous Gmail authorization error when the dialog is reopened", as
   view.unmount();
 });
 
-it("shows single-account Google Workspace connections and updates local policy without OAuth", async () => {
-  let manageFilesPolicy = "ask";
+it("shows Muse-aligned Google Workspace actions and updates local policy without OAuth", async () => {
+  let updateSharedFilesPolicy = "ask";
   gatewayRequest.mockImplementation(async (method: string) => {
     if (method === "googleWorkspace.services.get") {
       return {
@@ -698,16 +698,21 @@ it("shows single-account Google Workspace connections and updates local policy w
             actionPolicies: {
               accessFiles: "allow",
               viewSharing: "allow",
-              manageFiles: manageFilesPolicy,
+              createPrivateFiles: "allow",
+              createSharedFiles: "ask",
+              updatePrivateFiles: "allow",
+              updateSharedFiles: updateSharedFilesPolicy,
+              trashFiles: "allow",
               manageSharing: "ask",
+              deleteFiles: "allow",
             },
           },
         },
       };
     }
     if (method === "googleWorkspace.services.policy.update") {
-      manageFilesPolicy = "allow";
-      return { actionPolicies: { manageFiles: "allow" } };
+      updateSharedFilesPolicy = "allow";
+      return { actionPolicies: { updateSharedFiles: "allow" } };
     }
     throw new Error(`Unexpected method: ${method}`);
   });
@@ -732,8 +737,10 @@ it("shows single-account Google Workspace connections and updates local policy w
   [...(driveCard?.querySelectorAll("button") ?? [])]
     .find((button) => button.textContent?.trim() === "Manage")
     ?.click();
-  await vi.waitFor(() => expect(view.container.textContent).toContain("Manage files"));
-  const row = view.container.querySelector<HTMLElement>('[data-google-action="manageFiles"]');
+  await vi.waitFor(() => expect(view.container.textContent).toContain("Update shared files"));
+  expect(view.container.textContent).toContain("Create or upload private files");
+  expect(view.container.textContent).toContain("Delete files permanently");
+  const row = view.container.querySelector<HTMLElement>('[data-google-action="updateSharedFiles"]');
   const select = row?.querySelector("select");
   if (!select) {
     throw new Error("missing Google Drive policy selector");
@@ -744,7 +751,7 @@ it("shows single-account Google Workspace connections and updates local policy w
   await vi.waitFor(() => {
     expect(gatewayRequest).toHaveBeenCalledWith("googleWorkspace.services.policy.update", {
       service: "drive",
-      action: "manageFiles",
+      action: "updateSharedFiles",
       decision: "allow",
     });
   });
