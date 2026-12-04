@@ -48,3 +48,72 @@ export type OAuthFlowView = {
   account?: GmailAccountView;
   error?: string;
 };
+
+export const GOOGLE_WORKSPACE_SERVICES = ["drive", "sheets", "docs"] as const;
+
+export type GoogleWorkspaceService = (typeof GOOGLE_WORKSPACE_SERVICES)[number];
+
+export const GOOGLE_WORKSPACE_SERVICE_SCOPES: Record<GoogleWorkspaceService, readonly string[]> = {
+  drive: ["https://www.googleapis.com/auth/drive"],
+  sheets: ["https://www.googleapis.com/auth/spreadsheets"],
+  docs: ["https://www.googleapis.com/auth/documents"],
+};
+
+export const GOOGLE_WORKSPACE_ACTIONS = {
+  drive: ["accessFiles", "viewSharing", "manageFiles", "manageSharing"],
+  sheets: ["accessSpreadsheets", "createSpreadsheets", "editSpreadsheets"],
+  docs: ["accessDocuments", "createDocuments", "editDocuments"],
+} as const satisfies Record<GoogleWorkspaceService, readonly string[]>;
+
+export type GoogleWorkspaceAction =
+  (typeof GOOGLE_WORKSPACE_ACTIONS)[GoogleWorkspaceService][number];
+
+export type GoogleWorkspaceActionDecision = GmailActionDecision;
+
+export const DEFAULT_GOOGLE_WORKSPACE_ACTION_POLICY: Record<
+  GoogleWorkspaceService,
+  Record<string, GoogleWorkspaceActionDecision>
+> = {
+  drive: {
+    accessFiles: "allow",
+    viewSharing: "allow",
+    manageFiles: "ask",
+    manageSharing: "ask",
+  },
+  sheets: {
+    accessSpreadsheets: "allow",
+    createSpreadsheets: "allow",
+    editSpreadsheets: "ask",
+  },
+  docs: {
+    accessDocuments: "allow",
+    createDocuments: "allow",
+    editDocuments: "ask",
+  },
+};
+
+export type GoogleWorkspaceCredential = {
+  service: GoogleWorkspaceService;
+  email: string;
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: number;
+  scopes: string[];
+  connectedAt: number;
+  updatedAt: number;
+};
+
+export type GoogleWorkspaceConnectionView = Pick<
+  GoogleWorkspaceCredential,
+  "service" | "email" | "scopes" | "connectedAt" | "updatedAt"
+> & {
+  googleAuthorized: boolean;
+  actionPolicies: Record<string, GoogleWorkspaceActionDecision>;
+};
+
+export type GoogleWorkspaceOAuthFlowView = {
+  flowId: string;
+  state: "pending" | "connected" | "failed" | "cancelled";
+  connection?: GoogleWorkspaceConnectionView;
+  error?: string;
+};

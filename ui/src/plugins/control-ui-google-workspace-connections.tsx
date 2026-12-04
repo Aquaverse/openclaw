@@ -1,0 +1,570 @@
+import { createSignal, For, Show } from "solid-js";
+import { hasNativeExternalLink, postNativeExternalLink } from "../app/native-link-routing.ts";
+import { Icon } from "../components/solid/icon.tsx";
+import { InlineAlert } from "../components/solid/inline-alert.tsx";
+import { formatUiError } from "../lib/format-error.ts";
+import { canCallGatewayMethod } from "../lib/gateway-methods.ts";
+import {
+  openExternalUrlSafe,
+  reserveExternalWindowForDeferredNavigation,
+} from "../lib/open-external-url.ts";
+import { useApplication } from "../lib/reactive/context.ts";
+import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
+
+export type GoogleWorkspaceService = "drive" | "sheets" | "docs";
+type ActionDecision = "allow" | "ask" | "deny";
+
+function actionDecision(value: string): ActionDecision {
+  return value === "allow" || value === "deny" ? value : "ask";
+}
+
+export type GoogleWorkspaceConnection = {
+  service: GoogleWorkspaceService;
+  email: string;
+  connectedAt: number;
+  updatedAt: number;
+  googleAuthorized: boolean;
+  actionPolicies: Record<string, ActionDecision>;
+};
+
+type OAuthFlow = {
+  flowId: string;
+  state: "pending" | "connected" | "failed" | "cancelled";
+  connection?: GoogleWorkspaceConnection;
+  error?: string;
+};
+
+export type GoogleWorkspaceConnectionsCopy = {
+  googleDrive: string;
+  googleDriveDescription: string;
+  googleSheets: string;
+  googleSheetsDescription: string;
+  googleDocs: string;
+  googleDocsDescription: string;
+  googleSingleAccount: string;
+  googlePermissionsDescription: string;
+  googleReadPermissions: string;
+  googleWritePermissions: string;
+  googleAccessFiles: string;
+  googleViewSharing: string;
+  googleManageFiles: string;
+  googleManageSharing: string;
+  googleAccessSpreadsheets: string;
+  googleCreateSpreadsheets: string;
+  googleEditSpreadsheets: string;
+  googleAccessDocuments: string;
+  googleCreateDocuments: string;
+  googleEditDocuments: string;
+};
+
+export const emptyGoogleWorkspaceConnectionsCopy: GoogleWorkspaceConnectionsCopy = {
+  googleDrive: "",
+  googleDriveDescription: "",
+  googleSheets: "",
+  googleSheetsDescription: "",
+  googleDocs: "",
+  googleDocsDescription: "",
+  googleSingleAccount: "",
+  googlePermissionsDescription: "",
+  googleReadPermissions: "",
+  googleWritePermissions: "",
+  googleAccessFiles: "",
+  googleViewSharing: "",
+  googleManageFiles: "",
+  googleManageSharing: "",
+  googleAccessSpreadsheets: "",
+  googleCreateSpreadsheets: "",
+  googleEditSpreadsheets: "",
+  googleAccessDocuments: "",
+  googleCreateDocuments: "",
+  googleEditDocuments: "",
+};
+
+const SERVICE_ACTIONS: Record<GoogleWorkspaceService, { read: string[]; write: string[] }> = {
+  drive: {
+    read: ["accessFiles", "viewSharing"],
+    write: ["manageFiles", "manageSharing"],
+  },
+  sheets: {
+    read: ["accessSpreadsheets"],
+    write: ["createSpreadsheets", "editSpreadsheets"],
+  },
+  docs: {
+    read: ["accessDocuments"],
+    write: ["createDocuments", "editDocuments"],
+  },
+};
+
+const SERVICES = ["drive", "sheets", "docs"] as const;
+
+function serviceTitle(copy: GoogleWorkspaceConnectionsCopy, service: GoogleWorkspaceService) {
+  return service === "drive"
+    ? copy.googleDrive
+    : service === "sheets"
+      ? copy.googleSheets
+      : copy.googleDocs;
+}
+
+function serviceDescription(copy: GoogleWorkspaceConnectionsCopy, service: GoogleWorkspaceService) {
+  return service === "drive"
+    ? copy.googleDriveDescription
+    : service === "sheets"
+      ? copy.googleSheetsDescription
+      : copy.googleDocsDescription;
+}
+
+function serviceIcon(service: GoogleWorkspaceService) {
+  return service === "drive" ? "folder" : service === "sheets" ? "file" : "fileText";
+}
+
+export function createGoogleWorkspaceConnectionsController(notConnected: () => string) {
+  const context = useApplication();
+  const [connections, setConnections] = createSignal<
+    Partial<Record<GoogleWorkspaceService, GoogleWorkspaceConnection>>
+  >({});
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+  let active = true;
+  let readId = 0;
+  let authorizationGeneration = 0;
+  let authorizationWindow: Window | null = null;
+  let pendingFlowId: string | null = null;
+
+  const available = () =>
+    canCallGatewayMethod(context.gateway.snapshot, "googleWorkspace.services.get", "operator.read");
+  const refresh = async () => {
+    const currentReadId = ++readId;
+    const snapshot = context.gateway.snapshot;
+    const client = snapshot.client;
+    if (!client || !available()) {
+      if (active && currentReadId === readId) {
+        setConnections({});
+      }
+      return;
+    }
+    try {
+      const result = await client.request<{
+        connections: Partial<Record<GoogleWorkspaceService, GoogleWorkspaceConnection>>;
+      }>("googleWorkspace.services.get", {});
+      if (active && currentReadId === readId) {
+        setConnections(result.connections);
+      }
+    } catch {
+      // Preserve the accepted projection during reconnects.
+    }
+  };
+  const cancelAuthorization = () => {
+    authorizationGeneration += 1;
+    const flowId = pendingFlowId;
+    const client = context.gateway.snapshot.client;
+    pendingFlowId = null;
+    authorizationWindow?.close();
+    authorizationWindow = null;
+    setBusy(false);
+    setError(null);
+    if (flowId && client) {
+      void client
+        .request("googleWorkspace.services.authorize.cancel", { flowId })
+        .catch(() => undefined);
+    }
+  };
+  const authorize = async (service: GoogleWorkspaceService) => {
+    const client = context.gateway.snapshot.client;
+    if (!client) {
+      return;
+    }
+    const generation = ++authorizationGeneration;
+    const authorizationTab = hasNativeExternalLink()
+      ? null
+      : reserveExternalWindowForDeferredNavigation();
+    authorizationWindow = authorizationTab;
+    setBusy(true);
+    setError(null);
+    try {
+      const started = await client.request<{
+        flowId: string;
+        authorizationUrl: string;
+        expiresAt: number;
+      }>("googleWorkspace.services.authorize.begin", { service });
+      if (!active || generation !== authorizationGeneration) {
+        authorizationTab?.close();
+        void client
+          .request("googleWorkspace.services.authorize.cancel", { flowId: started.flowId })
+          .catch(() => undefined);
+        return;
+      }
+      pendingFlowId = started.flowId;
+      if (!postNativeExternalLink(started.authorizationUrl)) {
+        if (authorizationTab) {
+          authorizationTab.location.href = started.authorizationUrl;
+        } else {
+          openExternalUrlSafe(started.authorizationUrl);
+        }
+      }
+      while (Date.now() < started.expiresAt) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 1_000);
+        });
+        if (!active || generation !== authorizationGeneration) {
+          return;
+        }
+        const flow = await client.request<OAuthFlow>("googleWorkspace.services.authorize.status", {
+          flowId: started.flowId,
+        });
+        if (flow.state === "pending") {
+          continue;
+        }
+        if (flow.state !== "connected") {
+          throw new Error(flow.error ?? notConnected());
+        }
+        pendingFlowId = null;
+        await refresh();
+        return;
+      }
+      if (active) {
+        throw new Error(notConnected());
+      }
+    } catch (cause) {
+      authorizationTab?.close();
+      if (active && generation === authorizationGeneration) {
+        setError(formatUiError(cause));
+      }
+    } finally {
+      if (generation === authorizationGeneration) {
+        pendingFlowId = null;
+        authorizationWindow = null;
+        if (active) {
+          setBusy(false);
+        }
+      }
+    }
+  };
+  const disconnect = async (service: GoogleWorkspaceService) => {
+    const client = context.gateway.snapshot.client;
+    if (!client) {
+      throw new Error(notConnected());
+    }
+    await client.request("googleWorkspace.services.disconnect", { service });
+    await refresh();
+  };
+  const updateActionPolicy = async (
+    service: GoogleWorkspaceService,
+    action: string,
+    decision: ActionDecision,
+  ) => {
+    const client = context.gateway.snapshot.client;
+    if (!client) {
+      throw new Error(notConnected());
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await client.request("googleWorkspace.services.policy.update", {
+        service,
+        action,
+        decision,
+      });
+      await refresh();
+      if (decision !== "deny" && !connections()[service]?.googleAuthorized) {
+        await authorize(service);
+      }
+    } catch (cause) {
+      if (active) {
+        setError(formatUiError(cause));
+      }
+    } finally {
+      if (active) {
+        setBusy(false);
+      }
+    }
+  };
+  const dispose = () => {
+    const flowId = pendingFlowId;
+    const client = context.gateway.snapshot.client;
+    active = false;
+    authorizationGeneration += 1;
+    pendingFlowId = null;
+    authorizationWindow?.close();
+    authorizationWindow = null;
+    readId += 1;
+    if (flowId && client) {
+      void client
+        .request("googleWorkspace.services.authorize.cancel", { flowId })
+        .catch(() => undefined);
+    }
+  };
+  return {
+    connections,
+    available,
+    busy,
+    error,
+    refresh,
+    authorize,
+    cancelAuthorization,
+    disconnect,
+    updateActionPolicy,
+    connectedCount: () => Object.values(connections()).filter(Boolean).length,
+    dispose,
+  };
+}
+
+type GoogleWorkspaceSectionCopy = GoogleWorkspaceConnectionsCopy & {
+  connected: string;
+  connect: string;
+  disconnect: string;
+  manage: string;
+};
+
+export function GoogleWorkspaceConnectedCards(props: {
+  controller: GoogleWorkspaceConnectionsController;
+  copy: GoogleWorkspaceSectionCopy;
+  meta: string;
+  disconnecting: boolean;
+  confirmDisconnect: (key: string, title: string, disconnect: () => Promise<void>) => Promise<void>;
+  open: (service: GoogleWorkspaceService) => void;
+}) {
+  return (
+    <For each={SERVICES}>
+      {(service) => (
+        <Show when={props.controller.connections()[service]} keyed>
+          {(connection) => {
+            const controller = props.controller;
+            const email = connection.email;
+            return (
+              <ConnectedCard
+                title={serviceTitle(props.copy, service)}
+                description={email}
+                icon={<Icon name={serviceIcon(service)} />}
+                status={props.copy.connected}
+                meta={props.meta}
+                disconnectAction={props.copy.disconnect}
+                manageAction={props.copy.manage}
+                disconnectDisabled={props.disconnecting || controller.busy()}
+                onDisconnect={() =>
+                  void props.confirmDisconnect(service, email, () => controller.disconnect(service))
+                }
+                onManage={() => props.open(service)}
+              />
+            );
+          }}
+        </Show>
+      )}
+    </For>
+  );
+}
+
+export function GoogleWorkspaceCatalogRows(props: {
+  controller: GoogleWorkspaceConnectionsController;
+  copy: GoogleWorkspaceSectionCopy & { googleSingleAccount: string };
+  open: (service: GoogleWorkspaceService) => void;
+}) {
+  return (
+    <Show when={props.controller.available()}>
+      <For each={SERVICES}>
+        {(service) => (
+          <ConnectionRow
+            title={serviceTitle(props.copy, service)}
+            description={serviceDescription(props.copy, service)}
+            icon={<Icon name={serviceIcon(service)} />}
+            status={
+              props.controller.connections()[service]
+                ? props.copy.connected
+                : props.copy.googleSingleAccount
+            }
+            action={
+              props.controller.connections()[service] ? props.copy.manage : props.copy.connect
+            }
+            onAction={() => props.open(service)}
+          />
+        )}
+      </For>
+    </Show>
+  );
+}
+
+export type GoogleWorkspaceConnectionsController = ReturnType<
+  typeof createGoogleWorkspaceConnectionsController
+>;
+
+function actionLabel(copy: GoogleWorkspaceConnectionsCopy, action: string): string {
+  const labels: Record<string, string> = {
+    accessFiles: copy.googleAccessFiles,
+    viewSharing: copy.googleViewSharing,
+    manageFiles: copy.googleManageFiles,
+    manageSharing: copy.googleManageSharing,
+    accessSpreadsheets: copy.googleAccessSpreadsheets,
+    createSpreadsheets: copy.googleCreateSpreadsheets,
+    editSpreadsheets: copy.googleEditSpreadsheets,
+    accessDocuments: copy.googleAccessDocuments,
+    createDocuments: copy.googleCreateDocuments,
+    editDocuments: copy.googleEditDocuments,
+  };
+  return labels[action] ?? action;
+}
+
+function WorkspaceActionRow(props: {
+  service: GoogleWorkspaceService;
+  action: string;
+  connection: GoogleWorkspaceConnection;
+  controller: GoogleWorkspaceConnectionsController;
+  copy: GoogleWorkspaceConnectionsCopy & {
+    gmailPolicyAllow: string;
+    gmailPolicyAsk: string;
+    gmailPolicyDeny: string;
+    gmailExecutionPolicy: string;
+    gmailGoogleAccess: string;
+    gmailAuthorized: string;
+    gmailNeedsAdditionalAccess: string;
+    gmailAddAccess: string;
+  };
+}) {
+  const label = () => actionLabel(props.copy, props.action);
+  return (
+    <div class="apps-connections__gmail-permission" data-google-action={props.action}>
+      <span>{label()}</span>
+      <label class="apps-connections__gmail-policy">
+        <span class="sr-only">
+          {label()}: {props.copy.gmailExecutionPolicy}
+        </span>
+        <select
+          value={props.connection.actionPolicies[props.action] ?? "ask"}
+          disabled={props.controller.busy()}
+          onChange={(event) =>
+            void props.controller.updateActionPolicy(
+              props.service,
+              props.action,
+              actionDecision(event.currentTarget.value),
+            )
+          }
+        >
+          <option value="allow">{props.copy.gmailPolicyAllow}</option>
+          <option value="ask">{props.copy.gmailPolicyAsk}</option>
+          <option value="deny">{props.copy.gmailPolicyDeny}</option>
+        </select>
+      </label>
+      <span class="apps-connections__gmail-google-access">
+        <span class="apps-connections__gmail-permission-status">
+          {props.connection.googleAuthorized
+            ? props.copy.gmailAuthorized
+            : props.copy.gmailNeedsAdditionalAccess}
+        </span>
+        <Show when={!props.connection.googleAuthorized}>
+          <button
+            type="button"
+            class="btn btn--sm"
+            disabled={props.controller.busy()}
+            onClick={() => void props.controller.authorize(props.service)}
+          >
+            {props.copy.gmailAddAccess}
+          </button>
+        </Show>
+      </span>
+    </div>
+  );
+}
+
+export function GoogleWorkspaceConnectionDialog(props: {
+  service: GoogleWorkspaceService;
+  controller: GoogleWorkspaceConnectionsController;
+  copy: GoogleWorkspaceConnectionsCopy & {
+    gmailPolicyAllow: string;
+    gmailPolicyAsk: string;
+    gmailPolicyDeny: string;
+    gmailExecutionPolicy: string;
+    gmailGoogleAccess: string;
+    gmailAuthorized: string;
+    gmailNeedsAdditionalAccess: string;
+    gmailAddAccess: string;
+    connect: string;
+    disconnect: string;
+  };
+  disconnecting: boolean;
+  confirmDisconnect: (key: string, title: string, disconnect: () => Promise<void>) => Promise<void>;
+}) {
+  const connection = () => props.controller.connections()[props.service];
+  return (
+    <div class="apps-connections__gmail">
+      <p class="apps-connections__gmail-description">{props.copy.googlePermissionsDescription}</p>
+      <Show when={props.controller.error()} keyed>
+        {(message) => (
+          <InlineAlert tone="danger" role="alert">
+            {message}
+          </InlineAlert>
+        )}
+      </Show>
+      <Show
+        when={connection()}
+        keyed
+        fallback={
+          <button
+            type="button"
+            class="apps-connections__gmail-add-account"
+            disabled={props.controller.busy()}
+            onClick={() => void props.controller.authorize(props.service)}
+          >
+            {props.copy.connect}
+          </button>
+        }
+      >
+        {(account) => {
+          const controller = props.controller;
+          const email = account.email;
+          const service = props.service;
+          return (
+            <>
+              <div class="apps-connections__gmail-account apps-connections__gmail-account--selected">
+                <div class="apps-connections__gmail-account-select">
+                  <span class="apps-connections__gmail-avatar" aria-hidden="true">
+                    {email.slice(0, 1).toUpperCase()}
+                  </span>
+                  <strong>{email}</strong>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn--sm btn--danger apps-connections__gmail-disconnect"
+                  disabled={props.controller.busy() || props.disconnecting}
+                  onClick={() => {
+                    void props.confirmDisconnect(service, email, () =>
+                      controller.disconnect(service),
+                    );
+                  }}
+                >
+                  {props.copy.disconnect.replace(/…$/u, "")}
+                </button>
+              </div>
+              <div class="apps-connections__gmail-permissions">
+                <div class="apps-connections__gmail-permission-headings" aria-hidden="true">
+                  <span />
+                  <span>{props.copy.gmailExecutionPolicy}</span>
+                  <span>{props.copy.gmailGoogleAccess}</span>
+                </div>
+                <For each={["read", "write"] as const}>
+                  {(group) => (
+                    <section class="apps-connections__gmail-permission-section">
+                      <h3>
+                        {group === "read"
+                          ? props.copy.googleReadPermissions
+                          : props.copy.googleWritePermissions}
+                      </h3>
+                      <For each={SERVICE_ACTIONS[service][group]}>
+                        {(action) => (
+                          <WorkspaceActionRow
+                            service={service}
+                            action={action}
+                            connection={account}
+                            controller={props.controller}
+                            copy={props.copy}
+                          />
+                        )}
+                      </For>
+                    </section>
+                  )}
+                </For>
+              </div>
+            </>
+          );
+        }}
+      </Show>
+    </div>
+  );
+}

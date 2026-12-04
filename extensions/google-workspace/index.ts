@@ -8,7 +8,18 @@ import {
 } from "./src/oauth.js";
 import { setGmailActionPolicy } from "./src/policy.js";
 import { registerGmailTools } from "./src/tools.js";
-import type { GmailAction, GmailActionDecision } from "./src/types.js";
+import {
+  GOOGLE_WORKSPACE_ACTIONS,
+  type GmailAction,
+  type GmailActionDecision,
+  type GoogleWorkspaceService,
+} from "./src/types.js";
+import {
+  createWorkspaceOAuthOwner,
+  disconnectWorkspaceService,
+  getWorkspaceConnection,
+} from "./src/workspace-oauth.js";
+import { setWorkspaceActionPolicy } from "./src/workspace-policy.js";
 
 const configSchema = {
   parse(value: unknown) {
@@ -43,8 +54,16 @@ function gmailActionDecision(value: unknown): GmailActionDecision {
   throw new Error("decision must be allow, ask, or deny");
 }
 
+function workspaceService(value: unknown): GoogleWorkspaceService {
+  if (value === "drive" || value === "sheets" || value === "docs") {
+    return value;
+  }
+  throw new Error("service must be drive, sheets, or docs");
+}
+
 function registerGatewayMethods(api: OpenClawPluginApi) {
   const oauth = createGmailOAuthOwner(api);
+  const workspaceOAuth = createWorkspaceOAuthOwner(api);
   api.registerGatewayMethod(
     "googleWorkspace.gmail.accounts.list",
     async ({ respond }) => respond(true, { accounts: await listGmailAccounts(api) }),
@@ -118,12 +137,80 @@ function registerGatewayMethods(api: OpenClawPluginApi) {
     },
     { scope: "operator.admin", profileAccess: "required" },
   );
+  api.registerGatewayMethod(
+    "googleWorkspace.services.get",
+    async ({ respond }) => {
+      respond(true, {
+        connections: Object.fromEntries(
+          await Promise.all(
+            (["drive", "sheets", "docs"] as const).map(async (service) => [
+              service,
+              await getWorkspaceConnection(api, service),
+            ]),
+          ),
+        ),
+      });
+    },
+    { scope: "operator.read", profileAccess: "required" },
+  );
+  api.registerGatewayMethod(
+    "googleWorkspace.services.authorize.begin",
+    async ({ params, respond }) => {
+      respond(true, await workspaceOAuth.begin(workspaceService(paramsRecord(params).service)));
+    },
+    { scope: "operator.admin", profileAccess: "required" },
+  );
+  api.registerGatewayMethod(
+    "googleWorkspace.services.authorize.status",
+    ({ params, respond }) => {
+      respond(true, workspaceOAuth.status(stringParam(paramsRecord(params).flowId, "flowId")));
+    },
+    { scope: "operator.read", profileAccess: "required" },
+  );
+  api.registerGatewayMethod(
+    "googleWorkspace.services.authorize.cancel",
+    async ({ params, respond }) => {
+      await workspaceOAuth.cancel(stringParam(paramsRecord(params).flowId, "flowId"));
+      respond(true, { cancelled: true });
+    },
+    { scope: "operator.admin", profileAccess: "required" },
+  );
+  api.registerGatewayMethod(
+    "googleWorkspace.services.disconnect",
+    async ({ params, respond }) => {
+      await disconnectWorkspaceService(api, workspaceService(paramsRecord(params).service));
+      respond(true, { disconnected: true });
+    },
+    { scope: "operator.admin", profileAccess: "required" },
+  );
+  api.registerGatewayMethod(
+    "googleWorkspace.services.policy.update",
+    async ({ params, respond }) => {
+      const input = paramsRecord(params);
+      const service = workspaceService(input.service);
+      const action = stringParam(input.action, "action");
+      if (!GOOGLE_WORKSPACE_ACTIONS[service].some((candidate) => candidate === action)) {
+        throw new Error(`Unsupported ${service} action: ${action}`);
+      }
+      if (!(await getWorkspaceConnection(api, service))) {
+        throw new Error(`${service} is not connected`);
+      }
+      const actionPolicies = await setWorkspaceActionPolicy(
+        api,
+        service,
+        action,
+        gmailActionDecision(input.decision),
+      );
+      respond(true, { actionPolicies });
+    },
+    { scope: "operator.admin", profileAccess: "required" },
+  );
 }
 
 export default definePluginEntry({
   id: "google-workspace",
   name: "Google Workspace",
-  description: "Google Workspace account connections and Gmail capabilities.",
+  description: "Google Workspace connections for Gmail, Drive, Sheets, and Docs.",
   configSchema,
   register(api) {
     if (api.registrationMode !== "full" && api.registrationMode !== "tool-discovery") {

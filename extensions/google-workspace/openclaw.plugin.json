@@ -2,7 +2,7 @@
   "id": "google-workspace",
   "categories": ["inbox-collaboration"],
   "name": "Google Workspace",
-  "description": "Connect Google accounts for Gmail and future Drive, Sheets, and Docs capabilities.",
+  "description": "Connect Google accounts for Gmail, Drive, Sheets, and Docs capabilities.",
   "contracts": {
     "tools": ["gmail_accounts", "gmail_search", "gmail_read", "gmail_draft", "gmail_send"]
   },

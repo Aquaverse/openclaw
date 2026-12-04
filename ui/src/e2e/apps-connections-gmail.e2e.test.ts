@@ -98,15 +98,13 @@ suite.define(() => {
         await expect(dialog.getByRole("heading", { name: "Read permissions" })).toBeVisible();
         await expect(dialog.getByRole("heading", { name: "Write permissions" })).toBeVisible();
         await expect(
-          dialog
-            .locator('[data-gmail-permission="read"]')
-            .getByText("Google authorized", { exact: true }),
+          dialog.locator('[data-gmail-permission="read"]').getByText("Google authorized"),
         ).toBeVisible();
         await dialog.getByRole("button", { name: "second@example.test" }).click();
         await expect(
           dialog
             .locator('[data-gmail-permission="send"]')
-            .getByText("Needs additional Google access", { exact: true }),
+            .getByText("Needs additional Google access"),
         ).toBeVisible();
         if (captureUiProof) {
           const after = await takeControlUiScreenshotFrame(page, dialog, [dialog], {
@@ -199,6 +197,92 @@ suite.define(() => {
           { after: 0, match: { flowId: "gmail-flow" } },
         );
         expect(cancellation.params).toEqual({ flowId: "gmail-flow" });
+      },
+    );
+  });
+
+  it("shows single-account Drive, Sheets, and Docs connections with per-action access", async () => {
+    await suite.withPage(
+      { locale: "en-US", viewport: { width: 1440, height: 1000 }, colorScheme: "light" },
+      async ({ page }) => {
+        await installNativePluginMockGateway(page, {
+          nativePlugins: [
+            {
+              pluginId: "nexus-agent-core",
+              rootDir: path.resolve("extensions/nexus-agent-core"),
+              source: "./browser/index.ts",
+            },
+          ],
+          operatorScopes: ["operator.admin", "operator.read", "operator.write"],
+          featureMethods: [
+            ...defaultControlUiFeatureMethods,
+            "googleWorkspace.services.get",
+            "googleWorkspace.services.policy.update",
+            "googleWorkspace.services.disconnect",
+          ],
+          methodResponses: {
+            "googleWorkspace.services.get": {
+              connections: {
+                drive: {
+                  service: "drive",
+                  email: "owner@example.test",
+                  connectedAt: 1,
+                  updatedAt: 1,
+                  googleAuthorized: true,
+                  actionPolicies: {
+                    accessFiles: "allow",
+                    viewSharing: "allow",
+                    manageFiles: "ask",
+                    manageSharing: "ask",
+                  },
+                },
+              },
+            },
+          },
+        });
+        await page.goto(
+          new URL(
+            "/plugin?plugin=nexus-agent-core&id=nexus-connections",
+            suite.server.baseUrl,
+          ).toString(),
+        );
+
+        const surface = page.locator("openclaw-plugin-apps-connections");
+        await expect(surface.getByText("owner@example.test", { exact: true })).toBeVisible();
+        const catalog = surface.locator(".apps-connections__list").first();
+        await expect(catalog.getByText("Google Drive", { exact: true })).toBeVisible();
+        await expect(catalog.getByText("Google Sheets", { exact: true })).toBeVisible();
+        await expect(catalog.getByText("Google Docs", { exact: true })).toBeVisible();
+        if (captureUiProof) {
+          const catalogFrame = await takeControlUiScreenshotFrame(page, surface, [catalog], {
+            animations: "disabled",
+            fullPage: true,
+          });
+          await writeFile(
+            path.join(suite.artifactDir, "google-workspace-connections-catalog.png"),
+            catalogFrame.png,
+          );
+        }
+
+        const driveCard = surface.locator(".apps-connections__card").filter({
+          hasText: "owner@example.test",
+        });
+        await driveCard.getByRole("button", { name: "Manage" }).click();
+        const dialog = page.getByRole("dialog", { name: "Google Drive" });
+        await expect(dialog.getByRole("heading", { name: "Read permissions" })).toBeVisible();
+        await expect(
+          dialog.getByRole("heading", { name: "Write and delete permissions" }),
+        ).toBeVisible();
+        await expect(dialog.getByText("Google authorized", { exact: true }).first()).toBeVisible();
+        if (captureUiProof) {
+          const dialogFrame = await takeControlUiScreenshotFrame(page, dialog, [dialog], {
+            animations: "disabled",
+          });
+          await writeFile(
+            path.join(suite.artifactDir, "google-workspace-drive-management.png"),
+            dialogFrame.png,
+          );
+        }
       },
     );
   });

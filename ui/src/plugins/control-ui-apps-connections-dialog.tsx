@@ -8,13 +8,23 @@ import {
   GmailConnectionsDialog,
   type GmailConnectionsController,
 } from "./control-ui-gmail-connections.tsx";
+import {
+  GoogleWorkspaceConnectionDialog,
+  type GoogleWorkspaceConnectionsController,
+  type GoogleWorkspaceService,
+} from "./control-ui-google-workspace-connections.tsx";
 
-type ConnectionDialog = "email-add" | "email-manage" | "github" | "gmail";
+type ConnectionDialog = "email-add" | "email-manage" | "github" | "gmail" | GoogleWorkspaceService;
+
+function isGoogleWorkspaceService(value: ConnectionDialog): value is GoogleWorkspaceService {
+  return value === "drive" || value === "sheets" || value === "docs";
+}
 
 export function AppsConnectionsDialog(props: {
   current: ConnectionDialog;
   copy: AppsConnectionsCopy;
   gmail: GmailConnectionsController;
+  googleWorkspace: GoogleWorkspaceConnectionsController;
   github: ReturnType<typeof createGitHubIdentityView>;
   disconnecting: boolean;
   close: () => void;
@@ -25,11 +35,20 @@ export function AppsConnectionsDialog(props: {
       ? props.copy.github
       : props.current === "gmail"
         ? props.copy.gmail
-        : props.copy.mail;
+        : props.current === "drive"
+          ? props.copy.googleDrive
+          : props.current === "sheets"
+            ? props.copy.googleSheets
+            : props.current === "docs"
+              ? props.copy.googleDocs
+              : props.copy.mail;
   return (
     <openclaw-modal-dialog
       label={title()}
-      style={{ "--openclaw-modal-width": props.current === "gmail" ? "720px" : "640px" }}
+      style={{
+        "--openclaw-modal-width":
+          props.current === "gmail" || isGoogleWorkspaceService(props.current) ? "720px" : "640px",
+      }}
       onModal-cancel={() => props.close()}
     >
       <div class="oc-dialog apps-connections__dialog">
@@ -53,6 +72,14 @@ export function AppsConnectionsDialog(props: {
           ) : props.current === "gmail" ? (
             <GmailConnectionsDialog
               controller={props.gmail}
+              copy={props.copy}
+              disconnecting={props.disconnecting}
+              confirmDisconnect={props.confirmDisconnect}
+            />
+          ) : isGoogleWorkspaceService(props.current) ? (
+            <GoogleWorkspaceConnectionDialog
+              service={props.current}
+              controller={props.googleWorkspace}
               copy={props.copy}
               disconnecting={props.disconnecting}
               confirmDisconnect={props.confirmDisconnect}

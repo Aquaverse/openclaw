@@ -25,11 +25,12 @@ import {
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
+const USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
 const CALLBACK_TIMEOUT_MS = 10 * 60_000;
 const TOKEN_MAX_BYTES = 256 * 1024;
 const CREDENTIAL_NAMESPACE = "gmail-oauth-account-v1";
 
-type TokenResponse = {
+export type GoogleTokenResponse = {
   access_token?: string;
   refresh_token?: string;
   expires_in?: number;
@@ -46,7 +47,12 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function googleApiFailureMessage(payload: unknown, status: number, auditContext: string): string {
+function googleApiFailureMessage(
+  payload: unknown,
+  status: number,
+  auditContext: string,
+  serviceLabel?: string,
+): string {
   const error = asRecord(asRecord(payload).error);
   const message = typeof error.message === "string" ? error.message : "";
   const reasons = Array.isArray(error.details)
@@ -60,8 +66,11 @@ function googleApiFailureMessage(payload: unknown, status: number, auditContext:
   ) {
     return "Gmail API is not enabled for the Google Cloud project used by Ask Pepio. Enable Gmail API in that project, then try again.";
   }
-  if (status === 403) {
+  if (status === 403 && serviceLabel === "Gmail") {
     return "Google denied Gmail access (403). Verify that Gmail API is enabled in the OAuth client's Google Cloud project and that the selected account has Gmail enabled, then try again.";
+  }
+  if (status === 403 && serviceLabel) {
+    return `Google denied ${serviceLabel} access (403). Verify that the ${serviceLabel} API is enabled in the OAuth client's Google Cloud project and that the selected account can use it, then try again.`;
   }
   return `${auditContext} failed (${status})`;
 }
@@ -163,7 +172,7 @@ function codeChallenge(verifier: string): string {
   return createHash("sha256").update(verifier).digest("base64url");
 }
 
-export function buildGmailAuthorizationUrl(params: {
+export function buildGoogleAuthorizationUrl(params: {
   clientId: string;
   redirectUri: string;
   scopes: readonly string[];
@@ -183,6 +192,8 @@ export function buildGmailAuthorizationUrl(params: {
     state: params.state,
   }).toString()}`;
 }
+
+export const buildGmailAuthorizationUrl = buildGoogleAuthorizationUrl;
 
 export function buildGoogleOAuthTokenRequestBody(params: {
   clientId: string;
@@ -207,11 +218,12 @@ export function buildGoogleOAuthTokenRequestBody(params: {
   return body;
 }
 
-async function guardedJson<T>(params: {
+export async function guardedGoogleJson<T>(params: {
   url: string;
   hostname: string;
   auditContext: string;
   init: RequestInit;
+  serviceLabel?: string;
 }): Promise<T> {
   let guarded: Awaited<ReturnType<typeof fetchWithSsrFGuard>>;
   try {
@@ -242,7 +254,9 @@ async function guardedJson<T>(params: {
       maxBytes: TOKEN_MAX_BYTES,
     });
     if (!response.ok) {
-      throw new Error(googleApiFailureMessage(payload, response.status, params.auditContext));
+      throw new Error(
+        googleApiFailureMessage(payload, response.status, params.auditContext, params.serviceLabel),
+      );
     }
     return payload;
   } finally {
@@ -250,14 +264,14 @@ async function guardedJson<T>(params: {
   }
 }
 
-async function exchangeCode(params: {
+export async function exchangeGoogleAuthorizationCode(params: {
   clientId: string;
   clientSecret: string;
   code: string;
   verifier: string;
   redirectUri: string;
-}): Promise<TokenResponse> {
-  return await guardedJson<TokenResponse>({
+}): Promise<GoogleTokenResponse> {
+  return await guardedGoogleJson<GoogleTokenResponse>({
     url: TOKEN_URL,
     hostname: "oauth2.googleapis.com",
     auditContext: "google-workspace.oauth.token",
@@ -275,12 +289,16 @@ async function exchangeCode(params: {
   });
 }
 
-async function refreshAccessToken(
-  clientId: string,
-  clientSecret: string,
-  credential: GmailCredential,
-): Promise<GmailCredential> {
-  const token = await guardedJson<TokenResponse>({
+export async function refreshGoogleAccessToken<
+  T extends {
+    accessToken: string;
+    refreshToken: string;
+    expiresAt: number;
+    scopes: string[];
+    updatedAt: number;
+  },
+>(clientId: string, clientSecret: string, credential: T, reconnectLabel = "Gmail"): Promise<T> {
+  const token = await guardedGoogleJson<GoogleTokenResponse>({
     url: TOKEN_URL,
     hostname: "oauth2.googleapis.com",
     auditContext: "google-workspace.oauth.refresh",
@@ -296,9 +314,13 @@ async function refreshAccessToken(
   });
   const accessToken = token.access_token?.trim();
   if (!accessToken) {
-    throw new Error("Google OAuth refresh did not return an access token; reconnect Gmail");
+    throw new Error(
+      `Google OAuth refresh did not return an access token; reconnect ${reconnectLabel}`,
+    );
   }
   const now = Date.now();
+  // SAFETY: spreading `credential` preserves every caller-specific field while replacing only the
+  // refreshable OAuth fields declared by the generic constraint.
   return {
     ...credential,
     accessToken,
@@ -306,7 +328,7 @@ async function refreshAccessToken(
     expiresAt: now + Math.max(0, token.expires_in ?? 3600) * 1000,
     scopes: token.scope?.split(/\s+/u).filter(Boolean).toSorted() ?? credential.scopes,
     updatedAt: now,
-  };
+  } as T;
 }
 
 export async function selectGmailCredential(
@@ -347,7 +369,7 @@ export async function resolveGmailCredential(
   if (!clientId || !clientSecret) {
     throw new Error("Ask Pepio Gmail OAuth is not configured in this build");
   }
-  const refreshed = await refreshAccessToken(clientId, clientSecret, credential);
+  const refreshed = await refreshGoogleAccessToken(clientId, clientSecret, credential);
   await credentialStore(api).register(refreshed.accountId, refreshed);
   return refreshed;
 }
@@ -363,10 +385,11 @@ export async function gmailApiJson<T>(params: {
   if (url.origin !== "https://gmail.googleapis.com") {
     throw new Error("Invalid Gmail API path");
   }
-  return await guardedJson<T>({
+  return await guardedGoogleJson<T>({
     url: url.toString(),
     hostname: "gmail.googleapis.com",
     auditContext: params.auditContext,
+    serviceLabel: "Gmail",
     init: {
       method: params.method ?? "GET",
       headers: {
@@ -380,10 +403,22 @@ export async function gmailApiJson<T>(params: {
 }
 
 async function readProfile(accessToken: string): Promise<GmailProfileResponse> {
-  return await guardedJson<GmailProfileResponse>({
+  return await guardedGoogleJson<GmailProfileResponse>({
     url: PROFILE_URL,
     hostname: "gmail.googleapis.com",
     auditContext: "google-workspace.gmail.profile",
+    serviceLabel: "Gmail",
+    init: { headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" } },
+  });
+}
+
+export async function readGoogleUserInfo(
+  accessToken: string,
+): Promise<{ email?: string; email_verified?: boolean }> {
+  return await guardedGoogleJson<{ email?: string; email_verified?: boolean }>({
+    url: USERINFO_URL,
+    hostname: "openidconnect.googleapis.com",
+    auditContext: "google-workspace.oauth.userinfo",
     init: { headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" } },
   });
 }
@@ -429,7 +464,7 @@ export function createGmailOAuthOwner(api: OpenClawPluginApi) {
     });
     const expiresAt = Date.now() + CALLBACK_TIMEOUT_MS;
     flows.set(flowId, { flowId, state: "pending", close: server.close });
-    const authorizationUrl = buildGmailAuthorizationUrl({
+    const authorizationUrl = buildGoogleAuthorizationUrl({
       clientId,
       redirectUri: server.redirectUrl,
       scopes: [...scopes],
@@ -443,7 +478,7 @@ export function createGmailOAuthOwner(api: OpenClawPluginApi) {
         if (callback.type !== "authorization_code") {
           throw new Error(callback.errorDescription ?? callback.error);
         }
-        const token = await exchangeCode({
+        const token = await exchangeGoogleAuthorizationCode({
           clientId,
           clientSecret,
           code: callback.code,

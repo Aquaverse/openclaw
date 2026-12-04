@@ -49,7 +49,7 @@ function register(registrationMode: "full" | "tool-discovery" = "full") {
   return { registerTool, registerGatewayMethod, on };
 }
 
-it("registers Gmail tools and connection methods", () => {
+it("registers Gmail tools and Google Workspace connection methods", () => {
   const registered = register();
   expect(registered.registerTool.mock.calls.map(([, options]) => options.name)).toEqual([
     "gmail_accounts",
@@ -66,6 +66,12 @@ it("registers Gmail tools and connection methods", () => {
     "googleWorkspace.gmail.accounts.disconnect",
     "googleWorkspace.gmail.accounts.disconnectAll",
     "googleWorkspace.gmail.policy.update",
+    "googleWorkspace.services.get",
+    "googleWorkspace.services.authorize.begin",
+    "googleWorkspace.services.authorize.status",
+    "googleWorkspace.services.authorize.cancel",
+    "googleWorkspace.services.disconnect",
+    "googleWorkspace.services.policy.update",
   ]);
 });
 
