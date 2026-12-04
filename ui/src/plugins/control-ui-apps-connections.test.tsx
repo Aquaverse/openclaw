@@ -35,9 +35,9 @@ const {
   gatewaySubscribers: new Set<(snapshot: Record<string, unknown>) => void>(),
   githubEnsureVerified: vi.fn(),
   githubDisconnect: vi.fn(async () => undefined),
-  githubRead: vi.fn<() => { personal: { state: string; account?: { login: string } } }>(() => ({
-    personal: { state: "disconnected" },
-  })),
+  githubRead: vi.fn<
+    () => { personal: { state: string; account?: { login: string }; refreshState?: string } }
+  >(() => ({ personal: { state: "disconnected" } })),
   githubSync: vi.fn(),
   githubVerify: vi.fn(),
   onDisconnect: vi.fn(),
@@ -177,6 +177,26 @@ const copy: AppsConnectionsCopy = {
   gmailAuthorized: "Google authorized",
   gmailNeedsAdditionalAccess: "Needs additional Google access",
   gmailAddAccess: "Add access",
+  googleDrive: "Google Drive",
+  googleDriveDescription: "Connect Google Drive",
+  googleSheets: "Google Sheets",
+  googleSheetsDescription: "Connect Google Sheets",
+  googleDocs: "Google Docs",
+  googleDocsDescription: "Connect Google Docs",
+  googleSingleAccount: "One account supported",
+  googlePermissionsDescription: "Manage Google access for this service.",
+  googleReadPermissions: "Read permissions",
+  googleWritePermissions: "Write and delete permissions",
+  googleAccessFiles: "Access files",
+  googleViewSharing: "View sharing permissions",
+  googleManageFiles: "Manage files",
+  googleManageSharing: "Manage sharing permissions",
+  googleAccessSpreadsheets: "Access spreadsheets",
+  googleCreateSpreadsheets: "Create spreadsheets",
+  googleEditSpreadsheets: "Edit spreadsheets",
+  googleAccessDocuments: "Access documents",
+  googleCreateDocuments: "Create documents",
+  googleEditDocuments: "Edit documents",
   disconnectAll: "Disconnect all accounts",
   slack: "Slack",
   slackDescription: "Connect Slack",
@@ -361,6 +381,32 @@ it("refreshes the GitHub card as soon as authorization succeeds in its dialog", 
   await vi.waitFor(() => expect(githubVerify).toHaveBeenCalledOnce());
   view.unmount();
 });
+
+it.each([
+  { state: "unavailable", refreshState: "available" },
+  { state: "connected", refreshState: "expired" },
+  { state: "connected", refreshState: "failed" },
+])(
+  "keeps a saved GitHub account manageable when authorization needs attention (%j)",
+  async (status) => {
+    githubRead.mockReturnValue({ personal: { ...status, account: { login: "saved-owner" } } });
+    const view = mountConnections();
+
+    const card = cardByTitle(view.container, "GitHub");
+    expect(card.textContent).toContain("@saved-owner");
+    expect(card.querySelector(".apps-connections__card-status")?.textContent).toBe(
+      "Needs attention",
+    );
+    expect(
+      [
+        ...view.container.querySelectorAll(".apps-connections__row .apps-connections__row-title"),
+      ].map((title) => title.textContent),
+    ).not.toContain("GitHub");
+    [...card.querySelectorAll("button")].find((button) => button.textContent === "Manage")?.click();
+    await vi.waitFor(() => expect(view.container.textContent).toContain("GitHub account"));
+    view.unmount();
+  },
+);
 
 it("confirms email and GitHub disconnects while retaining their settings actions", async () => {
   const email = { email: "owner@example.com", password: { source: "store", id: "EMAIL_KEY" } };
@@ -694,6 +740,79 @@ it("clears a previous Gmail authorization error when the dialog is reopened", as
     expect(view.container.textContent).toContain("Add Gmail account");
     expect(view.container.textContent).not.toContain("request timed out");
   });
+  view.unmount();
+});
+
+it("shows single-account Google Workspace connections and updates local policy without OAuth", async () => {
+  let manageFilesPolicy = "ask";
+  gatewayRequest.mockImplementation(async (method: string) => {
+    if (method === "googleWorkspace.services.get") {
+      return {
+        connections: {
+          drive: {
+            service: "drive",
+            email: "owner@example.com",
+            connectedAt: 1,
+            updatedAt: 1,
+            googleAuthorized: true,
+            actionPolicies: {
+              accessFiles: "allow",
+              viewSharing: "allow",
+              manageFiles: manageFilesPolicy,
+              manageSharing: "ask",
+            },
+          },
+        },
+      };
+    }
+    if (method === "googleWorkspace.services.policy.update") {
+      manageFilesPolicy = "allow";
+      return { actionPolicies: { manageFiles: "allow" } };
+    }
+    throw new Error(`Unexpected method: ${method}`);
+  });
+  gatewayState.snapshot = {
+    client: { request: gatewayRequest },
+    phase: "connected",
+    sessionKey: "main",
+    hello: {
+      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
+      features: {
+        methods: ["googleWorkspace.services.get", "googleWorkspace.services.policy.update"],
+      },
+      server: { connId: "test-connection" },
+    },
+  };
+  const view = mountConnections();
+
+  await vi.waitFor(() => expect(view.container.textContent).toContain("owner@example.com"));
+  const driveCard = [
+    ...view.container.querySelectorAll<HTMLElement>(".apps-connections__card"),
+  ].find((card) => card.textContent?.includes("owner@example.com"));
+  [...(driveCard?.querySelectorAll("button") ?? [])]
+    .find((button) => button.textContent?.trim() === "Manage")
+    ?.click();
+  await vi.waitFor(() => expect(view.container.textContent).toContain("Manage files"));
+  const row = view.container.querySelector<HTMLElement>('[data-google-action="manageFiles"]');
+  const select = row?.querySelector("select");
+  if (!select) {
+    throw new Error("missing Google Drive policy selector");
+  }
+  select.value = "allow";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+
+  await vi.waitFor(() => {
+    expect(gatewayRequest).toHaveBeenCalledWith("googleWorkspace.services.policy.update", {
+      service: "drive",
+      action: "manageFiles",
+      decision: "allow",
+    });
+  });
+  expect(
+    gatewayRequest.mock.calls.some(
+      ([method]) => method === "googleWorkspace.services.authorize.begin",
+    ),
+  ).toBe(false);
   view.unmount();
 });
 

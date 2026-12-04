@@ -87,6 +87,10 @@ openclaw-plugin-apps-connections openclaw-channels-page {
   white-space: nowrap;
 }
 
+.apps-connections__card-status--attention {
+  color: var(--warn);
+}
+
 .apps-connections__card-meta {
   margin: 0;
   color: var(--text-muted);

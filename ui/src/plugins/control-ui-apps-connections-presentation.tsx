@@ -33,6 +33,7 @@ export function ConnectedCard(props: {
   description?: string;
   icon: JSX.Element;
   status: string;
+  needsAttention?: boolean;
   meta: string;
   disconnectAction: string;
   manageAction: string;
@@ -50,7 +51,14 @@ export function ConnectedCard(props: {
             {(description) => <span class="apps-connections__row-description">{description}</span>}
           </Show>
         </span>
-        <span class="apps-connections__card-status">{props.status}</span>
+        <span
+          class={[
+            "apps-connections__card-status",
+            { "apps-connections__card-status--attention": props.needsAttention },
+          ]}
+        >
+          {props.status}
+        </span>
       </div>
       <p class="apps-connections__card-meta">{props.meta}</p>
       <div class="apps-connections__card-actions">

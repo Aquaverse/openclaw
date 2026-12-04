@@ -34,51 +34,23 @@ import {
   configuredEmailAccounts,
   removeConfiguredEmailAccount,
 } from "../pages/profile/email-accounts.tsx";
+import {
+  type AppsConnectionsCopy,
+  emptyAppsConnectionsCopy,
+} from "./control-ui-apps-connections-copy.ts";
 import { AppsConnectionsDialog } from "./control-ui-apps-connections-dialog.tsx";
 import { syncPersonalGitHub } from "./control-ui-apps-connections-github.ts";
 import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
+import { createGmailConnectionsController } from "./control-ui-gmail-connections.tsx";
 import {
-  createGmailConnectionsController,
-  emptyGmailConnectionsCopy,
-  type GmailConnectionsCopy,
-} from "./control-ui-gmail-connections.tsx";
+  createGoogleWorkspaceConnectionsController,
+  GoogleWorkspaceCatalogRows,
+  GoogleWorkspaceConnectedCards,
+  type GoogleWorkspaceService,
+} from "./control-ui-google-workspace-connections.tsx";
 import "./control-ui-apps-connections.css";
 
-export type AppsConnectionsCopy = GmailConnectionsCopy & {
-  myConnections: string;
-  capabilities: string;
-  companyCatalog: string;
-  mail: string;
-  mailDescription: string;
-  slack: string;
-  slackDescription: string;
-  slackBotIdentity: string;
-  slackPersonalIdentity: string;
-  github: string;
-  githubDescription: string;
-  fireflies: string;
-  firefliesDescription: string;
-  whatsapp: string;
-  whatsappDescription: string;
-  telegram: string;
-  telegramDescription: string;
-  moreChannels: string;
-  moreChannelsDescription: string;
-  connected: string;
-  needsAttention: string;
-  notConnected: string;
-  connect: string;
-  add: string;
-  manage: string;
-  view: string;
-  select: string;
-  multipleAccounts: string;
-  selectChannel: string;
-  lastSynced: string;
-  providedByAskPepio: string;
-  disconnect: string;
-  saveToSent: string;
-};
+export type { AppsConnectionsCopy } from "./control-ui-apps-connections-copy.ts";
 
 export type AppsConnectionsProps = {
   title: string;
@@ -87,44 +59,13 @@ export type AppsConnectionsProps = {
   presented: boolean;
 };
 
-const emptyCopy: AppsConnectionsCopy = {
-  myConnections: "",
-  capabilities: "",
-  companyCatalog: "",
-  mail: "",
-  mailDescription: "",
-  ...emptyGmailConnectionsCopy,
-  slack: "",
-  slackDescription: "",
-  slackBotIdentity: "",
-  slackPersonalIdentity: "",
-  github: "",
-  githubDescription: "",
-  fireflies: "",
-  firefliesDescription: "",
-  whatsapp: "",
-  whatsappDescription: "",
-  telegram: "",
-  telegramDescription: "",
-  moreChannels: "",
-  moreChannelsDescription: "",
-  connected: "",
-  needsAttention: "",
-  notConnected: "",
-  connect: "",
-  add: "",
-  manage: "",
-  view: "",
-  select: "",
-  multipleAccounts: "",
-  selectChannel: "",
-  lastSynced: "",
-  providedByAskPepio: "",
-  disconnect: "",
-  saveToSent: "",
-};
-
-type ConnectionDialog = "email-add" | "email-manage" | "github" | "gmail" | null;
+type ConnectionDialog =
+  | "email-add"
+  | "email-manage"
+  | "github"
+  | "gmail"
+  | GoogleWorkspaceService
+  | null;
 
 const presentationRefreshHandlers = new WeakMap<HTMLElement, () => void>();
 
@@ -159,6 +100,7 @@ function AppsConnectionsSurface(
     null,
   );
   const gmail = createGmailConnectionsController(() => props.copy.notConnected);
+  const googleWorkspace = createGoogleWorkspaceConnectionsController(() => props.copy.notConnected);
   let githubClientRevision = 0;
   let githubSnapshot: ApplicationGatewaySnapshot | null = null;
   let firefliesStatusReadId = 0;
@@ -245,20 +187,24 @@ function AppsConnectionsSurface(
       }
       void readFirefliesAuthStatus();
       void gmail.refresh();
+      void googleWorkspace.refresh();
     });
     const stopConfig = context.runtimeConfig.subscribe(() => void readFirefliesAuthStatus());
     apply(context.gateway.snapshot);
     void context.runtimeConfig.ensureLoaded();
     void readFirefliesAuthStatus();
     void gmail.refresh();
+    void googleWorkspace.refresh();
     presentationRefreshHandlers.set(props.host, () => {
       void github.verify();
       void gmail.refresh();
+      void googleWorkspace.refresh();
     });
     return () => {
       presentationRefreshHandlers.delete(props.host);
       active = false;
       gmail.dispose();
+      googleWorkspace.dispose();
       stopGateway();
       stopConfig();
     };
@@ -298,8 +244,17 @@ function AppsConnectionsSurface(
       }),
     );
   });
-  const githubConnected = () => github.read().personal?.state === "connected";
-  const githubLogin = () => github.read().personal?.account?.login;
+  const personalGitHub = () => github.read().personal;
+  const hasPersonalGitHub = () => Boolean(personalGitHub()?.account);
+  const githubLogin = () => personalGitHub()?.account?.login;
+  const githubNeedsAttention = () => {
+    const status = personalGitHub();
+    return (
+      status?.state !== "connected" ||
+      status.refreshState === "expired" ||
+      status.refreshState === "failed"
+    );
+  };
   const firefliesConnected = () => {
     const server = firefliesServer();
     const status = firefliesAuthStatus();
@@ -308,9 +263,10 @@ function AppsConnectionsSurface(
   const connectedCount = () =>
     emailAccounts().length +
     connectedChannels().length +
-    (githubConnected() ? 1 : 0) +
+    (hasPersonalGitHub() ? 1 : 0) +
     (firefliesConnected() ? 1 : 0) +
-    gmail.accounts().length;
+    gmail.accounts().length +
+    googleWorkspace.connectedCount();
   const connectionMeta = () =>
     `${props.copy.lastSynced} ${formatCompactMs(channelSnapshot()?.ts)} · ${props.copy.providedByAskPepio}`;
   const availableOtherChannels = createMemo(() =>
@@ -435,6 +391,14 @@ function AppsConnectionsSurface(
                     />
                   )}
                 </For>
+                <GoogleWorkspaceConnectedCards
+                  controller={googleWorkspace}
+                  copy={props.copy}
+                  meta={connectionMeta()}
+                  disconnecting={disconnecting() !== null}
+                  confirmDisconnect={confirmDisconnect}
+                  open={setDialog}
+                />
                 <For each={emailAccounts()} keyed={(account) => account[0]}>
                   {(entry) => {
                     const account = createMemo(() => asOptionalRecord(entry()[1]));
@@ -468,12 +432,15 @@ function AppsConnectionsSurface(
                     );
                   }}
                 </For>
-                <Show when={githubConnected()}>
+                <Show when={hasPersonalGitHub()}>
                   <ConnectedCard
                     title={props.copy.github}
                     description={githubLogin() ? `@${githubLogin()}` : undefined}
                     icon={<Icon name="github" />}
-                    status={props.copy.connected}
+                    status={
+                      githubNeedsAttention() ? props.copy.needsAttention : props.copy.connected
+                    }
+                    needsAttention={githubNeedsAttention()}
                     meta={connectionMeta()}
                     disconnectAction={props.copy.disconnect}
                     manageAction={props.copy.manage}
@@ -556,6 +523,11 @@ function AppsConnectionsSurface(
                   onAction={() => setDialog("gmail")}
                 />
               </Show>
+              <GoogleWorkspaceCatalogRows
+                controller={googleWorkspace}
+                copy={props.copy}
+                open={setDialog}
+              />
               <ConnectionRow
                 title={props.copy.mail}
                 description={props.copy.mailDescription}
@@ -574,7 +546,7 @@ function AppsConnectionsSurface(
                   onAction={() => openChannel("slack")}
                 />
               </Show>
-              <Show when={!githubConnected()}>
+              <Show when={!hasPersonalGitHub()}>
                 <ConnectionRow
                   title={props.copy.github}
                   description={props.copy.githubDescription}
@@ -656,10 +628,12 @@ function AppsConnectionsSurface(
             current={currentDialog}
             copy={props.copy}
             gmail={gmail}
+            googleWorkspace={googleWorkspace}
             github={github}
             disconnecting={disconnecting() !== null}
             close={() => {
               gmail.cancelAuthorization();
+              googleWorkspace.cancelAuthorization();
               setDialog(null);
             }}
             confirmDisconnect={confirmDisconnect}
@@ -694,7 +668,7 @@ export const AppsConnections = defineSolidBridge<AppsConnectionsProps>(
     properties: {
       title: { default: "", attribute: false },
       subtitle: { default: "", attribute: false },
-      copy: { default: emptyCopy, attribute: false },
+      copy: { default: emptyAppsConnectionsCopy, attribute: false },
       presented: { default: true, attribute: false },
     },
     propertyChanged: (host, key) => {
