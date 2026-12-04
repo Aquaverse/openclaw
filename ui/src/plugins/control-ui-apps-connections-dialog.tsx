@@ -29,7 +29,7 @@ export function AppsConnectionsDialog(props: {
   return (
     <openclaw-modal-dialog
       label={title()}
-      style={{ "--openclaw-modal-width": "640px" }}
+      style={{ "--openclaw-modal-width": props.current === "gmail" ? "720px" : "640px" }}
       onModal-cancel={() => props.close()}
     >
       <div class="oc-dialog apps-connections__dialog">

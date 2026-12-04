@@ -235,37 +235,159 @@ openclaw-plugin-apps-connections openclaw-channels-page {
 }
 
 .apps-connections__gmail-description,
-.apps-connections__gmail-account p {
+.apps-connections__gmail-permissions-description {
   margin: 0;
   color: var(--text-muted);
   font-size: var(--control-ui-text-sm);
 }
 
+.apps-connections__gmail-accounts,
+.apps-connections__gmail-permissions {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-hover);
+}
+
 .apps-connections__gmail-account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+
+.apps-connections__gmail-account--selected {
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
+
+.apps-connections__gmail-account-select {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-
-.apps-connections__gmail-account > div:first-child {
-  display: grid;
-  gap: 5px;
+  gap: 12px;
   min-width: 0;
+  padding: 4px;
+  border: 0;
+  color: var(--text-primary);
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
 
-.apps-connections__gmail-actions,
+.apps-connections__gmail-account-select strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.apps-connections__gmail-avatar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: var(--surface-raised, var(--card));
+  font-weight: 650;
+}
+
+.apps-connections__gmail-add-account {
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  color: var(--accent);
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.apps-connections__gmail-add-account:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.apps-connections__gmail-permissions {
+  display: grid;
+  gap: 0;
+  background: var(--card);
+}
+
+.apps-connections__gmail-permissions-description {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.apps-connections__gmail-permission-headings {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(128px, auto) minmax(170px, auto);
+  gap: 12px;
+  padding: 10px 16px;
+  color: var(--text-muted);
+  font-size: var(--control-ui-text-xs);
+  font-weight: 650;
+}
+
+.apps-connections__gmail-permission-headings span:last-child {
+  text-align: end;
+}
+
+.apps-connections__gmail-permission-section h3 {
+  margin: 0;
+  padding: 14px 16px 8px;
+  color: var(--text-muted);
+  font-size: var(--control-ui-text-xs);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.apps-connections__gmail-permission {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(128px, auto) minmax(170px, auto);
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  font-size: var(--control-ui-text-sm);
+}
+
+.apps-connections__gmail-policy select {
+  min-width: 128px;
+  min-height: 36px;
+  padding: 6px 30px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text-primary);
+  background: var(--card);
+  font: inherit;
+}
+
+.apps-connections__gmail-google-access {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.apps-connections__gmail-permission-status {
+  color: var(--text-muted);
+  font-size: var(--control-ui-text-xs);
+  white-space: nowrap;
+}
+
 .apps-connections__gmail-footer {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.apps-connections__gmail-footer {
-  justify-content: space-between;
+  justify-content: flex-end;
 }
 
 @media (max-width: 640px) {
@@ -305,5 +427,26 @@ openclaw-plugin-apps-connections openclaw-channels-page {
 
   .apps-connections__dialog-body {
     --settings-control-height: 44px;
+  }
+
+  .apps-connections__gmail-account {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .apps-connections__gmail-disconnect {
+    justify-self: end;
+  }
+
+  .apps-connections__gmail-permission {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .apps-connections__gmail-permission-headings {
+    display: none;
+  }
+
+  .apps-connections__gmail-google-access {
+    grid-column: 1 / -1;
+    justify-content: space-between;
   }
 }

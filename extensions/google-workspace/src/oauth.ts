@@ -8,6 +8,12 @@ import {
 import { readProviderJsonResponse } from "openclaw/plugin-sdk/provider-http";
 import { fetchWithSsrFGuard } from "openclaw/plugin-sdk/ssrf-runtime";
 import {
+  deleteAllGmailActionPolicies,
+  deleteGmailActionPolicies,
+  ensureGmailActionPolicies,
+  getGmailActionPolicies,
+} from "./policy.js";
+import {
   GMAIL_PERMISSION_SCOPES,
   GOOGLE_IDENTITY_SCOPES,
   type GmailAccountView,
@@ -105,7 +111,10 @@ function permissionScopes(permissions: readonly GmailPermission[]): string[] {
   return permissions.flatMap((permission) => [...GMAIL_PERMISSION_SCOPES[permission]]);
 }
 
-export function projectGmailAccount(credential: GmailCredential): GmailAccountView {
+export function projectGmailAccount(
+  credential: GmailCredential,
+  actionPolicies: GmailAccountView["actionPolicies"],
+): GmailAccountView {
   const scopes = new Set(credential.scopes);
   return {
     accountId: credential.accountId,
@@ -118,6 +127,7 @@ export function projectGmailAccount(credential: GmailCredential): GmailAccountVi
       send: GMAIL_PERMISSION_SCOPES.send.every((scope) => scopes.has(scope)),
       manage: GMAIL_PERMISSION_SCOPES.manage.every((scope) => scopes.has(scope)),
     },
+    actionPolicies,
   };
 }
 
@@ -128,14 +138,20 @@ export async function listGmailCredentials(api: OpenClawPluginApi): Promise<Gmai
 }
 
 export async function listGmailAccounts(api: OpenClawPluginApi): Promise<GmailAccountView[]> {
-  return (await listGmailCredentials(api)).map(projectGmailAccount);
+  return await Promise.all(
+    (await listGmailCredentials(api)).map(async (credential) =>
+      projectGmailAccount(credential, await getGmailActionPolicies(api, credential.accountId)),
+    ),
+  );
 }
 
 export async function deleteGmailAccount(api: OpenClawPluginApi, accountId: string): Promise<void> {
+  await deleteGmailActionPolicies(api, accountId);
   await credentialStore(api).delete(accountId);
 }
 
 export async function deleteAllGmailAccounts(api: OpenClawPluginApi): Promise<void> {
+  await deleteAllGmailActionPolicies(api);
   await credentialStore(api).clear();
 }
 
@@ -293,7 +309,7 @@ async function refreshAccessToken(
   };
 }
 
-export async function resolveGmailCredential(
+export async function selectGmailCredential(
   api: OpenClawPluginApi,
   selector: unknown,
 ): Promise<GmailCredential> {
@@ -315,7 +331,14 @@ export async function resolveGmailCredential(
       `Multiple Gmail accounts are connected: ${matches.map((entry) => entry.email).join(", ")}. Choose an account email.`,
     );
   }
-  const credential = matches[0]!;
+  return matches[0]!;
+}
+
+export async function resolveGmailCredential(
+  api: OpenClawPluginApi,
+  selector: unknown,
+): Promise<GmailCredential> {
+  const credential = await selectGmailCredential(api, selector);
   if (credential.expiresAt > Date.now() + 60_000) {
     return credential;
   }
@@ -462,7 +485,8 @@ export function createGmailOAuthOwner(api: OpenClawPluginApi) {
           updatedAt: now,
         };
         await credentialStore(api).register(key, credential);
-        const account = projectGmailAccount(credential);
+        const actionPolicies = await ensureGmailActionPolicies(api, key);
+        const account = projectGmailAccount(credential, actionPolicies);
         finishFlow({ flowId, state: "connected", account });
         try {
           await server.complete({

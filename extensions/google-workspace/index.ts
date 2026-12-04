@@ -4,8 +4,11 @@ import {
   deleteAllGmailAccounts,
   deleteGmailAccount,
   listGmailAccounts,
+  selectGmailCredential,
 } from "./src/oauth.js";
+import { setGmailActionPolicy } from "./src/policy.js";
 import { registerGmailTools } from "./src/tools.js";
+import type { GmailAction, GmailActionDecision } from "./src/types.js";
 
 const configSchema = {
   parse(value: unknown) {
@@ -24,6 +27,20 @@ function paramsRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+function gmailAction(value: unknown): GmailAction {
+  if (value === "search" || value === "read" || value === "draft" || value === "send") {
+    return value;
+  }
+  throw new Error("action must be search, read, draft, or send");
+}
+
+function gmailActionDecision(value: unknown): GmailActionDecision {
+  if (value === "allow" || value === "ask" || value === "deny") {
+    return value;
+  }
+  throw new Error("decision must be allow, ask, or deny");
 }
 
 function registerGatewayMethods(api: OpenClawPluginApi) {
@@ -82,6 +99,22 @@ function registerGatewayMethods(api: OpenClawPluginApi) {
     async ({ respond }) => {
       await deleteAllGmailAccounts(api);
       respond(true, { disconnected: true });
+    },
+    { scope: "operator.admin", profileAccess: "required" },
+  );
+  api.registerGatewayMethod(
+    "googleWorkspace.gmail.policy.update",
+    async ({ params, respond }) => {
+      const input = paramsRecord(params);
+      const accountId = stringParam(input.accountId, "accountId");
+      await selectGmailCredential(api, accountId);
+      const actionPolicies = await setGmailActionPolicy(
+        api,
+        accountId,
+        gmailAction(input.action),
+        gmailActionDecision(input.decision),
+      );
+      respond(true, { actionPolicies });
     },
     { scope: "operator.admin", profileAccess: "required" },
   );

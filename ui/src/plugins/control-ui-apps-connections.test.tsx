@@ -162,9 +162,21 @@ const copy: AppsConnectionsCopy = {
   gmail: "Gmail",
   gmailDescription: "Connect Gmail with Google OAuth",
   gmailAddAccount: "Add Gmail account",
-  gmailAddSendingAccess: "Add sending access",
-  gmailReadAccess: "Mail read access",
-  gmailSendAccess: "Send and draft access",
+  gmailPermissionsDescription: "Review and update the Google access for this account.",
+  gmailReadPermissions: "Read permissions",
+  gmailWritePermissions: "Write permissions",
+  gmailSearchAction: "Search emails",
+  gmailReadAction: "Read emails",
+  gmailDraftAction: "Save drafts",
+  gmailSendAction: "Send emails",
+  gmailPolicyAllow: "Allow",
+  gmailPolicyAsk: "Ask every time",
+  gmailPolicyDeny: "Deny",
+  gmailExecutionPolicy: "Execution policy",
+  gmailGoogleAccess: "Google access",
+  gmailAuthorized: "Google authorized",
+  gmailNeedsAdditionalAccess: "Needs additional Google access",
+  gmailAddAccess: "Add access",
   disconnectAll: "Disconnect all accounts",
   slack: "Slack",
   slackDescription: "Connect Slack",
@@ -399,6 +411,7 @@ it("lists multiple Gmail accounts, hides a duplicate generic account, and discon
       connectedAt: 1,
       updatedAt: 1,
       permissions: { read: true, send: true, manage: false },
+      actionPolicies: { search: "allow", read: "allow", draft: "allow", send: "ask" },
     },
     {
       accountId: "second",
@@ -406,6 +419,7 @@ it("lists multiple Gmail accounts, hides a duplicate generic account, and discon
       connectedAt: 2,
       updatedAt: 2,
       permissions: { read: true, send: false, manage: false },
+      actionPolicies: { search: "allow", read: "allow", draft: "allow", send: "ask" },
     },
   ];
   gatewayRequest.mockImplementation(async (method: string, params: Record<string, unknown>) => {
@@ -531,6 +545,108 @@ it("opens Gmail authorization in a normal browser tab", async () => {
     );
   });
 
+  view.unmount();
+});
+
+it("updates per-account Gmail action policy and adds only missing Google access", async () => {
+  const authorizationTab = {
+    close: vi.fn(),
+    location: { href: "about:blank" },
+    opener: window,
+  } as unknown as WindowProxy;
+  vi.spyOn(window, "open").mockReturnValue(authorizationTab);
+  let sendPolicy = "ask";
+  gatewayRequest.mockImplementation(async (method: string) => {
+    if (method === "googleWorkspace.gmail.accounts.list") {
+      return {
+        accounts: [
+          {
+            accountId: "first",
+            email: "first@gmail.com",
+            connectedAt: 1,
+            updatedAt: 1,
+            permissions: { read: true, send: false, manage: false },
+            actionPolicies: {
+              search: "allow",
+              read: "allow",
+              draft: "allow",
+              send: sendPolicy,
+            },
+          },
+        ],
+      };
+    }
+    if (method === "googleWorkspace.gmail.policy.update") {
+      sendPolicy = "allow";
+      return {
+        actionPolicies: { search: "allow", read: "allow", draft: "allow", send: "allow" },
+      };
+    }
+    if (method === "googleWorkspace.gmail.authorize.begin") {
+      return {
+        flowId: "gmail-flow",
+        authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?client_id=test",
+        expiresAt: Date.now() + 60_000,
+      };
+    }
+    if (method === "googleWorkspace.gmail.authorize.cancel") {
+      return { cancelled: true };
+    }
+    throw new Error(`Unexpected method: ${method}`);
+  });
+  gatewayState.snapshot = {
+    client: { request: gatewayRequest },
+    phase: "connected",
+    sessionKey: "main",
+    hello: {
+      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
+      features: {
+        methods: [
+          "googleWorkspace.gmail.accounts.list",
+          "googleWorkspace.gmail.authorize.begin",
+          "googleWorkspace.gmail.authorize.cancel",
+          "googleWorkspace.gmail.policy.update",
+        ],
+      },
+      server: { connId: "test-connection" },
+    },
+  };
+  const view = mountConnections();
+
+  await vi.waitFor(() => expect(view.container.textContent).toContain("first@gmail.com"));
+  const gmailCard = [
+    ...view.container.querySelectorAll<HTMLElement>(".apps-connections__card"),
+  ].find((card) => card.textContent?.includes("first@gmail.com"));
+  [...(gmailCard?.querySelectorAll("button") ?? [])]
+    .find((button) => button.textContent?.trim() === "Manage")
+    ?.click();
+
+  await vi.waitFor(() => {
+    expect(view.container.textContent).toContain("Read permissions");
+    expect(view.container.textContent).toContain("Write permissions");
+  });
+  const writePermission = view.container.querySelector<HTMLElement>(
+    '[data-gmail-permission="send"]',
+  );
+  expect(writePermission?.textContent).toContain("Needs additional Google access");
+  const select = writePermission?.querySelector("select");
+  if (!select) {
+    throw new Error("missing Gmail send policy selector");
+  }
+  select.value = "allow";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+
+  await vi.waitFor(() => {
+    expect(gatewayRequest).toHaveBeenCalledWith("googleWorkspace.gmail.policy.update", {
+      accountId: "first",
+      action: "send",
+      decision: "allow",
+    });
+    expect(gatewayRequest).toHaveBeenCalledWith("googleWorkspace.gmail.authorize.begin", {
+      permissions: ["send"],
+      accountId: "first",
+    });
+  });
   view.unmount();
 });
 

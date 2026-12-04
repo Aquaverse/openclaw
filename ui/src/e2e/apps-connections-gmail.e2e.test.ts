@@ -35,6 +35,7 @@ suite.define(() => {
             "googleWorkspace.gmail.authorize.status",
             "googleWorkspace.gmail.accounts.disconnect",
             "googleWorkspace.gmail.accounts.disconnectAll",
+            "googleWorkspace.gmail.policy.update",
           ],
           methodResponses: {
             "googleWorkspace.gmail.accounts.list": {
@@ -45,6 +46,12 @@ suite.define(() => {
                   connectedAt: 1,
                   updatedAt: 1,
                   permissions: { read: true, send: true, manage: false },
+                  actionPolicies: {
+                    search: "allow",
+                    read: "allow",
+                    draft: "allow",
+                    send: "ask",
+                  },
                 },
                 {
                   accountId: "second",
@@ -52,6 +59,12 @@ suite.define(() => {
                   connectedAt: 2,
                   updatedAt: 2,
                   permissions: { read: true, send: false, manage: false },
+                  actionPolicies: {
+                    search: "allow",
+                    read: "allow",
+                    draft: "allow",
+                    send: "ask",
+                  },
                 },
               ],
             },
@@ -82,7 +95,19 @@ suite.define(() => {
         const dialog = page.getByRole("dialog", { name: "Gmail" });
         await expect(dialog.getByText("first@example.test", { exact: true })).toBeVisible();
         await expect(dialog.getByText("second@example.test", { exact: true })).toBeVisible();
-        await expect(dialog.getByRole("button", { name: "Add sending access" })).toBeVisible();
+        await expect(dialog.getByRole("heading", { name: "Read permissions" })).toBeVisible();
+        await expect(dialog.getByRole("heading", { name: "Write permissions" })).toBeVisible();
+        await expect(
+          dialog
+            .locator('[data-gmail-permission="read"]')
+            .getByText("Google authorized", { exact: true }),
+        ).toBeVisible();
+        await dialog.getByRole("button", { name: "second@example.test" }).click();
+        await expect(
+          dialog
+            .locator('[data-gmail-permission="send"]')
+            .getByText("Needs additional Google access", { exact: true }),
+        ).toBeVisible();
         if (captureUiProof) {
           const after = await takeControlUiScreenshotFrame(page, dialog, [dialog], {
             animations: "disabled",

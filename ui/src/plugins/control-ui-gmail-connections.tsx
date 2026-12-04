@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { hasNativeExternalLink, postNativeExternalLink } from "../app/native-link-routing.ts";
 import { InlineAlert } from "../components/solid/inline-alert.tsx";
 import { formatUiError } from "../lib/format-error.ts";
@@ -15,7 +15,12 @@ export type GmailAccount = {
   connectedAt: number;
   updatedAt: number;
   permissions: { read: boolean; send: boolean; manage: boolean };
+  actionPolicies: Record<GmailAction, GmailActionDecision>;
 };
+
+type GmailAction = "search" | "read" | "draft" | "send";
+type GmailActionDecision = "allow" | "ask" | "deny";
+type GmailPermission = "read" | "send" | "manage";
 
 type GmailOAuthFlow = {
   flowId: string;
@@ -28,13 +33,46 @@ export type GmailConnectionsCopy = {
   gmail: string;
   gmailDescription: string;
   gmailAddAccount: string;
-  gmailAddSendingAccess: string;
-  gmailReadAccess: string;
-  gmailSendAccess: string;
+  gmailPermissionsDescription: string;
+  gmailReadPermissions: string;
+  gmailWritePermissions: string;
+  gmailSearchAction: string;
+  gmailReadAction: string;
+  gmailDraftAction: string;
+  gmailSendAction: string;
+  gmailPolicyAllow: string;
+  gmailPolicyAsk: string;
+  gmailPolicyDeny: string;
+  gmailExecutionPolicy: string;
+  gmailGoogleAccess: string;
+  gmailAuthorized: string;
+  gmailNeedsAdditionalAccess: string;
+  gmailAddAccess: string;
   disconnectAll: string;
   disconnect: string;
-  needsAttention: string;
-  notConnected: string;
+};
+
+export const emptyGmailConnectionsCopy: GmailConnectionsCopy = {
+  gmail: "",
+  gmailDescription: "",
+  gmailAddAccount: "",
+  gmailPermissionsDescription: "",
+  gmailReadPermissions: "",
+  gmailWritePermissions: "",
+  gmailSearchAction: "",
+  gmailReadAction: "",
+  gmailDraftAction: "",
+  gmailSendAction: "",
+  gmailPolicyAllow: "",
+  gmailPolicyAsk: "",
+  gmailPolicyDeny: "",
+  gmailExecutionPolicy: "",
+  gmailGoogleAccess: "",
+  gmailAuthorized: "",
+  gmailNeedsAdditionalAccess: "",
+  gmailAddAccess: "",
+  disconnectAll: "",
+  disconnect: "",
 };
 
 export function createGmailConnectionsController(notConnected: () => string) {
@@ -182,6 +220,39 @@ export function createGmailConnectionsController(notConnected: () => string) {
     await client.request("googleWorkspace.gmail.accounts.disconnectAll", {});
     await refresh();
   };
+  const updateActionPolicy = async (
+    account: GmailAccount,
+    action: GmailAction,
+    decision: GmailActionDecision,
+  ) => {
+    const client = context.gateway.snapshot.client;
+    if (!client) {
+      throw new Error(notConnected());
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await client.request("googleWorkspace.gmail.policy.update", {
+        accountId: account.accountId,
+        action,
+        decision,
+      });
+      await refresh();
+      const permission: GmailPermission =
+        action === "search" || action === "read" ? "read" : "send";
+      if (decision !== "deny" && !account.permissions[permission]) {
+        await authorize([permission], account.accountId);
+      }
+    } catch (cause) {
+      if (active) {
+        setError(formatUiError(cause));
+      }
+    } finally {
+      if (active) {
+        setBusy(false);
+      }
+    }
+  };
   const dispose = () => {
     const flowId = pendingFlowId;
     const client = context.gateway.snapshot.client;
@@ -206,6 +277,7 @@ export function createGmailConnectionsController(notConnected: () => string) {
     cancelAuthorization,
     refresh,
     authorize,
+    updateActionPolicy,
     disconnectAccount,
     disconnectAll,
     dispose,
@@ -214,12 +286,72 @@ export function createGmailConnectionsController(notConnected: () => string) {
 
 export type GmailConnectionsController = ReturnType<typeof createGmailConnectionsController>;
 
+function GmailActionRow(props: {
+  account: GmailAccount;
+  action: GmailAction;
+  permission: GmailPermission;
+  label: string;
+  controller: GmailConnectionsController;
+  copy: GmailConnectionsCopy;
+}) {
+  const googleAuthorized = () => props.account.permissions[props.permission];
+  return (
+    <div class="apps-connections__gmail-permission" data-gmail-permission={props.action}>
+      <span>{props.label}</span>
+      <label class="apps-connections__gmail-policy">
+        <span class="sr-only">
+          {props.label}: {props.copy.gmailExecutionPolicy}
+        </span>
+        <select
+          value={props.account.actionPolicies[props.action]}
+          disabled={props.controller.busy()}
+          onChange={(event) => {
+            void props.controller.updateActionPolicy(
+              props.account,
+              props.action,
+              event.currentTarget.value as GmailActionDecision,
+            );
+          }}
+        >
+          <option value="allow">{props.copy.gmailPolicyAllow}</option>
+          <option value="ask">{props.copy.gmailPolicyAsk}</option>
+          <option value="deny">{props.copy.gmailPolicyDeny}</option>
+        </select>
+      </label>
+      <span class="apps-connections__gmail-google-access">
+        <span class="apps-connections__gmail-permission-status">
+          <span class="sr-only">{props.copy.gmailGoogleAccess}: </span>
+          {googleAuthorized() ? props.copy.gmailAuthorized : props.copy.gmailNeedsAdditionalAccess}
+        </span>
+        <Show when={!googleAuthorized()}>
+          <button
+            type="button"
+            class="btn btn--sm"
+            disabled={props.controller.busy()}
+            onClick={() =>
+              void props.controller.authorize([props.permission], props.account.accountId)
+            }
+          >
+            {props.copy.gmailAddAccess}
+          </button>
+        </Show>
+      </span>
+    </div>
+  );
+}
+
 export function GmailConnectionsDialog(props: {
   controller: GmailConnectionsController;
   copy: GmailConnectionsCopy;
   disconnecting: boolean;
   confirmDisconnect: (key: string, title: string, disconnect: () => Promise<void>) => Promise<void>;
 }) {
+  const [selectedAccountId, setSelectedAccountId] = createSignal<string | null>(null);
+  const selectedAccount = createMemo(() => {
+    const accounts = props.controller.accounts();
+    return accounts.find((account) => account.accountId === selectedAccountId()) ?? accounts[0];
+  });
+
   return (
     <div class="apps-connections__gmail">
       <p class="apps-connections__gmail-description">{props.copy.gmailDescription}</p>
@@ -230,32 +362,30 @@ export function GmailConnectionsDialog(props: {
           </InlineAlert>
         )}
       </Show>
-      <For each={props.controller.accounts()}>
-        {(account) => (
-          <div class="apps-connections__gmail-account">
-            <div>
-              <strong>{account.email}</strong>
-              <p>
-                {account.permissions.read ? props.copy.gmailReadAccess : props.copy.needsAttention}
-                {account.permissions.send ? ` · ${props.copy.gmailSendAccess}` : ""}
-              </p>
-            </div>
-            <div class="apps-connections__gmail-actions">
-              <Show when={!account.permissions.send}>
-                <button
-                  type="button"
-                  class="btn btn--sm"
-                  disabled={props.controller.busy()}
-                  onClick={() =>
-                    void props.controller.authorize(["read", "send"], account.accountId)
-                  }
-                >
-                  {props.copy.gmailAddSendingAccess}
-                </button>
-              </Show>
+      <div class="apps-connections__gmail-accounts">
+        <For each={props.controller.accounts()}>
+          {(account) => (
+            <div
+              class={
+                selectedAccount()?.accountId === account.accountId
+                  ? "apps-connections__gmail-account apps-connections__gmail-account--selected"
+                  : "apps-connections__gmail-account"
+              }
+            >
               <button
                 type="button"
-                class="btn btn--sm btn--danger"
+                class="apps-connections__gmail-account-select"
+                aria-pressed={selectedAccount()?.accountId === account.accountId ? "true" : "false"}
+                onClick={() => setSelectedAccountId(account.accountId)}
+              >
+                <span class="apps-connections__gmail-avatar" aria-hidden="true">
+                  {account.email.slice(0, 1).toUpperCase()}
+                </span>
+                <strong>{account.email}</strong>
+              </button>
+              <button
+                type="button"
+                class="btn btn--sm btn--danger apps-connections__gmail-disconnect"
                 disabled={props.controller.busy() || props.disconnecting}
                 onClick={() => {
                   const controller = props.controller;
@@ -267,18 +397,70 @@ export function GmailConnectionsDialog(props: {
                 {props.copy.disconnect.replace(/…$/u, "")}
               </button>
             </div>
-          </div>
-        )}
-      </For>
-      <div class="apps-connections__gmail-footer">
+          )}
+        </For>
         <button
           type="button"
-          class="btn"
+          class="apps-connections__gmail-add-account"
           disabled={props.controller.busy()}
           onClick={() => void props.controller.authorize(["read", "send"])}
         >
           {props.copy.gmailAddAccount}
         </button>
+      </div>
+      <Show when={selectedAccount()} keyed>
+        {(account) => (
+          <div class="apps-connections__gmail-permissions">
+            <p class="apps-connections__gmail-permissions-description">
+              {props.copy.gmailPermissionsDescription}
+            </p>
+            <div class="apps-connections__gmail-permission-headings" aria-hidden="true">
+              <span />
+              <span>{props.copy.gmailExecutionPolicy}</span>
+              <span>{props.copy.gmailGoogleAccess}</span>
+            </div>
+            <section class="apps-connections__gmail-permission-section">
+              <h3>{props.copy.gmailReadPermissions}</h3>
+              <GmailActionRow
+                account={account}
+                action="search"
+                permission="read"
+                label={props.copy.gmailSearchAction}
+                controller={props.controller}
+                copy={props.copy}
+              />
+              <GmailActionRow
+                account={account}
+                action="read"
+                permission="read"
+                label={props.copy.gmailReadAction}
+                controller={props.controller}
+                copy={props.copy}
+              />
+            </section>
+            <section class="apps-connections__gmail-permission-section">
+              <h3>{props.copy.gmailWritePermissions}</h3>
+              <GmailActionRow
+                account={account}
+                action="draft"
+                permission="send"
+                label={props.copy.gmailDraftAction}
+                controller={props.controller}
+                copy={props.copy}
+              />
+              <GmailActionRow
+                account={account}
+                action="send"
+                permission="send"
+                label={props.copy.gmailSendAction}
+                controller={props.controller}
+                copy={props.copy}
+              />
+            </section>
+          </div>
+        )}
+      </Show>
+      <div class="apps-connections__gmail-footer">
         <Show when={props.controller.accounts().length > 0}>
           <button
             type="button"

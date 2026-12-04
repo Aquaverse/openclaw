@@ -1,8 +1,19 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { wrapExternalContent } from "openclaw/plugin-sdk/security-runtime";
 import { textResult } from "openclaw/plugin-sdk/tool-results";
-import { gmailApiJson, listGmailAccounts, resolveGmailCredential } from "./oauth.js";
-import { GMAIL_PERMISSION_SCOPES, type GmailCredential, type GmailPermission } from "./types.js";
+import {
+  gmailApiJson,
+  listGmailAccounts,
+  resolveGmailCredential,
+  selectGmailCredential,
+} from "./oauth.js";
+import { getGmailActionPolicies } from "./policy.js";
+import {
+  GMAIL_PERMISSION_SCOPES,
+  type GmailAction,
+  type GmailCredential,
+  type GmailPermission,
+} from "./types.js";
 
 const ACCOUNT = {
   type: "string",
@@ -40,6 +51,44 @@ function requirePermission(credential: GmailCredential, permission: GmailPermiss
   );
 }
 
+function gmailActionForTool(toolName: string): GmailAction | undefined {
+  switch (toolName) {
+    case "gmail_search":
+      return "search";
+    case "gmail_read":
+      return "read";
+    case "gmail_draft":
+      return "draft";
+    case "gmail_send":
+      return "send";
+    default:
+      return undefined;
+  }
+}
+
+function approvalForAction(action: GmailAction, params: Record<string, unknown>) {
+  if (action === "send") {
+    const recipients = Array.isArray(params.to) ? params.to.join(", ") : "unknown recipients";
+    return {
+      title: "Send email",
+      description: `Send “${(typeof params.subject === "string" ? params.subject : "(no subject)").slice(0, 160)}” to ${recipients.slice(0, 280)}?`,
+      severity: "warning" as const,
+      allowedDecisions: ["allow-once", "deny"] as const,
+    };
+  }
+  const labels: Record<Exclude<GmailAction, "send">, string> = {
+    search: "Search Gmail",
+    read: "Read Gmail message",
+    draft: "Save Gmail draft",
+  };
+  return {
+    title: labels[action],
+    description: `Allow Ask Pepio to ${labels[action].toLowerCase()} with this account?`,
+    severity: action === "draft" ? ("warning" as const) : ("info" as const),
+    allowedDecisions: ["allow-once", "deny"] as const,
+  };
+}
+
 function cleanHeader(value: string): string {
   return value.replace(/[\r\n]+/gu, " ").trim();
 }
@@ -63,7 +112,7 @@ function encodeSubject(value: string): string {
     chunks.push(chunk);
   }
   return chunks
-    .map((value) => `=?UTF-8?B?${Buffer.from(value, "utf8").toString("base64")}?=`)
+    .map((part) => `=?UTF-8?B?${Buffer.from(part, "utf8").toString("base64")}?=`)
     .join("\r\n ");
 }
 
@@ -282,19 +331,23 @@ export function registerGmailTools(api: OpenClawPluginApi) {
     );
   }
 
-  api.on("before_tool_call", (event, context) => {
-    if (event.toolName !== "gmail_send" || context?.trigger === "cron") {
+  api.on("before_tool_call", async (event, context) => {
+    const action = gmailActionForTool(event.toolName);
+    if (!action) {
       return undefined;
     }
     const params = record(event.params);
-    const recipients = Array.isArray(params.to) ? params.to.join(", ") : "unknown recipients";
-    return {
-      requireApproval: {
-        title: "Send email",
-        description: `Send “${(typeof params.subject === "string" ? params.subject : "(no subject)").slice(0, 160)}” to ${recipients.slice(0, 280)}?`,
-        severity: "warning" as const,
-        allowedDecisions: ["allow-once", "deny"] as const,
-      },
-    };
+    const credential = await selectGmailCredential(api, params.account);
+    const decision = (await getGmailActionPolicies(api, credential.accountId))[action];
+    if (decision === "deny") {
+      return {
+        block: true,
+        blockReason: `${event.toolName} is denied for ${credential.email} in Apps & connections.`,
+      };
+    }
+    if (decision === "ask" && context?.trigger !== "cron") {
+      return { requireApproval: approvalForAction(action, params) };
+    }
+    return undefined;
   });
 }

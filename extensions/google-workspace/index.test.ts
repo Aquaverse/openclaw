@@ -5,6 +5,30 @@ import {
   registerVirtualTestPlugin,
 } from "openclaw/plugin-sdk/plugin-test-contracts";
 import { expect, it, vi } from "vitest";
+
+const gmailPolicyMocks = vi.hoisted(() => ({
+  decision: "ask" as "allow" | "ask" | "deny",
+  selectGmailCredential: vi.fn(async () => ({
+    accountId: "gmail-account",
+    email: "sender@example.com",
+  })),
+}));
+
+vi.mock("./src/oauth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./src/oauth.js")>()),
+  selectGmailCredential: gmailPolicyMocks.selectGmailCredential,
+}));
+
+vi.mock("./src/policy.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./src/policy.js")>()),
+  getGmailActionPolicies: vi.fn(async () => ({
+    search: "allow",
+    read: "allow",
+    draft: "allow",
+    send: gmailPolicyMocks.decision,
+  })),
+}));
+
 import plugin from "./index.js";
 import manifest from "./openclaw.plugin.json" with { type: "json" };
 
@@ -41,6 +65,7 @@ it("registers Gmail tools and connection methods", () => {
     "googleWorkspace.gmail.authorize.cancel",
     "googleWorkspace.gmail.accounts.disconnect",
     "googleWorkspace.gmail.accounts.disconnectAll",
+    "googleWorkspace.gmail.policy.update",
   ]);
 });
 
@@ -68,21 +93,39 @@ it("admits every Gmail tool through its manifest", () => {
   ]);
 });
 
-it("keeps interactive send approval and cron bypass aligned with generic email", () => {
+it("applies per-account Gmail policy while cron bypasses Ask but not Deny", async () => {
   const { on } = register();
   const hook = on.mock.calls.find(([name]) => name === "before_tool_call")?.[1];
   assert(hook, "missing before_tool_call hook");
-  expect(
-    hook({ toolName: "gmail_send", params: { to: ["recipient@example.com"], subject: "Hi" } }),
-  ).toMatchObject({
+  gmailPolicyMocks.decision = "ask";
+  await expect(
+    hook({
+      toolName: "gmail_send",
+      params: { account: "sender@example.com", to: ["recipient@example.com"], subject: "Hi" },
+    }),
+  ).resolves.toMatchObject({
     requireApproval: { title: "Send email", allowedDecisions: ["allow-once", "deny"] },
   });
-  expect(
+  await expect(
     hook(
-      { toolName: "gmail_send", params: { to: ["recipient@example.com"], subject: "Hi" } },
+      {
+        toolName: "gmail_send",
+        params: { account: "sender@example.com", to: ["recipient@example.com"], subject: "Hi" },
+      },
       { toolName: "gmail_send", trigger: "cron" },
     ),
-  ).toBeUndefined();
+  ).resolves.toBeUndefined();
+
+  gmailPolicyMocks.decision = "deny";
+  await expect(
+    hook(
+      {
+        toolName: "gmail_send",
+        params: { account: "sender@example.com", to: ["recipient@example.com"], subject: "Hi" },
+      },
+      { toolName: "gmail_send", trigger: "cron" },
+    ),
+  ).resolves.toMatchObject({ block: true, blockReason: expect.stringContaining("denied") });
 });
 
 it("loads on startup so Apps & connections can discover it", () => {

@@ -11,6 +11,18 @@ export const GMAIL_PERMISSION_SCOPES = {
 
 export type GmailPermission = keyof typeof GMAIL_PERMISSION_SCOPES;
 
+export const GMAIL_ACTIONS = ["search", "read", "draft", "send"] as const;
+
+export type GmailAction = (typeof GMAIL_ACTIONS)[number];
+export type GmailActionDecision = "allow" | "ask" | "deny";
+
+export const DEFAULT_GMAIL_ACTION_POLICIES: Record<GmailAction, GmailActionDecision> = {
+  search: "allow",
+  read: "allow",
+  draft: "allow",
+  send: "ask",
+};
+
 export type GmailCredential = {
   accountId: string;
   email: string;
@@ -27,6 +39,7 @@ export type GmailAccountView = Pick<
   "accountId" | "email" | "scopes" | "connectedAt" | "updatedAt"
 > & {
   permissions: Record<GmailPermission, boolean>;
+  actionPolicies: Record<GmailAction, GmailActionDecision>;
 };
 
 export type OAuthFlowView = {

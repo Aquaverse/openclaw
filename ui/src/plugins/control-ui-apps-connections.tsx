@@ -37,22 +37,19 @@ import {
 import { AppsConnectionsDialog } from "./control-ui-apps-connections-dialog.tsx";
 import { syncPersonalGitHub } from "./control-ui-apps-connections-github.ts";
 import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
-import { createGmailConnectionsController } from "./control-ui-gmail-connections.tsx";
+import {
+  createGmailConnectionsController,
+  emptyGmailConnectionsCopy,
+  type GmailConnectionsCopy,
+} from "./control-ui-gmail-connections.tsx";
 import "./control-ui-apps-connections.css";
 
-export type AppsConnectionsCopy = {
+export type AppsConnectionsCopy = GmailConnectionsCopy & {
   myConnections: string;
   capabilities: string;
   companyCatalog: string;
   mail: string;
   mailDescription: string;
-  gmail: string;
-  gmailDescription: string;
-  gmailAddAccount: string;
-  gmailAddSendingAccess: string;
-  gmailReadAccess: string;
-  gmailSendAccess: string;
-  disconnectAll: string;
   slack: string;
   slackDescription: string;
   slackBotIdentity: string;
@@ -96,13 +93,7 @@ const emptyCopy: AppsConnectionsCopy = {
   companyCatalog: "",
   mail: "",
   mailDescription: "",
-  gmail: "",
-  gmailDescription: "",
-  gmailAddAccount: "",
-  gmailAddSendingAccess: "",
-  gmailReadAccess: "",
-  gmailSendAccess: "",
-  disconnectAll: "",
+  ...emptyGmailConnectionsCopy,
   slack: "",
   slackDescription: "",
   slackBotIdentity: "",
