@@ -8,6 +8,7 @@ import {
   resetPluginStateStoreForTests,
 } from "../plugin-state/plugin-state-store.js";
 import { closeOpenClawStateDatabaseAsync } from "../state/openclaw-state-db.js";
+import { withEnvAsync } from "../test-utils/env.js";
 import {
   createOpenClawTestState,
   type OpenClawTestState,
@@ -246,7 +247,12 @@ describe("legacy migration plan failure isolation", () => {
       }),
     ]);
 
-    await readerEntered;
+    await Promise.race([
+      readerEntered,
+      migration.then(({ warnings }) => {
+        throw new Error(`Migration did not reach the import reader: ${warnings.join("; ")}`);
+      }),
+    ]);
     await expect(resolveMediaBufferPath(preexisting.id)).resolves.toBe(preexisting.path);
     let saved: Array<{
       media: Awaited<ReturnType<typeof saveMediaBuffer>>;
@@ -300,11 +306,11 @@ describe("legacy migration plan failure isolation", () => {
     const unregisteredPath = path.join(unregisteredStateDir, "media", "inbound", unregisteredId);
     fs.mkdirSync(path.dirname(unregisteredPath), { recursive: true });
     fs.writeFileSync(unregisteredPath, "private");
-    await expect(resolveMediaBufferPath(unregisteredId)).rejects.toThrow(
-      "media ID does not resolve to a file",
-    );
+    await expect(resolveMediaBufferPath(unregisteredId)).rejects.toMatchObject({
+      code: "not-found",
+    });
 
-    await runLegacyMigrationPlans([
+    const migration = await runLegacyMigrationPlans([
       importPlan({
         label: "Observed migration owner",
         sourcePath: "plugin state:observed-owner",
@@ -312,7 +318,16 @@ describe("legacy migration plan failure isolation", () => {
         readEntries: () => [],
       }),
     ]);
+    expect(migration.warnings).toEqual([]);
 
+    await withEnvAsync({ OPENCLAW_STATE_DIR: unregisteredStateDir }, async () => {
+      await expect(resolveMediaBufferPath(id)).rejects.toMatchObject({ code: "not-found" });
+    });
+
+    // The migration and subsequent attachment lookup may run in separate
+    // Gateway lifetimes, after the migration plan has already been retired.
+    await closeOpenClawStateDatabaseAsync();
+    resetPluginStateStoreForTests({ closeDatabase: false });
     const resolved = await resolveMediaBufferPath(id);
     const restoredPath = path.join(state.stateDir, "media", "inbound", id);
     expect(fs.realpathSync(resolved)).toBe(fs.realpathSync(restoredPath));

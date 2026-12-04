@@ -58,7 +58,7 @@ export async function runLegacyMigrationPlans(
       }
       if (plan.kind === "plugin-state-import") {
         if (plan.stateDir) {
-          registerPluginMigrationMediaDir(plan.stateDir);
+          await registerPluginMigrationMediaDir(plan.stateDir);
         }
         const context: ChannelLegacyStateMigrationContext = {
           env: {

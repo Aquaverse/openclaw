@@ -522,6 +522,22 @@ it("keeps Gateway-owned inbound images available in a repository session", async
   await image(id, path.join(resolveStateDir(), "media", "inbound"));
   await expectBytes(source, { ticket: await mediaTicket(source) });
 });
+it("reports a missing history attachment and can read it after it is restored", async () => {
+  const id = "restored-report.pdf";
+  const source = `media://inbound/${id}`;
+  await expectMetadata(source, {
+    available: false,
+    code: "file-not-found",
+  });
+  const content = "%PDF-1.7\nrestored report\n";
+  await image(id, path.join(resolveStateDir(), "media", "inbound"), content);
+  await expectBytes(
+    source,
+    { ticket: await mediaTicket(source) },
+    Buffer.from(content),
+    "application/pdf",
+  );
+});
 it("keeps merged-profile media tickets bound to the canonical person's current plugin access", async () => {
   const pluginId = "media-reader-access";
   const grant = new AbortController();

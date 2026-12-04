@@ -106,7 +106,7 @@ function openMediaStore(maxBytes = MEDIA_MAX_BYTES, rootDir = getMediaDir()) {
 }
 
 async function recoverPluginMigrationMedia(relativePath: string): Promise<boolean> {
-  for (const migrationMediaDir of getPluginMigrationMediaDirs()) {
+  for (const migrationMediaDir of await getPluginMigrationMediaDirs()) {
     await using legacy = await openMediaStore(Number.MAX_SAFE_INTEGER, migrationMediaDir)
       .open(relativePath)
       .catch(() => null);
@@ -125,18 +125,21 @@ async function recoverPluginMigrationMedia(relativePath: string): Promise<boolea
 
 async function openMediaWithPluginMigrationRecovery(
   relativePath: string,
+  missingMessage: string,
   maxBytes = MEDIA_MAX_BYTES,
-): Promise<OpenResult | null> {
+): Promise<OpenResult> {
   const currentStore = openMediaStore(maxBytes);
-  const current = await currentStore.open(relativePath).catch(() => null);
-  if (current?.stat.isFile()) {
-    return current;
+  try {
+    return await currentStore.open(relativePath);
+  } catch (error) {
+    if (!(error instanceof FsSafeError) || error.code !== "not-found") {
+      throw error;
+    }
+    if (!(await recoverPluginMigrationMedia(relativePath))) {
+      throw new FsSafeError("not-found", missingMessage, { cause: error });
+    }
   }
-  await current?.[Symbol.asyncDispose]();
-  if (!(await recoverPluginMigrationMedia(relativePath))) {
-    return null;
-  }
-  return await currentStore.open(relativePath).catch(() => null);
+  return await currentStore.open(relativePath);
 }
 
 /**
@@ -698,11 +701,10 @@ export async function saveMediaStream(
  */
 export async function resolveMediaBufferPath(id: string, subdir = "inbound"): Promise<string> {
   const relativePath = resolveMediaRelativePath(id, subdir, "resolveMediaBufferPath");
-  await using opened = await openMediaWithPluginMigrationRecovery(relativePath);
-  if (!opened?.stat.isFile()) {
-    throw new Error(
-      `resolveMediaBufferPath: media ID does not resolve to a file: ${JSON.stringify(id)}`,
-    );
+  const missingMessage = `resolveMediaBufferPath: media ID does not resolve to a file: ${JSON.stringify(id)}`;
+  await using opened = await openMediaWithPluginMigrationRecovery(relativePath, missingMessage);
+  if (!opened.stat.isFile()) {
+    throw new FsSafeError("not-file", missingMessage);
   }
   return opened.realPath;
 }
@@ -721,9 +723,14 @@ export async function readMediaBuffer(
   maxBytes = MEDIA_MAX_BYTES,
 ): Promise<ReadMediaBufferResult> {
   const relativePath = resolveMediaRelativePath(id, subdir, "readMediaBuffer");
-  await using opened = await openMediaWithPluginMigrationRecovery(relativePath, maxBytes);
-  if (!opened?.stat.isFile()) {
-    throw new Error(`readMediaBuffer: media ID does not resolve to a file: ${JSON.stringify(id)}`);
+  const missingMessage = `readMediaBuffer: media ID does not resolve to a file: ${JSON.stringify(id)}`;
+  await using opened = await openMediaWithPluginMigrationRecovery(
+    relativePath,
+    missingMessage,
+    maxBytes,
+  );
+  if (!opened.stat.isFile()) {
+    throw new FsSafeError("not-file", missingMessage);
   }
   if (opened.stat.size > maxBytes) {
     throw new FsSafeError(

@@ -206,7 +206,7 @@ it("logs the underlying managed-media resolution error before rejecting the atta
           'resolveMediaBufferPath: media ID does not resolve to a file: "missing.txt"',
         ),
       );
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining("invalid-path"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("not-found"));
     } finally {
       warn.mockRestore();
     }
