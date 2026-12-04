@@ -64,7 +64,8 @@ function googleApiFailureMessage(
     reasons.includes("SERVICE_DISABLED") ||
     /gmail api.*(?:has not been used|disabled)/iu.test(message)
   ) {
-    return "Gmail API is not enabled for the Google Cloud project used by Ask Pepio. Enable Gmail API in that project, then try again.";
+    const apiLabel = serviceLabel ? `${serviceLabel} API` : "Google API";
+    return `${apiLabel} is not enabled for the Google Cloud project used by Ask Pepio. Enable ${apiLabel} in that project, then try again.`;
   }
   if (status === 403 && serviceLabel === "Gmail") {
     return "Google denied Gmail access (403). Verify that Gmail API is enabled in the OAuth client's Google Cloud project and that the selected account has Gmail enabled, then try again.";
@@ -242,10 +243,11 @@ export async function guardedGoogleJson<T>(params: {
       error instanceof Error &&
       (error.name === "TimeoutError" || /timed? out|timeout/iu.test(message))
     ) {
-      throw new Error(
-        `Ask Pepio Gateway could not reach ${params.hostname}. If this network requires a proxy, configure HTTPS_PROXY, HTTP_PROXY, or ALL_PROXY for the Gateway and try again.`,
-        { cause: error },
-      );
+      const userMessage =
+        params.auditContext === "google-workspace.oauth.token"
+          ? "Google authorization opened successfully, but Ask Pepio could not finish connecting. Your browser and Ask Pepio may be using different network routes. Check whether your VPN, proxy, or firewall settings also apply to Ask Pepio, then try again."
+          : "Ask Pepio could not connect to Google. Check your network, firewall, VPN, or proxy settings, then try again.";
+      throw new Error(userMessage, { cause: error });
     }
     throw error;
   }

@@ -17,7 +17,9 @@ vi.mock("openclaw/plugin-sdk/ssrf-runtime", () => ({ fetchWithSsrFGuard: guarded
 import {
   buildGmailAuthorizationUrl,
   buildGoogleOAuthTokenRequestBody,
+  exchangeGoogleAuthorizationCode,
   gmailApiJson,
+  guardedGoogleJson,
 } from "./oauth.js";
 import { GMAIL_PERMISSION_SCOPES, GOOGLE_IDENTITY_SCOPES } from "./types.js";
 
@@ -115,7 +117,7 @@ it("uses the trusted environment proxy mode for fixed Google API endpoints", asy
   );
 });
 
-it("explains how to restore Gateway access when a Google request times out", async () => {
+it("reports neutral network diagnostics when a Google request times out", async () => {
   guardedFetch.mockRejectedValueOnce(
     Object.assign(new Error("request timed out"), { name: "TimeoutError" }),
   );
@@ -127,7 +129,25 @@ it("explains how to restore Gateway access when a Google request times out", asy
       auditContext: "google-workspace.gmail.test",
     }),
   ).rejects.toThrow(
-    "Ask Pepio Gateway could not reach gmail.googleapis.com. If this network requires a proxy, configure HTTPS_PROXY, HTTP_PROXY, or ALL_PROXY for the Gateway and try again.",
+    "Ask Pepio could not connect to Google. Check your network, firewall, VPN, or proxy settings, then try again.",
+  );
+});
+
+it("explains browser and app routing differences when the token exchange times out", async () => {
+  guardedFetch.mockRejectedValueOnce(
+    Object.assign(new Error("request timed out"), { name: "TimeoutError" }),
+  );
+
+  await expect(
+    exchangeGoogleAuthorizationCode({
+      clientId: "fixture.apps.googleusercontent.com",
+      clientSecret: "fixture-desktop-client-secret",
+      code: "fixture-code",
+      verifier: "fixture-verifier",
+      redirectUri: "http://127.0.0.1:43197/oauth2/callback",
+    }),
+  ).rejects.toThrow(
+    "Google authorization opened successfully, but Ask Pepio could not finish connecting. Your browser and Ask Pepio may be using different network routes. Check whether your VPN, proxy, or firewall settings also apply to Ask Pepio, then try again.",
   );
 });
 
@@ -163,5 +183,35 @@ it("explains a disabled Gmail API instead of hiding the Google 403 reason", asyn
     }),
   ).rejects.toThrow(
     "Gmail API is not enabled for the Google Cloud project used by Ask Pepio. Enable Gmail API in that project, then try again.",
+  );
+});
+
+it("names the affected Workspace API when Google reports it disabled", async () => {
+  guardedFetch.mockResolvedValueOnce({
+    response: new Response(
+      JSON.stringify({
+        error: {
+          code: 403,
+          message: "Google Drive API has not been used in project 123 before or it is disabled.",
+          status: "PERMISSION_DENIED",
+          details: [{ reason: "SERVICE_DISABLED" }],
+        },
+      }),
+      { status: 403, headers: { "Content-Type": "application/json" } },
+    ),
+    finalUrl: "https://www.googleapis.com/drive/v3/files",
+    release: vi.fn(async () => undefined),
+  });
+
+  await expect(
+    guardedGoogleJson({
+      url: "https://www.googleapis.com/drive/v3/files",
+      hostname: "www.googleapis.com",
+      auditContext: "google-workspace.drive.files.list",
+      serviceLabel: "Google Drive",
+      init: { headers: { Authorization: "Bearer synthetic-token" } },
+    }),
+  ).rejects.toThrow(
+    "Google Drive API is not enabled for the Google Cloud project used by Ask Pepio. Enable Google Drive API in that project, then try again.",
   );
 });
