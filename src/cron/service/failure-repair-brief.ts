@@ -2,9 +2,11 @@
 import type { FailoverReason } from "../../agents/failover/signal.js";
 import { wrapUntrustedPromptDataBlock } from "../../agents/sanitize-for-prompt.js";
 import { SILENT_REPLY_TOKEN } from "../../auto-reply/tokens.js";
-import { isCronTimeoutErrorText } from "../execution-error-constants.js";
 import type { CronJob } from "../types.js";
-import { AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS } from "./timeout-policy.js";
+import {
+  AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS,
+  resolveShortCronExecutionTimeoutSeconds,
+} from "./timeout-policy.js";
 
 const REPAIR_PAYLOAD_MAX_CHARS = 4_000;
 const REPAIR_ERROR_MAX_CHARS = 1_000;
@@ -29,14 +31,7 @@ export function buildCronFailureRepairBrief(params: {
   const error = [params.errorReason ? `cause: ${params.errorReason}` : "", params.error?.trim()]
     .filter(Boolean)
     .join("\n");
-  const savedTimeoutSeconds =
-    payload.kind === "agentTurn" &&
-    typeof payload.timeoutSeconds === "number" &&
-    payload.timeoutSeconds > 0 &&
-    payload.timeoutSeconds < AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS &&
-    isCronTimeoutErrorText(params.error)
-      ? payload.timeoutSeconds
-      : undefined;
+  const savedTimeoutSeconds = resolveShortCronExecutionTimeoutSeconds(job, params.error);
   return [
     `Automation repair request from the scheduler, not a user message. Do not relay it; follow the steps below.`,
     params.terminal
@@ -60,7 +55,7 @@ export function buildCronFailureRepairBrief(params: {
     "",
     ...(savedTimeoutSeconds !== undefined && !params.terminal
       ? [
-          `This recurring agent job reached its saved ${savedTimeoutSeconds}-second execution limit, which is shorter than the recommended 20-minute task budget. This is a job configuration failure, not a transient provider outage.`,
+          `This recurring agent job reached its saved ${savedTimeoutSeconds}-second execution limit, which is shorter than the recommended 20-minute task budget.`,
           `Use automations update for job ${job.id} with job:{payload:{timeoutSeconds:${AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS}}} to replace only the saved timeout override. Do not run it now because the timed-out attempt may already have performed external actions. The next scheduled occurrence will use the explicit 20-minute budget.`,
           `After the update succeeds, tell the user in one plain sentence that the short timeout was replaced with a 20-minute budget and the next scheduled run will verify the repair. If the update fails, tell the user exactly that instead.`,
         ]

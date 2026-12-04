@@ -154,7 +154,10 @@ it.each([false, true])(
       await timer;
       expect(jobState().runningAtMs).toBeUndefined();
       expect(readCronRunRecordsForTests(job.id)).toEqual([
-        expect.objectContaining({ status: "timed_out", error: "cron: job execution timed out" }),
+        expect.objectContaining({
+          status: "timed_out",
+          error: expect.stringMatching(/^cron: job execution timed out; .*saved 1-second timeout/),
+        }),
       ]);
     } finally {
       stop(state);

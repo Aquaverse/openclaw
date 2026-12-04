@@ -6,15 +6,27 @@ export const CRON_PRE_EXECUTION_TIMEOUT_ERROR =
   "cron: isolated agent run stalled before execution start";
 
 const CRON_TIMEOUT_ERROR_PREFIXES = [
-  CRON_JOB_EXECUTION_TIMEOUT_ERROR,
   CRON_SETUP_TIMEOUT_ERROR,
   CRON_PRE_EXECUTION_TIMEOUT_ERROR,
 ] as const;
+
+/** Execution errors may carry either a phase or saved-budget recovery guidance. */
+export function isCronExecutionTimeoutErrorText(error: unknown): boolean {
+  return (
+    typeof error === "string" &&
+    (error === CRON_JOB_EXECUTION_TIMEOUT_ERROR ||
+      error.startsWith(`${CRON_JOB_EXECUTION_TIMEOUT_ERROR} `) ||
+      error.startsWith(`${CRON_JOB_EXECUTION_TIMEOUT_ERROR}; `))
+  );
+}
 
 /** Recognizes watchdog timeouts without loading agent or execution-phase runtime. */
 export function isCronTimeoutErrorText(error: unknown): error is string {
   return (
     typeof error === "string" &&
-    CRON_TIMEOUT_ERROR_PREFIXES.some((prefix) => error === prefix || error.startsWith(`${prefix} `))
+    (isCronExecutionTimeoutErrorText(error) ||
+      CRON_TIMEOUT_ERROR_PREFIXES.some(
+        (prefix) => error === prefix || error.startsWith(`${prefix} `),
+      ))
   );
 }

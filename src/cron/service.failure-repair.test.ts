@@ -510,24 +510,40 @@ describe("CronService failure repair", () => {
       ]);
     });
 
-    it("repairs a recurring agent job whose saved timeout is shorter than the recommended budget", () => {
-      const { deferredNotifications } = applyError(
-        {
-          schedule: { kind: "every", everyMs: 3_600_000, anchorMs: runningAtMs },
-          payload: { kind: "agentTurn", message: "Sync mail", timeoutSeconds: 300 },
-        },
-        {
-          error: "cron: job execution timed out (last phase: model-call-started)",
-          errorClassification: { kind: "reason", reason: "timeout" },
-        },
-      );
-      const repair = deferredNotifications.find(
-        (notification) => notification.kind === "failure-repair",
-      );
-      expect(repair?.text).toContain("payload:{timeoutSeconds:1200}");
-      expect(repair?.text).toContain("Do not run it now");
-      expect(repair?.text).toContain("explicit 20-minute budget");
-    });
+    it.each([
+      ["cron: job execution timed out (last phase: model-call-started)", true],
+      ["cron: job execution timed out; this job reached its saved 300-second timeout.", true],
+      ["cron: isolated agent setup timed out before runner start", false],
+      [
+        "cron: isolated agent run stalled before execution start (last phase: runtime-plugins)",
+        false,
+      ],
+    ] as const)(
+      "only repairs a short saved timeout when the run reached it (%s)",
+      (error, repairTimeout) => {
+        const { deferredNotifications } = applyError(
+          {
+            schedule: { kind: "every", everyMs: 3_600_000, anchorMs: runningAtMs },
+            payload: { kind: "agentTurn", message: "Sync mail", timeoutSeconds: 300 },
+          },
+          {
+            error,
+            errorClassification: { kind: "reason", reason: "timeout" },
+          },
+        );
+        const repair = deferredNotifications.find(
+          (notification) => notification.kind === "failure-repair",
+        );
+        expect(repair?.text).toContain(error);
+        if (repairTimeout) {
+          expect(repair?.text).toContain("payload:{timeoutSeconds:1200}");
+          expect(repair?.text).toContain("Do not run it now");
+          expect(repair?.text).toContain("explicit 20-minute budget");
+        } else {
+          expect(repair?.text).not.toContain("payload:{timeoutSeconds:1200}");
+        }
+      },
+    );
 
     it.each<[string, Partial<CronJob>, string[]]>([
       ["disabled within retry budget", { enabled: false }, ["failure-alert"]],

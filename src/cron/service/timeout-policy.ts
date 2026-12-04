@@ -1,6 +1,6 @@
 /** Resolves cron job wall-clock timeout policy. */
 import { finiteSecondsToTimerSafeMilliseconds } from "@openclaw/normalization-core/number-coercion";
-import { CRON_JOB_EXECUTION_TIMEOUT_ERROR } from "../execution-error-constants.js";
+import { isCronExecutionTimeoutErrorText } from "../execution-error-constants.js";
 import type { CronJob } from "../types.js";
 
 /**
@@ -33,17 +33,23 @@ export function resolveCronJobTimeoutMs(job: CronJob): number | undefined {
   return configuredTimeoutMs <= 0 ? undefined : configuredTimeoutMs;
 }
 
-/** Adds the saved override and safe recovery action to an agent-turn execution timeout. */
-export function describeCronJobExecutionTimeout(job: CronJob, reason: string): string {
-  const configuredTimeoutSeconds =
-    job.payload.kind === "agentTurn" &&
+/** Identifies a short saved execution budget reached by this run. Setup has its own watchdogs. */
+export function resolveShortCronExecutionTimeoutSeconds(
+  job: CronJob,
+  reason: string | undefined,
+): number | undefined {
+  return job.payload.kind === "agentTurn" &&
     typeof job.payload.timeoutSeconds === "number" &&
     job.payload.timeoutSeconds > 0 &&
     job.payload.timeoutSeconds < AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS &&
-    (reason === CRON_JOB_EXECUTION_TIMEOUT_ERROR ||
-      reason.startsWith(`${CRON_JOB_EXECUTION_TIMEOUT_ERROR} `))
-      ? job.payload.timeoutSeconds
-      : undefined;
+    isCronExecutionTimeoutErrorText(reason)
+    ? job.payload.timeoutSeconds
+    : undefined;
+}
+
+/** Adds the saved override and safe recovery action to an agent-turn execution timeout. */
+export function describeCronJobExecutionTimeout(job: CronJob, reason: string): string {
+  const configuredTimeoutSeconds = resolveShortCronExecutionTimeoutSeconds(job, reason);
   return configuredTimeoutSeconds === undefined
     ? reason
     : `${reason}; this job reached its saved ${configuredTimeoutSeconds}-second timeout. Set Timeout to ${AGENT_TURN_RECOMMENDED_TIMEOUT_SECONDS} seconds (20 minutes) for the next scheduled run; do not immediately retry because external actions may already have completed.`;
