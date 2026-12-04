@@ -40,7 +40,7 @@ const enProfile = {
     email: {
       title: "Email accounts",
       description:
-        "Connect mailboxes for read-only search and reading. Sending always asks for one-time approval.",
+        "Search and read connected mailboxes. Sending from chat requires approval each time. Scheduled tasks can send without approval.",
       add: "Add email",
       edit: "Edit",
       empty: "No email accounts connected",
