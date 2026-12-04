@@ -30,12 +30,10 @@ Policies are enforced before the tool call. Drive shared/private operations are 
 
 ## Current tool coverage
 
-Gmail can list accounts, drafts, and labels; search with pagination; read nested MIME messages with plain-text or HTML fallback and attachment metadata; save drafts; send mail; manage labels and read state; import mail; and move messages to or from trash. A Gmail OAuth connection is preferred over a matching generic IMAP/SMTP account.
+Gmail can list accounts, drafts, and labels; search with pagination; read nested MIME messages with plain-text or HTML fallback; download attachment contents into the conversation; save drafts; send mail; manage labels and read state; import mail; and move messages to or from trash. A Gmail OAuth connection is preferred over a matching generic IMAP/SMTP account.
 
-Drive can list/search files, read metadata, create empty files or folders, rename/describe/move files, inspect and grant sharing permissions, move files to or from trash, and permanently delete files.
+Drive can list/search files, read metadata, download binary files into the conversation, upload conversation attachments, create empty files or folders, rename/describe/move files, inspect and grant sharing permissions, move files to or from trash, and permanently delete files. Drive uploads accept only managed conversation `mediaId` values, never local filesystem paths. Google-native Docs and Sheets use their dedicated tools or must first be exported to a binary format.
 
 Sheets can read spreadsheets and ranges, create spreadsheets, update or clear values, and apply bounded `batchUpdate` requests for structure and formatting. Docs can read, create, and apply bounded `batchUpdate` edits.
 
-Large Gmail bodies are capped at 200,000 characters and report `bodyTruncated: true`. Sheets value writes accept at most 1,000 rows and 100 cells per row. Sheets and Docs batch updates accept at most 100 requests per call.
-
-Binary Drive upload/download and Gmail attachment-content download are not exposed yet. The tools return file or attachment metadata without writing arbitrary local paths.
+Large Gmail bodies are capped at 200,000 characters and report `bodyTruncated: true`. Drive binary transfers and Gmail attachment downloads are capped at 25 MiB per file. Sheets value writes accept at most 1,000 rows and 100 cells per row. Sheets and Docs batch updates accept at most 100 requests per call.

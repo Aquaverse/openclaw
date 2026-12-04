@@ -1,5 +1,6 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { textResult } from "openclaw/plugin-sdk/tool-results";
+import { downloadDriveBinary, uploadDriveBinary } from "./google-file-transfer.js";
 import {
   externalJsonResult,
   optionalToolString,
@@ -189,6 +190,76 @@ export function registerGoogleDriveTools(api: OpenClawPluginApi) {
       }),
     },
     { name: "google_drive_file_get", workspaceAccess: false },
+  );
+
+  api.registerTool(
+    {
+      contextVersion: 2,
+      create: (context) => ({
+        name: "google_drive_file_download",
+        label: "Download a Google Drive file",
+        description:
+          "Download one binary Drive file by an id returned by Google Drive and attach it to this conversation. Google Docs and Sheets must be read with their dedicated tools or exported first. Files are limited to 25 MiB.",
+        parameters: {
+          type: "object",
+          properties: { fileId: { type: "string", minLength: 1, maxLength: 256 } },
+          required: ["fileId"],
+          additionalProperties: false,
+        },
+        async execute(_id, input, signal) {
+          context.assertInvocationCurrent();
+          signal?.throwIfAborted();
+          const fileId = requiredToolString(toolRecord(input).fileId, "fileId", 256);
+          const credential = await connectedDriveCredential(api);
+          return await downloadDriveBinary({
+            accessToken: credential.accessToken,
+            fileId,
+            signal,
+            assertInvocationCurrent: () => context.assertInvocationCurrent(),
+          });
+        },
+      }),
+    },
+    { name: "google_drive_file_download", workspaceAccess: false },
+  );
+
+  api.registerTool(
+    {
+      contextVersion: 2,
+      create: (context) => ({
+        name: "google_drive_file_upload",
+        label: "Upload a file to Google Drive",
+        description:
+          "Upload a conversation attachment to Google Drive using its managed mediaId. This tool does not accept local filesystem paths. Files are limited to 25 MiB.",
+        parameters: {
+          type: "object",
+          properties: {
+            sourceMediaId: { type: "string", minLength: 1, maxLength: 512 },
+            name: { type: "string", minLength: 1, maxLength: 255 },
+            mimeType: { type: "string", minLength: 1, maxLength: 255 },
+            parentId: { type: "string", minLength: 1, maxLength: 256 },
+          },
+          required: ["sourceMediaId", "name"],
+          additionalProperties: false,
+        },
+        async execute(_id, input, signal) {
+          context.assertInvocationCurrent();
+          signal?.throwIfAborted();
+          const params = toolRecord(input);
+          const credential = await connectedDriveCredential(api);
+          return await uploadDriveBinary({
+            accessToken: credential.accessToken,
+            sourceMediaId: requiredToolString(params.sourceMediaId, "sourceMediaId", 512),
+            name: requiredToolString(params.name, "name", 255),
+            mimeType: optionalToolString(params.mimeType, "mimeType", 255),
+            parentId: optionalToolString(params.parentId, "parentId", 256),
+            signal,
+            assertInvocationCurrent: () => context.assertInvocationCurrent(),
+          });
+        },
+      }),
+    },
+    { name: "google_drive_file_upload", workspaceAccess: false },
   );
 
   api.registerTool(
@@ -457,12 +528,16 @@ export function registerGoogleDriveTools(api: OpenClawPluginApi) {
       | undefined;
     if (
       event.toolName === "google_drive_files_list" ||
-      event.toolName === "google_drive_file_get"
+      event.toolName === "google_drive_file_get" ||
+      event.toolName === "google_drive_file_download"
     ) {
       action = "accessFiles";
     } else if (event.toolName === "google_drive_permissions_list") {
       action = "viewSharing";
-    } else if (event.toolName === "google_drive_file_create") {
+    } else if (
+      event.toolName === "google_drive_file_create" ||
+      event.toolName === "google_drive_file_upload"
+    ) {
       const parentId = optionalToolString(params.parentId, "parentId", 256);
       action =
         parentId && (await driveFileIsShared(api, parentId))

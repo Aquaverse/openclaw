@@ -63,6 +63,7 @@ it("registers Google Workspace tools and connection methods", () => {
     "gmail_labels_list",
     "gmail_search",
     "gmail_read",
+    "gmail_attachment_download",
     "gmail_draft",
     "gmail_send",
     "gmail_labels_modify",
@@ -72,6 +73,8 @@ it("registers Google Workspace tools and connection methods", () => {
     "google_drive_status",
     "google_drive_files_list",
     "google_drive_file_get",
+    "google_drive_file_download",
+    "google_drive_file_upload",
     "google_drive_file_create",
     "google_drive_file_update",
     "google_drive_file_trash",
@@ -109,7 +112,7 @@ it("registers Google Workspace tools and connection methods", () => {
 
 it("exposes tools during discovery without connection methods", () => {
   const registered = register("tool-discovery");
-  expect(registered.registerTool).toHaveBeenCalledTimes(31);
+  expect(registered.registerTool).toHaveBeenCalledTimes(34);
   expect(registered.registerGatewayMethod).not.toHaveBeenCalled();
 });
 
@@ -128,6 +131,7 @@ it("admits every Google Workspace tool through its manifest", () => {
     "gmail_labels_list",
     "gmail_search",
     "gmail_read",
+    "gmail_attachment_download",
     "gmail_draft",
     "gmail_send",
     "gmail_labels_modify",
@@ -137,6 +141,8 @@ it("admits every Google Workspace tool through its manifest", () => {
     "google_drive_status",
     "google_drive_files_list",
     "google_drive_file_get",
+    "google_drive_file_download",
+    "google_drive_file_upload",
     "google_drive_file_create",
     "google_drive_file_update",
     "google_drive_file_trash",

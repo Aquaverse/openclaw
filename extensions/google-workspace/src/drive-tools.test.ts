@@ -6,14 +6,22 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   actionDecisions: {} as Record<string, "allow" | "ask" | "deny">,
   decision: "allow" as "allow" | "ask" | "deny",
+  downloadDriveBinary: vi.fn(),
   guardedGoogleJson: vi.fn(),
   getWorkspaceConnection: vi.fn(),
   resolveWorkspaceCredential: vi.fn(),
+  uploadDriveBinary: vi.fn(),
 }));
 
 vi.mock("./oauth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./oauth.js")>()),
   guardedGoogleJson: mocks.guardedGoogleJson,
+}));
+
+// mock-isolation: The managed-media transfer owner has its own production-path contract tests.
+vi.mock("./google-file-transfer.js", () => ({
+  downloadDriveBinary: mocks.downloadDriveBinary,
+  uploadDriveBinary: mocks.uploadDriveBinary,
 }));
 
 // mock-isolation: Keep OAuth stores and token refresh outside this tool contract test.
@@ -72,6 +80,14 @@ beforeEach(() => {
     updatedAt: 2,
   });
   mocks.guardedGoogleJson.mockResolvedValue({ files: [] });
+  mocks.downloadDriveBinary.mockResolvedValue({
+    content: [{ type: "text", text: "Downloaded report.pdf" }],
+    details: { mediaId: "managed-report.pdf" },
+  });
+  mocks.uploadDriveBinary.mockResolvedValue({
+    content: [{ type: "text", text: "uploaded" }],
+    details: { id: "uploaded-file" },
+  });
 });
 
 it("reports the Drive connection saved in Apps & connections", async () => {
@@ -106,17 +122,31 @@ it("searches for a named folder and lists children through Drive files.list", as
 
 it("applies the saved Drive read policy to interactive and cron calls", async () => {
   const { beforeToolCall } = registeredDriveTools();
-  const check = (trigger?: "cron") =>
+  const check = (toolName = "google_drive_files_list", trigger?: "cron") =>
     beforeToolCall(
-      { toolName: "google_drive_files_list", params: { folderId: "folder-from-drive" } },
-      trigger ? { toolName: "google_drive_files_list", trigger } : undefined,
+      { toolName, params: { folderId: "folder-from-drive", fileId: "binary-file" } },
+      trigger ? { toolName, trigger } : undefined,
     );
 
   mocks.decision = "ask";
   await expect(check()).resolves.toMatchObject({
     requireApproval: { title: "Access Google Drive files" },
   });
-  await expect(check("cron")).resolves.toBeUndefined();
+  await expect(check("google_drive_file_download")).resolves.toMatchObject({
+    requireApproval: { title: "Access Google Drive files" },
+  });
+  await expect(check("google_drive_files_list", "cron")).resolves.toBeUndefined();
+
+  mocks.actionDecisions.createPrivateFiles = "ask";
+  await expect(
+    beforeToolCall(
+      {
+        toolName: "google_drive_file_upload",
+        params: { sourceMediaId: "inbound-file-id", name: "report.pdf" },
+      },
+      undefined,
+    ),
+  ).resolves.toMatchObject({ requireApproval: { title: "Change Google Drive" } });
 
   mocks.decision = "deny";
   const denied = {
@@ -124,7 +154,7 @@ it("applies the saved Drive read policy to interactive and cron calls", async ()
     blockReason: "Google Drive file access is set to Deny in Apps & connections.",
   };
   await expect(check()).resolves.toEqual(denied);
-  await expect(check("cron")).resolves.toEqual(denied);
+  await expect(check("google_drive_files_list", "cron")).resolves.toEqual(denied);
 
   mocks.decision = "allow";
   await expect(check()).resolves.toBeUndefined();
@@ -180,6 +210,38 @@ it("creates, updates, inspects sharing, shares, trashes, and deletes Drive files
         init: expect.objectContaining({ method: "DELETE" }),
       }),
     ]),
+  );
+});
+
+it("downloads to managed conversation media and uploads only from a media id", async () => {
+  const { tool } = registeredDriveTools();
+
+  const downloaded = await tool("google_drive_file_download").execute("download", {
+    fileId: "binary-file",
+  });
+  const uploaded = await tool("google_drive_file_upload").execute("upload", {
+    sourceMediaId: "inbound-file-id",
+    name: "quarterly-report.pdf",
+    mimeType: "application/pdf",
+    parentId: "reports-folder",
+  });
+
+  expect(downloaded.details).toEqual({ mediaId: "managed-report.pdf" });
+  expect(uploaded.details).toEqual({ id: "uploaded-file" });
+  expect(mocks.downloadDriveBinary).toHaveBeenCalledWith(
+    expect.objectContaining({
+      accessToken: "synthetic-access-token",
+      fileId: "binary-file",
+    }),
+  );
+  expect(mocks.uploadDriveBinary).toHaveBeenCalledWith(
+    expect.objectContaining({
+      accessToken: "synthetic-access-token",
+      sourceMediaId: "inbound-file-id",
+      name: "quarterly-report.pdf",
+      mimeType: "application/pdf",
+      parentId: "reports-folder",
+    }),
   );
 });
 

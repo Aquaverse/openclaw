@@ -220,13 +220,18 @@ export function buildGoogleOAuthTokenRequestBody(params: {
   return body;
 }
 
-export async function guardedGoogleJson<T>(params: {
+type GuardedGoogleRequest = {
   url: string;
   hostname: string;
   auditContext: string;
   init: RequestInit;
   serviceLabel?: string;
-}): Promise<T> {
+};
+
+export async function withGuardedGoogleResponse<T>(
+  params: GuardedGoogleRequest,
+  consume: (response: Response) => Promise<T>,
+): Promise<T> {
   let guarded: Awaited<ReturnType<typeof fetchWithSsrFGuard>>;
   try {
     guarded = await fetchWithSsrFGuard({
@@ -253,21 +258,31 @@ export async function guardedGoogleJson<T>(params: {
   }
   const { response, release } = guarded;
   try {
-    if (response.status === 204) {
-      return {} as T;
-    }
-    const payload = await readProviderJsonResponse<T>(response, params.auditContext, {
-      maxBytes: TOKEN_MAX_BYTES,
-    });
     if (!response.ok) {
+      const payload = await readProviderJsonResponse<unknown>(response, params.auditContext, {
+        maxBytes: TOKEN_MAX_BYTES,
+      });
       throw new Error(
         googleApiFailureMessage(payload, response.status, params.auditContext, params.serviceLabel),
       );
     }
-    return payload;
+    return await consume(response);
   } finally {
     await release();
   }
+}
+
+export async function guardedGoogleJson<T>(
+  params: GuardedGoogleRequest & { maxBytes?: number },
+): Promise<T> {
+  return await withGuardedGoogleResponse(params, async (response) => {
+    if (response.status === 204) {
+      return {} as T;
+    }
+    return await readProviderJsonResponse<T>(response, params.auditContext, {
+      maxBytes: params.maxBytes ?? TOKEN_MAX_BYTES,
+    });
+  });
 }
 
 export async function exchangeGoogleAuthorizationCode(params: {

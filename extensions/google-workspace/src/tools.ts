@@ -2,6 +2,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { wrapExternalContent } from "openclaw/plugin-sdk/security-runtime";
 import { textResult } from "openclaw/plugin-sdk/tool-results";
 import { projectGmailMessage } from "./gmail-message.js";
+import { downloadGmailAttachment } from "./google-file-transfer.js";
 import {
   gmailApiJson,
   listGmailAccounts,
@@ -67,6 +68,7 @@ function gmailActionForTool(toolName: string): GmailAction | undefined {
     case "gmail_search":
       return "search";
     case "gmail_read":
+    case "gmail_attachment_download":
       return "read";
     case "gmail_draft":
       return "draft";
@@ -330,6 +332,53 @@ export function registerGmailTools(api: OpenClawPluginApi) {
       }),
     },
     { name: "gmail_read", workspaceAccess: false },
+  );
+
+  api.registerTool(
+    {
+      contextVersion: 2,
+      create: (context) => ({
+        name: "gmail_attachment_download",
+        label: "Download Gmail attachment",
+        description:
+          "Download one attachment from a message returned by gmail_read and attach it to this conversation. Pass the messageId, attachmentId, filename, and mimeType from gmail_read. Attachments are limited to 25 MiB.",
+        parameters: {
+          type: "object",
+          properties: {
+            account: ACCOUNT,
+            messageId: { type: "string", minLength: 1, maxLength: 256 },
+            attachmentId: { type: "string", minLength: 1, maxLength: 2048 },
+            filename: { type: "string", maxLength: 512 },
+            mimeType: { type: "string", maxLength: 255 },
+          },
+          required: ["messageId", "attachmentId"],
+          additionalProperties: false,
+        },
+        async execute(_id, input, signal) {
+          context.assertInvocationCurrent();
+          signal?.throwIfAborted();
+          const params = record(input);
+          const credential = await resolveGmailCredential(api, params.account);
+          requirePermission(credential, "read");
+          return await downloadGmailAttachment({
+            accessToken: credential.accessToken,
+            messageId: String(params.messageId),
+            attachmentId: String(params.attachmentId),
+            filename:
+              typeof params.filename === "string" && params.filename.trim()
+                ? params.filename
+                : "gmail-attachment",
+            mimeType:
+              typeof params.mimeType === "string" && params.mimeType.trim()
+                ? params.mimeType
+                : "application/octet-stream",
+            signal,
+            assertInvocationCurrent: () => context.assertInvocationCurrent(),
+          });
+        },
+      }),
+    },
+    { name: "gmail_attachment_download", workspaceAccess: false },
   );
 
   for (const action of ["draft", "send"] as const) {

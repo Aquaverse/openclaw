@@ -1,7 +1,44 @@
+import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { describe, expect, it } from "vitest";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
+import { createTestPluginApi } from "openclaw/plugin-sdk/plugin-test-api";
+import { describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  downloadGmailAttachment: vi.fn(),
+  gmailDecision: "allow" as "allow" | "ask" | "deny",
+  resolveGmailCredential: vi.fn(async () => ({
+    accountId: "gmail-account",
+    email: "owner@example.test",
+    accessToken: "synthetic-gmail-access-token",
+    scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+  })),
+  selectGmailCredential: vi.fn(async () => ({
+    accountId: "gmail-account",
+    email: "owner@example.test",
+    accessToken: "synthetic-gmail-access-token",
+    scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+  })),
+}));
+
+vi.mock("./oauth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./oauth.js")>()),
+  resolveGmailCredential: mocks.resolveGmailCredential,
+  selectGmailCredential: mocks.selectGmailCredential,
+}));
+
+vi.mock("./policy.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./policy.js")>()),
+  getGmailActionPolicies: vi.fn(async () => ({ read: mocks.gmailDecision })),
+}));
+
+// mock-isolation: The managed-media transfer owner has its own production-path contract tests.
+vi.mock("./google-file-transfer.js", () => ({
+  downloadGmailAttachment: mocks.downloadGmailAttachment,
+}));
+
 import { projectGmailMessage } from "./gmail-message.js";
-import { encodeGmailMessage } from "./tools.js";
+import { encodeGmailMessage, registerGmailTools } from "./tools.js";
 
 function decodeRawMessage(raw: string): string {
   return Buffer.from(raw, "base64url").toString("utf8");
@@ -100,4 +137,60 @@ describe("Gmail MIME projection", () => {
     expect(result.body).toBe("Hello & welcome\nSecond line");
     expect(result.bodyFormat).toBe("text/html");
   });
+});
+
+it("downloads Gmail attachment content into managed conversation media", async () => {
+  mocks.downloadGmailAttachment.mockResolvedValueOnce({
+    content: [{ type: "text", text: "Downloaded report.pdf" }],
+    details: { mediaId: "managed-report.pdf" },
+  });
+  const registerTool = vi.fn<OpenClawPluginApi["registerTool"]>();
+  registerGmailTools(createTestPluginApi({ id: "google-workspace", registerTool }));
+  const factory = registerTool.mock.calls.find(
+    ([, options]) => options?.name === "gmail_attachment_download",
+  )?.[0];
+  assert(factory && typeof factory !== "function" && "create" in factory);
+  const tool = factory.create({ assertInvocationCurrent() {} });
+  assert(tool && !Array.isArray(tool));
+
+  const result = await tool.execute("download", {
+    account: "owner@example.test",
+    messageId: "message-1",
+    attachmentId: "attachment-1",
+    filename: "report.pdf",
+    mimeType: "application/pdf",
+  });
+
+  expect(result.details).toEqual({ mediaId: "managed-report.pdf" });
+  expect(mocks.downloadGmailAttachment).toHaveBeenCalledWith(
+    expect.objectContaining({
+      accessToken: "synthetic-gmail-access-token",
+      messageId: "message-1",
+      attachmentId: "attachment-1",
+      filename: "report.pdf",
+      mimeType: "application/pdf",
+    }),
+  );
+});
+
+it("applies the Gmail read policy to attachment downloads", async () => {
+  const on = vi.fn<OpenClawPluginApi["on"]>();
+  registerGmailTools(createTestPluginApi({ id: "google-workspace", on }));
+  const beforeToolCall = on.mock.calls.find(([name]) => name === "before_tool_call")?.[1];
+  assert(beforeToolCall);
+  const event = {
+    toolName: "gmail_attachment_download",
+    params: { account: "owner@example.test", messageId: "message-1" },
+  };
+
+  mocks.gmailDecision = "ask";
+  await expect(beforeToolCall(event, undefined)).resolves.toMatchObject({
+    requireApproval: { title: "Read Gmail message" },
+  });
+  await expect(
+    beforeToolCall(event, { toolName: "gmail_attachment_download", trigger: "cron" }),
+  ).resolves.toBeUndefined();
+
+  mocks.gmailDecision = "deny";
+  await expect(beforeToolCall(event, undefined)).resolves.toMatchObject({ block: true });
 });

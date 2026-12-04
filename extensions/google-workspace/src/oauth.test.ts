@@ -21,6 +21,7 @@ import {
   exchangeGoogleAuthorizationCode,
   gmailApiJson,
   guardedGoogleJson,
+  withGuardedGoogleResponse,
 } from "./oauth.js";
 import { GMAIL_PERMISSION_SCOPES, GOOGLE_IDENTITY_SCOPES } from "./types.js";
 
@@ -215,4 +216,26 @@ it("names the affected Workspace API when Google reports it disabled", async () 
   ).rejects.toThrow(
     "Google Drive API is not enabled for the Google Cloud project used by Ask Pepio. Enable Google Drive API in that project, then try again.",
   );
+});
+
+it("keeps a guarded Google response open while a binary consumer reads it", async () => {
+  const release = vi.fn(async () => undefined);
+  guardedFetch.mockResolvedValueOnce({
+    response: new Response("binary-content", { status: 200 }),
+    finalUrl: "https://www.googleapis.com/drive/v3/files/file?alt=media",
+    release,
+  });
+
+  await expect(
+    withGuardedGoogleResponse(
+      {
+        url: "https://www.googleapis.com/drive/v3/files/file?alt=media",
+        hostname: "www.googleapis.com",
+        auditContext: "google-workspace.drive.files.download",
+        init: { headers: { Authorization: "Bearer synthetic-token" } },
+      },
+      async (response) => await response.text(),
+    ),
+  ).resolves.toBe("binary-content");
+  expect(release).toHaveBeenCalledOnce();
 });
