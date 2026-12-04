@@ -45,12 +45,18 @@ suite.define(() => {
                   email: "first@example.test",
                   connectedAt: 1,
                   updatedAt: 1,
-                  permissions: { read: true, send: true, manage: false },
+                  permissions: { read: true, send: true, manage: false, import: false },
                   actionPolicies: {
+                    accessDrafts: "allow",
+                    accessLabels: "allow",
                     search: "allow",
                     read: "allow",
                     draft: "allow",
+                    manageLabels: "allow",
+                    markRead: "allow",
+                    import: "allow",
                     send: "ask",
+                    trash: "allow",
                   },
                 },
                 {
@@ -58,12 +64,18 @@ suite.define(() => {
                   email: "second@example.test",
                   connectedAt: 2,
                   updatedAt: 2,
-                  permissions: { read: true, send: false, manage: false },
+                  permissions: { read: true, send: false, manage: false, import: false },
                   actionPolicies: {
+                    accessDrafts: "allow",
+                    accessLabels: "allow",
                     search: "allow",
                     read: "allow",
                     draft: "allow",
+                    manageLabels: "allow",
+                    markRead: "allow",
+                    import: "allow",
                     send: "ask",
+                    trash: "allow",
                   },
                 },
               ],
@@ -96,7 +108,16 @@ suite.define(() => {
         await expect(dialog.getByText("first@example.test", { exact: true })).toBeVisible();
         await expect(dialog.getByText("second@example.test", { exact: true })).toBeVisible();
         await expect(dialog.getByRole("heading", { name: "Read permissions" })).toBeVisible();
-        await expect(dialog.getByRole("heading", { name: "Write permissions" })).toBeVisible();
+        await expect(
+          dialog.getByRole("heading", { name: "Write and delete permissions" }),
+        ).toBeVisible();
+        await expect(dialog.getByText("Access drafts", { exact: true })).toBeVisible();
+        await expect(dialog.getByText("Manage labels", { exact: true })).toBeVisible();
+        await expect(dialog.getByText("Mark as read or unread", { exact: true })).toBeVisible();
+        await expect(dialog.getByText("Import emails", { exact: true })).toBeVisible();
+        await expect(
+          dialog.getByText("Move emails to or from trash", { exact: true }),
+        ).toBeVisible();
         await expect(
           dialog.locator('[data-gmail-permission="read"]').getByText("Google authorized"),
         ).toBeVisible();

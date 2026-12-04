@@ -14,13 +14,23 @@ export type GmailAccount = {
   email: string;
   connectedAt: number;
   updatedAt: number;
-  permissions: { read: boolean; send: boolean; manage: boolean };
+  permissions: { read: boolean; send: boolean; manage: boolean; import: boolean };
   actionPolicies: Record<GmailAction, GmailActionDecision>;
 };
 
-type GmailAction = "search" | "read" | "draft" | "send";
+type GmailAction =
+  | "accessDrafts"
+  | "accessLabels"
+  | "search"
+  | "read"
+  | "draft"
+  | "manageLabels"
+  | "markRead"
+  | "import"
+  | "send"
+  | "trash";
 type GmailActionDecision = "allow" | "ask" | "deny";
-type GmailPermission = "read" | "send" | "manage";
+type GmailPermission = "read" | "send" | "manage" | "import";
 
 type GmailOAuthFlow = {
   flowId: string;
@@ -36,10 +46,16 @@ export type GmailConnectionsCopy = {
   gmailPermissionsDescription: string;
   gmailReadPermissions: string;
   gmailWritePermissions: string;
+  gmailAccessDraftsAction: string;
+  gmailAccessLabelsAction: string;
   gmailSearchAction: string;
   gmailReadAction: string;
   gmailDraftAction: string;
+  gmailManageLabelsAction: string;
+  gmailMarkReadAction: string;
+  gmailImportAction: string;
   gmailSendAction: string;
+  gmailTrashAction: string;
   gmailPolicyAllow: string;
   gmailPolicyAsk: string;
   gmailPolicyDeny: string;
@@ -59,10 +75,16 @@ export const emptyGmailConnectionsCopy: GmailConnectionsCopy = {
   gmailPermissionsDescription: "",
   gmailReadPermissions: "",
   gmailWritePermissions: "",
+  gmailAccessDraftsAction: "",
+  gmailAccessLabelsAction: "",
   gmailSearchAction: "",
   gmailReadAction: "",
   gmailDraftAction: "",
+  gmailManageLabelsAction: "",
+  gmailMarkReadAction: "",
+  gmailImportAction: "",
   gmailSendAction: "",
+  gmailTrashAction: "",
   gmailPolicyAllow: "",
   gmailPolicyAsk: "",
   gmailPolicyDeny: "",
@@ -129,7 +151,10 @@ export function createGmailConnectionsController(notConnected: () => string) {
         .catch(() => undefined);
     }
   };
-  const authorize = async (permissions: Array<"read" | "send" | "manage">, accountId?: string) => {
+  const authorize = async (
+    permissions: Array<"read" | "send" | "manage" | "import">,
+    accountId?: string,
+  ) => {
     const client = context.gateway.snapshot.client;
     if (!client) {
       return;
@@ -238,11 +263,6 @@ export function createGmailConnectionsController(notConnected: () => string) {
         decision,
       });
       await refresh();
-      const permission: GmailPermission =
-        action === "search" || action === "read" ? "read" : "send";
-      if (decision !== "deny" && !account.permissions[permission]) {
-        await authorize([permission], account.accountId);
-      }
     } catch (cause) {
       if (active) {
         setError(formatUiError(cause));
@@ -423,6 +443,22 @@ export function GmailConnectionsDialog(props: {
               <h3>{props.copy.gmailReadPermissions}</h3>
               <GmailActionRow
                 account={account}
+                action="accessDrafts"
+                permission="read"
+                label={props.copy.gmailAccessDraftsAction}
+                controller={props.controller}
+                copy={props.copy}
+              />
+              <GmailActionRow
+                account={account}
+                action="accessLabels"
+                permission="read"
+                label={props.copy.gmailAccessLabelsAction}
+                controller={props.controller}
+                copy={props.copy}
+              />
+              <GmailActionRow
+                account={account}
                 action="search"
                 permission="read"
                 label={props.copy.gmailSearchAction}
@@ -450,9 +486,41 @@ export function GmailConnectionsDialog(props: {
               />
               <GmailActionRow
                 account={account}
+                action="manageLabels"
+                permission="manage"
+                label={props.copy.gmailManageLabelsAction}
+                controller={props.controller}
+                copy={props.copy}
+              />
+              <GmailActionRow
+                account={account}
+                action="markRead"
+                permission="manage"
+                label={props.copy.gmailMarkReadAction}
+                controller={props.controller}
+                copy={props.copy}
+              />
+              <GmailActionRow
+                account={account}
+                action="import"
+                permission="import"
+                label={props.copy.gmailImportAction}
+                controller={props.controller}
+                copy={props.copy}
+              />
+              <GmailActionRow
+                account={account}
                 action="send"
                 permission="send"
                 label={props.copy.gmailSendAction}
+                controller={props.controller}
+                copy={props.copy}
+              />
+              <GmailActionRow
+                account={account}
+                action="trash"
+                permission="manage"
+                label={props.copy.gmailTrashAction}
                 controller={props.controller}
                 copy={props.copy}
               />

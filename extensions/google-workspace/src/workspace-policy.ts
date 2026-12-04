@@ -31,12 +31,14 @@ function projectDecisions(
   value: WorkspaceActionPolicyRecord | undefined,
 ): Record<string, GoogleWorkspaceActionDecision> {
   return Object.fromEntries(
-    GOOGLE_WORKSPACE_ACTIONS[service].map((action) => [
-      action,
-      isDecision(value?.decisions?.[action])
-        ? value.decisions[action]
-        : DEFAULT_GOOGLE_WORKSPACE_ACTION_POLICY[service][action],
-    ]),
+    GOOGLE_WORKSPACE_ACTIONS[service].map((action) => {
+      const saved = value?.decisions?.[action];
+      const fallback = DEFAULT_GOOGLE_WORKSPACE_ACTION_POLICY[service][action];
+      if (!isDecision(fallback)) {
+        throw new Error(`Missing default ${service} action policy for ${action}`);
+      }
+      return [action, isDecision(saved) ? saved : fallback];
+    }),
   );
 }
 

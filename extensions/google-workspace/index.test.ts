@@ -22,10 +22,16 @@ vi.mock("./src/oauth.js", async (importOriginal) => ({
 vi.mock("./src/policy.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./src/policy.js")>()),
   getGmailActionPolicies: vi.fn(async () => ({
+    accessDrafts: "allow",
+    accessLabels: "allow",
     search: "allow",
     read: "allow",
     draft: "allow",
+    manageLabels: "allow",
+    markRead: "allow",
+    import: "allow",
     send: gmailPolicyMocks.decision,
+    trash: "allow",
   })),
 }));
 
@@ -53,10 +59,16 @@ it("registers Gmail tools and Google Workspace connection methods", () => {
   const registered = register();
   expect(registered.registerTool.mock.calls.map(([, options]) => options.name)).toEqual([
     "gmail_accounts",
+    "gmail_drafts_list",
+    "gmail_labels_list",
     "gmail_search",
     "gmail_read",
     "gmail_draft",
     "gmail_send",
+    "gmail_labels_modify",
+    "gmail_mark",
+    "gmail_import",
+    "gmail_trash",
   ]);
   expect(registered.registerGatewayMethod.mock.calls.map(([name]) => name)).toEqual([
     "googleWorkspace.gmail.accounts.list",
@@ -77,7 +89,7 @@ it("registers Gmail tools and Google Workspace connection methods", () => {
 
 it("exposes tools during discovery without connection methods", () => {
   const registered = register("tool-discovery");
-  expect(registered.registerTool).toHaveBeenCalledTimes(5);
+  expect(registered.registerTool).toHaveBeenCalledTimes(11);
   expect(registered.registerGatewayMethod).not.toHaveBeenCalled();
 });
 
@@ -92,10 +104,16 @@ it("admits every Gmail tool through its manifest", () => {
   expect(fixture.registry.registry.diagnostics).toEqual([]);
   expect(fixture.registry.registry.tools.flatMap((tool) => tool.names)).toEqual([
     "gmail_accounts",
+    "gmail_drafts_list",
+    "gmail_labels_list",
     "gmail_search",
     "gmail_read",
     "gmail_draft",
     "gmail_send",
+    "gmail_labels_modify",
+    "gmail_mark",
+    "gmail_import",
+    "gmail_trash",
   ]);
 });
 
@@ -120,6 +138,14 @@ it("applies per-account Gmail policy while cron bypasses Ask but not Deny", asyn
       },
       { toolName: "gmail_send", trigger: "cron" },
     ),
+  ).resolves.toBeUndefined();
+
+  gmailPolicyMocks.decision = "allow";
+  await expect(
+    hook({
+      toolName: "gmail_send",
+      params: { account: "sender@example.com", to: ["recipient@example.com"], subject: "Hi" },
+    }),
   ).resolves.toBeUndefined();
 
   gmailPolicyMocks.decision = "deny";

@@ -23,6 +23,12 @@ const ACCOUNT = {
 };
 
 const ADDRESS_LIST = { type: "array", items: { type: "string" }, minItems: 1 };
+const MESSAGE_IDS = {
+  type: "array",
+  items: { type: "string", minLength: 1, maxLength: 256 },
+  minItems: 1,
+  maxItems: 50,
+};
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -36,7 +42,7 @@ function strings(value: unknown, name: string): string[] {
     !value.length ||
     !value.every((item) => typeof item === "string" && item.trim())
   ) {
-    throw new Error(`${name} must contain at least one email address`);
+    throw new Error(`${name} must contain at least one non-empty value`);
   }
   return value.map((item) => String(item).trim());
 }
@@ -53,14 +59,26 @@ function requirePermission(credential: GmailCredential, permission: GmailPermiss
 
 function gmailActionForTool(toolName: string): GmailAction | undefined {
   switch (toolName) {
+    case "gmail_drafts_list":
+      return "accessDrafts";
+    case "gmail_labels_list":
+      return "accessLabels";
     case "gmail_search":
       return "search";
     case "gmail_read":
       return "read";
     case "gmail_draft":
       return "draft";
+    case "gmail_labels_modify":
+      return "manageLabels";
+    case "gmail_mark":
+      return "markRead";
+    case "gmail_import":
+      return "import";
     case "gmail_send":
       return "send";
+    case "gmail_trash":
+      return "trash";
     default:
       return undefined;
   }
@@ -73,19 +91,35 @@ function approvalForAction(action: GmailAction, params: Record<string, unknown>)
       title: "Send email",
       description: `Send “${(typeof params.subject === "string" ? params.subject : "(no subject)").slice(0, 160)}” to ${recipients.slice(0, 280)}?`,
       severity: "warning" as const,
-      allowedDecisions: ["allow-once", "deny"] as const,
+      allowedDecisions: ["allow-once", "deny"] satisfies Array<
+        "allow-always" | "allow-once" | "deny"
+      >,
     };
   }
   const labels: Record<Exclude<GmailAction, "send">, string> = {
+    accessDrafts: "Access Gmail drafts",
+    accessLabels: "Access Gmail labels",
     search: "Search Gmail",
     read: "Read Gmail message",
     draft: "Save Gmail draft",
+    manageLabels: "Manage Gmail labels",
+    markRead: "Mark Gmail messages read or unread",
+    import: "Import email into Gmail",
+    trash: "Move Gmail messages to or from trash",
   };
   return {
     title: labels[action],
     description: `Allow Ask Pepio to ${labels[action].toLowerCase()} with this account?`,
-    severity: action === "draft" ? ("warning" as const) : ("info" as const),
-    allowedDecisions: ["allow-once", "deny"] as const,
+    severity:
+      action === "accessDrafts" ||
+      action === "accessLabels" ||
+      action === "search" ||
+      action === "read"
+        ? ("info" as const)
+        : ("warning" as const),
+    allowedDecisions: ["allow-once", "deny"] satisfies Array<
+      "allow-always" | "allow-once" | "deny"
+    >,
   };
 }
 
@@ -194,6 +228,56 @@ export function registerGmailTools(api: OpenClawPluginApi) {
     { name: "gmail_accounts", workspaceAccess: false },
   );
 
+  for (const collection of ["drafts", "labels"] as const) {
+    const action = collection === "drafts" ? "accessDrafts" : "accessLabels";
+    const toolName = collection === "drafts" ? "gmail_drafts_list" : "gmail_labels_list";
+    api.registerTool(
+      {
+        contextVersion: 2,
+        create: (context) => ({
+          name: toolName,
+          label: collection === "drafts" ? "Access Gmail drafts" : "Access Gmail labels",
+          description:
+            collection === "drafts"
+              ? "List drafts in a connected Gmail account."
+              : "List labels in a connected Gmail account.",
+          parameters: {
+            type: "object",
+            properties: {
+              account: ACCOUNT,
+              ...(collection === "drafts"
+                ? { limit: { type: "integer", minimum: 1, maximum: 50, default: 20 } }
+                : {}),
+            },
+            additionalProperties: false,
+          },
+          async execute(_id, input, signal) {
+            context.assertInvocationCurrent();
+            signal?.throwIfAborted();
+            const params = record(input);
+            const credential = await resolveGmailCredential(api, params.account);
+            requirePermission(credential, "read");
+            const suffix =
+              collection === "drafts"
+                ? `?${new URLSearchParams({ maxResults: String(typeof params.limit === "number" ? params.limit : 20) })}`
+                : "";
+            const result = await gmailApiJson<Record<string, unknown>>({
+              accessToken: credential.accessToken,
+              path: `users/me/${collection}${suffix}`,
+              auditContext: `google-workspace.gmail.${action}`,
+            });
+            context.assertInvocationCurrent();
+            return textResult(
+              wrapExternalContent(JSON.stringify(result), { source: "unknown" }),
+              result,
+            );
+          },
+        }),
+      },
+      { name: toolName, workspaceAccess: false },
+    );
+  }
+
   api.registerTool(
     {
       contextVersion: 2,
@@ -287,7 +371,7 @@ export function registerGmailTools(api: OpenClawPluginApi) {
           description:
             action === "draft"
               ? "Save a plain-text draft in a connected Gmail account. Add sending access in Apps & connections first."
-              : "Send a plain-text message from a connected Gmail account. Interactive sends require one-time approval; cron sends use saved automation authority.",
+              : "Send a plain-text message from a connected Gmail account. Interactive sends follow the account's saved Always allow, Ask every time, or Deny policy; cron sends bypass Ask but still honor Deny.",
           parameters: {
             type: "object",
             properties: {
@@ -330,6 +414,183 @@ export function registerGmailTools(api: OpenClawPluginApi) {
       { name: `gmail_${action}`, workspaceAccess: false },
     );
   }
+
+  api.registerTool(
+    {
+      contextVersion: 2,
+      create: (context) => ({
+        name: "gmail_labels_modify",
+        label: "Manage Gmail labels",
+        description: "Apply or remove Gmail labels on one or more messages.",
+        parameters: {
+          type: "object",
+          properties: {
+            account: ACCOUNT,
+            messageIds: MESSAGE_IDS,
+            addLabelIds: { type: "array", items: { type: "string" }, maxItems: 100 },
+            removeLabelIds: { type: "array", items: { type: "string" }, maxItems: 100 },
+          },
+          required: ["messageIds"],
+          additionalProperties: false,
+        },
+        async execute(_id, input, signal) {
+          context.assertInvocationCurrent();
+          signal?.throwIfAborted();
+          const params = record(input);
+          const addLabelIds = Array.isArray(params.addLabelIds)
+            ? params.addLabelIds.map(String)
+            : [];
+          const removeLabelIds = Array.isArray(params.removeLabelIds)
+            ? params.removeLabelIds.map(String)
+            : [];
+          if (!addLabelIds.length && !removeLabelIds.length) {
+            throw new Error("addLabelIds or removeLabelIds is required");
+          }
+          const credential = await resolveGmailCredential(api, params.account);
+          requirePermission(credential, "manage");
+          const result = await gmailApiJson<Record<string, unknown>>({
+            accessToken: credential.accessToken,
+            path: "users/me/messages/batchModify",
+            method: "POST",
+            body: {
+              ids: strings(params.messageIds, "messageIds"),
+              addLabelIds,
+              removeLabelIds,
+            },
+            auditContext: "google-workspace.gmail.manageLabels",
+          });
+          context.assertInvocationCurrent();
+          return textResult(JSON.stringify(result), result);
+        },
+      }),
+    },
+    { name: "gmail_labels_modify", workspaceAccess: false },
+  );
+
+  api.registerTool(
+    {
+      contextVersion: 2,
+      create: (context) => ({
+        name: "gmail_mark",
+        label: "Mark Gmail messages read or unread",
+        description: "Mark one or more Gmail messages as read or unread.",
+        parameters: {
+          type: "object",
+          properties: {
+            account: ACCOUNT,
+            messageIds: MESSAGE_IDS,
+            read: { type: "boolean" },
+          },
+          required: ["messageIds", "read"],
+          additionalProperties: false,
+        },
+        async execute(_id, input, signal) {
+          context.assertInvocationCurrent();
+          signal?.throwIfAborted();
+          const params = record(input);
+          const credential = await resolveGmailCredential(api, params.account);
+          requirePermission(credential, "manage");
+          const markRead = params.read === true;
+          const result = await gmailApiJson<Record<string, unknown>>({
+            accessToken: credential.accessToken,
+            path: "users/me/messages/batchModify",
+            method: "POST",
+            body: {
+              ids: strings(params.messageIds, "messageIds"),
+              addLabelIds: markRead ? [] : ["UNREAD"],
+              removeLabelIds: markRead ? ["UNREAD"] : [],
+            },
+            auditContext: "google-workspace.gmail.markRead",
+          });
+          context.assertInvocationCurrent();
+          return textResult(JSON.stringify(result), result);
+        },
+      }),
+    },
+    { name: "gmail_mark", workspaceAccess: false },
+  );
+
+  api.registerTool(
+    {
+      contextVersion: 2,
+      create: (context) => ({
+        name: "gmail_import",
+        label: "Import email into Gmail",
+        description: "Import one complete RFC 822 email into a connected Gmail mailbox.",
+        parameters: {
+          type: "object",
+          properties: {
+            account: ACCOUNT,
+            rawMessage: { type: "string", minLength: 1, maxLength: 5_000_000 },
+          },
+          required: ["rawMessage"],
+          additionalProperties: false,
+        },
+        async execute(_id, input, signal) {
+          context.assertInvocationCurrent();
+          signal?.throwIfAborted();
+          const params = record(input);
+          const credential = await resolveGmailCredential(api, params.account);
+          requirePermission(credential, "import");
+          const result = await gmailApiJson<Record<string, unknown>>({
+            accessToken: credential.accessToken,
+            path: "users/me/messages/import",
+            method: "POST",
+            body: { raw: Buffer.from(String(params.rawMessage), "utf8").toString("base64url") },
+            auditContext: "google-workspace.gmail.import",
+          });
+          context.assertInvocationCurrent();
+          return textResult(JSON.stringify(result), result);
+        },
+      }),
+    },
+    { name: "gmail_import", workspaceAccess: false },
+  );
+
+  api.registerTool(
+    {
+      contextVersion: 2,
+      create: (context) => ({
+        name: "gmail_trash",
+        label: "Move Gmail messages to or from trash",
+        description: "Move one or more Gmail messages to trash, or restore them from trash.",
+        parameters: {
+          type: "object",
+          properties: {
+            account: ACCOUNT,
+            messageIds: MESSAGE_IDS,
+            operation: { type: "string", enum: ["trash", "untrash"] },
+          },
+          required: ["messageIds", "operation"],
+          additionalProperties: false,
+        },
+        async execute(_id, input, signal) {
+          context.assertInvocationCurrent();
+          signal?.throwIfAborted();
+          const params = record(input);
+          const operation = params.operation === "untrash" ? "untrash" : "trash";
+          const credential = await resolveGmailCredential(api, params.account);
+          requirePermission(credential, "manage");
+          const results: Record<string, unknown>[] = [];
+          for (const messageId of strings(params.messageIds, "messageIds")) {
+            signal?.throwIfAborted();
+            results.push(
+              await gmailApiJson<Record<string, unknown>>({
+                accessToken: credential.accessToken,
+                path: `users/me/messages/${encodeURIComponent(messageId)}/${operation}`,
+                method: "POST",
+                auditContext: `google-workspace.gmail.${operation}`,
+              }),
+            );
+          }
+          const result = { operation, messages: results };
+          context.assertInvocationCurrent();
+          return textResult(JSON.stringify(result), result);
+        },
+      }),
+    },
+    { name: "gmail_trash", workspaceAccess: false },
+  );
 
   api.on("before_tool_call", async (event, context) => {
     const action = gmailActionForTool(event.toolName);

@@ -4,7 +4,19 @@
   "name": "Google Workspace",
   "description": "Connect Google accounts for Gmail, Drive, Sheets, and Docs capabilities.",
   "contracts": {
-    "tools": ["gmail_accounts", "gmail_search", "gmail_read", "gmail_draft", "gmail_send"]
+    "tools": [
+      "gmail_accounts",
+      "gmail_drafts_list",
+      "gmail_labels_list",
+      "gmail_search",
+      "gmail_read",
+      "gmail_draft",
+      "gmail_labels_modify",
+      "gmail_mark",
+      "gmail_import",
+      "gmail_send",
+      "gmail_trash"
+    ]
   },
   "activation": { "onStartup": true },
   "enabledByDefault": true,

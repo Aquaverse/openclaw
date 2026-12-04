@@ -73,16 +73,28 @@ it("keeps independent action policies for each Gmail account", async () => {
   await setGmailActionPolicy(api, "second", "read", "ask");
 
   await expect(getGmailActionPolicies(api, "first")).resolves.toEqual({
+    accessDrafts: "allow",
+    accessLabels: "allow",
     search: "allow",
     read: "allow",
     draft: "allow",
+    manageLabels: "allow",
+    markRead: "allow",
+    import: "allow",
     send: "deny",
+    trash: "allow",
   });
   await expect(getGmailActionPolicies(api, "second")).resolves.toEqual({
+    accessDrafts: "allow",
+    accessLabels: "allow",
     search: "allow",
     read: "ask",
     draft: "allow",
+    manageLabels: "allow",
+    markRead: "allow",
+    import: "allow",
     send: "ask",
+    trash: "allow",
   });
 });
 
@@ -92,9 +104,15 @@ it("returns defaults after an account policy is removed", async () => {
   await deleteGmailActionPolicies(api, "first");
 
   await expect(getGmailActionPolicies(api, "first")).resolves.toEqual({
+    accessDrafts: "allow",
+    accessLabels: "allow",
     search: "allow",
     read: "allow",
     draft: "allow",
+    manageLabels: "allow",
+    markRead: "allow",
+    import: "allow",
     send: "ask",
+    trash: "allow",
   });
 });

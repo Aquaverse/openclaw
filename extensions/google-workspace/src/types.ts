@@ -7,20 +7,38 @@ export const GMAIL_PERMISSION_SCOPES = {
     "https://www.googleapis.com/auth/gmail.compose",
   ],
   manage: ["https://www.googleapis.com/auth/gmail.modify"],
+  import: ["https://www.googleapis.com/auth/gmail.insert"],
 } as const;
 
 export type GmailPermission = keyof typeof GMAIL_PERMISSION_SCOPES;
 
-export const GMAIL_ACTIONS = ["search", "read", "draft", "send"] as const;
+export const GMAIL_ACTIONS = [
+  "accessDrafts",
+  "accessLabels",
+  "search",
+  "read",
+  "draft",
+  "manageLabels",
+  "markRead",
+  "import",
+  "send",
+  "trash",
+] as const;
 
 export type GmailAction = (typeof GMAIL_ACTIONS)[number];
 export type GmailActionDecision = "allow" | "ask" | "deny";
 
 export const DEFAULT_GMAIL_ACTION_POLICIES: Record<GmailAction, GmailActionDecision> = {
+  accessDrafts: "allow",
+  accessLabels: "allow",
   search: "allow",
   read: "allow",
   draft: "allow",
+  manageLabels: "allow",
+  markRead: "allow",
+  import: "allow",
   send: "ask",
+  trash: "allow",
 };
 
 export type GmailCredential = {

@@ -2,7 +2,12 @@
 
 import { beforeEach, expect, it, vi } from "vitest";
 import { mountSolid } from "../test-helpers/mount-solid.ts";
-import { AppsConnections, type AppsConnectionsCopy } from "./control-ui-apps-connections.tsx";
+import {
+  appsConnectionsTestCopy as copy,
+  gmailAccountFixture,
+  gmailActionPolicies,
+} from "./control-ui-apps-connections.test-fixtures.ts";
+import { AppsConnections } from "./control-ui-apps-connections.tsx";
 
 const {
   emailAccountsState,
@@ -152,81 +157,6 @@ vi.mock("../pages/channels/channels-page.tsx", () => ({
     </>
   ),
 }));
-
-const copy: AppsConnectionsCopy = {
-  myConnections: "My connections",
-  capabilities: "Capabilities",
-  companyCatalog: "Company catalog",
-  mail: "Mail",
-  mailDescription: "Manage email accounts",
-  gmail: "Gmail",
-  gmailDescription: "Connect Gmail with Google OAuth",
-  gmailAddAccount: "Add Gmail account",
-  gmailPermissionsDescription: "Review and update the Google access for this account.",
-  gmailReadPermissions: "Read permissions",
-  gmailWritePermissions: "Write permissions",
-  gmailSearchAction: "Search emails",
-  gmailReadAction: "Read emails",
-  gmailDraftAction: "Save drafts",
-  gmailSendAction: "Send emails",
-  gmailPolicyAllow: "Allow",
-  gmailPolicyAsk: "Ask every time",
-  gmailPolicyDeny: "Deny",
-  gmailExecutionPolicy: "Execution policy",
-  gmailGoogleAccess: "Google access",
-  gmailAuthorized: "Google authorized",
-  gmailNeedsAdditionalAccess: "Needs additional Google access",
-  gmailAddAccess: "Add access",
-  googleDrive: "Google Drive",
-  googleDriveDescription: "Connect Google Drive",
-  googleSheets: "Google Sheets",
-  googleSheetsDescription: "Connect Google Sheets",
-  googleDocs: "Google Docs",
-  googleDocsDescription: "Connect Google Docs",
-  googleSingleAccount: "One account supported",
-  googlePermissionsDescription: "Manage Google access for this service.",
-  googleReadPermissions: "Read permissions",
-  googleWritePermissions: "Write and delete permissions",
-  googleAccessFiles: "Access files",
-  googleViewSharing: "View sharing permissions",
-  googleManageFiles: "Manage files",
-  googleManageSharing: "Manage sharing permissions",
-  googleAccessSpreadsheets: "Access spreadsheets",
-  googleCreateSpreadsheets: "Create spreadsheets",
-  googleEditSpreadsheets: "Edit spreadsheets",
-  googleAccessDocuments: "Access documents",
-  googleCreateDocuments: "Create documents",
-  googleEditDocuments: "Edit documents",
-  disconnectAll: "Disconnect all accounts",
-  slack: "Slack",
-  slackDescription: "Connect Slack",
-  slackBotIdentity: "Bot identity",
-  slackPersonalIdentity: "Personal account",
-  github: "GitHub",
-  githubDescription: "Manage my GitHub connection",
-  fireflies: "Fireflies",
-  firefliesDescription: "Authorize Fireflies",
-  whatsapp: "WhatsApp",
-  whatsappDescription: "Connect WhatsApp",
-  telegram: "Telegram",
-  telegramDescription: "Connect Telegram",
-  moreChannels: "More channels",
-  moreChannelsDescription: "Select another channel",
-  connected: "Connected",
-  needsAttention: "Needs attention",
-  notConnected: "Not connected",
-  connect: "Connect",
-  add: "Add",
-  manage: "Manage",
-  view: "View",
-  select: "Select",
-  multipleAccounts: "Multiple accounts supported",
-  selectChannel: "Select a channel",
-  lastSynced: "Last synced",
-  providedByAskPepio: "provided by Ask Pepio",
-  disconnect: "Disconnect…",
-  saveToSent: "Save to Sent folder",
-};
 
 beforeEach(() => {
   gatewayRequest.mockReset();
@@ -451,22 +381,16 @@ it("lists multiple Gmail accounts, hides a duplicate generic account, and discon
     duplicate: { email: "first@gmail.com", password: { source: "store", id: "EMAIL_KEY" } },
   };
   let gmailAccounts = [
-    {
+    gmailAccountFixture({
       accountId: "first",
       email: "first@gmail.com",
-      connectedAt: 1,
-      updatedAt: 1,
-      permissions: { read: true, send: true, manage: false },
-      actionPolicies: { search: "allow", read: "allow", draft: "allow", send: "ask" },
-    },
-    {
+      sendAccess: true,
+    }),
+    gmailAccountFixture({
       accountId: "second",
       email: "second@gmail.com",
       connectedAt: 2,
-      updatedAt: 2,
-      permissions: { read: true, send: false, manage: false },
-      actionPolicies: { search: "allow", read: "allow", draft: "allow", send: "ask" },
-    },
+    }),
   ];
   gatewayRequest.mockImplementation(async (method: string, params: Record<string, unknown>) => {
     if (method === "googleWorkspace.gmail.accounts.list") {
@@ -594,7 +518,7 @@ it("opens Gmail authorization in a normal browser tab", async () => {
   view.unmount();
 });
 
-it("updates per-account Gmail action policy and adds only missing Google access", async () => {
+it("updates Gmail policy without OAuth and adds missing Google access only on request", async () => {
   const authorizationTab = {
     close: vi.fn(),
     location: { href: "about:blank" },
@@ -606,26 +530,18 @@ it("updates per-account Gmail action policy and adds only missing Google access"
     if (method === "googleWorkspace.gmail.accounts.list") {
       return {
         accounts: [
-          {
+          gmailAccountFixture({
             accountId: "first",
             email: "first@gmail.com",
-            connectedAt: 1,
-            updatedAt: 1,
-            permissions: { read: true, send: false, manage: false },
-            actionPolicies: {
-              search: "allow",
-              read: "allow",
-              draft: "allow",
-              send: sendPolicy,
-            },
-          },
+            sendPolicy: sendPolicy === "allow" ? "allow" : "ask",
+          }),
         ],
       };
     }
     if (method === "googleWorkspace.gmail.policy.update") {
       sendPolicy = "allow";
       return {
-        actionPolicies: { search: "allow", read: "allow", draft: "allow", send: "allow" },
+        actionPolicies: gmailActionPolicies("allow"),
       };
     }
     if (method === "googleWorkspace.gmail.authorize.begin") {
@@ -669,7 +585,12 @@ it("updates per-account Gmail action policy and adds only missing Google access"
 
   await vi.waitFor(() => {
     expect(view.container.textContent).toContain("Read permissions");
-    expect(view.container.textContent).toContain("Write permissions");
+    expect(view.container.textContent).toContain("Write and delete permissions");
+    expect(view.container.textContent).toContain("Access drafts");
+    expect(view.container.textContent).toContain("Manage labels");
+    expect(view.container.textContent).toContain("Mark as read or unread");
+    expect(view.container.textContent).toContain("Import emails");
+    expect(view.container.textContent).toContain("Move emails to or from trash");
   });
   const writePermission = view.container.querySelector<HTMLElement>(
     '[data-gmail-permission="send"]',
@@ -688,6 +609,25 @@ it("updates per-account Gmail action policy and adds only missing Google access"
       action: "send",
       decision: "allow",
     });
+  });
+  expect(
+    gatewayRequest.mock.calls.some(
+      ([method]) => method === "googleWorkspace.gmail.authorize.begin",
+    ),
+  ).toBe(false);
+
+  let addAccessButton: HTMLButtonElement | undefined;
+  await vi.waitFor(() => {
+    const refreshedWritePermission = view.container.querySelector<HTMLElement>(
+      '[data-gmail-permission="send"]',
+    );
+    addAccessButton = [...(refreshedWritePermission?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent?.trim() === "Add access",
+    );
+    expect(addAccessButton?.disabled).toBe(false);
+  });
+  addAccessButton?.click();
+  await vi.waitFor(() => {
     expect(gatewayRequest).toHaveBeenCalledWith("googleWorkspace.gmail.authorize.begin", {
       permissions: ["send"],
       accountId: "first",

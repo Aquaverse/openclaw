@@ -135,6 +135,7 @@ export function projectGmailAccount(
       read: GMAIL_PERMISSION_SCOPES.read.every((scope) => scopes.has(scope)),
       send: GMAIL_PERMISSION_SCOPES.send.every((scope) => scopes.has(scope)),
       manage: GMAIL_PERMISSION_SCOPES.manage.every((scope) => scopes.has(scope)),
+      import: GMAIL_PERMISSION_SCOPES.import.every((scope) => scopes.has(scope)),
     },
     actionPolicies,
   };

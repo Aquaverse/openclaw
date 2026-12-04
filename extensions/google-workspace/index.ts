@@ -9,6 +9,7 @@ import {
 import { setGmailActionPolicy } from "./src/policy.js";
 import { registerGmailTools } from "./src/tools.js";
 import {
+  GMAIL_ACTIONS,
   GOOGLE_WORKSPACE_ACTIONS,
   type GmailAction,
   type GmailActionDecision,
@@ -41,10 +42,10 @@ function paramsRecord(value: unknown): Record<string, unknown> {
 }
 
 function gmailAction(value: unknown): GmailAction {
-  if (value === "search" || value === "read" || value === "draft" || value === "send") {
-    return value;
+  if (typeof value === "string" && GMAIL_ACTIONS.some((action) => action === value)) {
+    return value as GmailAction;
   }
-  throw new Error("action must be search, read, draft, or send");
+  throw new Error(`action must be one of: ${GMAIL_ACTIONS.join(", ")}`);
 }
 
 function gmailActionDecision(value: unknown): GmailActionDecision {
@@ -75,8 +76,8 @@ function registerGatewayMethods(api: OpenClawPluginApi) {
       const input = paramsRecord(params);
       const permissions = Array.isArray(input.permissions)
         ? input.permissions.filter(
-            (value): value is "read" | "send" | "manage" =>
-              value === "read" || value === "send" || value === "manage",
+            (value): value is "read" | "send" | "manage" | "import" =>
+              value === "read" || value === "send" || value === "manage" || value === "import",
           )
         : undefined;
       respond(
