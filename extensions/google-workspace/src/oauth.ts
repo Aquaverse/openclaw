@@ -253,6 +253,9 @@ export async function guardedGoogleJson<T>(params: {
   }
   const { response, release } = guarded;
   try {
+    if (response.status === 204) {
+      return {} as T;
+    }
     const payload = await readProviderJsonResponse<T>(response, params.auditContext, {
       maxBytes: TOKEN_MAX_BYTES,
     });

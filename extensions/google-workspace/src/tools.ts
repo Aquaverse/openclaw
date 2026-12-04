@@ -1,6 +1,7 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { wrapExternalContent } from "openclaw/plugin-sdk/security-runtime";
 import { textResult } from "openclaw/plugin-sdk/tool-results";
+import { projectGmailMessage } from "./gmail-message.js";
 import {
   gmailApiJson,
   listGmailAccounts,
@@ -171,40 +172,6 @@ export function encodeGmailMessage(input: {
   return Buffer.from(`${headers.join("\r\n")}\r\n\r\n${input.text}`, "utf8").toString("base64url");
 }
 
-function decodeBody(data: unknown): string | undefined {
-  if (typeof data !== "string" || !data) {
-    return undefined;
-  }
-  return Buffer.from(data, "base64url").toString("utf8");
-}
-
-function projectMessage(value: unknown): Record<string, unknown> {
-  const message = record(value);
-  const payload = record(message.payload);
-  const headers = Array.isArray(payload.headers)
-    ? Object.fromEntries(
-        payload.headers.flatMap((item) => {
-          const header = record(item);
-          return typeof header.name === "string" && typeof header.value === "string"
-            ? [[header.name.toLowerCase(), header.value]]
-            : [];
-        }),
-      )
-    : {};
-  const body = decodeBody(record(payload.body).data);
-  const parts = Array.isArray(payload.parts) ? payload.parts.map(record) : [];
-  const textPart = parts.find((part) => part.mimeType === "text/plain");
-  return {
-    id: message.id,
-    threadId: message.threadId,
-    labelIds: message.labelIds,
-    snippet: message.snippet,
-    internalDate: message.internalDate,
-    headers,
-    body: body ?? decodeBody(record(textPart?.body).data),
-  };
-}
-
 export function registerGmailTools(api: OpenClawPluginApi) {
   api.registerTool(
     {
@@ -292,6 +259,7 @@ export function registerGmailTools(api: OpenClawPluginApi) {
             account: ACCOUNT,
             query: { type: "string", maxLength: 2000 },
             limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+            pageToken: { type: "string", maxLength: 2048 },
           },
           additionalProperties: false,
         },
@@ -304,6 +272,9 @@ export function registerGmailTools(api: OpenClawPluginApi) {
           const query = new URLSearchParams({
             maxResults: String(typeof params.limit === "number" ? params.limit : 20),
             ...(typeof params.query === "string" && params.query ? { q: params.query } : {}),
+            ...(typeof params.pageToken === "string" && params.pageToken
+              ? { pageToken: params.pageToken }
+              : {}),
           });
           const result = await gmailApiJson<Record<string, unknown>>({
             accessToken: credential.accessToken,
@@ -349,7 +320,7 @@ export function registerGmailTools(api: OpenClawPluginApi) {
             path: `users/me/messages/${messageId}?format=full`,
             auditContext: "google-workspace.gmail.read",
           });
-          const result = projectMessage(raw);
+          const result = projectGmailMessage(raw);
           context.assertInvocationCurrent();
           return textResult(
             wrapExternalContent(JSON.stringify(result), { source: "unknown" }),

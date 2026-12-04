@@ -15,7 +15,27 @@
       "gmail_mark",
       "gmail_import",
       "gmail_send",
-      "gmail_trash"
+      "gmail_trash",
+      "google_drive_status",
+      "google_drive_files_list",
+      "google_drive_file_get",
+      "google_drive_file_create",
+      "google_drive_file_update",
+      "google_drive_file_trash",
+      "google_drive_permissions_list",
+      "google_drive_permission_create",
+      "google_drive_file_delete",
+      "google_sheets_status",
+      "google_sheets_spreadsheet_get",
+      "google_sheets_values_get",
+      "google_sheets_spreadsheet_create",
+      "google_sheets_values_update",
+      "google_sheets_spreadsheet_update",
+      "google_sheets_values_clear",
+      "google_docs_status",
+      "google_docs_document_get",
+      "google_docs_document_create",
+      "google_docs_document_update"
     ]
   },
   "activation": { "onStartup": true },
@@ -47,6 +67,9 @@
   "recommendedPrompts": [
     "Search Gmail for recent messages about a project.",
     "Save a Gmail draft for me to review.",
-    "Send an email from my connected Gmail account after I approve it."
+    "Send an email from my connected Gmail account after I approve it.",
+    "List the files in a folder in my connected Google Drive.",
+    "List my Google Sheets and read values from one spreadsheet.",
+    "Find a Google Doc and summarize its contents."
   ]
 }

@@ -1,4 +1,5 @@
 import { definePluginEntry, type OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
+import { registerGoogleDriveTools } from "./src/drive-tools.js";
 import {
   createGmailOAuthOwner,
   deleteAllGmailAccounts,
@@ -21,6 +22,7 @@ import {
   getWorkspaceConnection,
 } from "./src/workspace-oauth.js";
 import { setWorkspaceActionPolicy } from "./src/workspace-policy.js";
+import { registerGoogleSheetsAndDocsTools } from "./src/workspace-read-tools.js";
 
 const configSchema = {
   parse(value: unknown) {
@@ -218,6 +220,8 @@ export default definePluginEntry({
       return;
     }
     registerGmailTools(api);
+    registerGoogleDriveTools(api);
+    registerGoogleSheetsAndDocsTools(api);
     if (api.registrationMode === "tool-discovery") {
       return;
     }

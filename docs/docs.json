@@ -1813,6 +1813,7 @@
                     ]
                   },
                   "plugins/copilot",
+                  "plugins/google-workspace",
                   "plugins/muse",
                   {
                     "group": "Meetings and calls",

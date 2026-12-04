@@ -55,7 +55,7 @@ function register(registrationMode: "full" | "tool-discovery" = "full") {
   return { registerTool, registerGatewayMethod, on };
 }
 
-it("registers Gmail tools and Google Workspace connection methods", () => {
+it("registers Google Workspace tools and connection methods", () => {
   const registered = register();
   expect(registered.registerTool.mock.calls.map(([, options]) => options.name)).toEqual([
     "gmail_accounts",
@@ -69,6 +69,26 @@ it("registers Gmail tools and Google Workspace connection methods", () => {
     "gmail_mark",
     "gmail_import",
     "gmail_trash",
+    "google_drive_status",
+    "google_drive_files_list",
+    "google_drive_file_get",
+    "google_drive_file_create",
+    "google_drive_file_update",
+    "google_drive_file_trash",
+    "google_drive_permissions_list",
+    "google_drive_permission_create",
+    "google_drive_file_delete",
+    "google_sheets_status",
+    "google_sheets_spreadsheet_get",
+    "google_sheets_values_get",
+    "google_sheets_spreadsheet_create",
+    "google_sheets_values_update",
+    "google_sheets_spreadsheet_update",
+    "google_sheets_values_clear",
+    "google_docs_status",
+    "google_docs_document_get",
+    "google_docs_document_create",
+    "google_docs_document_update",
   ]);
   expect(registered.registerGatewayMethod.mock.calls.map(([name]) => name)).toEqual([
     "googleWorkspace.gmail.accounts.list",
@@ -89,11 +109,11 @@ it("registers Gmail tools and Google Workspace connection methods", () => {
 
 it("exposes tools during discovery without connection methods", () => {
   const registered = register("tool-discovery");
-  expect(registered.registerTool).toHaveBeenCalledTimes(11);
+  expect(registered.registerTool).toHaveBeenCalledTimes(31);
   expect(registered.registerGatewayMethod).not.toHaveBeenCalled();
 });
 
-it("admits every Gmail tool through its manifest", () => {
+it("admits every Google Workspace tool through its manifest", () => {
   const fixture = createPluginRegistryFixture();
   registerVirtualTestPlugin({
     ...fixture,
@@ -114,6 +134,26 @@ it("admits every Gmail tool through its manifest", () => {
     "gmail_mark",
     "gmail_import",
     "gmail_trash",
+    "google_drive_status",
+    "google_drive_files_list",
+    "google_drive_file_get",
+    "google_drive_file_create",
+    "google_drive_file_update",
+    "google_drive_file_trash",
+    "google_drive_permissions_list",
+    "google_drive_permission_create",
+    "google_drive_file_delete",
+    "google_sheets_status",
+    "google_sheets_spreadsheet_get",
+    "google_sheets_values_get",
+    "google_sheets_spreadsheet_create",
+    "google_sheets_values_update",
+    "google_sheets_spreadsheet_update",
+    "google_sheets_values_clear",
+    "google_docs_status",
+    "google_docs_document_get",
+    "google_docs_document_create",
+    "google_docs_document_update",
   ]);
 });
 

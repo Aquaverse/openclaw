@@ -12,6 +12,7 @@ const { guardedFetch } = vi.hoisted(() => ({
   })),
 }));
 
+// mock-isolation: Exercise Google request construction without performing external network calls.
 vi.mock("openclaw/plugin-sdk/ssrf-runtime", () => ({ fetchWithSsrFGuard: guardedFetch }));
 
 import {
