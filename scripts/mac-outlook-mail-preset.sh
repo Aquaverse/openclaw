@@ -1,0 +1,49 @@
+#!/bin/bash
+# Installs Ask Pepio Microsoft public-client OAuth metadata into local plugin config.
+# Idempotent for both fresh installs and upgrades; shared by PKG postinstall and first launch.
+
+set -uo pipefail
+
+APP_PATH=""
+PREFIX=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --app-path) APP_PATH="$2"; shift 2 ;;
+    --prefix) PREFIX="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+
+[[ -n "$APP_PATH" && -d "$APP_PATH" && -n "$PREFIX" ]] || exit 0
+ENV_FILE="$APP_PATH/Contents/Resources/outlook-mail.env"
+[[ -f "$ENV_FILE" ]] || exit 0
+
+CLIENT_ID="$(/usr/bin/grep -E '^ASK_PEPIO_OUTLOOK_OAUTH_CLIENT_ID=' "$ENV_FILE" \
+  | /usr/bin/tail -n1 | /usr/bin/cut -d= -f2- | /usr/bin/tr -d '\r')"
+[[ -n "$CLIENT_ID" ]] || exit 0
+
+OPENCLAW_BIN="${OPENCLAW_BIN_OVERRIDE:-$PREFIX/bin/openclaw}"
+[[ -x "$OPENCLAW_BIN" ]] || exit 0
+
+CURRENT="$("$OPENCLAW_BIN" config get plugins.entries.outlook-mail.config.oauthClientId 2>/dev/null \
+  | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+  | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
+CURRENT="${CURRENT#\"}"
+CURRENT="${CURRENT%\"}"
+CHANGED=0
+if [[ "$CURRENT" != "$CLIENT_ID" ]]; then
+  "$OPENCLAW_BIN" config set plugins.entries.outlook-mail.config.oauthClientId "$CLIENT_ID" >/dev/null 2>&1 \
+    || exit 0
+  CHANGED=1
+fi
+ENABLED="$("$OPENCLAW_BIN" config get plugins.entries.outlook-mail.enabled 2>/dev/null \
+  | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+  | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
+if [[ "$ENABLED" != "true" ]]; then
+  "$OPENCLAW_BIN" config set plugins.entries.outlook-mail.enabled true >/dev/null 2>&1 || exit 0
+  CHANGED=1
+fi
+if [[ "$CHANGED" == "1" ]]; then
+  "$OPENCLAW_BIN" gateway restart --json >/dev/null 2>&1 || true
+fi
+exit 0

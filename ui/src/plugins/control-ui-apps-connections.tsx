@@ -48,6 +48,11 @@ import {
   GoogleWorkspaceConnectedCards,
   type GoogleWorkspaceService,
 } from "./control-ui-google-workspace-connections.tsx";
+import {
+  createOutlookMailConnectionsController,
+  OutlookMailCatalogRow,
+  OutlookMailConnectedCards,
+} from "./control-ui-outlook-mail-connections.tsx";
 import "./control-ui-apps-connections.css";
 
 export type { AppsConnectionsCopy } from "./control-ui-apps-connections-copy.ts";
@@ -64,6 +69,7 @@ type ConnectionDialog =
   | "email-manage"
   | "github"
   | "gmail"
+  | "outlook-mail"
   | GoogleWorkspaceService
   | null;
 
@@ -100,6 +106,7 @@ function AppsConnectionsSurface(
     null,
   );
   const gmail = createGmailConnectionsController(() => props.copy.notConnected);
+  const outlookMail = createOutlookMailConnectionsController(() => props.copy.notConnected);
   const googleWorkspace = createGoogleWorkspaceConnectionsController(() => props.copy.notConnected);
   let githubClientRevision = 0;
   let githubSnapshot: ApplicationGatewaySnapshot | null = null;
@@ -187,6 +194,7 @@ function AppsConnectionsSurface(
       }
       void readFirefliesAuthStatus();
       void gmail.refresh();
+      void outlookMail.refresh();
       void googleWorkspace.refresh();
     });
     const stopConfig = context.runtimeConfig.subscribe(() => void readFirefliesAuthStatus());
@@ -194,30 +202,38 @@ function AppsConnectionsSurface(
     void context.runtimeConfig.ensureLoaded();
     void readFirefliesAuthStatus();
     void gmail.refresh();
+    void outlookMail.refresh();
     void googleWorkspace.refresh();
     presentationRefreshHandlers.set(props.host, () => {
       void github.verify();
       void gmail.refresh();
+      void outlookMail.refresh();
       void googleWorkspace.refresh();
     });
     return () => {
       presentationRefreshHandlers.delete(props.host);
       active = false;
       gmail.dispose();
+      outlookMail.dispose();
       googleWorkspace.dispose();
       stopGateway();
       stopConfig();
     };
   });
 
-  const gmailAddresses = createMemo(
-    () => new Set(gmail.accounts().map((account) => account.email.trim().toLowerCase())),
+  const dedicatedMailAddresses = createMemo(
+    () =>
+      new Set(
+        [...gmail.accounts(), ...outlookMail.accounts()].map((account) =>
+          account.email.trim().toLowerCase(),
+        ),
+      ),
   );
   const emailAccounts = createMemo(() =>
     Object.entries(configuredEmailAccounts(config())).filter(([, value]) => {
       const account = asOptionalRecord(value);
       const email = typeof account?.email === "string" ? account.email.trim().toLowerCase() : "";
-      return !email || !gmailAddresses().has(email);
+      return !email || !dedicatedMailAddresses().has(email);
     }),
   );
   const channelSnapshot = () => props.channels.channels.channelsSnapshot;
@@ -266,6 +282,7 @@ function AppsConnectionsSurface(
     (hasPersonalGitHub() ? 1 : 0) +
     (firefliesConnected() ? 1 : 0) +
     gmail.accounts().length +
+    outlookMail.accounts().length +
     googleWorkspace.connectedCount();
   const connectionMeta = () =>
     `${props.copy.lastSynced} ${formatCompactMs(channelSnapshot()?.ts)} · ${props.copy.providedByAskPepio}`;
@@ -391,6 +408,14 @@ function AppsConnectionsSurface(
                     />
                   )}
                 </For>
+                <OutlookMailConnectedCards
+                  controller={outlookMail}
+                  copy={props.copy}
+                  meta={connectionMeta()}
+                  disconnecting={disconnecting() !== null}
+                  confirmDisconnect={confirmDisconnect}
+                  open={setDialog}
+                />
                 <GoogleWorkspaceConnectedCards
                   controller={googleWorkspace}
                   copy={props.copy}
@@ -523,6 +548,7 @@ function AppsConnectionsSurface(
                   onAction={() => setDialog("gmail")}
                 />
               </Show>
+              <OutlookMailCatalogRow controller={outlookMail} copy={props.copy} open={setDialog} />
               <GoogleWorkspaceCatalogRows
                 controller={googleWorkspace}
                 copy={props.copy}
@@ -628,11 +654,13 @@ function AppsConnectionsSurface(
             current={currentDialog}
             copy={props.copy}
             gmail={gmail}
+            outlookMail={outlookMail}
             googleWorkspace={googleWorkspace}
             github={github}
             disconnecting={disconnecting() !== null}
             close={() => {
               gmail.cancelAuthorization();
+              outlookMail.cancelAuthorization();
               googleWorkspace.cancelAuthorization();
               setDialog(null);
             }}

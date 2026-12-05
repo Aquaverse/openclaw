@@ -310,6 +310,8 @@ cp "$ROOT_DIR/scripts/mac-nexus-preset.sh" "$APP/Contents/Resources/mac-nexus-pr
 chmod 0644 "$APP/Contents/Resources/mac-nexus-preset.sh"
 cp "$ROOT_DIR/scripts/mac-google-workspace-preset.sh" "$APP/Contents/Resources/mac-google-workspace-preset.sh"
 chmod 0644 "$APP/Contents/Resources/mac-google-workspace-preset.sh"
+cp "$ROOT_DIR/scripts/mac-outlook-mail-preset.sh" "$APP/Contents/Resources/mac-outlook-mail-preset.sh"
+chmod 0644 "$APP/Contents/Resources/mac-outlook-mail-preset.sh"
 cp "$ROOT_DIR/scripts/mac-nexus-profile-migrate.mjs" "$APP/Contents/Resources/mac-nexus-profile-migrate.mjs"
 chmod 0644 "$APP/Contents/Resources/mac-nexus-profile-migrate.mjs"
 # Hardware-tiered local AI orchestrator and the LiteLLM router setup it
@@ -892,6 +894,23 @@ if [[ -n "$GMAIL_OAUTH_CLIENT_ID_FOR_BUNDLE" || -n "$GMAIL_OAUTH_CLIENT_SECRET_F
   echo "==> Baking Ask Pepio Gmail OAuth client metadata"
 else
   echo "==> No ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID -- Gmail OAuth remains unavailable"
+fi
+
+# Microsoft desktop/public-client OAuth metadata. No client secret is embedded.
+OUTLOOK_OAUTH_CLIENT_ID_FOR_BUNDLE="${ASK_PEPIO_OUTLOOK_OAUTH_CLIENT_ID:-$(read_env_var ASK_PEPIO_OUTLOOK_OAUTH_CLIENT_ID)}"
+rm -f "$APP/Contents/Resources/outlook-mail.env"
+if [[ -n "$OUTLOOK_OAUTH_CLIENT_ID_FOR_BUNDLE" ]]; then
+  case "$OUTLOOK_OAUTH_CLIENT_ID_FOR_BUNDLE" in
+    *[!A-Za-z0-9._-]*|'')
+      echo "ERROR: ASK_PEPIO_OUTLOOK_OAUTH_CLIENT_ID must be a Microsoft application client ID" >&2
+      exit 1
+      ;;
+  esac
+  printf 'ASK_PEPIO_OUTLOOK_OAUTH_CLIENT_ID=%s\n' "$OUTLOOK_OAUTH_CLIENT_ID_FOR_BUNDLE" \
+    > "$APP/Contents/Resources/outlook-mail.env"
+  echo "==> Baking Ask Pepio Outlook OAuth client metadata"
+else
+  echo "==> No ASK_PEPIO_OUTLOOK_OAUTH_CLIENT_ID -- Outlook Mail OAuth remains unavailable"
 fi
 
 # ---------------------------------------------------------------------

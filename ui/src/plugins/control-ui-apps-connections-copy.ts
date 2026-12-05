@@ -6,9 +6,14 @@ import {
   emptyGoogleWorkspaceConnectionsCopy,
   type GoogleWorkspaceConnectionsCopy,
 } from "./control-ui-google-workspace-connections.tsx";
+import {
+  emptyOutlookMailConnectionsCopy,
+  type OutlookMailConnectionsCopy,
+} from "./control-ui-outlook-mail-connections.tsx";
 
 export type AppsConnectionsCopy = GmailConnectionsCopy &
-  GoogleWorkspaceConnectionsCopy & {
+  GoogleWorkspaceConnectionsCopy &
+  OutlookMailConnectionsCopy & {
     myConnections: string;
     capabilities: string;
     companyCatalog: string;
@@ -52,6 +57,7 @@ export const emptyAppsConnectionsCopy: AppsConnectionsCopy = {
   mailDescription: "",
   ...emptyGmailConnectionsCopy,
   ...emptyGoogleWorkspaceConnectionsCopy,
+  ...emptyOutlookMailConnectionsCopy,
   slack: "",
   slackDescription: "",
   slackBotIdentity: "",

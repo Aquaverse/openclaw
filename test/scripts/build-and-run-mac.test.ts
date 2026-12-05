@@ -196,6 +196,7 @@ const nativeScripts = [
   "scripts/mac-elevation-host.sh",
   "scripts/mac-default-provider-setup.sh",
   "scripts/mac-google-workspace-preset.sh",
+  "scripts/mac-outlook-mail-preset.sh",
   "scripts/mac-pkg-postinstall.sh",
   "scripts/make_appcast.sh",
   "scripts/notarize-mac-artifact.sh",

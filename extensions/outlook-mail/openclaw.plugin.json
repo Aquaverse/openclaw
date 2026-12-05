@@ -1,0 +1,36 @@
+{
+  "id": "outlook-mail",
+  "categories": ["inbox-collaboration"],
+  "name": "Outlook Mail",
+  "description": "Connect Microsoft accounts to read, search, organize, and send Outlook email.",
+  "contracts": {
+    "tools": [
+      "outlook_mail_accounts",
+      "outlook_mail_list",
+      "outlook_mail_search",
+      "outlook_mail_read",
+      "outlook_mail_send",
+      "outlook_mail_reply",
+      "outlook_mail_delete",
+      "outlook_mail_mark"
+    ]
+  },
+  "activation": { "onStartup": true },
+  "enabledByDefault": true,
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "oauthClientId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Microsoft public-client OAuth application ID. The macOS installer supplies this value for Ask Pepio builds."
+      }
+    }
+  },
+  "recommendedPrompts": [
+    "Check or search email in my connected Outlook account.",
+    "Send or reply to an email with my connected Outlook account.",
+    "Mark or move an Outlook email to Deleted Items."
+  ]
+}

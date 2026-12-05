@@ -1118,6 +1118,13 @@ if [[ -f "$GOOGLE_WORKSPACE_PRESET_SCRIPT" ]]; then
     || log "WARN: Google Workspace preset script failed (non-fatal)"
 fi
 
+OUTLOOK_MAIL_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-outlook-mail-preset.sh"
+if [[ -f "$OUTLOOK_MAIL_PRESET_SCRIPT" ]]; then
+  run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
+      /bin/bash "$OUTLOOK_MAIL_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
+    || log "WARN: Outlook Mail preset script failed (non-fatal)"
+fi
+
 # ---------------------------------------------------------------------
 # Prime the app's own saved state so it skips straight to chat on first
 # launch instead of showing its onboarding windows again. The connection

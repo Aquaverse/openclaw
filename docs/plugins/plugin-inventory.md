@@ -52,11 +52,13 @@ Each entry lists the package, distribution route, and description.
 
 ## Core npm package
 
-79 plugins
+83 plugins
 
 - **[a2a](/plugins/reference/a2a)** (`@openclaw/a2a`) - included in OpenClaw. A2A v1.0 Agent-to-Agent protocol channel plugin.
 
 - **[active-memory](/plugins/reference/active-memory)** (`openclaw`) - included in OpenClaw. Runs bounded pre-reply memory retrieval and implements per-agent Remember across conversations for eligible private conversations.
+
+- **[adaptive-model](/plugins/reference/adaptive-model)** (`openclaw`) - included in OpenClaw. Makes a selectable "adaptive" model pick a configured model for each user message, classified by a local model through the LiteLLM router.
 
 - **[admin-http-rpc](/plugins/reference/admin-http-rpc)** (`@openclaw/admin-http-rpc`) - included in OpenClaw. OpenClaw admin HTTP RPC endpoint.
 
@@ -120,6 +122,8 @@ Each entry lists the package, distribution route, and description.
 
 - **[google](/plugins/reference/google)** (`@openclaw/google-plugin`) - included in OpenClaw. Adds Google, Google Gemini CLI, Google Vertex model provider support to OpenClaw.
 
+- **[google-workspace](/plugins/reference/google-workspace)** (`@openclaw/google-workspace`) - included in OpenClaw. Connect Google accounts for Gmail, Drive, Sheets, and Docs capabilities.
+
 - **[huggingface](/plugins/reference/huggingface)** (`@openclaw/huggingface-provider`) - included in OpenClaw. Adds Hugging Face model provider support to OpenClaw.
 
 - **[imap](/plugins/reference/imap)** (`@openclaw/imap`) - included in OpenClaw. Connect email accounts for IMAP mailbox search and drafts, approved SMTP sending, and optional incoming triggers.
@@ -156,6 +160,8 @@ Each entry lists the package, distribution route, and description.
 
 - **[minimax](/plugins/reference/minimax)** (`@openclaw/minimax-provider`) - included in OpenClaw. Adds MiniMax, MiniMax Portal model provider support to OpenClaw.
 
+- **[nexus-agent-core](/plugins/reference/nexus-agent-core)** (`@openclaw/nexus-agent-core`) - included in OpenClaw. Ask Pepio Agent Core. Task, decision, evidence, preference, watcher, file vault, goal, and work capabilities for Ask Pepio. All optional modules remain off by default unless enabled by the Ask Pepio distribution preset.
+
 - **[nvidia](/plugins/reference/nvidia)** (`@openclaw/nvidia-provider`) - included in OpenClaw. Adds NVIDIA model provider support to OpenClaw.
 
 - **[oc-path](/plugins/reference/oc-path)** (`@openclaw/oc-path`) - included in OpenClaw. Adds the openclaw path CLI for oc:// workspace file addressing.
@@ -173,6 +179,8 @@ Each entry lists the package, distribution route, and description.
 - **[opencode-go](/plugins/reference/opencode-go)** (`@openclaw/opencode-go-provider`) - included in OpenClaw. Adds OpenCode Go model provider support to OpenClaw.
 
 - **[openrouter](/plugins/reference/openrouter)** (`@openclaw/openrouter-provider`) - included in OpenClaw. Adds OpenRouter model provider support to OpenClaw.
+
+- **[outlook-mail](/plugins/reference/outlook-mail)** (`@openclaw/outlook-mail`) - included in OpenClaw. Connect Microsoft accounts to read, search, organize, and send Outlook email.
 
 - **[policy](/plugins/reference/policy)** (`@openclaw/policy`) - included in OpenClaw. Adds policy-backed doctor checks for workspace conformance.
 

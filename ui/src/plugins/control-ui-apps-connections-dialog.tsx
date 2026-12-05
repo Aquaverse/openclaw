@@ -13,8 +13,18 @@ import {
   type GoogleWorkspaceConnectionsController,
   type GoogleWorkspaceService,
 } from "./control-ui-google-workspace-connections.tsx";
+import {
+  OutlookMailConnectionsDialog,
+  type OutlookMailConnectionsController,
+} from "./control-ui-outlook-mail-connections.tsx";
 
-type ConnectionDialog = "email-add" | "email-manage" | "github" | "gmail" | GoogleWorkspaceService;
+type ConnectionDialog =
+  | "email-add"
+  | "email-manage"
+  | "github"
+  | "gmail"
+  | "outlook-mail"
+  | GoogleWorkspaceService;
 
 function isGoogleWorkspaceService(value: ConnectionDialog): value is GoogleWorkspaceService {
   return value === "drive" || value === "sheets" || value === "docs";
@@ -24,6 +34,7 @@ export function AppsConnectionsDialog(props: {
   current: ConnectionDialog;
   copy: AppsConnectionsCopy;
   gmail: GmailConnectionsController;
+  outlookMail: OutlookMailConnectionsController;
   googleWorkspace: GoogleWorkspaceConnectionsController;
   github: ReturnType<typeof createGitHubIdentityView>;
   disconnecting: boolean;
@@ -33,21 +44,27 @@ export function AppsConnectionsDialog(props: {
   const title = () =>
     props.current === "github"
       ? props.copy.github
-      : props.current === "gmail"
-        ? props.copy.gmail
-        : props.current === "drive"
-          ? props.copy.googleDrive
-          : props.current === "sheets"
-            ? props.copy.googleSheets
-            : props.current === "docs"
-              ? props.copy.googleDocs
-              : props.copy.mail;
+      : props.current === "outlook-mail"
+        ? props.copy.outlookMail
+        : props.current === "gmail"
+          ? props.copy.gmail
+          : props.current === "drive"
+            ? props.copy.googleDrive
+            : props.current === "sheets"
+              ? props.copy.googleSheets
+              : props.current === "docs"
+                ? props.copy.googleDocs
+                : props.copy.mail;
   return (
     <openclaw-modal-dialog
       label={title()}
       style={{
         "--openclaw-modal-width":
-          props.current === "gmail" || isGoogleWorkspaceService(props.current) ? "720px" : "640px",
+          props.current === "gmail" ||
+          props.current === "outlook-mail" ||
+          isGoogleWorkspaceService(props.current)
+            ? "720px"
+            : "640px",
       }}
       onModal-cancel={() => props.close()}
     >
@@ -72,6 +89,13 @@ export function AppsConnectionsDialog(props: {
           ) : props.current === "gmail" ? (
             <GmailConnectionsDialog
               controller={props.gmail}
+              copy={props.copy}
+              disconnecting={props.disconnecting}
+              confirmDisconnect={props.confirmDisconnect}
+            />
+          ) : props.current === "outlook-mail" ? (
+            <OutlookMailConnectionsDialog
+              controller={props.outlookMail}
               copy={props.copy}
               disconnecting={props.disconnecting}
               confirmDisconnect={props.confirmDisconnect}
