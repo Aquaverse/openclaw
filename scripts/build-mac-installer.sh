@@ -891,9 +891,9 @@ if [[ -n "$GMAIL_OAUTH_CLIENT_ID_FOR_BUNDLE" || -n "$GMAIL_OAUTH_CLIENT_SECRET_F
     printf 'ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID=%s\n' "$GMAIL_OAUTH_CLIENT_ID_FOR_BUNDLE"
     printf 'ASK_PEPIO_GMAIL_OAUTH_CLIENT_SECRET=%s\n' "$GMAIL_OAUTH_CLIENT_SECRET_FOR_BUNDLE"
   } > "$APP/Contents/Resources/google-workspace.env"
-  echo "==> Baking Ask Pepio Gmail OAuth client metadata"
+  echo "==> Baking Ask Pepio Google Workspace OAuth client metadata"
 else
-  echo "==> No ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID -- Gmail OAuth remains unavailable"
+  echo "==> No ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID -- Google Workspace connections remain unavailable"
 fi
 
 # Microsoft desktop/public-client OAuth metadata. No client secret is embedded.

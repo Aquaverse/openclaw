@@ -28,6 +28,7 @@ vi.mock("./src/policy.js", async (importOriginal) => ({
 }));
 
 import plugin from "./index.js";
+import manifest from "./openclaw.plugin.json" with { type: "json" };
 
 function register(registrationMode: "full" | "tool-discovery" = "full") {
   const registerTool = vi.fn<OpenClawPluginApi["registerTool"]>();
@@ -111,4 +112,9 @@ it("exposes tools during discovery without connection methods", () => {
   const registered = register("tool-discovery");
   expect(registered.registerTool).toHaveBeenCalledTimes(8);
   expect(registered.registerGatewayMethod).not.toHaveBeenCalled();
+});
+
+it("loads on startup only after the installer enables its configured OAuth client", () => {
+  expect(manifest.enabledByDefault).toBe(false);
+  expect(manifest.activation.onStartup).toBe(true);
 });

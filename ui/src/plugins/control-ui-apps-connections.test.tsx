@@ -266,6 +266,30 @@ it("counts and lists the one connected Slack account", () => {
   view.unmount();
 });
 
+it("hides Google Workspace and Outlook when their plugins expose no connection methods", () => {
+  gatewayState.snapshot = {
+    client: { request: gatewayRequest },
+    phase: "connected",
+    sessionKey: "main",
+    hello: {
+      auth: { role: "operator", scopes: ["operator.read"] },
+      features: { methods: [] },
+      server: { connId: "test-connection" },
+    },
+  };
+  const view = mountConnections();
+  const titles = [
+    ...view.container.querySelectorAll<HTMLElement>(".apps-connections__row-title"),
+  ].map((title) => title.textContent);
+
+  expect(titles).not.toContain("Gmail");
+  expect(titles).not.toContain("Google Drive");
+  expect(titles).not.toContain("Google Sheets");
+  expect(titles).not.toContain("Google Docs");
+  expect(titles).not.toContain("Outlook Mail");
+  view.unmount();
+});
+
 it("opens mail and channel setup in the current page", async () => {
   onStartSetup.mockClear();
   const view = mountConnections();

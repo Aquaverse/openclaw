@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 describe("mac Google Workspace OAuth preset", () => {
-  it("applies a fresh install once and updates changed client metadata on upgrade", () => {
+  it("enables configured builds and disables an upgraded build when metadata is removed", () => {
     const root = mkdtempSync(join(tmpdir(), "ask-pepio-google-preset-"));
     roots.push(root);
     const appPath = join(root, "Ask Pepio.app");
@@ -58,19 +58,25 @@ fi
     );
     chmodSync(fakeOpenClaw, 0o755);
 
+    const execute = () => {
+      execFileSync("/bin/bash", [script, "--app-path", appPath, "--prefix", prefix], {
+        env: { ...process.env, OPENCLAW_BIN_OVERRIDE: fakeOpenClaw },
+      });
+    };
     const run = (clientId: string, clientSecret: string) => {
       writeFileSync(
         join(resources, "google-workspace.env"),
         `ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID=${clientId}\nASK_PEPIO_GMAIL_OAUTH_CLIENT_SECRET=${clientSecret}\n`,
       );
-      execFileSync("/bin/bash", [script, "--app-path", appPath, "--prefix", prefix], {
-        env: { ...process.env, OPENCLAW_BIN_OVERRIDE: fakeOpenClaw },
-      });
+      execute();
     };
 
     run("first.apps.googleusercontent.com", "first-secret");
     run("first.apps.googleusercontent.com", "first-secret");
     run("upgraded.apps.googleusercontent.com", "upgraded-secret");
+    rmSync(join(resources, "google-workspace.env"));
+    execute();
+    execute();
 
     expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
       "set plugins.entries.google-workspace.config.oauthClientId first.apps.googleusercontent.com",
@@ -79,6 +85,8 @@ fi
       "restart",
       "set plugins.entries.google-workspace.config.oauthClientId upgraded.apps.googleusercontent.com",
       "set plugins.entries.google-workspace.config.oauthClientSecret upgraded-secret",
+      "restart",
+      "set plugins.entries.google-workspace.enabled false",
       "restart",
     ]);
   });

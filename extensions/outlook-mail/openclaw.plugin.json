@@ -16,7 +16,7 @@
     ]
   },
   "activation": { "onStartup": true },
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "configSchema": {
     "type": "object",
     "additionalProperties": false,

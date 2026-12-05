@@ -42,7 +42,7 @@
     ]
   },
   "activation": { "onStartup": true },
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "uiHints": {
     "oauthClientSecret": {
       "label": "Google Desktop OAuth client secret",

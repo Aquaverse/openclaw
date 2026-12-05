@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 describe("mac Outlook Mail OAuth preset", () => {
-  it("applies a fresh install once and updates a changed client id on upgrade", () => {
+  it("enables configured builds and disables an upgraded build when metadata is removed", () => {
     const root = mkdtempSync(join(tmpdir(), "ask-pepio-outlook-preset-"));
     roots.push(root);
     const appPath = join(root, "Ask Pepio.app");
@@ -47,25 +47,33 @@ fi
     );
     chmodSync(fakeOpenClaw, 0o755);
 
+    const execute = () => {
+      execFileSync("/bin/bash", [script, "--app-path", appPath, "--prefix", prefix], {
+        env: { ...process.env, OPENCLAW_BIN_OVERRIDE: fakeOpenClaw },
+      });
+    };
     const run = (clientId: string) => {
       writeFileSync(
         join(resources, "outlook-mail.env"),
         `ASK_PEPIO_OUTLOOK_OAUTH_CLIENT_ID=${clientId}\n`,
       );
-      execFileSync("/bin/bash", [script, "--app-path", appPath, "--prefix", prefix], {
-        env: { ...process.env, OPENCLAW_BIN_OVERRIDE: fakeOpenClaw },
-      });
+      execute();
     };
 
     run("first-client-id");
     run("first-client-id");
     run("upgraded-client-id");
+    rmSync(join(resources, "outlook-mail.env"));
+    execute();
+    execute();
 
     expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
       "set plugins.entries.outlook-mail.config.oauthClientId first-client-id",
       "set plugins.entries.outlook-mail.enabled true",
       "restart",
       "set plugins.entries.outlook-mail.config.oauthClientId upgraded-client-id",
+      "restart",
+      "set plugins.entries.outlook-mail.enabled false",
       "restart",
     ]);
   });

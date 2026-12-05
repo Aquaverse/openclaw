@@ -16,14 +16,25 @@ done
 
 [[ -n "$APP_PATH" && -d "$APP_PATH" && -n "$PREFIX" ]] || exit 0
 ENV_FILE="$APP_PATH/Contents/Resources/outlook-mail.env"
-[[ -f "$ENV_FILE" ]] || exit 0
-
-CLIENT_ID="$(/usr/bin/grep -E '^ASK_PEPIO_OUTLOOK_OAUTH_CLIENT_ID=' "$ENV_FILE" \
-  | /usr/bin/tail -n1 | /usr/bin/cut -d= -f2- | /usr/bin/tr -d '\r')"
-[[ -n "$CLIENT_ID" ]] || exit 0
-
 OPENCLAW_BIN="${OPENCLAW_BIN_OVERRIDE:-$PREFIX/bin/openclaw}"
 [[ -x "$OPENCLAW_BIN" ]] || exit 0
+
+CLIENT_ID=""
+if [[ -f "$ENV_FILE" ]]; then
+  CLIENT_ID="$(/usr/bin/grep -E '^ASK_PEPIO_OUTLOOK_OAUTH_CLIENT_ID=' "$ENV_FILE" \
+    | /usr/bin/tail -n1 | /usr/bin/cut -d= -f2- | /usr/bin/tr -d '\r')"
+fi
+
+ENABLED="$("$OPENCLAW_BIN" config get plugins.entries.outlook-mail.enabled 2>/dev/null \
+  | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+  | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
+if [[ -z "$CLIENT_ID" ]]; then
+  if [[ "$ENABLED" == "true" ]]; then
+    "$OPENCLAW_BIN" config set plugins.entries.outlook-mail.enabled false >/dev/null 2>&1 || exit 0
+    "$OPENCLAW_BIN" gateway restart --json >/dev/null 2>&1 || true
+  fi
+  exit 0
+fi
 
 CURRENT="$("$OPENCLAW_BIN" config get plugins.entries.outlook-mail.config.oauthClientId 2>/dev/null \
   | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
@@ -36,9 +47,6 @@ if [[ "$CURRENT" != "$CLIENT_ID" ]]; then
     || exit 0
   CHANGED=1
 fi
-ENABLED="$("$OPENCLAW_BIN" config get plugins.entries.outlook-mail.enabled 2>/dev/null \
-  | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-  | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
 if [[ "$ENABLED" != "true" ]]; then
   "$OPENCLAW_BIN" config set plugins.entries.outlook-mail.enabled true >/dev/null 2>&1 || exit 0
   CHANGED=1

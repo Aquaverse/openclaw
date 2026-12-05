@@ -195,7 +195,7 @@ it("applies the Gmail send policy to interactive and cron calls", async () => {
   await expect(send("cron")).resolves.toEqual(denied);
 });
 
-it("loads on startup so Apps & connections can discover it", () => {
-  expect(manifest.enabledByDefault).toBe(true);
+it("loads on startup only after the installer enables its configured OAuth client", () => {
+  expect(manifest.enabledByDefault).toBe(false);
   expect(manifest.activation.onStartup).toBe(true);
 });
