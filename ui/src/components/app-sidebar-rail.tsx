@@ -28,7 +28,9 @@ import { listen } from "../lib/reactive/listener.ts";
 import { forgetSectionLocation } from "../lib/section-navigation.ts";
 import { nativeListener } from "../lib/solid-native-listener.ts";
 import { navigationItemCurrent } from "../plugins/navigation-sections.ts";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import { isSidebarRouteActive } from "./app-sidebar-nav-menus.tsx";
+import { SidebarPeopleRailButton } from "./app-sidebar-people-rail.tsx";
 import {
   sidebarCollapsedByChoice,
   renderSidebarAgentCard,
@@ -177,7 +179,8 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
   const zone = createMemo(() => host.reconciledSidebarZone());
   const pins = createMemo(() =>
     (normalizeSidebarEntries(host.sidebarSnapshot?.entries ?? host.sidebarEntries) ?? []).filter(
-      (entry) => !entry.startsWith("session:"),
+      (entry) =>
+        !entry.startsWith("session:") && !productShellPolicy.hiddenSidebarEntries.has(entry),
     ),
   );
   // Saved order is kept; the rail shows native sections first, then everything else.
@@ -251,7 +254,12 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
   const railNavigationKeys = createMemo(() =>
     host
       .pluginNavigation()
-      .filter((entry) => entry.value.rail === "sessions" && !entry.value.parent)
+      .filter(
+        (entry) =>
+          entry.value.rail === "sessions" &&
+          !entry.value.parent &&
+          !productShellPolicy.hiddenPluginRailKeys.has(entry.key),
+      )
       .toSorted(
         (a, b) =>
           (a.value.order ?? 0) - (b.value.order ?? 0) || a.value.label.localeCompare(b.value.label),
@@ -302,41 +310,9 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
             </openclaw-tooltip>
           )}
         </For>
-        <openclaw-tooltip prop:content={t("presence.peopleTitle")}>
-          <button
-            ref={[
-              elementRef((element: HTMLButtonElement) => {
-                host.navigationViewElements.set("online", element);
-                return () => {
-                  if (host.navigationViewElements.get("online") === element) {
-                    host.navigationViewElements.delete("online");
-                  }
-                };
-              }),
-            ]}
-            type="button"
-            class="sidebar-rail__button"
-            data-navigation-view="online"
-            aria-label={t("presence.peopleTitle")}
-            aria-pressed={peoplePressed() ? "true" : "false"}
-            onClick={() => {
-              // People is the Users section: Activity in the content, people in the sidebar.
-              host.navigationView = "online";
-              if (host.onExitSettings) {
-                host.onExitSettings();
-              } else if (!isMobileNavLayout() && sidebarCollapsedByChoice(host)) {
-                host.onToggleSidebar?.();
-              }
-              // The mobile drawer closes on navigation, so there People only opens the list.
-              if (!isMobileNavLayout()) {
-                host.onNavigate?.("activity");
-              }
-              host.invalidate();
-            }}
-          >
-            <Icon name="users" filled={peoplePressed()} />
-          </button>
-        </openclaw-tooltip>
+        <Show when={productShellPolicy.showPeopleSection}>
+          <SidebarPeopleRailButton host={host} pressed={peoplePressed} />
+        </Show>
       </div>
       <div
         class={[
@@ -384,25 +360,27 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
         <For each={sectionPins()}>
           {(key) => renderRailPin(host, parseSidebarEntry(key)!, zone, standsForSection)}
         </For>
-        <openclaw-tooltip prop:content={t("nav.pages")}>
-          <button
-            ref={(element) => (moreButton = element)}
-            type="button"
-            class={[
-              "sidebar-rail__button sidebar-rail__more",
-              // Pressed while its menu is open, or while the page shown lives in it.
-              { "nav-item--active": pagesMenuOpen() || moreHoldsPage() },
-            ]}
-            data-rail-more=""
-            aria-label={t("nav.pages")}
-            aria-haspopup="dialog"
-            aria-controls="sidebar-pages-menu"
-            aria-expanded={pagesMenuOpen() ? "true" : "false"}
-            onClick={() => (pagesMenuOpen() ? pagesMenu?.hide() : pagesMenu?.show())}
-          >
-            <Icon name="moreHorizontal" />
-          </button>
-        </openclaw-tooltip>
+        <Show when={productShellPolicy.showPagesMenu}>
+          <openclaw-tooltip prop:content={t("nav.pages")}>
+            <button
+              ref={(element) => (moreButton = element)}
+              type="button"
+              class={[
+                "sidebar-rail__button sidebar-rail__more",
+                // Pressed while its menu is open, or while the page shown lives in it.
+                { "nav-item--active": pagesMenuOpen() || moreHoldsPage() },
+              ]}
+              data-rail-more=""
+              aria-label={t("nav.pages")}
+              aria-haspopup="dialog"
+              aria-controls="sidebar-pages-menu"
+              aria-expanded={pagesMenuOpen() ? "true" : "false"}
+              onClick={() => (pagesMenuOpen() ? pagesMenu?.hide() : pagesMenu?.show())}
+            >
+              <Icon name="moreHorizontal" />
+            </button>
+          </openclaw-tooltip>
+        </Show>
         <Show when={otherPins().length > 0}>
           <span class="sidebar-rail__separator" aria-hidden="true" />
         </Show>
@@ -413,30 +391,32 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
       <div class="sidebar-rail__bottom">{renderAppSidebarFooterBar(host)}</div>
     </nav>,
     // Outside the rail so its rows keep full Pages styling instead of icon-only rail controls.
-    <Popover
-      id="sidebar-pages-menu"
-      label={t("nav.pages")}
-      class="sidebar-pages-menu-popover"
-      anchor={moreButton}
-      placement="right-start"
-      lazy
-      dismissOutsidePointer
-      dismissOutsideFocus
-      onOpenChange={setPagesMenuOpen}
-      ref={(handle) => (pagesMenu = handle)}
-    >
-      <SidebarViewBoundary>
-        <SidebarPagesMenu
-          host={host}
-          onNavigate={(entry) => {
-            pagesMenu?.hide();
-            if (entry) {
-              revealDestination(host, entry);
-            }
-          }}
-        />
-      </SidebarViewBoundary>
-    </Popover>,
+    <Show when={productShellPolicy.showPagesMenu}>
+      <Popover
+        id="sidebar-pages-menu"
+        label={t("nav.pages")}
+        class="sidebar-pages-menu-popover"
+        anchor={moreButton}
+        placement="right-start"
+        lazy
+        dismissOutsidePointer
+        dismissOutsideFocus
+        onOpenChange={setPagesMenuOpen}
+        ref={(handle) => (pagesMenu = handle)}
+      >
+        <SidebarViewBoundary>
+          <SidebarPagesMenu
+            host={host}
+            onNavigate={(entry) => {
+              pagesMenu?.hide();
+              if (entry) {
+                revealDestination(host, entry);
+              }
+            }}
+          />
+        </SidebarViewBoundary>
+      </Popover>
+    </Show>,
   ];
 }
 

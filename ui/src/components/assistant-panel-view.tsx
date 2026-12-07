@@ -9,6 +9,7 @@ import { t } from "../lib/reactive/i18n.ts";
 import type { JSX } from "../types/solid-elements.d.ts";
 import type { AssistantPanelOwner } from "./assistant-panel-controller.ts";
 import { AssistantPanelLoading } from "./assistant-panel-loading.tsx";
+import { ProductBrandMark } from "./product-brand-mark.tsx";
 import { Icon } from "./solid/icon.tsx";
 import { LazyViewError } from "./solid/lazy-view-error.tsx";
 import { askBrandLabel } from "./theme-brand-label.ts";
@@ -69,13 +70,19 @@ export function AssistantPanelView(props: {
       </Show>
       <header class="rail-header assistant-panel-header" onMouseDown={beginNativeWindowDrag}>
         <div class="assistant-panel-title">
-          <openclaw-mascot
-            mood={
-              state().destination() === "custodian" && state().props.store?.sending
-                ? "thinking"
-                : "idle"
+          <ProductBrandMark
+            size={16}
+            class="assistant-panel-title__product-icon"
+            fallback={
+              <openclaw-mascot
+                mood={
+                  state().destination() === "custodian" && state().props.store?.sending
+                    ? "thinking"
+                    : "idle"
+                }
+                prop:size={16}
+              />
             }
-            prop:size={16}
           />
           {session() ? (
             <button

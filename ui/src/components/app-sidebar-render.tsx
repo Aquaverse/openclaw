@@ -25,6 +25,7 @@ import { useApplication } from "../lib/reactive/context.ts";
 import { elementRef } from "../lib/reactive/element-ref.ts";
 import { t } from "../lib/reactive/i18n.ts";
 import { HoverMarquee } from "../lib/solid/hover-marquee.tsx";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import { renderSidebarNavLink as SidebarNavLink } from "./app-sidebar-nav-menus.tsx";
 import type { AppSidebarSessionNavigationElement } from "./app-sidebar-session-navigation.ts";
 import { iconData, type IconName } from "./icon-data.ts";
@@ -515,63 +516,67 @@ export function renderAppSidebarFooterBar(host: AppSidebarRenderHost): SolidJSX.
             <Icon name="search" />
           </button>
         </openclaw-tooltip>
-        <openclaw-tooltip>
-          <span slot="content">
-            <ShortcutHint
-              label={t("assistantPanel.toggle")}
-              combo={KEYBOARD_SHORTCUT_COMBOS.homePanel}
-            />
-          </span>
-          <button
-            type="button"
-            class="sidebar-brand__icon sidebar-footer-bar__home"
-            aria-label={t("assistantPanel.toggle")}
-            disabled={!isHomePanelAvailable(host.sessionDataContext?.gateway)}
-            onClick={(event) => {
-              window.dispatchEvent(new CustomEvent(HOME_PANEL_TOGGLE_EVENT));
-              if (
-                !isMobileNavLayout() &&
-                !host.navigationCollapsed &&
-                shouldHandleNavigationClick(event)
-              ) {
-                host.onToggleSidebar?.();
-              }
-            }}
-          >
-            <Show when={home()} fallback={<Icon name="home" />}>
-              {(session) => {
-                const running = () =>
-                  (session().isRunVisuallyActive ?? session().hasActiveRun) ||
-                  session().runningChildCount > 0;
-                return (
-                  <>
-                    {/* Home is navigation, not an interactive session-attention target. */}
-                    <SessionGlyph
-                      content={<Icon name="home" />}
-                      running={running()}
-                      queued={session().status === "queued" && session().runningChildCount === 0}
-                      badge={
-                        <Show when={session().unread && !running()}>
-                          {renderSessionUnreadBadge()}
-                        </Show>
-                      }
-                    />
-                    <SessionRowBadges
-                      outboxAttentionCount={session().outboxAttentionCount}
-                      hasComposerDraft={session().hasComposerDraft}
-                    />
-                  </>
-                );
+        <Show when={productShellPolicy.showHomeShortcut}>
+          <openclaw-tooltip>
+            <span slot="content">
+              <ShortcutHint
+                label={t("assistantPanel.toggle")}
+                combo={KEYBOARD_SHORTCUT_COMBOS.homePanel}
+              />
+            </span>
+            <button
+              type="button"
+              class="sidebar-brand__icon sidebar-footer-bar__home"
+              aria-label={t("assistantPanel.toggle")}
+              disabled={!isHomePanelAvailable(host.sessionDataContext?.gateway)}
+              onClick={(event) => {
+                window.dispatchEvent(new CustomEvent(HOME_PANEL_TOGGLE_EVENT));
+                if (
+                  !isMobileNavLayout() &&
+                  !host.navigationCollapsed &&
+                  shouldHandleNavigationClick(event)
+                ) {
+                  host.onToggleSidebar?.();
+                }
               }}
-            </Show>
-          </button>
-        </openclaw-tooltip>
-        <SidebarAttention
-          cachedCount={host.sidebarSnapshot?.issuesCount}
-          activeRouteId={host.activeRouteId}
-          onNavigate={host.onNavigate}
-          watchUpdateProgress={host.watchUpdateProgress}
-        />
+            >
+              <Show when={home()} fallback={<Icon name="home" />}>
+                {(session) => {
+                  const running = () =>
+                    (session().isRunVisuallyActive ?? session().hasActiveRun) ||
+                    session().runningChildCount > 0;
+                  return (
+                    <>
+                      {/* Home is navigation, not an interactive session-attention target. */}
+                      <SessionGlyph
+                        content={<Icon name="home" />}
+                        running={running()}
+                        queued={session().status === "queued" && session().runningChildCount === 0}
+                        badge={
+                          <Show when={session().unread && !running()}>
+                            {renderSessionUnreadBadge()}
+                          </Show>
+                        }
+                      />
+                      <SessionRowBadges
+                        outboxAttentionCount={session().outboxAttentionCount}
+                        hasComposerDraft={session().hasComposerDraft}
+                      />
+                    </>
+                  );
+                }}
+              </Show>
+            </button>
+          </openclaw-tooltip>
+        </Show>
+        <Show when={productShellPolicy.showInbox}>
+          <SidebarAttention
+            cachedCount={host.sidebarSnapshot?.issuesCount}
+            activeRouteId={host.activeRouteId}
+            onNavigate={host.onNavigate}
+            watchUpdateProgress={host.watchUpdateProgress}
+          />
+        </Show>
       </span>
       <div
         ref={(element) => (identityAnchor = element)}

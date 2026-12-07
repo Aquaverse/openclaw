@@ -13,6 +13,7 @@ import {
 } from "../../lib/identity-avatar-view.ts";
 import type { IdentityAvatarInput } from "../../lib/identity-avatar.ts";
 import { themeBrandingProjection } from "../../lib/reactive/theme-branding.ts";
+import { isBrandedProduct, productPublicAssetName } from "../../product-branding.ts";
 import { resolveAvatarHat } from "../agent-avatar-hat.ts";
 import type { AgentSelectOption } from "../agent-select-types.ts";
 import { PluginThemeArtwork } from "../plugin-theme-artwork.tsx";
@@ -45,27 +46,27 @@ export function AgentIdentityAvatar(props: {
   function SystemAgentAvatar(childProps: { branding: ThemeBranding }) {
     return (
       <Show
-        when={childProps.branding.brandIcon !== "claw"}
+        when={isBrandedProduct || childProps.branding.brandIcon === "claw"}
         fallback={
-          <img
+          <span
             ref={(element) => props.elementRef?.(element)}
-            class={["identity-avatar--agent", props.class]}
-            src={inferControlUiPublicAssetPath("favicon.svg")}
-            alt={props.agent.name ?? ""}
+            class={["identity-avatar--agent", "identity-avatar--neutral", props.class]}
+            role={props.agent.name ? "img" : undefined}
+            aria-label={props.agent.name}
             aria-hidden={props.agent.name ? undefined : "true"}
-            decoding="async"
-          />
+          >
+            <ThemeBrandIcon branding={childProps.branding} />
+          </span>
         }
       >
-        <span
+        <img
           ref={(element) => props.elementRef?.(element)}
-          class={["identity-avatar--agent", "identity-avatar--neutral", props.class]}
-          role={props.agent.name ? "img" : undefined}
-          aria-label={props.agent.name}
+          class={["identity-avatar--agent", props.class]}
+          src={inferControlUiPublicAssetPath(productPublicAssetName("favicon.svg"))}
+          alt={props.agent.name ?? ""}
           aria-hidden={props.agent.name ? undefined : "true"}
-        >
-          <ThemeBrandIcon branding={childProps.branding} />
-        </span>
+          decoding="async"
+        />
       </Show>
     );
   }

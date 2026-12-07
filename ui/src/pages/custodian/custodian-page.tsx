@@ -13,6 +13,7 @@ import {
 } from "solid-js";
 import { type ShellLayoutOwner, shellLayoutOwnerForHost } from "../../app/shell-layout-owner.ts";
 import "../../components/openclaw-mascot.tsx";
+import { ProductBrandMark } from "../../components/product-brand-mark.tsx";
 import type { SidebarAttentionElementAttributes } from "../../components/sidebar-attention-element.ts";
 import { Icon } from "../../components/solid/icon.tsx";
 import { LazyViewError } from "../../components/solid/lazy-view-error.tsx";
@@ -269,7 +270,15 @@ function CustodianPageContent(props: Props, host: SolidBridgeElement<Props>) {
         <Show when={!props.onboarding}>
           <div class="custodian__identity">
             <div class="custodian__mark" aria-hidden="true">
-              <openclaw-mascot mood={store.read().sending ? "thinking" : "idle"} prop:size={38} />
+              <ProductBrandMark
+                size={38}
+                fallback={
+                  <openclaw-mascot
+                    mood={store.read().sending ? "thinking" : "idle"}
+                    prop:size={38}
+                  />
+                }
+              />
             </div>
             <div>
               <h1>{t("custodian.title")}</h1>

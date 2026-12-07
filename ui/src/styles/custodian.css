@@ -52,11 +52,15 @@ openclaw-custodian-page {
 
 .custodian__setup-state openclaw-mascot,
 .custodian__mark openclaw-mascot,
-.custodian__mascot-avatar openclaw-mascot {
+.custodian__mascot-avatar openclaw-mascot,
+.custodian__setup-state > img,
+.custodian__mark > img,
+.custodian__mascot-avatar > img {
   display: block;
 }
 
-.custodian__setup-state openclaw-mascot {
+.custodian__setup-state openclaw-mascot,
+.custodian__setup-state > img {
   margin-bottom: 4px;
 }
 

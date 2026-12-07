@@ -70,6 +70,13 @@ openclaw-assistant-panel {
   flex: none;
 }
 
+.assistant-panel-title__product-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
 .assistant-panel-icon {
   flex: 0 0 auto;
 }

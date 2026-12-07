@@ -12,6 +12,7 @@ import { registerEnglishCatalog, t } from "../lib/reactive/i18n.ts";
 import { createLayoutMeasurement } from "../lib/reactive/layout-measurement.ts";
 import { createMediaQuery } from "../lib/reactive/platform.ts";
 import { requestDebugOverlayToggle } from "../pages/debug/debug-overlay-contract.ts";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import { SidebarDropdown, renderSidebarMenuAction } from "./app-sidebar-dropdown.tsx";
 import { SidebarBuildChip } from "./sidebar-build-chip.tsx";
 import {
@@ -322,25 +323,38 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
   const items = createMemo<MenuEntry[]>(() => {
     const help = renderSidebarHelpMenu();
     const gateways = renderIdentityGateways(params.nativeGatewaySnapshot, params.onClose);
-    return [
-      {
-        id: "command:profile",
-        label: profileName(),
-        class: "sidebar-customize-menu__item sidebar-identity-menu__header",
-        icon: profileAvatar,
-        content: (
-          <span class="sidebar-identity-menu__identity">
-            <span class="sidebar-identity-menu__name" title={profileName()}>
-              {profileName()}
-            </span>
-            {profileEmail() ? (
-              <span class="sidebar-identity-menu__email" title={profileEmail() ?? undefined}>
-                {profileEmail()}
-              </span>
-            ) : undefined}
+    const profile: MenuItem = {
+      id: "command:profile",
+      label: profileName(),
+      class: "sidebar-customize-menu__item sidebar-identity-menu__header",
+      icon: profileAvatar,
+      content: (
+        <span class="sidebar-identity-menu__identity">
+          <span class="sidebar-identity-menu__name" title={profileName()}>
+            {profileName()}
           </span>
-        ),
-      },
+          {profileEmail() ? (
+            <span class="sidebar-identity-menu__email" title={profileEmail() ?? undefined}>
+              {profileEmail()}
+            </span>
+          ) : undefined}
+        </span>
+      ),
+    };
+    const settings = renderSidebarMenuAction("command:settings", t("nav.settings"), "settings", {
+      details: (
+        <KeyboardShortcut
+          class="session-menu__shortcut"
+          ariaHidden
+          combo={KEYBOARD_SHORTCUT_COMBOS.appearanceSettings}
+        />
+      ),
+    });
+    if (productShellPolicy.identityMenu === "settings-only") {
+      return [profile, settings];
+    }
+    return [
+      profile,
       ...(params.extension?.entries ?? []),
       ...(gateways ? [gatewayTitle, gateways, gatewaySeparator] : []),
       renderSidebarMenuAction("command:pair-mobile", t("devices.pairing.button"), "smartphone", {
@@ -352,15 +366,7 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
         ? [renderSidebarMenuAction("command:apps", t("agentChip.getApps"), "layoutGrid")]
         : []),
       appSeparator,
-      renderSidebarMenuAction("command:settings", t("nav.settings"), "settings", {
-        details: (
-          <KeyboardShortcut
-            class="session-menu__shortcut"
-            ariaHidden
-            combo={KEYBOARD_SHORTCUT_COMBOS.appearanceSettings}
-          />
-        ),
-      }),
+      settings,
       {
         ...renderSidebarMenuAction("command:updates", titleForRoute("updates"), "download", {
           details: params.updateAvailable ? (

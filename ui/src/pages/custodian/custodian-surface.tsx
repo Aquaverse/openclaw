@@ -5,6 +5,7 @@ import { MarkdownBlocks } from "../../components/markdown-blocks-owner.ts";
 import { handleMarkdownCodeBlockClick } from "../../components/markdown-code-blocks.ts";
 import { handleMarkdownTableInteraction } from "../../components/markdown-tables.ts";
 import { OptionCard } from "../../components/option-card.tsx";
+import { ProductBrandMark } from "../../components/product-brand-mark.tsx";
 import { Icon } from "../../components/solid/icon.tsx";
 import { PanelRefreshStatus } from "../../components/solid/panel-refresh-status.tsx";
 import { WizardStepControls } from "../../components/wizard-step-controls.tsx";
@@ -26,6 +27,7 @@ import { createPendingFocus } from "../../lib/reactive/pending-focus.ts";
 import { projectOwner } from "../../lib/reactive/projection.ts";
 import { createScrollPosition } from "../../lib/reactive/scroll-state.ts";
 import { defineSolidBridge, type SolidBridgeElement } from "../../lib/solid-bridge.ts";
+import { brandProductText } from "../../product-branding.ts";
 import "../../styles/chat/startup-layout.css";
 import "../../styles/chat/grouped.css";
 import "../../styles/chat/layout.css";
@@ -61,7 +63,10 @@ registerPluginManagementEnglish();
 
 function toCustodianMessageGroup(message: CustodianMessage): MessageGroupData {
   const key = `msg-${message.id}`;
-  const rawMessage = { role: message.role, content: message.text };
+  const rawMessage = {
+    role: message.role,
+    content: message.role === "assistant" ? brandProductText(message.text) : message.text,
+  };
   const normalized = normalizeMessage(rawMessage);
   const visibleContent = resolveMessageVisibleContent(rawMessage, normalized);
   return {
@@ -377,7 +382,10 @@ function CustodianSurfaceView(props: CustodianSurfaceProps, host: CustodianSurfa
           {alertCard()}
           <Show when={!store().autoSetup.blocksGreeting || store().autoSetup.dismissed}>
             <div class="custodian__setup-state" role="alert">
-              <openclaw-mascot mood="idle" prop:size={props.compact ? 72 : 96} />
+              <ProductBrandMark
+                size={props.compact ? 72 : 96}
+                fallback={<openclaw-mascot mood="idle" prop:size={props.compact ? 72 : 96} />}
+              />
               <h2>{t("modelSetup.required.title")}</h2>
               <p>{t("modelSetup.required.body")}</p>
               <div class="custodian__setup-actions">
@@ -477,7 +485,10 @@ function CustodianSurfaceView(props: CustodianSurfaceProps, host: CustodianSurfa
           <Show when={ownerSending()}>
             <div class="chat-group assistant custodian__thinking-row" role="status">
               <div class="chat-avatar assistant custodian__mascot-avatar" aria-hidden="true">
-                <openclaw-mascot mood="thinking" prop:size={26} />
+                <ProductBrandMark
+                  size={26}
+                  fallback={<openclaw-mascot mood="thinking" prop:size={26} />}
+                />
               </div>
               <div class="chat-group-messages custodian__thinking">
                 <span />

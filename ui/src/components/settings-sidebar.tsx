@@ -40,13 +40,14 @@ import {
 } from "../lib/settings-navigation.ts";
 import type { GatewayStatusProps } from "./gateway-status.ts";
 import { isIconName } from "./icon-data.ts";
+import { ProductBrandMark } from "./product-brand-mark.tsx";
 import {
   SettingsSaveIndicator,
   type SettingsSaveIndicatorProps,
 } from "./settings-save-indicator.tsx";
-import { SidebarBuildChip } from "./sidebar-build-chip.tsx";
 import "./agent-select-registration.ts";
 import "../styles/settings.css";
+import { SidebarBuildChip } from "./sidebar-build-chip.tsx";
 import { GatewayStatus } from "./solid/gateway-status.tsx";
 import { Icon } from "./solid/icon.tsx";
 import { Kbd } from "./solid/kbd.tsx";
@@ -171,7 +172,7 @@ function SettingsNavigationItem(props: {
     >
       <span class="settings-sidebar__item-icon" aria-hidden="true">
         <Show when={props.routeId === "custodian"} fallback={<Icon name={icon()} />}>
-          <ThemeBrandingIcon branding={props.branding} />
+          <ProductBrandMark size={20} fallback={<ThemeBrandingIcon branding={props.branding} />} />
         </Show>
       </span>
       <span class="settings-sidebar__item-label">

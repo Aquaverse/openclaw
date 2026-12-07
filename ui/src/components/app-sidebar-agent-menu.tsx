@@ -8,6 +8,7 @@ import { normalizeAgentLabel, resolveAgentTextAvatar } from "../lib/agents/displ
 import { resolveAgentAvatarUrl } from "../lib/avatar.ts";
 import { t } from "../lib/reactive/i18n.ts";
 import { normalizeAgentId } from "../lib/sessions/session-key.ts";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import { SidebarDropdown } from "./app-sidebar-dropdown.tsx";
 import { COMMAND_VALUE_PREFIX } from "./sidebar-identity-menu-links.tsx";
 import { Icon } from "./solid/icon.tsx";
@@ -249,12 +250,25 @@ export function renderSidebarAgentMenu(
   },
 ): JSX.Element {
   const controls = createMenuControls();
+  const visibleAgents = createMemo(() => {
+    const visibleIds = productShellPolicy.visibleAgentIds;
+    return visibleIds
+      ? params.agents.filter((agent) => visibleIds.has(normalizeAgentId(agent.id)))
+      : params.agents;
+  });
+  const visiblePendingAgent = () => {
+    const pending = params.pendingAgent;
+    const visibleIds = productShellPolicy.visibleAgentIds;
+    return pending && (!visibleIds || visibleIds.has(normalizeAgentId(pending.id)))
+      ? pending
+      : undefined;
+  };
   const hasMultipleAgents = () =>
-    params.agents.length +
+    visibleAgents().length +
       Number(
         Boolean(
-          params.pendingAgent &&
-          !params.agents.some((agent) => agent.id === params.pendingAgent?.id),
+          visiblePendingAgent() &&
+          !visibleAgents().some((agent) => agent.id === visiblePendingAgent()?.id),
         ),
       ) >
     1;
@@ -297,22 +311,26 @@ export function renderSidebarAgentMenu(
       </span>
     ),
   };
-  const switcherItems = renderSidebarAgentMenuSwitcher(
-    merge(params, {
-      get allAgentsScope() {
-        return params.rosterMode && hasMultipleAgents();
-      },
-      onAgentSettings: (agentId: string) => {
-        params.onClose(false);
-        params.onNavigate("agents", {
-          pathname: pathForAgentPanel(agentId, null, params.basePath),
-        });
-      },
-    }),
-    controls,
-  );
+  const switcherParams = merge(params, {
+    get agents() {
+      return visibleAgents();
+    },
+    get pendingAgent() {
+      return visiblePendingAgent();
+    },
+    get allAgentsScope() {
+      return params.rosterMode && hasMultipleAgents();
+    },
+    onAgentSettings: (agentId: string) => {
+      params.onClose(false);
+      params.onNavigate("agents", {
+        pathname: pathForAgentPanel(agentId, null, params.basePath),
+      });
+    },
+  });
+  const switcherItems = renderSidebarAgentMenuSwitcher(switcherParams, controls);
   const items = createMemo<MenuEntry[]>(() => [
-    ...(params.agents.length > 0
+    ...(visibleAgents().length > 0
       ? [
           {
             kind: "content" as const,
@@ -321,7 +339,7 @@ export function renderSidebarAgentMenu(
           },
         ]
       : []),
-    createAgentItem,
+    ...(productShellPolicy.showAgentCreation ? [createAgentItem] : []),
     {
       kind: "group",
       id: "agents",
