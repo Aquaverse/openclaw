@@ -246,7 +246,10 @@ extension DashboardWindowController {
         let defaults = AppDefaults.standard
         switch key {
         case .iconStyle:
-            guard let style = AppIconStyle(rawValue: value), AppIconArtwork.isAvailable(style) else { return }
+            guard let style = AppIconStyle(rawValue: value),
+                  AppIconStyle.available(for: AppDistribution.current).contains(style),
+                  AppIconArtwork.isAvailable(style)
+            else { return }
             defaults.set(style.rawValue, forKey: appIconStyleKey)
         case .computerControlProvider:
             guard value != ComputerControlProvider.cua.rawValue || CuaDriverArtifact.bundledExecutableURL != nil

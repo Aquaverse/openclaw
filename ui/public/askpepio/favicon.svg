@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Ask Pepio">
+  <title>Ask Pepio</title>
+  <defs><linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512"><stop offset="0" stop-color="#FF7A45"/><stop offset="1" stop-color="#F2385A"/></linearGradient></defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g transform="translate(256 258) scale(1.18) translate(-288 -254)">
+    <circle cx="288.0" cy="232.0" r="92.0" fill="none" stroke="#FFFFFF" stroke-width="60.0"/>
+    <path d="M166 232 H226 V328 Q226 334 221.8 338.2 L174.5 385.5 Q166 394 166 382 Z" fill="#FFFFFF"/>
+  </g>
+</svg>

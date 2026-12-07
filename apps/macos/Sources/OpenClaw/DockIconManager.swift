@@ -122,7 +122,9 @@ final class DockIconManager: NSObject, @unchecked Sendable {
     @MainActor
     private func updateIconImage() {
         guard AppLaunchRuntimePlan.current.allowsDockIcon else { return }
-        let style = AppIconStyle(rawValue: AppDefaults.standard.string(forKey: appIconStyleKey) ?? "") ?? .paper
+        let style = AppIconStyle.resolved(
+            AppDefaults.standard.string(forKey: appIconStyleKey),
+            for: AppDistribution.current)
         let appearance = AppIconAppearance(NSApp.effectiveAppearance)
         let resourceName = style.usesSystemIcon ? nil : style.resourceName(for: appearance)
         guard resourceName != self.appliedIconResourceName else { return }

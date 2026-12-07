@@ -1,4 +1,4 @@
-import { productDisplayName } from "../product-branding.ts";
+import { productDisplayName, productPublicAssetName } from "../product-branding.ts";
 import { inferControlUiPublicAssetPath } from "./public-assets.ts";
 
 type ControlUiDocumentHead = {
@@ -32,7 +32,7 @@ export function initializeControlUiDocumentHead(): void {
   ] as const) {
     const link = document.getElementById(id);
     if (link instanceof HTMLLinkElement) {
-      link.href = inferControlUiPublicAssetPath(asset);
+      link.href = inferControlUiPublicAssetPath(productPublicAssetName(asset));
       if (link.rel === "icon") {
         favicons.push(link);
       }

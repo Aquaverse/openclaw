@@ -1,8 +1,13 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
+import { inferControlUiPublicAssetPath } from "../../app/public-assets.ts";
 import type { GatewayStatus } from "../../lib/gateway-status.ts";
 import { t } from "../../lib/reactive/i18n.ts";
-import { isBrandedProduct, productDisplayName } from "../../product-branding.ts";
+import {
+  isBrandedProduct,
+  productDisplayName,
+  productPublicAssetName,
+} from "../../product-branding.ts";
 
 const wordmarkDarkText = new URL(
   "../../assets/brand/openclaw-horizontal-dark-text.svg",
@@ -79,6 +84,22 @@ export function GatewayConnectionView(props: {
 
 /** The OpenClaw mascot from the brand wordmark, split so its claws, eyes and lids can move. */
 function GatewayMascot(props: { pose: "busy" | "error" | "updated" | "rest" }): JSX.Element {
+  if (productDisplayName === "Ask Pepio") {
+    return (
+      <span
+        class="gateway-mascot gateway-mascot--ask-pepio mount-fallback__mascot"
+        data-pose={props.pose}
+        aria-hidden="true"
+      >
+        <span class="gateway-mascot__ground mount-fallback__mascot-ground" />
+        <img
+          class="gateway-mascot__brand"
+          src={inferControlUiPublicAssetPath(productPublicAssetName("favicon.svg"))}
+          alt=""
+        />
+      </span>
+    );
+  }
   return (
     <span class="gateway-mascot mount-fallback__mascot" data-pose={props.pose} aria-hidden="true">
       <span class="gateway-mascot__ground mount-fallback__mascot-ground" />

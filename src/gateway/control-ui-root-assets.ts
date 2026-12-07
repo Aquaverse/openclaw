@@ -21,6 +21,11 @@ export function isImmutableControlUiPublicAsset(
 
 /** Root files emitted by the Control UI build and served under any configured mount. */
 export const CONTROL_UI_ROOT_PUBLIC_ASSETS = [
+  "askpepio/apple-touch-icon.png",
+  "askpepio/favicon-32.png",
+  "askpepio/favicon.ico",
+  "askpepio/favicon.svg",
+  "askpepio/manifest.webmanifest",
   "apple-touch-icon.png",
   "favicon-32.png",
   "favicon.ico",

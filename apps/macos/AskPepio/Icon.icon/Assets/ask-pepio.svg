@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="ask-pepio-background" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF7A45" />
+      <stop offset="1" stop-color="#F2385A" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#ask-pepio-background)" />
+  <g transform="translate(256 258) scale(0.94) translate(-310 -232)">
+    <circle cx="288" cy="232" r="92" fill="none" stroke="#FFFFFF" stroke-width="60" />
+    <path d="M166 232 H226 V328 Q226 334 221.8 338.2 L174.5 385.5 Q166 394 166 382 Z" fill="#FFFFFF" />
+    <path d="M414 66 Q420.4 99.6 454 106 Q420.4 112.4 414 146 Q407.6 112.4 374 106 Q407.6 99.6 414 66Z" fill="#FFFFFF" />
+  </g>
+</svg>

@@ -36,4 +36,16 @@ struct AppIconTests {
             }
         }
     }
+
+    @Test func `branded distributions expose only their packaged icon`() {
+        let branded = AppDistribution(infoDictionary: ["OpenClawProductDisplayName": "Ask Pepio"])
+        #expect(AppIconStyle.available(for: branded) == [.paper])
+        #expect(AppIconStyle.resolved("heritage", for: branded) == .paper)
+    }
+
+    @Test func `upstream distribution retains every icon design`() {
+        let upstream = AppDistribution(infoDictionary: [:])
+        #expect(AppIconStyle.available(for: upstream) == AppIconStyle.allCases)
+        #expect(AppIconStyle.resolved("heritage", for: upstream) == .heritage)
+    }
 }

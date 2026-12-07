@@ -4386,6 +4386,16 @@ html.openclaw-native-web-chrome
 .gateway-mascot[data-pose="busy"] .gateway-mascot__figure {
   animation: mount-fallback-bob 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
 }
+.gateway-mascot__brand {
+  width: 88px;
+  height: 88px;
+  border-radius: 22%;
+  box-shadow: 0 12px 24px rgb(242 56 90 / 0.18);
+  object-fit: contain;
+}
+.gateway-mascot[data-pose="busy"] .gateway-mascot__brand {
+  animation: mount-fallback-bob 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
 .gateway-mascot[data-pose="busy"] .gateway-mascot__ground {
   animation: mount-fallback-ground 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
 }
@@ -4416,6 +4426,7 @@ html.openclaw-native-web-chrome
     animation-duration: 12s;
   }
   .gateway-mascot[data-pose] .gateway-mascot__figure,
+  .gateway-mascot[data-pose] .gateway-mascot__brand,
   .gateway-mascot[data-pose] .gateway-mascot__ground,
   .gateway-mascot[data-pose] .gateway-mascot__claw,
   .gateway-mascot[data-pose] .gateway-mascot__lids {

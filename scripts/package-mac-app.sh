@@ -476,7 +476,11 @@ else
 fi
 
 echo "🖼  Compiling app icon"
-xcrun actool "$ROOT_DIR/apps/macos/Icon.icon" \
+APP_ICON_SOURCE="$ROOT_DIR/apps/macos/Icon.icon"
+if [[ "${OPENCLAW_PRODUCT_DISPLAY_NAME:-}" == "Ask Pepio" ]]; then
+  APP_ICON_SOURCE="$ROOT_DIR/apps/macos/AskPepio/Icon.icon"
+fi
+xcrun actool "$APP_ICON_SOURCE" \
   --compile "$APP_ROOT/Contents/Resources" \
   --output-format human-readable-text --notices --warnings --errors \
   --output-partial-info-plist "$APP_STAGE_DIR/icon.plist" \

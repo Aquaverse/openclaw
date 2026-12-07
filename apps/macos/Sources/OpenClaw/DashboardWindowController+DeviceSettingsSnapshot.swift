@@ -40,8 +40,9 @@ extension DashboardWindowController {
     {
         let state = AppStateStore.shared
         let defaults = AppDefaults.standard
-        let iconStyle = defaults.string(forKey: appIconStyleKey)
-            .flatMap(AppIconStyle.init(rawValue:)) ?? .paper
+        let iconStyle = AppIconStyle.resolved(
+            defaults.string(forKey: appIconStyleKey),
+            for: AppDistribution.current)
         let locationMode = defaults.string(forKey: locationModeKey)
             .flatMap(OpenClawLocationMode.init(rawValue:)) ?? .off
         let updaterAvailable = self.updater?.isAvailable == true
@@ -56,7 +57,8 @@ extension DashboardWindowController {
                 nativeExperienceEnabled: state.nativeExperienceEnabled,
                 iconStyle: .init(
                     selectedId: iconStyle.rawValue,
-                    available: AppIconStyle.allCases.filter { AppIconArtwork.isAvailable($0) }
+                    available: AppIconStyle.available(for: AppDistribution.current)
+                        .filter { AppIconArtwork.isAvailable($0) }
                         .map { .init(id: $0.rawValue, name: $0.title) }),
                 iconAnimationsEnabled: state.iconAnimationsEnabled,
                 launchAtLogin: state.launchAtLogin,

@@ -22,13 +22,14 @@ import { currentThemeBranding } from "../app/theme-branding.ts";
 import { registerLoginEnglish } from "../i18n/locales/en-login.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { formatGatewayHost } from "../lib/gateway-host.ts";
-import "../lib/toast-host.tsx";
 import { classifyGatewaySecret } from "../lib/gateway-secret-shape.ts";
+import "../lib/toast-host.tsx";
 import { clearCompositionEnd, isComposingKeyboardEvent, recordCompositionEnd } from "../lib/ime.ts";
 import { registerEnglishCatalog, t } from "../lib/reactive/i18n.ts";
 import { listen } from "../lib/reactive/listener.ts";
 import { useVisiblePoll } from "../lib/reactive/visible-poll.ts";
 import { defineSolidBridge, type SolidBridgeElement } from "../lib/solid-bridge.ts";
+import { productPublicAssetName } from "../product-branding.ts";
 import type { JSX as SolidJSX } from "../types/solid-elements.d.ts";
 import {
   type LoginFailureFeedback,
@@ -589,7 +590,7 @@ function LoginGateContent(model: () => LoginGateProps, host: LoginGateElement): 
             <img
               class="login-gate__logo"
               src={controlUiPublicAssetPath(
-                "favicon.svg",
+                productPublicAssetName("favicon.svg"),
                 normalizeBasePath(model().resourceBasePath),
               )}
               alt=""

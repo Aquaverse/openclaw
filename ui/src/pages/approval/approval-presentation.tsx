@@ -12,7 +12,7 @@ import { registerApprovalsEnglish } from "../../i18n/locales/en-approvals.ts";
 import { registerPluginConsentEnglish } from "../../i18n/locales/en-plugin-consent.ts";
 import { formatDateTimeMs } from "../../lib/reactive/format.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
-import { isBrandedProduct, productDisplayName } from "../../product-branding.ts";
+import { productDisplayName, productPublicAssetName } from "../../product-branding.ts";
 
 registerEnglishCatalog(registerApprovalsEnglish);
 registerEnglishCatalog(registerPluginConsentEnglish);
@@ -37,15 +37,14 @@ type ApprovalPageView = {
 export function ApprovalBrand(props: { resourceBasePath: string; onClose: () => void }) {
   return (
     <header class="approval-page__brand">
-      {isBrandedProduct ? (
-        <Icon class="approval-page__logo approval-page__logo--branded" name="shieldQuestion" />
-      ) : (
-        <img
-          class="approval-page__logo"
-          src={controlUiPublicAssetPath("apple-touch-icon.png", props.resourceBasePath)}
-          alt=""
-        />
-      )}
+      <img
+        class="approval-page__logo"
+        src={controlUiPublicAssetPath(
+          productPublicAssetName("apple-touch-icon.png"),
+          props.resourceBasePath,
+        )}
+        alt=""
+      />
       <div>
         <div class="approval-page__eyebrow">{t("approvalPage.eyebrow")}</div>
         <div class="approval-page__brand-name">{productDisplayName}</div>

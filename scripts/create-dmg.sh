@@ -273,7 +273,10 @@ EOF
   # own background/arrangement calls landing on the same window at the same
   # time. Doing this only once the window is already fully styled and closed
   # removes that overlap entirely.
-  ICON_SRC="$ROOT_DIR/apps/macos/Sources/OpenClaw/Resources/OpenClaw.icns"
+  ICON_SRC="$APP_PATH/Contents/Resources/OpenClaw.icns"
+  if [[ ! -f "$ICON_SRC" ]]; then
+    ICON_SRC="$ROOT_DIR/apps/macos/Sources/OpenClaw/Resources/OpenClaw.icns"
+  fi
   if [[ -f "$ICON_SRC" ]]; then
     cp "$ICON_SRC" "$MOUNT_POINT/.VolumeIcon.icns"
     if command -v SetFile >/dev/null 2>&1; then

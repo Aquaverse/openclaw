@@ -9,12 +9,31 @@ describe("Control UI product branding", () => {
       throw new Error("expected transformIndexHtml hook");
     }
     const html =
-      '<title>OpenClaw Control</title><main id="openclaw-shell"><svg><use href="#openclaw-wordmark-letters" /></svg></main>';
+      '<title>OpenClaw Control</title><link href="/favicon.svg"><link href="/manifest.webmanifest"><main id="openclaw-shell"><svg><use href="#openclaw-wordmark-letters" /></svg></main>';
 
     const branded = transform.call({} as never, html, {} as never);
 
     expect(branded).toContain("Ask Pepio Control");
     expect(branded).toContain(">Ask Pepio</text>");
     expect(branded).toContain('id="openclaw-shell"');
+    expect(branded).toContain('href="/askpepio/favicon.svg"');
+    expect(branded).toContain('href="/askpepio/manifest.webmanifest"');
+  });
+
+  it("keeps relative public asset URLs relative in packaged builds", () => {
+    const plugin = controlUiProductBrandingPlugin("Ask Pepio");
+    const transform = plugin.transformIndexHtml;
+    if (typeof transform !== "function") {
+      throw new Error("expected transformIndexHtml hook");
+    }
+
+    const branded = transform.call(
+      {} as never,
+      '<link href="./favicon.svg"><link href="./manifest.webmanifest">',
+      {} as never,
+    );
+
+    expect(branded).toContain('href="./askpepio/favicon.svg"');
+    expect(branded).toContain('href="./askpepio/manifest.webmanifest"');
   });
 });

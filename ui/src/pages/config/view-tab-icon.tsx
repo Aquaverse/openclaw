@@ -18,6 +18,7 @@ import { SettingsRow } from "../../components/solid/settings-ui.tsx";
 import { ThemeBrandIcon } from "../../components/theme-brand-icon.tsx";
 import { t } from "../../lib/reactive/i18n.ts";
 import { themeBrandingProjection } from "../../lib/reactive/theme-branding.ts";
+import { productPublicAssetName } from "../../product-branding.ts";
 import { APPEARANCE_SETTINGS_TARGET_IDS } from "./route-data.ts";
 
 export type TabIconViewProps = {
@@ -112,7 +113,9 @@ function TabIconPick(props: {
    visible and picking one never adds or removes a row below it. */
 export function TabIconRow(props: TabIconViewProps) {
   const defaultSource = createMemo(
-    () => controlUiFaviconBaseSvg() ?? inferControlUiPublicAssetPath("favicon.svg"),
+    () =>
+      controlUiFaviconBaseSvg() ??
+      inferControlUiPublicAssetPath(productPublicAssetName("favicon.svg")),
   );
   const lobsterdexEnabled = () => props.lobsterdexEnabled !== false;
   const lobsters = createMemo(() => (lobsterdexEnabled() ? (props.tabIconLobsters ?? []) : []));

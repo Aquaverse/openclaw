@@ -23,6 +23,15 @@ enum AppIconStyle: String, CaseIterable {
         self == .paper
     }
 
+    static func available(for distribution: AppDistribution) -> [Self] {
+        distribution.displayName == "OpenClaw" ? self.allCases : [.paper]
+    }
+
+    static func resolved(_ rawValue: String?, for distribution: AppDistribution) -> Self {
+        let requested = rawValue.flatMap(Self.init(rawValue:)) ?? .paper
+        return self.available(for: distribution).contains(requested) ? requested : .paper
+    }
+
     func resourceName(for appearance: AppIconAppearance) -> String {
         "\(rawValue)-\(appearance.rawValue)"
     }
