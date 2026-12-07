@@ -37,6 +37,16 @@ const listCalls = (f: ReturnType<typeof mount>) =>
   );
 
 describe("people list: paging", () => {
+  it("shows each person's initial, name, and role scope together", async () => {
+    const f = mount({ view: "people" }, serve([summary("cp_m", "Mason Yeung")]));
+    await flush();
+    assert.equal(q(f.container, ".nx-person-avatar")?.textContent, "M");
+    assert.equal(q(f.container, ".nx-person-copy .nx-wtt")?.textContent, "Mason Yeung");
+    assert.match(q(f.container, ".nx-person-role")?.textContent ?? "", /客户.*华东/);
+    assert.equal(q(f.container, ".nx-person-copy .nx-person-related"), null);
+    assert.match(q(f.container, ".nx-person-related")?.textContent ?? "", /未结案/);
+  });
+
   it("shows 50 rows first, then loads the next 50 with the button, until the list ends", async () => {
     const f = mount({ view: "people" }, serve());
     await flush();

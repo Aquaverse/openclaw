@@ -32,6 +32,12 @@ export const WORK_MESSAGES = {
   "work.empty.filtered": ["当前筛选下没有工作。", "No work matches the current filter."],
   "work.empty.clear": ["清除筛选", "Clear the filter"],
   "work.hidden": ["另有 {n} 件已隐藏的工作。", "{n} more works are hidden."],
+  "work.view.list": ["列表", "List"],
+  "work.view.board": ["看板", "Board"],
+  "work.column.status": ["状态", "Status"],
+  "work.column.task": ["任务", "Task"],
+  "work.column.deadline": ["期限", "Deadline"],
+  "work.deadline.none": ["—", "—"],
 
   // States
   "work.chip.done": ["已完成", "Done"],

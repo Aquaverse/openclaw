@@ -277,6 +277,33 @@ function link(base: string, path: string, filter: { state?: string; q?: string }
 
 type RowsData = Pick<WorksPageData, "decisions" | "now" | "state" | "q">;
 
+function deadlineOf(
+  view: WorkView,
+  decisions: readonly WorkDecisionLine[] | undefined,
+): number | null {
+  const decisionDeadline = pendingFor(view, decisions)[0]?.deadlineAt;
+  if (decisionDeadline !== null && decisionDeadline !== undefined) {
+    return decisionDeadline;
+  }
+  return view.state.nextStep.kind === "wait_until" ? view.state.nextStep.at : null;
+}
+
+function minuteTime(ms: number, now: number, lang: Lang): string {
+  const date = new Date(ms);
+  const current = new Date(now);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const sameDay =
+    date.getFullYear() === current.getFullYear() &&
+    date.getMonth() === current.getMonth() &&
+    date.getDate() === current.getDate();
+  if (sameDay) {
+    return `${lang === "zh" ? "今天" : "Today"} ${time}`;
+  }
+  const day = `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${date.getFullYear() === current.getFullYear() ? day : `${date.getFullYear()}-${day}`} ${time}`;
+}
+
 function renderRow(
   view: WorkView,
   data: RowsData,
@@ -291,12 +318,14 @@ function renderRow(
     (task) => !task.superseded && task.phase === "waiting_input" && task.summary,
   )?.summary;
   const line = asked ? clip(asked, 80) : input ? clip(input, 80) : statusLine(lang, view, data.now);
+  const state = view.state.primary;
+  const deadline = deadlineOf(view, data.decisions);
   return (
-    `<a class="nx-wrow nx-t-${toneOf(view.state)}${view.work.id === selected ? " on" : ""}" href="${link(base, `/works/${view.work.id}`, data)}">` +
-    `<span class="nx-sd"></span><span class="nx-wm"><span class="nx-wt">` +
-    `<span class="nx-wtt">${esc(view.work.title)}</span>` +
-    `<span class="nx-wtm">${esc(shortTime(view.work.updatedAt, data.now, lang))}</span></span>` +
-    `<span class="nx-wnx">${esc(line)}</span></span></a>`
+    `<a class="nx-wrow nx-t-${toneOf(view.state)} nx-s-${state}${view.work.id === selected ? " on" : ""}" href="${link(base, `/works/${view.work.id}`, data)}">` +
+    `<span class="nx-wstate"><span class="nx-sd"></span><span>${esc(tr(lang, `work.group.${state}`))}</span></span>` +
+    `<span class="nx-wm"><span class="nx-wtt">${esc(view.work.title)}</span>` +
+    `<span class="nx-wnx">${esc(line)}</span></span>` +
+    `<span class="nx-wdue">${esc(deadline === null ? tr(lang, "work.deadline.none") : minuteTime(deadline, data.now, lang))}</span></a>`
   );
 }
 
@@ -324,7 +353,7 @@ export function renderWorkRows(
   let html = "";
   for (const view of works) {
     if (!data.state && view.state.primary !== last) {
-      html += `<div class="nx-gh">${esc(tr(lang, `work.group.${view.state.primary}`))}</div>`;
+      html += `<div class="nx-gh nx-s-${view.state.primary}">${esc(tr(lang, `work.group.${view.state.primary}`))}</div>`;
     }
     last = view.state.primary;
     html += renderRow(view, data, lang, base, options.selected);
@@ -374,8 +403,11 @@ function listPane(
   // The search box is built by the page (it is a form control) and moved into this empty slot after every mount.
   return (
     `<div class="nx-wlist"><div class="nx-lh"><h1>${esc(tr(lang, "work.list.title"))}</h1>` +
-    `<p class="nx-hello">${esc(hello)}</p><div class="nx-search-slot"></div></div>` +
-    `${list.seg}<div class="nx-rows">${list.rows}</div></div>`
+    `<p class="nx-hello">${esc(hello)}</p><div class="nx-workbar"><div class="nx-search-slot"></div>` +
+    `<div class="nx-work-view-slot"></div></div></div>${list.seg}` +
+    `<div class="nx-work-head"><span>${esc(tr(lang, "work.column.status"))}</span>` +
+    `<span>${esc(tr(lang, "work.column.task"))}</span><span>${esc(tr(lang, "work.column.deadline"))}</span></div>` +
+    `<div class="nx-rows">${list.rows}</div></div>`
   );
 }
 

@@ -2,17 +2,17 @@
 // (chip, callout, section, timeline, kv, impact list). All colours come from the --nx-* tokens. Scoped under
 // .nexus-page. Pages not yet moved to the new skeleton keep their old rules (style.ts) inside .nx-content.
 export const NEXUS_SHELL_CSS = `
-.nexus-page{display:grid;grid-template-columns:72px minmax(0,1fr);min-height:100%;background:var(--nx-bg);font:14px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;color:inherit}
+.nexus-page{display:grid;grid-template-columns:72px minmax(0,1fr);min-height:100%;background:var(--nx-bg);font:400 16px/1.55 var(--nx-font);color:var(--nx-text);letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
 .nexus-page > nav{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 0;background:var(--nx-panel);color:var(--nx-sub);border-right:1px solid var(--nx-line)}
 .nexus-page > nav a{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;box-sizing:border-box;width:60px;padding:8px 2px;border-radius:12px;color:var(--nx-sub);opacity:1;text-decoration:none;font-size:10.5px;line-height:1.25;text-align:center;word-break:break-word}
 .nexus-page > nav a::before{content:attr(data-icon);font-size:19px;line-height:1.1;color:var(--nx-sub)}
-.nexus-page > nav a:hover{background:var(--nx-soft)}
+.nexus-page > nav a:hover{background:var(--nx-hover)}
 .nexus-page > nav a.on{background:var(--nx-accent-soft);color:var(--nx-accent);font-weight:600}
 .nexus-page > nav a.on::before{color:var(--nx-accent)}
 .nexus-page > nav .nx-reddot{position:absolute;top:6px;right:11px;width:8px;height:8px;border-radius:50%;background:var(--nx-rose)}
 .nexus-page > nav .spacer{flex:1}
 .nexus-page > nav button{font:inherit;font-size:10.5px;color:var(--nx-sub);background:none;border:1px solid var(--nx-line);border-radius:9px;padding:3px 8px;cursor:pointer;opacity:1}
-.nexus-page > nav button:hover{background:var(--nx-soft)}
+.nexus-page > nav button:hover{background:var(--nx-hover)}
 .nx-content{width:100%;min-width:0;max-width:1040px;padding:16px 20px;box-sizing:border-box;background:var(--nx-bg)}
 .nexus-page.nx-split .nx-content{max-width:none;padding:0}
 .nexus-page.nx-rail{grid-template-columns:minmax(0,1fr)}
@@ -43,7 +43,7 @@ export const NEXUS_SHELL_CSS = `
 .nx-sec{margin:22px 0}
 .nx-sec-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
 .nexus-page .nx-sec-h h2{font-size:13px;font-weight:600;margin:0;opacity:1;color:var(--nx-sub)}
-.nx-box{background:var(--nx-panel);border:1px solid var(--nx-line);border-radius:16px;overflow:hidden}
+.nx-box{background:var(--nx-panel);border:1px solid var(--nx-line);border-radius:12px;overflow:hidden;box-shadow:var(--nx-shadow-card)}
 .nx-li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 16px;border-bottom:1px solid var(--nx-line)}
 .nx-li:last-child{border-bottom:0}
 .nx-li > .nx-grow{flex:1;min-width:0;word-break:break-word}

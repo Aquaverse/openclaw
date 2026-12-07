@@ -100,7 +100,13 @@ const goal = (id: string, title: string, linkCount: number): GoalSummaryRecord =
   }) as unknown as GoalSummaryRecord;
 
 const person = (id: string, name: string, needs: number, overdue: number): CounterpartSummary =>
-  ({ id, displayName: name, needsConfirmation: needs, overdue }) as CounterpartSummary;
+  ({
+    id,
+    displayName: name,
+    needsConfirmation: needs,
+    overdue,
+    relation: { relation: "client", scopeLabel: "华东" },
+  }) as CounterpartSummary;
 
 const data = (over: Partial<DashboardData> = {}): DashboardData => ({
   counts,
@@ -151,7 +157,7 @@ describe("the Dashboard", () => {
     const needs = html.indexOf("工作 w1");
     assert.ok(blocked >= 0 && needs >= 0, "both attention cards are drawn");
     assert.ok(blocked < needs, "the blocked work comes first");
-    assert.match(html, /class="ea-row" href="nexus-nav:\/works\/w3"/);
+    assert.match(html, /class="ea-row nx-s-in_progress" href="nexus-nav:\/works\/w3"/);
   });
 
   it("draws the goals and the people who have something waiting", () => {
@@ -160,6 +166,8 @@ describe("the Dashboard", () => {
     assert.match(html, /3 项工作/);
     assert.match(html, /href="nexus-nav:\/people\/cp1"/);
     assert.match(html, /2 项待确认 · 1 项逾期/);
+    assert.match(html, /class="ea-person-avatar">钱</);
+    assert.match(html, /class="ea-line-role">华东</);
   });
 
   it("says what is empty instead of drawing a blank block", () => {

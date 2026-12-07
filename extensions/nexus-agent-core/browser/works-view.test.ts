@@ -36,7 +36,7 @@ const work = (id: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-type Reply = unknown | ((params?: Record<string, unknown>) => unknown);
+type Reply = unknown;
 type Calls = Array<{ method: string; params: Record<string, unknown> | undefined }>;
 
 function mount(
@@ -219,6 +219,27 @@ describe("work page", () => {
     const tasks = mount({ view: "tasks" });
     await flush();
     assert.ok(!tasks.container.querySelector(".nexus-page")?.classList.contains("nx-split"));
+  });
+
+  it("switches the workbench between the list and five-state board without reloading data", async () => {
+    const f = mount({ view: "works" });
+    await flush();
+    const reads = () => f.calls.filter((call) => call.method === "nexus.work.list").length;
+    const before = reads();
+    assert.equal(f.container.querySelectorAll(".nx-work-head span").length, 3);
+    assert.equal(
+      q(f.container, '.nx-view-toggle button[aria-pressed="true"]')?.textContent,
+      "☷ 列表",
+    );
+    click(f.container, ".nx-view-toggle button:last-child");
+    assert.ok(q(f.container, ".nx-works")?.classList.contains("nx-board"));
+    assert.equal(f.container.querySelectorAll(".nx-board-col").length, 5);
+    assert.equal(f.container.querySelectorAll(".nx-board-body a.nx-wrow").length, 2);
+    assert.equal(reads(), before, "changing presentation does not ask the Gateway again");
+    click(f.container, ".nx-view-toggle button:first-child");
+    assert.ok(q(f.container, ".nx-works")?.classList.contains("nx-list"));
+    assert.equal(f.container.querySelectorAll(".nx-rows > a.nx-wrow").length, 2);
+    assert.equal(q(f.container, ".nx-board-grid"), null);
   });
 
   it("opens the work named in the URL and selects it through the host", async () => {

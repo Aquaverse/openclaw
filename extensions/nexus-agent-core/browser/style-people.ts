@@ -2,6 +2,11 @@
 // with its add button, the "to confirm" rows with a button, and the three big counts of a person.
 export const NEXUS_PEOPLE_CSS = `
 .nx-lhr{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.nx-person-avatar{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--cs);color:var(--c);font-size:14px;font-weight:700;text-transform:uppercase}
+.nx-person-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.nx-person-role{color:var(--nx-sub);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nx-person-related{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0;margin-left:auto}
+.nx-person-related-item{padding:3px 8px;border-radius:7px;background:var(--nx-soft);color:var(--nx-sub);font-size:12px;line-height:1.35;white-space:nowrap}
 .nx-people .nx-prow{align-items:flex-start}
 .nx-people .nx-prow .nx-btn{align-self:center;flex:none}
 .nx-people .nx-pst{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;text-align:center}
@@ -17,7 +22,7 @@ export const NEXUS_PEOPLE_CSS = `
 .nexus-page .nx-pick-chip button{border:0;background:none;cursor:pointer;color:var(--nx-mute);font:inherit;padding:0 4px}
 .nexus-page .nx-pick-list{border:1px solid var(--nx-line);border-radius:8px;background:var(--nx-panel);max-height:190px;overflow:auto;margin-top:4px}
 .nexus-page .nx-pick-item{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;border:0;background:none;font:inherit;color:inherit;padding:7px 12px;cursor:pointer}
-.nexus-page .nx-pick-item:hover{background:var(--nx-soft)}
+.nexus-page .nx-pick-item:hover{background:var(--nx-hover)}
 .nexus-page .nx-pick-rel{color:var(--nx-mute);font-size:12px}
 .nexus-page .nx-pick-list .muted{margin:0;padding:7px 12px}
 .nexus-page .nx-checks{display:flex;flex-direction:column;gap:2px;max-height:170px;overflow:auto}
@@ -32,7 +37,7 @@ export const NEXUS_PEOPLE_CSS = `
 .nexus-page .nx-cl-list>.muted{margin:0;padding:14px 12px}
 .nexus-page .nx-cl-row{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--nx-line);cursor:pointer}
 .nexus-page .nx-cl-row:last-child{border-bottom:0}
-.nexus-page .nx-cl-row:hover{background:var(--nx-soft)}
+.nexus-page .nx-cl-row:hover{background:var(--nx-hover)}
 .nexus-page .nx-cl-info{display:flex;flex-direction:column;gap:2px;min-width:0}
 .nexus-page .nx-cl-name{font-weight:600;word-break:break-word}
 .nexus-page .nx-cl-meta{font-size:12px;word-break:break-word}

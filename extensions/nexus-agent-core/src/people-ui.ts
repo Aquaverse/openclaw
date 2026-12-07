@@ -124,8 +124,8 @@ const href = peopleHref;
 /** How many "may be the same person" notes the detail page shows (the rest stay in the data). */
 const SAME_SHOWN = 3;
 
-function summaryLine(lang: Lang, p: CounterpartSummary): string {
-  const parts = [
+function summaryParts(lang: Lang, p: CounterpartSummary): string[] {
+  return [
     ...(p.unresolved === 0
       ? [tr(lang, "pp.row.none")]
       : [tr(lang, "pp.row.open", { n: p.unresolved })]),
@@ -134,7 +134,6 @@ function summaryLine(lang: Lang, p: CounterpartSummary): string {
     ...(p.confirmation === "stated" ? [tr(lang, "pp.row.stated")] : []),
     ...((p.possibleSame ?? 0) > 0 ? [tr(lang, "pp.same.chip")] : []),
   ];
-  return parts.join(" · ");
 }
 
 function personRow(
@@ -145,11 +144,15 @@ function personRow(
   selected: string | undefined,
 ): string {
   const meta = relationText(lang, p) || kindText(lang, p.kind);
+  const initial = Array.from(p.displayName.trim())[0]?.toLocaleUpperCase() ?? "?";
+  const related = summaryParts(lang, p)
+    .map((part) => `<span class="nx-person-related-item">${esc(part)}</span>`)
+    .join("");
   return (
-    `<a class="nx-wrow nx-t-${toneOf(p)}${p.id === selected ? " on" : ""}" href="${href(base, p.id, filter)}">` +
-    `<span class="nx-sd"></span><span class="nx-wm"><span class="nx-wt">` +
-    `<span class="nx-wtt">${esc(p.displayName)}</span><span class="nx-wtm">${esc(meta)}</span></span>` +
-    `<span class="nx-wnx">${esc(summaryLine(lang, p))}</span></span></a>`
+    `<a class="nx-wrow nx-prow nx-t-${toneOf(p)}${p.id === selected ? " on" : ""}" href="${href(base, p.id, filter)}">` +
+    `<span class="nx-person-avatar">${esc(initial)}</span><span class="nx-person-copy">` +
+    `<span class="nx-wtt">${esc(p.displayName)}</span><span class="nx-person-role">${esc(meta)}</span></span>` +
+    `<span class="nx-person-related">${related}</span></a>`
   );
 }
 

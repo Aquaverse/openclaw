@@ -83,7 +83,7 @@ function factLine(facts: unknown): string {
     if (parts.length >= 2) {
       break;
     }
-    if (value === null || value === undefined || typeof value === "object") {
+    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
       continue;
     }
     parts.push(`${esc(clip(key, 24))} ${esc(clip(String(value), 60))}`);
@@ -128,10 +128,11 @@ function escapePath(id: string): string {
 
 function attentionCard(view: WorkView, bag: Bag, now: number): string {
   const tone = view.state.primary === "blocked" ? " blocked" : " needs";
+  const state = view.state.primary;
   const line = view.tasks[0]?.title ?? "";
   return (
-    `<a class="ea-attn${tone}" href="${href(bag.base, `/works/${escapePath(view.work.id)}`)}">` +
-    `<span class="ea-attn-top"><span class="ea-tag">${esc(tr(bag.lang, `work.seg.${view.state.primary}`))}</span>` +
+    `<a class="ea-attn${tone} nx-s-${state}" href="${href(bag.base, `/works/${escapePath(view.work.id)}`)}">` +
+    `<span class="ea-attn-top"><span class="ea-tag ea-state-tag">${esc(tr(bag.lang, `work.seg.${state}`))}</span>` +
     `<span class="ea-attn-time">${esc(shortTime(view.work.updatedAt, now, bag.lang))}</span></span>` +
     `<span class="ea-attn-title">${esc(view.work.title)}</span>` +
     (line === "" ? "" : `<span class="ea-attn-line">${esc(clip(line, 90))}</span>`) +
@@ -143,7 +144,7 @@ function workRow(view: WorkView, bag: Bag, now: number): string {
   const goal =
     view.goalId === null ? "" : `<span class="ea-tag goal">${esc(clip(view.goalId, 24))}</span>`;
   return (
-    `<a class="ea-row" href="${href(bag.base, `/works/${escapePath(view.work.id)}`)}">` +
+    `<a class="ea-row nx-s-${view.state.primary}" href="${href(bag.base, `/works/${escapePath(view.work.id)}`)}">` +
     `<span class="ea-row-dot"></span>` +
     `<span class="ea-row-main"><span class="ea-row-t">${esc(view.work.title)}</span>` +
     `<span class="ea-row-s">${esc(tr(bag.lang, `work.seg.${view.state.primary}`))}</span></span>` +
@@ -167,9 +168,14 @@ function personLine(person: CounterpartSummary, bag: Bag): string {
   if (person.overdue > 0) {
     bits.push(tr(bag.lang, "dash.aside.people.overdue", { n: person.overdue }));
   }
+  const initial = Array.from(person.displayName.trim())[0]?.toLocaleUpperCase() ?? "?";
+  const role = person.relation?.scopeLabel ?? "";
   return (
     `<a class="ea-line" href="${href(bag.base, `/people/${escapePath(person.id)}`)}">` +
+    `<span class="ea-person-avatar">${esc(initial)}</span><span class="ea-line-main">` +
     `<span class="ea-line-t">${esc(person.displayName)}</span>` +
+    (role === "" ? "" : `<span class="ea-line-role">${esc(role)}</span>`) +
+    `</span>` +
     `<span class="ea-line-n">${esc(bits.join(" · "))}</span></a>`
   );
 }
@@ -283,18 +289,17 @@ export function renderDashboard(data: DashboardData, options: DashboardOptions =
     `</div>`;
 
   const goals = data.goals.slice(0, ASIDE_MAX);
-  const goalsBlock =
-    data.goalsEnabled === false
-      ? ""
-      : `<div class="ea-card ea-pad"><div class="ea-sec-h"><h2 class="ea-h3">${esc(tr(lang, "dash.aside.goals"))}</h2>` +
-        (data.goals.length > 0
-          ? `<a class="ea-more" href="${href(bag.base, "/goals")}">${esc(tr(lang, "dash.all"))}</a>`
-          : "") +
-        `</div>` +
-        (goals.length === 0
-          ? `<p class="ea-empty">${esc(tr(lang, "dash.aside.goals.empty"))}</p>`
-          : goals.map((goal) => goalLine(goal, bag)).join("")) +
-        `</div>`;
+  const goalsBlock = !data.goalsEnabled
+    ? ""
+    : `<div class="ea-card ea-pad"><div class="ea-sec-h"><h2 class="ea-h3">${esc(tr(lang, "dash.aside.goals"))}</h2>` +
+      (data.goals.length > 0
+        ? `<a class="ea-more" href="${href(bag.base, "/goals")}">${esc(tr(lang, "dash.all"))}</a>`
+        : "") +
+      `</div>` +
+      (goals.length === 0
+        ? `<p class="ea-empty">${esc(tr(lang, "dash.aside.goals.empty"))}</p>`
+        : goals.map((goal) => goalLine(goal, bag)).join("")) +
+      `</div>`;
 
   const people = data.counterparts
     .filter((person) => person.needsConfirmation > 0 || person.overdue > 0)

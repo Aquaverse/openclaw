@@ -125,19 +125,19 @@ describe("work page list", () => {
       lang: "zh",
     });
     assert.equal((html.match(/class="nx-wrow[ "]/g) ?? []).length, 11);
-    assert.equal((html.match(/class="nx-gh"/g) ?? []).length, 2);
+    assert.equal((html.match(/class="nx-gh nx-s-/g) ?? []).length, 2);
     const chosen = renderWorksPage(
       page({ counts: counts({ done: 8 }), works: works.slice(3), state: "done" }),
       { lang: "zh" },
     );
-    assert.equal((chosen.match(/class="nx-gh"/g) ?? []).length, 0);
+    assert.equal((chosen.match(/class="nx-gh nx-s-/g) ?? []).length, 0);
   });
 
   it("continues a page of rows without repeating the heading of the group it is in", () => {
     const more = [view("d8", "done"), view("e1", "ended_incomplete")];
     const out = renderWorkRows(more, { now: NOW }, { lang: "zh", after: "done" });
-    assert.equal((out.html.match(/class="nx-gh"/g) ?? []).length, 1);
-    assert.match(out.html, /class="nx-gh">已结束</);
+    assert.equal((out.html.match(/class="nx-gh nx-s-/g) ?? []).length, 1);
+    assert.match(out.html, /class="nx-gh nx-s-ended_incomplete">已结束</);
     assert.equal(out.last, "ended_incomplete");
     assert.equal(renderWorkRows([], { now: NOW }, { after: "done" }).last, "done");
   });
@@ -155,7 +155,7 @@ describe("work page list", () => {
     );
     assert.match(
       html,
-      /class="nx-wrow nx-t-amber on" href="nexus-nav:\/works\/w1\?state=needs_you&amp;q=%E6%9C%BA%E7%A5%A8"/,
+      /class="nx-wrow nx-t-amber nx-s-needs_you on" href="nexus-nav:\/works\/w1\?state=needs_you&amp;q=%E6%9C%BA%E7%A5%A8"/,
     );
     assert.match(html, /<a class="on" href="nexus-nav:\/works\?state=needs_you&amp;q=/);
   });
@@ -177,6 +177,20 @@ describe("work page list", () => {
     assert.match(waiting, /<div class="nx-search-slot"><\/div>/);
     assert.match(visible(waiting), /有 2 件待你处理/);
     assert.match(visible(renderWorksPage(page(), { lang: "zh" })), /没有需要你处理的事/);
+  });
+
+  it("renders the workbench columns and a real deadline to the minute", () => {
+    const deadline = new Date(2026, 9, 8, 17, 45).getTime();
+    const waiting = view("w1", "in_progress", {
+      state: state("in_progress", { nextStep: { kind: "wait_until", at: deadline } }),
+    });
+    const html = renderWorksPage(page({ counts: counts({ in_progress: 1 }), works: [waiting] }), {
+      lang: "zh",
+    });
+    const text = visible(html);
+    assert.match(text, /状态\s+任务\s+期限/);
+    assert.match(text, /今天 17:45/);
+    assert.match(html, /class="nx-work-view-slot"/);
   });
 
   it("shows the question a row is waiting on instead of a generic line", () => {

@@ -18,6 +18,9 @@ export type WorkList = {
   dispose(): void;
 };
 
+const BOARD_STATES = ["needs_you", "blocked", "in_progress", "done", "ended_incomplete"] as const;
+type WorkViewMode = "list" | "board";
+
 export function attachWorkList(options: {
   root: HTMLElement;
   request: NexusRequest;
@@ -39,8 +42,100 @@ export function attachWorkList(options: {
   let last: WorkPrimaryState | undefined = init.last;
   let busy = false;
   let failed = false;
+  let viewMode: WorkViewMode = "list";
   // Bumped by every refresh and by dispose: an answer that arrives for an older token is dropped.
   let token = 0;
+
+  const workRoot = root.querySelector<HTMLElement>(".nx-works.nx-work");
+  const viewSlot = root.querySelector<HTMLElement>(".nx-work-view-slot");
+  const viewToggle = document.createElement("div");
+  viewToggle.className = "nx-view-toggle";
+  const listButton = document.createElement("button");
+  const boardButton = document.createElement("button");
+  for (const button of [listButton, boardButton]) {
+    button.type = "button";
+    viewToggle.append(button);
+  }
+  listButton.textContent = `☷ ${tr(lang, "work.view.list")}`;
+  boardButton.textContent = `▥ ${tr(lang, "work.view.board")}`;
+  viewSlot?.append(viewToggle);
+
+  const stateOf = (element: Element): WorkPrimaryState | undefined =>
+    BOARD_STATES.find((state) => element.classList.contains(`nx-s-${state}`));
+
+  const restoreList = () => {
+    const cards = [...rows.querySelectorAll<HTMLAnchorElement>("a.nx-wrow")];
+    rows.querySelector(".nx-board-grid")?.remove();
+    const boundary = [...rows.children].find(
+      (element) => element.classList.contains("nx-wload") || element.classList.contains("nx-wfoot"),
+    );
+    const content = document.createDocumentFragment();
+    for (const state of BOARD_STATES) {
+      const heading = [...rows.querySelectorAll<HTMLElement>(":scope > .nx-gh")].find(
+        (element) => stateOf(element) === state,
+      );
+      if (heading) {
+        content.append(heading);
+      }
+      for (const card of cards) {
+        if (stateOf(card) === state) {
+          content.append(card);
+        }
+      }
+    }
+    rows.insertBefore(content, boundary ?? null);
+  };
+
+  const buildBoard = () => {
+    const cards = [...rows.querySelectorAll<HTMLAnchorElement>("a.nx-wrow")];
+    rows.querySelector(".nx-board-grid")?.remove();
+    if (cards.length === 0) {
+      return;
+    }
+    const board = document.createElement("div");
+    board.className = "nx-board-grid";
+    for (const state of BOARD_STATES) {
+      const column = document.createElement("section");
+      column.className = `nx-board-col nx-s-${state}`;
+      const header = document.createElement("header");
+      const title = document.createElement("span");
+      const count = document.createElement("span");
+      title.textContent = tr(lang, `work.group.${state}`);
+      count.className = "nx-board-count";
+      count.textContent = String(counts.counts[state]);
+      header.append(title, count);
+      const body = document.createElement("div");
+      body.className = "nx-board-body";
+      for (const card of cards) {
+        if (stateOf(card) === state) {
+          body.append(card);
+        }
+      }
+      column.append(header, body);
+      board.append(column);
+    }
+    rows.prepend(board);
+  };
+
+  const applyViewMode = () => {
+    workRoot?.classList.toggle("nx-board", viewMode === "board");
+    workRoot?.classList.toggle("nx-list", viewMode === "list");
+    listButton.setAttribute("aria-pressed", String(viewMode === "list"));
+    boardButton.setAttribute("aria-pressed", String(viewMode === "board"));
+    if (viewMode === "board") {
+      buildBoard();
+    } else {
+      restoreList();
+    }
+  };
+  listButton.addEventListener("click", () => {
+    viewMode = "list";
+    applyViewMode();
+  });
+  boardButton.addEventListener("click", () => {
+    viewMode = "board";
+    applyViewMode();
+  });
 
   const rowsData = () => ({
     now: init.now,
@@ -120,6 +215,7 @@ export function attachWorkList(options: {
       // An empty page ends the list however many rows the server promised, so it can never loop.
       total = page.works.length === 0 ? loaded : (page.total ?? total);
       last = next.last;
+      applyViewMode();
     } catch {
       if (mine === token) {
         failed = true;
@@ -135,6 +231,7 @@ export function attachWorkList(options: {
 
   paint();
   watch();
+  applyViewMode();
 
   return {
     loaded: () => loaded,
@@ -165,6 +262,7 @@ export function attachWorkList(options: {
       }
       rows.replaceChildren(sanitizeFragment(list.rows, hrefOf));
       rows.scrollTop = 0;
+      applyViewMode();
       paint();
       watch();
       return true;
@@ -173,6 +271,7 @@ export function attachWorkList(options: {
       token += 1;
       watcher?.disconnect();
       sentinel.remove();
+      viewToggle.remove();
     },
   };
 }
