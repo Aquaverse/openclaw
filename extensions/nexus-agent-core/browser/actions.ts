@@ -539,6 +539,7 @@ function preferenceFormDialog(ctx: ActionContext, existing: PreferenceRecord | u
 
 export function runAction(ctx: ActionContext, action: NexusAction): void {
   switch (action.kind) {
+    case "work-new":
     case "work-pause":
     case "work-resume":
     case "work-stop":

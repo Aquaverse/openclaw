@@ -1,11 +1,10 @@
 // The Dashboard of the Control UI (design: docs/nexus/apps/nexus-ea-prototype, S01). It observes and points: the greeting,
-// the six numbers, what waits for a decision, what is blocked or overdue, what changed last, and the two side blocks
-// (Goals, the people who have something waiting). Every number and row is a link to the page that acts on it, so no
+// the six numbers, what waits for a decision, what is blocked or overdue, what changed last, and the people who have
+// something waiting. Every number and row is a link to the page that acts on it, so no
 // write ever starts here. Plain functions, no DOM: the module sanitises this markup against its allow-list.
 import type { CounterpartSummary } from "./counterpart/types.js";
 import { DEFAULT_LANG, tr, type Lang, type MsgKey } from "./i18n.js";
 import type { DecisionRecord } from "./store/decision-types.js";
-import type { GoalSummaryRecord } from "./store/goal-types.js";
 import type { WorkView } from "./store/work-facts.js";
 import { shortTime } from "./ui-kit.js";
 import { clip, esc } from "./ui-render.js";
@@ -18,11 +17,8 @@ export type DashboardData = {
   works: readonly WorkView[];
   /** Decisions still pending, newest deadline first. */
   decisions: readonly DecisionRecord[];
-  goals: readonly GoalSummaryRecord[];
   counterparts: readonly CounterpartSummary[];
   now: number;
-  /** The Goals feature: off means the block is not drawn at all. */
-  goalsEnabled: boolean;
 };
 
 export type DashboardOptions = {
@@ -149,14 +145,6 @@ function workRow(view: WorkView, bag: Bag, now: number): string {
     `<span class="ea-row-main"><span class="ea-row-t">${esc(view.work.title)}</span>` +
     `<span class="ea-row-s">${esc(tr(bag.lang, `work.seg.${view.state.primary}`))}</span></span>` +
     `${goal}<span class="ea-row-time">${esc(shortTime(view.work.updatedAt, now, bag.lang))}</span></a>`
-  );
-}
-
-function goalLine(goal: GoalSummaryRecord, bag: Bag): string {
-  return (
-    `<a class="ea-line" href="${href(bag.base, `/goals/${escapePath(goal.id)}`)}">` +
-    `<span class="ea-line-t">${esc(goal.title)}</span>` +
-    `<span class="ea-line-n">${esc(tr(bag.lang, "dash.aside.goals.links", { n: goal.linkCount }))}</span></a>`
   );
 }
 
@@ -288,19 +276,6 @@ export function renderDashboard(data: DashboardData, options: DashboardOptions =
       : `<div class="ea-rows">${recent.map((view) => workRow(view, bag, now)).join("")}</div>`) +
     `</div>`;
 
-  const goals = data.goals.slice(0, ASIDE_MAX);
-  const goalsBlock = !data.goalsEnabled
-    ? ""
-    : `<div class="ea-card ea-pad"><div class="ea-sec-h"><h2 class="ea-h3">${esc(tr(lang, "dash.aside.goals"))}</h2>` +
-      (data.goals.length > 0
-        ? `<a class="ea-more" href="${href(bag.base, "/goals")}">${esc(tr(lang, "dash.all"))}</a>`
-        : "") +
-      `</div>` +
-      (goals.length === 0
-        ? `<p class="ea-empty">${esc(tr(lang, "dash.aside.goals.empty"))}</p>`
-        : goals.map((goal) => goalLine(goal, bag)).join("")) +
-      `</div>`;
-
   const people = data.counterparts
     .filter((person) => person.needsConfirmation > 0 || person.overdue > 0)
     .slice(0, ASIDE_MAX);
@@ -324,7 +299,7 @@ export function renderDashboard(data: DashboardData, options: DashboardOptions =
     `</div>` +
     kpis +
     `<div class="ea-grid"><div class="ea-col">${decisionBlock}${attentionBlock}${recentBlock}</div>` +
-    `<div class="ea-aside">${goalsBlock}${peopleBlock}</div></div>` +
+    `<div class="ea-aside">${peopleBlock}</div></div>` +
     `</div>`
   );
 }

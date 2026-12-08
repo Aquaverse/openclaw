@@ -71,12 +71,17 @@ export function personActionModel(
 }
 
 export type PeopleCounts = { all: number; attention: number };
+export const PEOPLE_RELATION_GROUPS = ["direct_report", "colleague", "external"] as const;
+export type PeopleRelationGroup = (typeof PEOPLE_RELATION_GROUPS)[number];
+export type PeopleRelationCounts = Record<PeopleRelationGroup, number>;
 
 export type PeoplePageData = {
   /** The live people loaded so far, most in need of attention first (the server's order); the attention segment holds only those. */
   items: readonly CounterpartSummary[];
   /** How many people each segment holds for the current search (everyone's when nothing is searched). Absent: counted from `items`. */
   counts?: PeopleCounts;
+  /** Relationship group totals for the current segment and search, before paging. */
+  relationCounts?: PeopleRelationCounts;
   /** The whole account's numbers, for the greeting (a search does not change what needs the reader's attention). Defaults to `counts`. */
   overall?: PeopleCounts;
   /** The name search of the list pane (blank: none). */
@@ -156,6 +161,56 @@ function personRow(
   );
 }
 
+export function peopleRelationGroup(person: CounterpartSummary): PeopleRelationGroup {
+  const relation = person.relation?.relation;
+  return relation === "direct_report"
+    ? "direct_report"
+    : relation === "colleague"
+      ? "colleague"
+      : "external";
+}
+
+function peopleRelationTotals(
+  people: readonly CounterpartSummary[],
+  counts?: PeopleRelationCounts,
+): PeopleRelationCounts {
+  if (counts) {
+    return counts;
+  }
+  const total: PeopleRelationCounts = { direct_report: 0, colleague: 0, external: 0 };
+  for (const person of people) {
+    total[peopleRelationGroup(person)] += 1;
+  }
+  return total;
+}
+
+function renderPeopleGroups(
+  people: readonly CounterpartSummary[],
+  relationCounts: PeopleRelationCounts | undefined,
+  options: { lang: Lang; base: string; seg?: PeopleSeg; q?: string; selected?: string },
+): string {
+  const totals = peopleRelationTotals(people, relationCounts);
+  return PEOPLE_RELATION_GROUPS.filter((group) =>
+    people.some((person) => peopleRelationGroup(person) === group),
+  )
+    .map((group) => {
+      const rows = people.filter((person) => peopleRelationGroup(person) === group);
+      return (
+        `<div class="nx-people-group nx-r-${group.replace("_", "-")}">` +
+        `<div class="nx-people-group-head"><span>${esc(tr(options.lang, `pp.group.${group}` as MsgKey))}</span>` +
+        `<span class="nx-n">${totals[group]}</span></div>` +
+        `<div class="nx-people-group-rows">${renderPeopleRows(rows, {
+          lang: options.lang,
+          basePath: options.base,
+          ...(options.seg ? { seg: options.seg } : {}),
+          ...(options.q ? { q: options.q } : {}),
+          ...(options.selected ? { selected: options.selected } : {}),
+        })}</div></div>`
+      );
+    })
+    .join("");
+}
+
 /** The person rows of the list pane (what a page of more rows, or a new search, puts in place). */
 export function renderPeopleRows(
   people: readonly CounterpartSummary[],
@@ -197,7 +252,7 @@ export function renderPeopleSegs(
 
 /** The rows of a people segment: the "typed names" note, the people or the empty text (what a new search puts in place). */
 export function renderPeopleListRows(
-  data: Pick<PeoplePageData, "items" | "pending" | "seg" | "q">,
+  data: Pick<PeoplePageData, "items" | "pending" | "seg" | "q" | "relationCounts">,
   lang: Lang,
   base: string,
   selected: string | undefined,
@@ -225,9 +280,9 @@ export function renderPeopleListRows(
           ? ` <a href="${href(base, undefined, { seg })}">${esc(tr(lang, "pp.empty.clear"))}</a>`
           : "") +
         `</p>`
-      : renderPeopleRows(shown, {
+      : renderPeopleGroups(shown, data.relationCounts, {
           lang,
-          basePath: base,
+          base,
           ...(seg ? { seg } : {}),
           ...(q ? { q } : {}),
           ...(selected ? { selected } : {}),

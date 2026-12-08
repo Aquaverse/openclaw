@@ -26,8 +26,8 @@ export const WORK_MESSAGES = {
   "work.more.loading": ["正在加载…", "Loading…"],
   "work.more.failed": ["加载失败，点击重试", "Could not load; click to retry"],
   "work.empty.none": [
-    "还没有工作。直接在对话里说你要的事，不需要先建工作。",
-    "No work yet. Just say what you want in the chat; there is no need to create a work first.",
+    "还没有工作。你可以新建工作，也可以直接在对话里说你要做的事。",
+    "No work yet. Create one here, or just say what you want in the chat.",
   ],
   "work.empty.filtered": ["当前筛选下没有工作。", "No work matches the current filter."],
   "work.empty.clear": ["清除筛选", "Clear the filter"],
@@ -184,10 +184,12 @@ export const WORK_MESSAGES = {
   "work.ctl.archive": ["归档", "Archive"],
   "work.ctl.unarchive": ["取消归档", "Unarchive"],
   "work.ctl.delete": ["删除", "Delete"],
+  "work.ctl.create": ["新建工作", "New work"],
   "work.ctl.active": ["暂停中：{reason}", "Paused: {reason}"],
   "work.ctl.activeNoReason": ["暂停中", "Paused"],
 
   // Dialogs
+  "work.dlg.create": ["新建工作", "New work"],
   "work.dlg.pause": ["暂停『{title}』？", "Pause “{title}”?"],
   "work.dlg.resume": ["恢复『{title}』？", "Resume “{title}”?"],
   "work.dlg.stop": ["停止『{title}』？", "Stop “{title}”?"],
@@ -200,6 +202,19 @@ export const WORK_MESSAGES = {
   "work.dlg.unarchive": ["取消归档『{title}』？", "Unarchive “{title}”?"],
   "work.dlg.delete": ["删除『{title}』？", "Delete “{title}”?"],
   "work.dlg.title": ["标题", "Title"],
+  "work.dlg.titleHint": [
+    "例如：准备客户季度复盘",
+    "For example: Prepare the customer quarterly review",
+  ],
+  "work.dlg.outcome": ["期望结果（可选）", "Wanted result (optional)"],
+  "work.dlg.outcomeHint": [
+    "完成后应该得到什么结果？",
+    "What should be true when this work is done?",
+  ],
+  "work.dlg.createNote": [
+    "新建后会出现在任务工作台；你仍然可以在对话中补充步骤和要求。",
+    "It will appear in the workbench; you can still add steps and requirements in chat.",
+  ],
   "work.dlg.reason": ["原因（可不填）", "Reason (optional)"],
   "work.dlg.basis": ["重新打开的原因", "Why it is reopened"],
   "work.dlg.loading": ["正在读取会受到的影响…", "Reading what this affects…"],
@@ -254,6 +269,7 @@ export const WORK_MESSAGES = {
     "After reopening, you or the assistant arrange new steps.",
   ],
   "work.notice.paused": ["已暂停『{title}』", "Paused “{title}”"],
+  "work.notice.created": ["已新建工作『{title}』", "Created “{title}”"],
   "work.notice.resumed": ["已恢复『{title}』", "Resumed “{title}”"],
   "work.notice.stopped": ["已停止『{title}』", "Stopped “{title}”"],
   "work.notice.ended": ["已以部分结果结束『{title}』", "Ended “{title}” with a partial result"],

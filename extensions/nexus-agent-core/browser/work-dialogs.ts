@@ -267,6 +267,57 @@ function renameDialog(ctx: ActionContext, work: WorkActionModel): void {
 
 type SimpleKind = "hide" | "archive" | "delete";
 
+function createDialog(ctx: ActionContext): void {
+  let title = "";
+  let outcomeText = "";
+  openDialog({
+    parent: ctx.parent,
+    signal: ctx.signal,
+    redact: ctx.redact,
+    cancelLabel: tr(ctx.lang, "btn.cancel"),
+    title: tr(ctx.lang, "work.dlg.create"),
+    actions: [
+      {
+        label: tr(ctx.lang, "work.ctl.create"),
+        tone: "primary",
+        enabled: () => title.trim() !== "",
+        run: async () => {
+          await ctx.request("nexus.work.create", {
+            title: title.trim(),
+            ...(outcomeText.trim() ? { outcomeText: outcomeText.trim() } : {}),
+          });
+          ctx.changed({
+            ok: true,
+            text: tr(ctx.lang, "work.notice.created", { title: title.trim() }),
+          });
+        },
+      },
+    ],
+    build: (body, changed) => {
+      const titleInput = el("input");
+      titleInput.maxLength = 300;
+      titleInput.placeholder = tr(ctx.lang, "work.dlg.titleHint");
+      titleInput.addEventListener("input", () => {
+        title = titleInput.value;
+        changed();
+      });
+      const outcomeInput = el("textarea");
+      outcomeInput.rows = 4;
+      outcomeInput.maxLength = 4000;
+      outcomeInput.placeholder = tr(ctx.lang, "work.dlg.outcomeHint");
+      outcomeInput.addEventListener("input", () => {
+        outcomeText = outcomeInput.value;
+      });
+      body.append(
+        field(tr(ctx.lang, "work.dlg.title"), titleInput),
+        field(tr(ctx.lang, "work.dlg.outcome"), outcomeInput),
+      );
+      note(body, tr(ctx.lang, "work.dlg.createNote"));
+      queueMicrotask(() => titleInput.focus());
+    },
+  });
+}
+
 function simpleDialog(ctx: ActionContext, work: WorkActionModel, kind: SimpleKind): void {
   const lang = ctx.lang;
   const unhide = kind === "hide" && work.hidden;
@@ -341,6 +392,10 @@ export type WorkAction = Extract<NexusAction, { kind: `work-${string}` }>;
 
 /** Opens the dialog for a work-* marker. The page's model decides what exists; an id it does not hold is reported as gone. */
 export function runWorkAction(ctx: ActionContext, action: WorkAction): void {
+  if (action.kind === "work-new") {
+    createDialog(ctx);
+    return;
+  }
   const work = ctx.model().work;
   const owned =
     work !== undefined &&

@@ -14,6 +14,7 @@ import {
   personActionModel,
   renderPeoplePage,
   type PeopleCounts,
+  type PeopleRelationCounts,
   type PeopleSeg,
 } from "../src/people-ui.js";
 import { EMPTY_MODEL } from "./actions.ts";
@@ -34,6 +35,9 @@ export type PeopleListInit = {
   total: number;
   loaded: number;
   selected: string | undefined;
+  items: CounterpartSummary[];
+  counts: PeopleCounts;
+  relationCounts: PeopleRelationCounts;
   /** The typed names waiting to be confirmed (the full list shows a note about them above the rows; their own segment lists them). */
   pending: readonly PendingPersonGroup[];
   dismissed?: readonly DismissedName[];
@@ -43,6 +47,7 @@ type PeoplePage = {
   items: CounterpartSummary[];
   total: number;
   counts: PeopleCounts;
+  relationCounts: PeopleRelationCounts;
 };
 
 /** One page of the live people, by segment and name search (the server filters and orders). */
@@ -66,6 +71,13 @@ export async function readPeoplePage(
     counts: answer.counts ?? {
       all: items.length,
       attention: items.filter((p) => p.overdue > 0 || p.needsConfirmation > 0).length,
+    },
+    relationCounts: answer.relationCounts ?? {
+      direct_report: items.filter((p) => p.relation?.relation === "direct_report").length,
+      colleague: items.filter((p) => p.relation?.relation === "colleague").length,
+      external: items.filter(
+        (p) => p.relation?.relation !== "direct_report" && p.relation?.relation !== "colleague",
+      ).length,
     },
   };
 }
@@ -196,6 +208,7 @@ export async function loadPeopleView(
       {
         items: shown,
         counts,
+        relationCounts: first.relationCounts,
         overall,
         ...(list.q ? { q: list.q } : {}),
         pending: groups,
@@ -219,6 +232,9 @@ export async function loadPeopleView(
           total: matches.length,
           loaded: Math.min(pendingRows, matches.length),
           selected: chosen?.key,
+          items: [],
+          counts: first.counts,
+          relationCounts: first.relationCounts,
           pending: groups,
           dismissed: dismissed.items ?? [],
         }
@@ -228,6 +244,9 @@ export async function loadPeopleView(
           total: first.total,
           loaded: shown.length,
           selected: selectedId,
+          items: shown,
+          counts: first.counts,
+          relationCounts: first.relationCounts,
           pending: groups,
         },
     model: {

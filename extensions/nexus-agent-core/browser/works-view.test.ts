@@ -279,10 +279,39 @@ describe("work page", () => {
   it("offers no change on a read-only connection", async () => {
     const f = mount({ view: "works" }, {}, { canWrite: false });
     await flush();
+    assert.equal(f.container.querySelector('button[data-nx-act="work-new"]'), null);
     assert.equal(f.container.querySelector('button[data-nx-act="work-pause"]'), null);
     assert.equal(f.container.querySelector('button[data-nx-act="work-delete"]'), null);
     // Reading and searching stay available.
     assert.ok(f.container.querySelector(".nx-search-slot .nx-wsearch input"));
+  });
+
+  it("creates a work from the workbench with an optional outcome", async () => {
+    const f = mount(
+      { view: "works" },
+      { "nexus.work.create": { outcome: "created", workId: "w3" } },
+    );
+    await flush();
+    click(f.container, 'button[data-nx-act="work-new"]');
+    const fields = f.container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      ".nx-dialog input, .nx-dialog textarea",
+    );
+    assert.equal(fields.length, 2);
+    fields[0]!.value = "准备发布计划";
+    fields[0]!.dispatchEvent(new Event("input"));
+    fields[1]!.value = "形成可执行的时间表";
+    fields[1]!.dispatchEvent(new Event("input"));
+    const create = dialogButton(f.container, "新建工作");
+    assert.equal(create?.disabled, false);
+    create?.click();
+    await flush();
+    const sent = f.calls.find((call) => call.method === "nexus.work.create");
+    assert.deepEqual(sent?.params, {
+      title: "准备发布计划",
+      outcomeText: "形成可执行的时间表",
+    });
+    assert.equal(q(f.container, ".nx-dialog"), null);
+    assert.match(q(f.container, ".nx-notice")?.textContent ?? "", /已新建工作.*准备发布计划/);
   });
 
   it("previews what a pause touches before it asks to confirm, then applies it", async () => {

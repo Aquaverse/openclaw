@@ -235,6 +235,21 @@ describe("goal action markers", () => {
 });
 
 describe("work action markers", () => {
+  it("keeps the new-work action without requiring an existing work id", () => {
+    const onAction = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    mountSanitized(
+      container,
+      '<button data-nx-act="work-new">new</button>',
+      hrefOf,
+      vi.fn(),
+      onAction,
+    );
+    container.querySelector<HTMLButtonElement>("button")?.click();
+    expect(onAction).toHaveBeenCalledWith({ kind: "work-new" });
+  });
+
   it("passes the work buttons with their ids and refuses unknown or malformed ones", () => {
     const onAction = vi.fn();
     const container = document.createElement("div");

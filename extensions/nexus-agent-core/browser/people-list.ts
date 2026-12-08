@@ -4,7 +4,7 @@
 // covers the rows added later because it is delegated on the page container.
 import type { CounterpartSummary } from "../src/counterpart/types.js";
 import { tr, type Lang } from "../src/i18n.js";
-import { renderPeopleListRows, renderPeopleRows, renderPeopleSegs } from "../src/people-ui.js";
+import { renderPeopleListRows, renderPeopleSegs } from "../src/people-ui.js";
 import type { NexusRequest } from "./data.ts";
 import { attachPendingList } from "./pending-list.ts";
 import { PEOPLE_PAGE_SIZE, readPeoplePage, type PeopleListInit } from "./people-data.ts";
@@ -37,20 +37,15 @@ export function attachPeopleList(options: {
   }
   let seg = root.querySelector<HTMLElement>(".nx-seg");
   let q = init.q;
+  let items = [...init.items];
+  let counts = init.counts;
+  let relationCounts = init.relationCounts;
   let total = init.total;
   let loaded = init.loaded;
   let busy = false;
   let failed = false;
   // Bumped by every refresh and by dispose: an answer that arrives for an older token is dropped.
   let token = 0;
-  const rowOptions = () => ({
-    lang,
-    basePath: NAV_BASE,
-    ...(init.seg ? { seg: init.seg } : {}),
-    ...(q ? { q } : {}),
-    ...(init.selected ? { selected: init.selected } : {}),
-  });
-
   const sentinel = document.createElement("div");
   sentinel.className = "nx-wload";
   const button = document.createElement("button");
@@ -107,10 +102,32 @@ export function attachPeopleList(options: {
       if (mine !== token) {
         return;
       }
-      sentinel.before(sanitizeFragment(renderPeopleRows(page.items, rowOptions()), hrefOf));
+      const scrollTop = rows.scrollTop;
+      items.push(...page.items);
+      counts = page.counts;
+      relationCounts = page.relationCounts;
       loaded += page.items.length;
       // An empty page ends the list however many rows the server promised, so it can never loop.
       total = page.items.length === 0 ? loaded : page.total;
+      rows.replaceChildren(
+        sanitizeFragment(
+          renderPeopleListRows(
+            {
+              items,
+              counts,
+              relationCounts,
+              pending: init.pending,
+              ...(init.seg ? { seg: init.seg } : {}),
+              ...(q ? { q } : {}),
+            },
+            lang,
+            NAV_BASE,
+            init.selected,
+          ),
+          hrefOf,
+        ),
+      );
+      rows.scrollTop = scrollTop;
     } catch {
       if (mine === token) {
         failed = true;
@@ -138,12 +155,17 @@ export function attachPeopleList(options: {
         return false;
       }
       q = next;
+      items = [...page.items];
+      counts = page.counts;
+      relationCounts = page.relationCounts;
       loaded = page.items.length;
       total = page.total;
-      const people: CounterpartSummary[] = page.items;
+      const people: CounterpartSummary[] = items;
       const html = renderPeopleListRows(
         {
           items: people,
+          counts,
+          relationCounts,
           pending: init.pending,
           ...(init.seg ? { seg: init.seg } : {}),
           ...(q ? { q } : {}),

@@ -82,11 +82,27 @@ export function listReply(
   const limit = typeof params?.limit === "number" ? params.limit : 100;
   // Like the server: the counts follow the search, the rows follow the segment as well.
   const found = (list: ReturnType<typeof summary>[]) =>
-    list.filter((p) => keyword === "" || p.displayName.includes(keyword));
+    list.filter(
+      (p) =>
+        keyword === "" ||
+        p.displayName.includes(keyword) ||
+        (p.relation?.scopeLabel ?? "").includes(keyword),
+    );
   const live = found(everyone);
   const items = (params?.lifecycle === "inactive" ? found(stopped) : live).filter(
     (p) => params?.attention !== true || needsLook(p),
   );
+  const relationCounts = { direct_report: 0, colleague: 0, external: 0 };
+  for (const person of items) {
+    const relation = person.relation?.relation;
+    const group =
+      relation === "direct_report"
+        ? "direct_report"
+        : relation === "colleague"
+          ? "colleague"
+          : "external";
+    relationCounts[group] += 1;
+  }
   return {
     items: items.slice(offset, offset + limit),
     total: items.length,
@@ -95,10 +111,11 @@ export function listReply(
       attention: live.filter(needsLook).length,
       inactive: found(stopped).length,
     },
+    relationCounts,
   };
 }
 
-export type Reply = unknown | ((params?: Record<string, unknown>) => unknown);
+export type Reply = unknown;
 export type Calls = Array<{ method: string; params: Record<string, unknown> | undefined }>;
 
 export function mount(

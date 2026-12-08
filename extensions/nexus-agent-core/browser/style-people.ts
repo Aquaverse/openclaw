@@ -7,6 +7,10 @@ export const NEXUS_PEOPLE_CSS = `
 .nx-person-role{color:var(--nx-sub);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nx-person-related{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0;margin-left:auto}
 .nx-person-related-item{padding:3px 8px;border-radius:7px;background:var(--nx-soft);color:var(--nx-sub);font-size:12px;line-height:1.35;white-space:nowrap}
+.nx-people-group{margin-top:10px}
+.nx-people-group:first-child{margin-top:0}
+.nx-people-group-head{display:flex;align-items:center;gap:6px;padding:10px 12px 6px;color:var(--nx-sub);font-size:13px;font-weight:650}
+.nx-people-group-head .nx-n{color:var(--nx-mute);font-weight:500;font-variant-numeric:tabular-nums}
 .nx-people .nx-prow{align-items:flex-start}
 .nx-people .nx-prow .nx-btn{align-self:center;flex:none}
 .nx-people .nx-pst{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;text-align:center}

@@ -5,7 +5,6 @@ import { describe, it } from "vitest";
 import type { CounterpartSummary } from "./counterpart/types.js";
 import { renderDashboard, type DashboardData } from "./dashboard-ui.js";
 import type { DecisionRecord } from "./store/decision-types.js";
-import type { GoalSummaryRecord } from "./store/goal-types.js";
 import type { WorkView } from "./store/work-facts.js";
 import type { WorkCounts } from "./work-ui.js";
 
@@ -75,30 +74,6 @@ const decision = (id: string, over: Partial<DecisionRecord> = {}): DecisionRecor
     ...over,
   }) as DecisionRecord;
 
-const goal = (id: string, title: string, linkCount: number): GoalSummaryRecord =>
-  ({
-    id,
-    parentId: null,
-    category: "career",
-    title,
-    userWords: null,
-    summary: null,
-    currentState: null,
-    status: "active",
-    lifecycle: "active",
-    origin: "user",
-    createdVia: "page",
-    confirmedAt: null,
-    confirmedBy: null,
-    sensitivity: "normal",
-    notifyPolicy: "none",
-    sortOrder: 0,
-    childCount: 0,
-    linkCount,
-    entryCount: 0,
-    lastEntryAt: null,
-  }) as unknown as GoalSummaryRecord;
-
 const person = (id: string, name: string, needs: number, overdue: number): CounterpartSummary =>
   ({
     id,
@@ -112,10 +87,8 @@ const data = (over: Partial<DashboardData> = {}): DashboardData => ({
   counts,
   works: [work("w1", "needs_you"), work("w2", "blocked"), work("w3", "in_progress")],
   decisions: [decision("d1")],
-  goals: [goal("g1", "年底前换工作", 3)],
   counterparts: [person("cp1", "钱经理", 2, 1)],
   now: NOW,
-  goalsEnabled: true,
   ...over,
 });
 
@@ -160,10 +133,9 @@ describe("the Dashboard", () => {
     assert.match(html, /class="ea-row nx-s-in_progress" href="nexus-nav:\/works\/w3"/);
   });
 
-  it("draws the goals and the people who have something waiting", () => {
+  it("draws collaboration reminders without restoring the hidden goals summary", () => {
     const html = renderDashboard(data(), { lang: "zh" });
-    assert.match(html, /href="nexus-nav:\/goals\/g1"/);
-    assert.match(html, /3 项工作/);
+    assert.doesNotMatch(html, /nexus-nav:\/goals/);
     assert.match(html, /href="nexus-nav:\/people\/cp1"/);
     assert.match(html, /2 项待确认 · 1 项逾期/);
     assert.match(html, /class="ea-person-avatar">钱</);
@@ -174,7 +146,6 @@ describe("the Dashboard", () => {
     const empty: Partial<DashboardData> = {
       decisions: [],
       works: [],
-      goals: [],
       counterparts: [],
       counts: {
         total: 0,
@@ -186,13 +157,6 @@ describe("the Dashboard", () => {
     assert.match(html, /Nothing needs your decision right now/);
     assert.match(html, /Nothing is blocked or overdue/);
     assert.match(html, /No work yet/);
-    assert.match(html, /No goals yet/);
     assert.match(html, /Nobody you work with has anything waiting/);
-  });
-
-  it("leaves the goals block out when the feature is off, and keeps everything else", () => {
-    const html = renderDashboard(data({ goalsEnabled: false }), { lang: "zh" });
-    assert.doesNotMatch(html, /年底前换工作/);
-    assert.match(html, /协作提醒/);
   });
 });

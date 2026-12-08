@@ -30,9 +30,12 @@ const list = (over: Record<string, unknown> = {}, owner = A) =>
   k.counterpartList({ principal: owner, now: now(), limit: 50, offset: 0, ...over });
 
 describe("counterpart list: search, attention and paging", () => {
-  it("finds a person by name or alias, and the counts follow the search", () => {
-    person("钱经理", { aliases: ["老钱"] });
-    person("孙工");
+  it("finds a person by name, alias, role or department, and the counts follow the search", () => {
+    person("钱经理", {
+      aliases: ["老钱"],
+      relation: { relation: "direct_report", scopeLabel: "市场负责人 · 市场部" },
+    });
+    person("孙工", { relation: { relation: "colleague", scopeLabel: "研发工程师 · 研发部" } });
     person("周明");
     const byName = list({ keyword: "孙" });
     assert.deepEqual(
@@ -47,7 +50,16 @@ describe("counterpart list: search, attention and paging", () => {
       ["钱经理"],
     );
     assert.deepEqual(byAlias.counts, { all: 1, attention: 0, inactive: 0 });
+    assert.deepEqual(
+      list({ keyword: "研发工程师" }).items.map((p) => p.displayName),
+      ["孙工"],
+    );
+    assert.deepEqual(
+      list({ keyword: "市场部" }).items.map((p) => p.displayName),
+      ["钱经理"],
+    );
     assert.deepEqual(list().counts, { all: 3, attention: 0, inactive: 0 });
+    assert.deepEqual(list().relationCounts, { direct_report: 1, colleague: 1, external: 1 });
     assert.equal(list({ keyword: "没有这个人" }).total, 0);
     // Characters that mean something to LIKE are just characters.
     assert.equal(list({ keyword: "%" }).total, 0);

@@ -28,6 +28,7 @@ export type NexusAction =
   | { kind: "goal-reject"; id: string }
   | { kind: "goal-up"; id: string }
   | { kind: "goal-down"; id: string }
+  | { kind: "work-new" }
   | { kind: "work-pause"; id: string }
   | { kind: "work-resume"; id: string }
   | { kind: "work-stop"; id: string }
@@ -170,6 +171,9 @@ export function actionFromMarker(act: string | null, id: string | null): NexusAc
   }
   if (act === "pp-new") {
     return { kind: "pp-new" };
+  }
+  if (act === "work-new") {
+    return { kind: "work-new" };
   }
   if (!id || !ACTION_ID.test(id)) {
     return undefined;

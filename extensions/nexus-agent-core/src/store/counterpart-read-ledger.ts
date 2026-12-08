@@ -123,8 +123,11 @@ export function createCounterpartReadOps(deps: CounterpartReadDeps) {
           all(
             `SELECT cp.id FROM counterparts cp WHERE ${where.join(" AND ")} AND (lower(cp.display_name) LIKE ? ESCAPE '\\' OR EXISTS ` +
               "(SELECT 1 FROM counterpart_names n WHERE n.owner_id = cp.owner_id AND n.counterpart_id = cp.id " +
-              "AND n.revoked_at IS NULL AND n.name LIKE ? ESCAPE '\\'))",
+              "AND n.revoked_at IS NULL AND n.name LIKE ? ESCAPE '\\') OR EXISTS " +
+              "(SELECT 1 FROM counterpart_relations r WHERE r.owner_id = cp.owner_id AND r.counterpart_id = cp.id " +
+              "AND r.status = 'stated' AND lower(COALESCE(r.scope_label, '')) LIKE ? ESCAPE '\\'))",
             ...params,
+            like,
             like,
             like,
           ).map((row) => String(row.id)),
@@ -145,10 +148,22 @@ export function createCounterpartReadOps(deps: CounterpartReadDeps) {
           : input.attention === true
             ? live.filter(needsLook)
             : live;
+      const relationCounts = { direct_report: 0, colleague: 0, external: 0 };
+      for (const person of items) {
+        const relation = person.relation?.relation;
+        const group =
+          relation === "direct_report"
+            ? "direct_report"
+            : relation === "colleague"
+              ? "colleague"
+              : "external";
+        relationCounts[group] += 1;
+      }
       const limit = Math.min(Math.max(input.limit, 1), LIST_MAX);
       return {
         total: items.length,
         counts,
+        relationCounts,
         items: items.slice(input.offset, input.offset + limit),
       };
     });
@@ -169,7 +184,7 @@ export function createCounterpartReadOps(deps: CounterpartReadDeps) {
       );
       const groups = new Map<string, PendingPersonGroup>();
       for (const row of rows) {
-        const raw = String(row.responsible_raw ?? "").trim();
+        const raw = (typeof row.responsible_raw === "string" ? row.responsible_raw : "").trim();
         const key = normalizeName(raw);
         if (key.length === 0) {
           continue;

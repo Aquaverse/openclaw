@@ -37,6 +37,41 @@ const listCalls = (f: ReturnType<typeof mount>) =>
   );
 
 describe("people list: paging", () => {
+  it("searches role and department, then groups people by relationship with totals", async () => {
+    const people = [
+      summary("cp_report", "宋佳", {
+        relation: { relation: "direct_report", scopeLabel: "运营 · 增长部" },
+      }),
+      summary("cp_peer", "赵峰", {
+        relation: { relation: "colleague", scopeLabel: "研发负责人 · 研发部" },
+      }),
+      summary("cp_client", "Arjun Mehta", {
+        relation: { relation: "client", scopeLabel: "商务" },
+      }),
+    ];
+    const f = mount({ view: "people" }, serve(people));
+    await flush();
+    assert.equal(
+      q(f.container, ".nx-wsearch input")?.getAttribute("placeholder"),
+      "搜索姓名、岗位或部门",
+    );
+    assert.deepEqual(
+      [...f.container.querySelectorAll(".nx-people-group-head")].map((node) => node.textContent),
+      ["下属1", "同事1", "外部联系人1"],
+    );
+    const input = q(f.container, ".nx-wsearch input") as HTMLInputElement;
+    input.value = "研发部";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await wait(350);
+    await flush();
+    assert.equal(rows(f.container), 1);
+    assert.match(q(f.container, ".nx-rows")?.textContent ?? "", /赵峰/);
+    assert.deepEqual(
+      [...f.container.querySelectorAll(".nx-people-group-head")].map((node) => node.textContent),
+      ["同事1"],
+    );
+  });
+
   it("shows each person's initial, name, and role scope together", async () => {
     const f = mount({ view: "people" }, serve([summary("cp_m", "Mason Yeung")]));
     await flush();

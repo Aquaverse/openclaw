@@ -395,6 +395,7 @@ function listPane(
   lang: Lang,
   base: string,
   selected: string | undefined,
+  withActions: boolean,
 ): string {
   const list = renderWorkList(data, { lang, basePath: base, ...(selected ? { selected } : {}) });
   const waiting = (data.overall ?? data.counts).counts.needs_you;
@@ -402,7 +403,9 @@ function listPane(
     waiting > 0 ? tr(lang, "work.hello.needs", { n: waiting }) : tr(lang, "work.hello.none");
   // The search box is built by the page (it is a form control) and moved into this empty slot after every mount.
   return (
-    `<div class="nx-wlist"><div class="nx-lh"><h1>${esc(tr(lang, "work.list.title"))}</h1>` +
+    `<div class="nx-wlist"><div class="nx-lh"><div class="nx-lhr"><h1>${esc(tr(lang, "work.list.title"))}</h1>` +
+    (withActions ? marker("work-new", undefined, "nx-btn", esc(tr(lang, "work.ctl.create"))) : "") +
+    `</div>` +
     `<p class="nx-hello">${esc(hello)}</p><div class="nx-workbar"><div class="nx-search-slot"></div>` +
     `<div class="nx-work-view-slot"></div></div></div>${list.seg}` +
     `<div class="nx-work-head"><span>${esc(tr(lang, "work.column.status"))}</span>` +
@@ -677,6 +680,6 @@ export function renderWorksPage(data: WorksPageData, options: WorksPageOptions =
   // page and one Work is a page of its own (design: nexus-ea-prototype, S02 and its task page).
   return (
     `<div class="nx-works nx-work ${data.picked ? "nx-picked" : "nx-auto"}">` +
-    `${listPane(data, lang, base, selected)}${detailPane(data, lang, base, options.actions === true)}</div>`
+    `${listPane(data, lang, base, selected, options.actions === true)}${detailPane(data, lang, base, options.actions === true)}</div>`
   );
 }
