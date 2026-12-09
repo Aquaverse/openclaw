@@ -19,6 +19,20 @@ extension GatewayProcessManager {
         case fixed(timeout: TimeInterval)
     }
 
+    enum GatewayPortOwnership: Equatable {
+        case verified
+        case conflicting
+        case unverified
+
+        init(listenerPID: Int32?, managedServicePID: Int32?) {
+            guard let listenerPID, let managedServicePID else {
+                self = .unverified
+                return
+            }
+            self = listenerPID == managedServicePID ? .verified : .conflicting
+        }
+    }
+
     enum Status: Equatable {
         case stopped
         case starting
@@ -49,7 +63,6 @@ extension GatewayProcessManager {
         managedServicePID: Int32?) -> Bool
     {
         guard profile.isActive else { return true }
-        guard let listenerPID, let managedServicePID else { return false }
-        return listenerPID == managedServicePID
+        return GatewayPortOwnership(listenerPID: listenerPID, managedServicePID: managedServicePID) == .verified
     }
 }

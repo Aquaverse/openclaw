@@ -204,8 +204,21 @@ enum GatewayLaunchAgentManager {
     }
 
     static func runningGatewayPID() async -> Int32? {
-        guard let status = try? await self.readDaemonStatus() else { return nil }
-        return self.runningGatewayPID(from: status.service)
+        await self.inspectRunningGatewayPID().pid
+    }
+
+    static func inspectRunningGatewayPID(timeout: Double = 15) async -> (pid: Int32?, result: String) {
+        do {
+            guard let status = try await self.readDaemonStatus(timeout: timeout) else {
+                return (nil, "missing-service-status")
+            }
+            guard let pid = self.runningGatewayPID(from: status.service) else {
+                return (nil, "no-running-pid")
+            }
+            return (pid, "running")
+        } catch {
+            return (nil, "status-query-failed")
+        }
     }
 
     static func set(
@@ -582,12 +595,12 @@ extension GatewayLaunchAgentManager {
         return service["loaded"] as? Bool == false && (service["command"] == nil || service["command"] is NSNull)
     }
 
-    private static func readDaemonStatus(installedCLI: InstalledServiceCLI? = nil) async throws
+    private static func readDaemonStatus(installedCLI: InstalledServiceCLI? = nil, timeout: Double = 15) async throws
         -> (service: [String: Any], lastError: String?)?
     {
         let result = await self.runDaemonCommandResult(
             ["status", "--json", "--no-probe"],
-            timeout: 15,
+            timeout: timeout,
             quiet: true,
             installedCLI: installedCLI)
         let payload: Data?

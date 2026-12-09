@@ -14,6 +14,14 @@ struct GatewayProcessManagerTests {
     /// unit test owns its manager so readiness state cannot leak into their requests.
     private let manager = GatewayProcessManager()
 
+    @Test func `missing PID evidence is distinct from a conflicting gateway`() {
+        typealias Ownership = GatewayProcessManager.GatewayPortOwnership
+        #expect(Ownership(listenerPID: 4242, managedServicePID: nil) == .unverified)
+        #expect(Ownership(listenerPID: nil, managedServicePID: 4242) == .unverified)
+        #expect(Ownership(listenerPID: 4242, managedServicePID: 4242) == .verified)
+        #expect(Ownership(listenerPID: 4242, managedServicePID: 1234) == .conflicting)
+    }
+
     @Test func `colliding profile ports cannot attach another profile gateway`() {
         let first = AppProfile(environment: ["OPENCLAW_PROFILE": "p1402"])
         let second = AppProfile(environment: ["OPENCLAW_PROFILE": "p2380"])

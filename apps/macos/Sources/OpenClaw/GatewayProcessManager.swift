@@ -853,27 +853,47 @@ final class GatewayProcessManager {
             return self.isCurrentGatewayStart(startGeneration)
         }
         guard AppProfile.current.isActive else { return true }
-        let managedPID = await GatewayLaunchAgentManager.runningGatewayPID()
-        guard self.isCurrentGatewayStart(startGeneration) else { return false }
-        guard Self.profileAllowsExistingGatewayAttachment(
+        let initial = await GatewayLaunchAgentManager.inspectRunningGatewayPID()
+        guard !Task.isCancelled, self.isCurrentGatewayStart(startGeneration) else { return false }
+        if Self.profileAllowsExistingGatewayAttachment(
             profile: .current,
             listenerPID: instance?.pid,
-            managedServicePID: managedPID)
-        else {
-            await self.failProfilePortOwnership(
-                port: port,
-                startGeneration: startGeneration)
-            return false
+            managedServicePID: initial.pid)
+        {
+            return true
         }
-        return true
-    }
 
-    private func failProfilePortOwnership(port: Int, startGeneration: UInt64) async {
-        guard self.isCurrentGatewayStart(startGeneration) else { return }
-        let message = "Gateway port \(port) is already used by another process or " +
-            "\(AppDistribution.current.displayName) profile."
+        // A package upgrade can leave the listener reachable while launchd status is in transition.
+        try? await self.readinessClock.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled, self.isCurrentGatewayStart(startGeneration) else { return false }
+        let retry = await GatewayLaunchAgentManager.inspectRunningGatewayPID(timeout: 4)
+        let retriedListenerPID = await PortGuardian.shared.describe(port: port)?.pid
+        guard !Task.isCancelled, self.isCurrentGatewayStart(startGeneration) else { return false }
+        // Readiness evidence belongs to the original listener. A replacement needs a new probe.
+        let ownership = GatewayPortOwnership(
+            listenerPID: retriedListenerPID == instance?.pid ? retriedListenerPID : nil,
+            managedServicePID: retry.pid)
+        let diagnostic = "[gateway] port \(port) ownership recheck " +
+            "listenerPID=\(instance?.pid ?? 0)->\(retriedListenerPID ?? 0) " +
+            "launchAgentPID=\(initial.pid ?? 0)->\(retry.pid ?? 0) " +
+            "launchAgentStatus=\(initial.result)->\(retry.result) ownership=\(ownership) (0=unknown)"
+        traceLog(diagnostic)
+        self.appendLog("\(diagnostic)\n")
+        self.logger.info("\(diagnostic, privacy: .public)")
+
+        let message: String
+        switch ownership {
+        case .verified:
+            return true
+        case .conflicting:
+            message = "Gateway port \(port) is already used by another process or " +
+                "\(AppDistribution.current.displayName) profile."
+        case .unverified:
+            message = "Could not verify the Gateway listening on port \(port). Reload to try again."
+        }
         self.recordProfilePortConflict(message)
         await GatewayEndpointStore.shared.setLocalUnavailableReason(message)
+        return false
     }
 
     private func recordProfilePortConflict(_ message: String) {
