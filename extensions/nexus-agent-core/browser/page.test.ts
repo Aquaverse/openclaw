@@ -236,6 +236,58 @@ describe("nexus page", () => {
     expect(f.text()).toContain("Nexus 读取失败：store unavailable");
   });
 
+  it("restores all files after a type filter returns no rows", async () => {
+    const listedFile = {
+      id: "F1",
+      displayName: "notes.txt",
+      collection: "vault",
+      state: "active",
+      source: "upload",
+      sensitivity: "normal",
+      createdAt: 1,
+      updatedAt: 1,
+      size: 5,
+      mime: "text/plain",
+      versionCount: 1,
+      favorite: false,
+    };
+    const f = fixture(
+      {
+        ...LIST,
+        "nexus.vault.stats": { files: { "vault:active": 1 }, objectBytes: 5, reservedBytes: 0 },
+        "nexus.vault.list": (params?: Record<string, unknown>) =>
+          params?.kind === "text" ? { items: [], total: 0 } : { items: [listedFile], total: 1 },
+      },
+      { view: "files" },
+    );
+    await flush();
+    expect(f.text()).toContain("notes.txt");
+
+    const submitKind = (kind: string) => {
+      const form = f.container.querySelector<HTMLFormElement>(".nx-filebar-slot form");
+      const select = form?.querySelector<HTMLSelectElement>('select[name="qkind"]');
+      if (!form || !select) {
+        throw new Error("missing file type filter");
+      }
+      select.value = kind;
+      form.dispatchEvent(new Event("submit", { cancelable: true }));
+    };
+    submitKind("text");
+    await flush();
+    expect(f.text()).not.toContain("notes.txt");
+    submitKind("");
+    await flush();
+    expect(f.text()).toContain("notes.txt");
+    expect(f.request.mock.calls.findLast(([method]) => method === "nexus.vault.list")?.[1]).toEqual(
+      {
+        limit: 20,
+        offset: 0,
+        pinnedFirst: true,
+        state: "active",
+      },
+    );
+  });
+
   it("waits for the gateway connection and loads once it is up", async () => {
     const f = fixture(LIST);
     await flush();

@@ -21,7 +21,9 @@ const tile = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vault-chat-"));
   const root = path.join(dir, "vault");
   const media = path.join(dir, "media");
+  const downloads = path.join(dir, "Downloads");
   fs.mkdirSync(media, { recursive: true });
+  fs.mkdirSync(downloads, { recursive: true });
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   const tx = <T>(run: () => T): T => {
@@ -57,7 +59,7 @@ const tile = () => {
     tombstoneRetentionMs: 3_600_000,
     receiptHashRetentionMs: 86_400_000,
     reclaimGraceMs: 5_000,
-    import: { roots: [media], forbidden: [], maxBytes: MIB },
+    import: { roots: [downloads], forbidden: [], maxBytes: MIB },
     chatMediaRoot: media,
   };
   const warnings: string[] = [];
@@ -78,7 +80,7 @@ const tile = () => {
     bootId: "boot-1",
     now: clock,
   });
-  return { dir, root, media, service, warnings };
+  return { dir, root, media, downloads, service, warnings };
 };
 
 const write = (dir: string, name: string, body: string) => {
@@ -181,6 +183,33 @@ describe("chat media intake: ingestChatMedia", () => {
       importedBy: "operator:console",
     });
     assert.deepEqual(out, { outcome: "refused", reason: "too_large" });
+  });
+
+  it("files an assistant-generated local file as a deliverable", async () => {
+    const world = tile();
+    const file = write(world.downloads, "report.csv", "name,email\nAda,ada@example.com\n");
+    const out = await world.service.ingestReplyFile(A, {
+      path: file,
+      displayName: "report.csv",
+      sessionKey: "agent:main:main",
+      messageId: "sent:r-1",
+      importedBy: "operator:console",
+    });
+    assert.equal(out.outcome, "ok");
+    assert.equal(out.outcome === "ok" && out.file.source, "task_output");
+    assert.equal(out.outcome === "ok" && out.file.collection, "deliverable");
+    assert.equal(out.outcome === "ok" && out.file.sourceRef, "agent:main:main#sent:r-1");
+
+    const staged = write(world.media, "chart.png", "png bytes");
+    const attachment = await world.service.ingestReplyFile(A, {
+      path: staged,
+      displayName: "chart.png",
+      sessionKey: "agent:main:main",
+      messageId: "sent:r-1",
+      importedBy: "operator:console",
+    });
+    assert.equal(attachment.outcome, "ok");
+    assert.equal(attachment.outcome === "ok" && attachment.file.collection, "deliverable");
   });
 });
 
@@ -302,7 +331,7 @@ describe("chat media intake: the reply hook", () => {
     const taken: Array<Record<string, unknown>> = [];
     const intake = createReplyIntake({
       vault: {
-        ingestChatMedia: async (_who, input) => {
+        ingestReplyFile: async (_who, input) => {
           taken.push(input);
           return { outcome: "ok", file: {}, deduplicated: false } as never;
         },
@@ -326,6 +355,37 @@ describe("chat media intake: the reply hook", () => {
     assert.equal(taken[0]?.displayName, "report.pdf");
   });
 
+  it("files an explicit local file link from the final reply text", async () => {
+    const taken: Array<Record<string, unknown>> = [];
+    const intake = createReplyIntake({
+      vault: {
+        ingestReplyFile: async (_who, input) => {
+          taken.push(input);
+          return { outcome: "ok", file: {}, deduplicated: false } as never;
+        },
+      },
+      resolvePrincipal: () => A,
+      importedBy: "operator:console",
+    });
+    intake(
+      reply({
+        payload: {
+          text: "已保存至：\n`/Users/test/Downloads/个人联系信息汇总_已核对.csv`",
+        },
+      }),
+    );
+    await flush();
+    assert.deepEqual(taken, [
+      {
+        path: "/Users/test/Downloads/个人联系信息汇总_已核对.csv",
+        displayName: "个人联系信息汇总_已核对.csv",
+        sessionKey: "agent:main:main",
+        messageId: "sent:r-1",
+        importedBy: "operator:console",
+      },
+    ]);
+  });
+
   it("ignores tool and block payloads: they are the same reply in pieces", async () => {
     const { taken, intake } = collect();
     intake(reply({ kind: "block" }));
@@ -347,7 +407,7 @@ describe("chat media intake: the reply hook", () => {
   it("never throws when the vault fails", async () => {
     const intake = createReplyIntake({
       vault: {
-        ingestChatMedia: async () => {
+        ingestReplyFile: async () => {
           throw new Error("disk on fire");
         },
       },

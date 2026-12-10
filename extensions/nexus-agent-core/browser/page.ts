@@ -127,7 +127,7 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
     const fileBar = createFileBar({
       lang: currentLang(),
       apply(change) {
-        const current = parseRoute(context.props);
+        const current = settling ?? parseRoute(context.props);
         const tab = current.view === "files" ? current.tab : FILES_HOME.tab;
         const next: NexusRoute = { ...FILES_HOME, tab, ...change, page: 1 };
         // Same query, same URL: the host would not react, so searching again reloads in place.
@@ -138,7 +138,7 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
         open(next);
       },
       reset() {
-        const current = parseRoute(context.props);
+        const current = settling ?? parseRoute(context.props);
         open({ ...FILES_HOME, tab: current.view === "files" ? current.tab : FILES_HOME.tab });
       },
     });

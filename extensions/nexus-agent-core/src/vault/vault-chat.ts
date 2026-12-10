@@ -24,8 +24,7 @@ type MediaFact = {
   kind?: unknown;
 };
 
-export type ChatIntakeDeps = {
-  vault: Pick<VaultService, "ingestChatMedia">;
+type IntakeDeps = {
   /** Undefined when the plugin has no resolved owner yet: the intake then does nothing rather than guessing one. */
   resolvePrincipal: () => Principal | undefined;
   /** Who is recorded as having brought the file in; the owner, never the sender of the message. */
@@ -33,6 +32,14 @@ export type ChatIntakeDeps = {
   logger?: { warn: (message: string) => void };
   /** A single message can carry a photo album; this caps how much one event can queue. */
   maxPerMessage?: number;
+};
+
+export type ChatIntakeDeps = IntakeDeps & {
+  vault: Pick<VaultService, "ingestChatMedia">;
+};
+
+export type ReplyIntakeDeps = IntakeDeps & {
+  vault: Pick<VaultService, "ingestReplyFile">;
 };
 
 const DEFAULT_MAX_PER_MESSAGE = 10;
@@ -161,6 +168,7 @@ function voidHook(
 
 /** The part of a reply payload this module reads: the files the agent sends with its answer. */
 type ReplyPayloadFacts = {
+  text?: unknown;
   mediaUrl?: unknown;
   mediaUrls?: unknown;
 };
@@ -185,11 +193,37 @@ function localReplyPath(value: unknown): string | undefined {
 }
 
 /**
+ * The chat renderer turns explicit local paths in inline code or Markdown links into downloadable file links. Mirror that
+ * narrow authored-file surface here; raw paths in ordinary prose are deliberately not treated as generated artifacts.
+ */
+function explicitReplyPaths(value: unknown): string[] {
+  const body = text(value);
+  if (body === undefined) {
+    return [];
+  }
+  const candidates: string[] = [];
+  for (const match of body.matchAll(/`([^`\r\n]+)`/gu)) {
+    candidates.push(match[1] ?? "");
+  }
+  for (const match of body.matchAll(/\[[^\]\r\n]*\]\(([^)\r\n]+)\)/gu)) {
+    candidates.push(match[1] ?? "");
+  }
+  const found = new Set<string>();
+  for (const candidate of candidates) {
+    const file = localReplyPath(candidate.trim());
+    if (file !== undefined && path.extname(path.basename(file)) !== "") {
+      found.add(file);
+    }
+  }
+  return [...found];
+}
+
+/**
  * Watches `reply_payload_sending` and files the local files the agent sends with a reply, so "what the assistant gave me"
  * is in the library next to "what I gave it". Only the final payload counts: tool and block payloads are the same reply in
  * pieces and would otherwise file one file several times.
  */
-export function createReplyIntake(deps: ChatIntakeDeps): (event: unknown) => void {
+export function createReplyIntake(deps: ReplyIntakeDeps): (event: unknown) => void {
   const remember = seenTracker(SEEN_LIMIT);
   const limit = deps.maxPerMessage ?? DEFAULT_MAX_PER_MESSAGE;
   const warn = (message: string) => deps.logger?.warn(message);
@@ -204,7 +238,9 @@ export function createReplyIntake(deps: ChatIntakeDeps): (event: unknown) => voi
     }
     const bag = payload as ReplyPayloadFacts;
     const listed = Array.isArray(bag.mediaUrls) ? bag.mediaUrls : [];
-    const urls = [...listed, bag.mediaUrl].filter((value) => value !== undefined);
+    const urls = [...listed, bag.mediaUrl, ...explicitReplyPaths(bag.text)].filter(
+      (value) => value !== undefined,
+    );
     if (urls.length === 0) {
       return;
     }
@@ -232,7 +268,7 @@ export function createReplyIntake(deps: ChatIntakeDeps): (event: unknown) => voi
       }
       taken += 1;
       try {
-        const outcome = await deps.vault.ingestChatMedia(principal, {
+        const outcome = await deps.vault.ingestReplyFile(principal, {
           path: file,
           displayName: path.basename(file).slice(0, NAME_MAX),
           sessionKey,

@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Principal } from "../store/types.js";
-import { realOrUndefined, within } from "./vault-import.js";
+import { openImportSource, realOrUndefined, within } from "./vault-import.js";
 import type {
   VaultConfig,
   VaultImportOutcome,
@@ -85,5 +85,48 @@ export function createChatMediaIngest(deps: ChatMediaDeps): (
       collection: "vault",
       importedBy: input.importedBy,
     });
+  };
+}
+
+/**
+ * A file the assistant explicitly gives the user. Unlike an inbound attachment, a generated file commonly lives in an
+ * allowed import directory (for example Downloads), while a formal reply attachment may already be staged under the chat
+ * media root. Both locations use the import guard's realpath, no-follow and unchanged-inode checks before the bytes enter
+ * the vault. Generated files are deliverables, not ordinary user documents.
+ */
+export function createReplyFileIngest(deps: ChatMediaDeps): (
+  principal: Principal,
+  input: {
+    path: string;
+    displayName: string;
+    sessionKey: string;
+    messageId: string;
+    importedBy: string;
+  },
+) => Promise<VaultImportOutcome> {
+  return async (principal, input) => {
+    const cfg = deps.config();
+    const opened = await openImportSource(input.path, {
+      ...cfg.import,
+      roots: [...cfg.import.roots, ...(cfg.chatMediaRoot === undefined ? [] : [cfg.chatMediaRoot])],
+      maxBytes: Math.min(cfg.import.maxBytes, cfg.limits.maxFileBytes),
+    });
+    if (!opened.ok) {
+      return { outcome: "refused", reason: opened.reason };
+    }
+    const { source } = opened;
+    try {
+      return await deps.ingest(principal, {
+        displayName: input.displayName || source.displayName,
+        bytes: source.chunks,
+        expectedSize: source.size,
+        source: "task_output",
+        sourceRef: chatSourceRef(input.sessionKey, input.messageId),
+        collection: "deliverable",
+        importedBy: input.importedBy,
+      });
+    } finally {
+      await source.close();
+    }
   };
 }
