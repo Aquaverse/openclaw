@@ -795,14 +795,11 @@ it("shows Muse-aligned Google Workspace actions and updates local policy without
   view.unmount();
 });
 
-it("expands the channel selector inline and starts the selected channel setup", async () => {
-  onStartSetup.mockClear();
+it("hides the additional channel selector from work capabilities", () => {
   const view = mountConnections();
 
-  rowByTitle(view.container, "More channels").querySelector("button")?.click();
-  await vi.waitFor(() => expect(view.container.textContent).toContain("Select a channel"));
-  rowByTitle(view.container, "Discord").querySelector("button")?.click();
-  expect(onStartSetup).toHaveBeenCalledWith("discord");
+  expect(view.container.textContent).not.toContain("More channels");
+  expect(view.container.textContent).not.toContain("Select a channel");
 
   view.unmount();
 });

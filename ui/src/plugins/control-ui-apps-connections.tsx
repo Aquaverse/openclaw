@@ -75,7 +75,6 @@ type ConnectionDialog =
 
 const presentationRefreshHandlers = new WeakMap<HTMLElement, () => void>();
 
-const FEATURED_CHANNELS = new Set(["slack", "whatsapp", "telegram"]);
 const FIREFLIES_MCP_SERVER_NAME = "fireflies";
 const FIREFLIES_MCP_SERVER_CONFIG = {
   url: "https://api.fireflies.ai/mcp",
@@ -99,7 +98,6 @@ function AppsConnectionsSurface(
   const runtimeConfig = projectRuntimeConfig(context.runtimeConfig);
   const github = createGitHubIdentityView();
   const [dialog, setDialog] = createSignal<ConnectionDialog>(null);
-  const [showChannelPicker, setShowChannelPicker] = createSignal(false);
   const [disconnecting, setDisconnecting] = createSignal<string | null>(null);
   const [disconnectError, setDisconnectError] = createSignal<string | null>(null);
   const [firefliesAuthStatus, setFirefliesAuthStatus] = createSignal<McpAuthStatusResult | null>(
@@ -286,13 +284,6 @@ function AppsConnectionsSurface(
     googleWorkspace.connectedCount();
   const connectionMeta = () =>
     `${props.copy.lastSynced} ${formatCompactMs(channelSnapshot()?.ts)} · ${props.copy.providedByAskPepio}`;
-  const availableOtherChannels = createMemo(() =>
-    channelOrder().filter(
-      (channel) =>
-        !FEATURED_CHANNELS.has(channel) &&
-        !channelSnapshotEntryIsActive(channelSnapshot(), channel),
-    ),
-  );
   const channelIcon = (channel: string) => (
     <ChannelIcon
       channelId={channel}
@@ -612,39 +603,8 @@ function AppsConnectionsSurface(
                   onAction={() => openChannel("telegram")}
                 />
               </Show>
-              <Show when={availableOtherChannels().length > 0}>
-                <ConnectionRow
-                  title={props.copy.moreChannels}
-                  description={props.copy.moreChannelsDescription}
-                  icon={<Icon name="plus" />}
-                  status={props.copy.notConnected}
-                  action={props.copy.select}
-                  onAction={() => setShowChannelPicker((visible) => !visible)}
-                />
-              </Show>
             </div>
           </section>
-
-          <Show when={showChannelPicker() && availableOtherChannels().length > 0}>
-            <section class="apps-connections__section" aria-labelledby="apps-channel-picker">
-              <div class="apps-connections__section-heading">
-                <h2 id="apps-channel-picker">{props.copy.selectChannel}</h2>
-              </div>
-              <div class="apps-connections__list">
-                <For each={availableOtherChannels()}>
-                  {(channel) => (
-                    <ConnectionRow
-                      title={resolveChannelLabel(props.channels, channel)}
-                      icon={channelIcon(channel)}
-                      status={props.copy.notConnected}
-                      action={props.copy.connect}
-                      onAction={() => openChannel(channel)}
-                    />
-                  )}
-                </For>
-              </div>
-            </section>
-          </Show>
         </div>
       </SettingsPage>
 
