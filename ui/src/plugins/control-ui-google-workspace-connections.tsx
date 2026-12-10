@@ -397,20 +397,16 @@ export function GoogleWorkspaceCatalogRows(props: {
     <Show when={props.controller.available()}>
       <For each={SERVICES}>
         {(service) => (
-          <ConnectionRow
-            title={serviceTitle(props.copy, service)}
-            description={serviceDescription(props.copy, service)}
-            icon={<Icon name={serviceIcon(service)} />}
-            status={
-              props.controller.connections()[service]
-                ? props.copy.connected
-                : props.copy.googleSingleAccount
-            }
-            action={
-              props.controller.connections()[service] ? props.copy.manage : props.copy.connect
-            }
-            onAction={() => props.open(service)}
-          />
+          <Show when={!props.controller.connections()[service]}>
+            <ConnectionRow
+              title={serviceTitle(props.copy, service)}
+              description={serviceDescription(props.copy, service)}
+              icon={<Icon name={serviceIcon(service)} />}
+              status={props.copy.googleSingleAccount}
+              action={props.copy.connect}
+              onAction={() => props.open(service)}
+            />
+          </Show>
         )}
       </For>
     </Show>

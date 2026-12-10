@@ -755,6 +755,14 @@ it("shows Muse-aligned Google Workspace actions and updates local policy without
   const view = mountConnections();
 
   await vi.waitFor(() => expect(view.container.textContent).toContain("owner@example.com"));
+  const catalogTitles = [
+    ...view.container.querySelectorAll<HTMLElement>(
+      ".apps-connections__row .apps-connections__row-title",
+    ),
+  ].map((title) => title.textContent);
+  expect(catalogTitles).not.toContain("Google Drive");
+  expect(catalogTitles).toContain("Google Sheets");
+  expect(catalogTitles).toContain("Google Docs");
   const driveCard = [
     ...view.container.querySelectorAll<HTMLElement>(".apps-connections__card"),
   ].find((card) => card.textContent?.includes("owner@example.com"));
