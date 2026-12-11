@@ -52,6 +52,7 @@ final class AutoOnboardBootstrap {
     /// the managed CLI's status below, not by a cached "did this run
     /// before" bit.
     private var hasRunThisLaunch = false
+    private var syncingProviderCapabilities = false
 
     /// True for as long as this launch's runIfEligible() call is active --
     /// from the moment it decides to act (right after the single-flight
@@ -149,9 +150,6 @@ final class AutoOnboardBootstrap {
                     if let resolvedModel { Self.recordDefaultProviderApplied(provider, resolvedModel: resolvedModel) }
                 } else {
                     traceLog("runIfEligible: fast path bundled default provider already applied for this install -- skipping")
-                    if Self.defaultProviderCapabilitiesNeedSync(provider) {
-                        await Self.syncDefaultProviderCapabilities(provider)
-                    }
                 }
             } else {
                 traceLog("runIfEligible: fast path found no bundled default provider -- skipping")
@@ -245,9 +243,6 @@ final class AutoOnboardBootstrap {
                 if let resolvedModel { Self.recordDefaultProviderApplied(provider, resolvedModel: resolvedModel) }
             } else {
                 traceLog("runIfEligible: bundled default provider already applied for this install -- skipping")
-                if Self.defaultProviderCapabilitiesNeedSync(provider) {
-                    await Self.syncDefaultProviderCapabilities(provider)
-                }
             }
         } else {
             traceLog("runIfEligible: bundledDefaultProvider() found no provider (missing/unreadable default-ai-provider.env, or empty baseURL/modelID) -- skipping default model configuration")
@@ -543,7 +538,7 @@ final class AutoOnboardBootstrap {
 
     private static func defaultProviderMarkerLines() -> [String] {
         (try? String(contentsOf: self.defaultProviderMarkerURL(), encoding: .utf8))?
-            .split(whereSeparator: \.isNewline)
+            .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
             .map(String.init) ?? []
     }
 
@@ -584,7 +579,12 @@ final class AutoOnboardBootstrap {
         return result.success
     }
 
-    private static func syncDefaultProviderCapabilities(_ provider: DefaultProvider) async {
+    func syncPendingCapabilitiesAfterConnection() async {
+        guard AppStateStore.shared.connectionMode == .local, !self.syncingProviderCapabilities,
+              let provider = Self.bundledDefaultProvider(), Self.defaultProviderCapabilitiesNeedSync(provider)
+        else { return }
+        self.syncingProviderCapabilities = true
+        defer { self.syncingProviderCapabilities = false }
         let executable = CLIInstaller.managedExecutableLocation()
         guard FileManager.default.isExecutableFile(atPath: executable) else { return }
         let setupURL = Bundle.main.bundleURL
@@ -606,9 +606,9 @@ final class AutoOnboardBootstrap {
             timeout: 30)
         traceLog("syncDefaultProviderCapabilities: finished success=\(result.success)")
         guard result.success else { return }
-        let stored = self.defaultProviderMarkerLines()
-        guard stored.count > 1 else { return }
-        self.recordDefaultProviderApplied(provider, resolvedModel: stored[1])
+        let stored = Self.defaultProviderMarkerLines()
+        guard stored.first == Self.defaultProviderMarkerValue(provider), stored.count > 1 else { return }
+        Self.recordDefaultProviderApplied(provider, resolvedModel: stored[1])
     }
 
     private static func recordDefaultProviderApplied(_ provider: DefaultProvider, resolvedModel: String) {

@@ -897,6 +897,22 @@ if [[ -f "$ENV_FILE" ]]; then
   AI_API_KEY="$DEFAULT_AI_API_KEY"
 fi
 
+# Before a desktop user claims this profile, block existing managed credentials
+# on upgrades as well as fresh installs. An existing directory is owned by the
+# desktop account lifecycle (including the signed-in, unlocked state).
+if [[ -f "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]; then
+  AI_API_KEY=""
+  run_as_console_user /bin/bash -c '
+    set -eu
+    directory="$1/desktop-account"
+    if [[ ! -d "$directory" ]]; then
+      umask 077
+      mkdir -p "$directory"
+      printf "%s\n" "$2" > "$directory/sign-in-required"
+    fi
+  ' _ "$PREFIX" "$AI_BASE_URL" || exit 1
+fi
+
 ONBOARD_ARGS=(onboard --non-interactive --accept-risk --mode local --install-daemon
   --skip-health --skip-ui --skip-hooks --skip-channels --skip-search --skip-skills --skip-bootstrap)
 DEFAULT_PROVIDER_SETUP="$APP_PATH/Contents/Resources/mac-default-provider-setup.sh"
@@ -933,6 +949,12 @@ default_provider_auth_binding_ready() {
     "$DEFAULT_PROVIDER_SETUP" --openclaw-bin "$OPENCLAW_BIN" --check-auth-binding \
       --expected-model-ref "$model_ref" \
     >/dev/null 2>&1
+}
+
+refresh_default_provider_capabilities() {
+  run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
+    "$DEFAULT_PROVIDER_SETUP" --openclaw-bin "$OPENCLAW_BIN" --base-url "$AI_BASE_URL" \
+    --sync-pii-capability >>"$LOG_FILE" 2>&1
 }
 
 if [[ "$APPLY_DEFAULT_PROVIDER" == "1" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]; then
@@ -991,16 +1013,10 @@ if [[ "$APPLY_DEFAULT_PROVIDER" == "1" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]
   fi
   if [[ "$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1" ]]; then
     log "Refreshing bundled model capabilities without changing credentials or the selected default model..."
-    if [[ -x "$DEFAULT_PROVIDER_SETUP" ]]; then
-      if run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
-          "$DEFAULT_PROVIDER_SETUP" --openclaw-bin "$OPENCLAW_BIN" --base-url "$AI_BASE_URL" \
-          --sync-pii-capability >>"$LOG_FILE" 2>&1; then
-        DEFAULT_PROVIDER_CAPABILITIES_SYNCED=1
-      else
-        log "WARN: bundled model capability refresh failed (non-fatal; see $LOG_FILE above)."
-      fi
+    if refresh_default_provider_capabilities; then
+      DEFAULT_PROVIDER_CAPABILITIES_SYNCED=1
     else
-      log "WARN: $DEFAULT_PROVIDER_SETUP is missing or not executable; bundled model capabilities were not refreshed."
+      log "Model capability sync is pending; retrying after Gateway service startup."
     fi
   fi
 else
@@ -1037,6 +1053,20 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
     fi
   elif [[ "$ONBOARDING_CONNECTION_MODE" == "remote" ]]; then
     log "Remote connection mode is configured without a local companion Gateway -- leaving the local Gateway stopped."
+  fi
+  if [[ "$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1" && "$DEFAULT_PROVIDER_CAPABILITIES_SYNCED" != "1" ]]; then
+    # The service may hold the config lock before its RPC listener is ready.
+    # Retry the whole reconciliation so each attempt uses current model settings.
+    SYNC_DEADLINE=$((SECONDS + 60))
+    while [[ -x "$DEFAULT_PROVIDER_SETUP" ]]; do
+      if refresh_default_provider_capabilities; then
+        DEFAULT_PROVIDER_CAPABILITIES_SYNCED=1
+        log "Bundled model capabilities synchronized after Gateway startup."
+        break
+      fi
+      (( SECONDS < SYNC_DEADLINE )) || break
+      /bin/sleep 2
+    done
   fi
 else
   ONBOARD_RAN=1
@@ -1089,7 +1119,7 @@ if [[ "$ONBOARD_OK" == "1" ]]; then
   if [[ "$APPLY_DEFAULT_PROVIDER" == "1" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]; then
     DEFAULT_PROVIDER_MARKER="${ENV_SHA256}:${CLI_PACKAGE_TGZ_SHA256:-none}"
     run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
-        /bin/bash -c 'printf "%s\n%s\n" "$1" "$2" > "$4"; [[ "$3" == "1" ]] && printf "%s\n" "$5" >> "$4"' \
+        /bin/bash -c 'printf "%s\n%s\n" "$1" "$2" > "$4"; if [[ "$3" == "1" ]]; then printf "%s\n" "$5" >> "$4"; fi' \
           _ "$DEFAULT_PROVIDER_MARKER" "$DEFAULT_PROVIDER_MODEL_REF" "$DEFAULT_PROVIDER_CAPABILITIES_SYNCED" \
           "$PREFIX/.default-provider-applied" "$DEFAULT_PROVIDER_CAPABILITY_VERSION" >>"$LOG_FILE" 2>&1 \
       || log "WARN: could not record the default provider marker (non-fatal; the app may apply it once more on first launch)."
@@ -1159,6 +1189,10 @@ fi
 # background on every launch (AutoOnboardBootstrap / MenuBar), so it simply
 # happens on first launch instead, without holding up the installer.
 log "Local model setup is deferred to $(basename "$APP_PATH")'s first launch."
+
+if [[ "$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1" && "$DEFAULT_PROVIDER_CAPABILITIES_SYNCED" != "1" ]]; then
+  log "Bundled model capabilities are still pending. The app will retry when it connects to the local Gateway."
+fi
 
 log "Postinstall finished for $(basename "$APP_PATH")."
 exit 0
