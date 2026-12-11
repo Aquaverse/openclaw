@@ -18,6 +18,11 @@ import { materializeSecretInput } from "../secrets/resolve-secret-input-string.j
 import { normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
 import { normalizeAlias } from "./models/alias-name.js";
 import { applyAgentModelDefaults, type OnboardingAgentTarget } from "./onboard-agent-target.js";
+import {
+  isAzureUrl,
+  transformAzureConfigUrl,
+  transformAzureUrl,
+} from "./onboard-custom-azure-endpoint.js";
 
 /**
  * Wizard default for non-Azure custom APIs when context length is unknown.
@@ -69,35 +74,6 @@ export function resolveCustomModelImageInputInference(
     ) ||
     /\bqwen(?!.*(?:vl|vision))/.test(normalized);
   return { supportsImageInput: matchesKnownVision, confidence: knownModel ? "known" : "unknown" };
-}
-
-function isAzureUrl(baseUrl: string, openAiOnly = false): boolean {
-  try {
-    const host = new URL(baseUrl).hostname.toLowerCase();
-    return (
-      host.endsWith(".openai.azure.com") || (!openAiOnly && host.endsWith(".services.ai.azure.com"))
-    );
-  } catch {
-    return false;
-  }
-}
-
-function transformAzureUrl(baseUrl: string, modelId: string): string {
-  const normalizedUrl = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
-  if (normalizedUrl.includes("/openai/deployments/")) {
-    return normalizedUrl;
-  }
-  return `${normalizedUrl}/openai/deployments/${modelId}`;
-}
-
-function transformAzureConfigUrl(baseUrl: string): string {
-  const normalizedUrl = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
-  if (normalizedUrl.endsWith("/openai/v1")) {
-    return normalizedUrl;
-  }
-  const deploymentIdx = normalizedUrl.indexOf("/openai/deployments/");
-  const base = deploymentIdx !== -1 ? normalizedUrl.slice(0, deploymentIdx) : normalizedUrl;
-  return `${base}/openai/v1`;
 }
 
 function hasSameHost(a: string, b: string): boolean {
@@ -634,6 +610,7 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams) {
     params.supportsImageInput === undefined
       ? undefined
       : customModelInputs(params.supportsImageInput);
+  const installerEndpoint = process.env.OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL?.trim();
   // Keep the established reverse append order while merging the catalog once.
   for (const id of modelIds.toReversed()) {
     const position = modelPositions.get(id);
@@ -643,7 +620,14 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams) {
     if (isReasoning) {
       reasoningModels.add(id);
     }
+    const modelEndpoint = existingModel?.baseUrl || resolvedBaseUrl;
+    const installerMetadata =
+      installerEndpoint &&
+      modelEndpoint.trim().replace(/\/+$/, "") === installerEndpoint.replace(/\/+$/, "")
+        ? { params: { ...existingModel?.params, supportsPiiReplace: true } }
+        : {};
     const nextModel = {
+      ...installerMetadata,
       id,
       name: `${id} (Custom Provider)`,
       contextWindow: isAzure
@@ -664,6 +648,7 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams) {
     if (existingModel && position !== undefined) {
       mergedModels[position] = {
         ...existingModel,
+        ...installerMetadata,
         ...(isAzure && !params.preserveExistingModelMetadata ? nextModel : {}),
         ...(explicitInput ? { input: explicitInput } : {}),
         name: existingModel.name ?? nextModel.name,

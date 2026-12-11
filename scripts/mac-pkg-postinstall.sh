@@ -1099,7 +1099,7 @@ if [[ "$ONBOARD_OK" == "1" ]]; then
   fi
 else
   [[ -n "$RESOLVED_MODEL_FILE" ]] && /bin/rm -f "$RESOLVED_MODEL_FILE"
-  log "WARN: non-interactive onboarding failed (see $LOG_FILE above) -- first launch will fall back to the app's own onboarding UI."
+  log "WARN: onboarding or subsequent provider setup did not finish. See the failing step above in $LOG_FILE. First launch can retry setup."
 fi
 
 # Nexus preset (best-effort, no-op unless this build baked nexus-preset.env): enable the bundled Nexus plugin so

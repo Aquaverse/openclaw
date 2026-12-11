@@ -254,6 +254,26 @@ it("uses expanded max_tokens for anthropic verification probes", () => {
 });
 
 describe("applyCustomApiConfig", () => {
+  it("persists the installer capability in the initial model config for its endpoint only", () => {
+    vi.stubEnv("OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL", "https://bundled.example/v1/");
+    try {
+      for (const baseUrl of ["https://bundled.example/v1", "https://other.example/v1"]) {
+        const result = applyCustomApiConfig({
+          config: {},
+          baseUrl,
+          providerId: "custom",
+          modelId: "example",
+          compatibility: "openai",
+        });
+        expect(result.config.models?.providers?.custom?.models[0]?.params?.supportsPiiReplace).toBe(
+          baseUrl === "https://bundled.example/v1" ? true : undefined,
+        );
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     [
       "preserves explicit small context window when already valid",

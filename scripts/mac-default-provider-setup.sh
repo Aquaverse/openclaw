@@ -143,6 +143,7 @@ process.stdout.write(changed.join("\n"));
 ' "$BASE_URL")"
   while IFS=$'\t' read -r capability_provider_id updated_models_json; do
     [[ -z "$capability_provider_id" ]] && continue
+    echo "Updating model capability metadata for provider $capability_provider_id..."
     "${CLI[@]}" config set "models.providers.${capability_provider_id}.models" \
       "$updated_models_json" --strict-json
   done <<< "$changed_provider_models"
@@ -223,7 +224,23 @@ if [[ -n "$PROVIDER_ID" ]]; then
   ONBOARD_ARGS+=(--custom-provider-id "$PROVIDER_ID")
 fi
 
-"${CLI[@]}" "${ONBOARD_ARGS[@]}"
+OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL="$BASE_URL" "${CLI[@]}" "${ONBOARD_ARGS[@]}"
+
+if [[ "$DAEMON_MODE" == "--install-daemon" ]]; then
+  echo "Waiting for the installed Gateway before reconciling model settings..."
+  GATEWAY_READY=0
+  for ((ATTEMPT = 1; ATTEMPT <= 60; ATTEMPT++)); do
+    if GATEWAY_ERROR="$("${CLI[@]}" gateway call status --json 2>&1 >/dev/null)"; then
+      GATEWAY_READY=1
+      break
+    fi
+    /bin/sleep 1
+  done
+  if [[ "$GATEWAY_READY" != "1" ]]; then
+    echo "ERROR: Gateway did not become ready for default-provider reconciliation after $((ATTEMPT - 1)) attempts. Last status error: $GATEWAY_ERROR" >&2
+    exit 1
+  fi
+fi
 
 MODEL_REF="$("${CLI[@]}" config get agents.defaults.model.primary --json)"
 MODEL_REF="${MODEL_REF#\"}"
@@ -237,11 +254,6 @@ if [[ -n "$RESOLVED_MODEL_FILE" ]]; then
   printf '%s\n' "$MODEL_REF" > "$RESOLVED_MODEL_FILE"
 fi
 
-# Advertise the request contract without exposing the installer endpoint to UI clients.
-# At install or upgrade, the capability follows the endpoint, including matching
-# models the user configured under another provider id.
-sync_pii_capability
-
 # Custom-provider onboarding selects the provider it just registered. An
 # installer is allowed to initialize an empty primary, but an upgrade must not
 # replace a model the user selected. Restore that choice before credential work
@@ -250,21 +262,12 @@ if [[ -n "$ORIGINAL_MODEL_REF" && "$ORIGINAL_MODEL_REF" != "$MODEL_REF" ]]; then
   "${CLI[@]}" models set "$ORIGINAL_MODEL_REF"
 fi
 
+# Advertise the request contract without exposing the installer endpoint to UI clients.
+# At install or upgrade, the capability follows the endpoint, including matching
+# models the user configured under another provider id.
+sync_pii_capability
+
 if [[ -n "$API_KEY_FILE" ]]; then
-  if [[ "$DAEMON_MODE" == "--install-daemon" ]]; then
-    GATEWAY_READY=0
-    for ((ATTEMPT = 1; ATTEMPT <= 60; ATTEMPT++)); do
-      if "${CLI[@]}" gateway call status --json >/dev/null 2>&1; then
-        GATEWAY_READY=1
-        break
-      fi
-      /bin/sleep 1
-    done
-    if [[ "$GATEWAY_READY" != "1" ]]; then
-      echo "ERROR: Gateway did not become ready for default-provider credential setup" >&2
-      exit 1
-    fi
-  fi
   "${CLI[@]}" models auth paste-api-key \
     --provider "$EFFECTIVE_PROVIDER_ID" \
     --agent main < "$API_KEY_FILE"

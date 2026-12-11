@@ -343,8 +343,15 @@ exit 9
       `#!/bin/bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$FIXTURE_ROOT/calls"
-if [[ "$*" == *"onboard --non-interactive"* ]]; then exit 0; fi
+if [[ "$*" == *"onboard --non-interactive"* ]]; then
+  [[ "$OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL" == "https://models.example.invalid/v1" ]]
+  touch "$FIXTURE_ROOT/onboarded"
+  exit 0
+fi
 if [[ "$*" == *"config get agents.defaults.model.primary --json"* ]]; then
+  if [[ -f "$FIXTURE_ROOT/onboarded" ]]; then
+    [[ "$(cat "$FIXTURE_ROOT/gateway-attempts")" -ge 3 ]]
+  fi
   printf '%s\n' '"vllm/gpt-test"'
   exit 0
 fi
