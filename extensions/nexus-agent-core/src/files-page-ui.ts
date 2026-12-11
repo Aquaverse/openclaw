@@ -165,6 +165,10 @@ function listPane(data: FilesPageData, lang: Lang, actions: boolean, base: strin
     data.files.length === 0
       ? `<p class="nx-wempty">${esc(tr(lang, "files.noMatch"))}</p>`
       : data.files.map((file) => row(file, data.query, lang, base)).join("");
+  const inboxNote =
+    data.query.tab === "inbox"
+      ? `<p class="nx-file-note">${esc(tr(lang, "files.inbox.keep"))}</p>`
+      : "";
   return (
     `<div class="nx-wlist"><div class="nx-lh"><div class="nx-lh-head"><h1>${esc(tr(lang, "nav.rail.library"))}</h1>${upload}</div>` +
     `<p class="nx-hello">${esc(
@@ -172,9 +176,10 @@ function listPane(data: FilesPageData, lang: Lang, actions: boolean, base: strin
         files: counts.all + counts.trash + counts.damaged,
         used: formatBytes(data.stats.objectBytes),
         reserved: formatBytes(data.stats.reservedBytes),
-      }) + (data.query.tab === "inbox" ? ` ${tr(lang, "files.inbox.keep")}` : ""),
+      }),
     )}</p><div class="nx-filebar-slot"></div></div>` +
     `<div class="nx-seg">${tags}</div>` +
+    `<div class="nx-file-note-slot">${inboxNote}</div>` +
     `<div class="nx-rows">${body}${pager(data.query, data.total, base, lang)}</div></div>`
   );
 }
@@ -242,7 +247,8 @@ function detailPane(data: FilesPageData, lang: Lang, base: string): string {
           .join("")}</div></div>`;
   return (
     `<div class="nx-detail"><div class="nx-dw">` +
-    `<div class="nx-top"><span>${esc(tr(lang, COLLECTION_LABEL[file.collection]))}</span><span>·</span>` +
+    `<div class="nx-top"><a class="nx-back" href="${esc(fileLink(base, data.query, { file: "" }))}">${esc(tr(lang, "work.d.back"))}</a>` +
+    `<span>${esc(tr(lang, COLLECTION_LABEL[file.collection]))}</span><span>·</span>` +
     `<span>${esc(file.mime)}</span><span class="nx-sp"></span>${topActions}</div>` +
     `<div class="nx-gtitle">${typeTile(file, " lg")}<div class="nx-gtitle-m">` +
     `<h1 class="nx-wtitle">${esc(file.displayName)}</h1>` +
@@ -261,13 +267,13 @@ function detailPane(data: FilesPageData, lang: Lang, base: string): string {
   );
 }
 
-/** The Library page: the file list and the chosen file beside it. */
+/** The Library page: a full list first; selecting a file opens its full detail page. */
 export function renderFilesPage(data: FilesPageData, options: FilesPageOptions = {}): string {
   const lang = options.lang ?? DEFAULT_LANG;
   const actions = options.actions === true;
   const base = options.basePath ?? "nexus-nav:";
   return (
-    `<div class="nx-works ${data.detail ? "nx-picked" : "nx-auto"}">` +
+    `<div class="nx-works nx-files ${data.detail ? "nx-picked" : "nx-auto"}">` +
     `${listPane(data, lang, actions, base)}${detailPane(data, lang, base)}</div>`
   );
 }

@@ -182,6 +182,7 @@ describe("the Library page", () => {
       { files: [file({ id: "vf_1", displayName: "Q3 报告.xlsx" })], total: 1, query, stats },
       { actions: true, lang: "zh" },
     );
+    assert.match(html, /class="nx-works nx-files nx-auto"/);
     assert.match(html, /class="nx-wlist"/);
     assert.match(html, /class="nx-ftile nx-t-green">XLSX</);
     assert.match(html, /href="nexus-nav:\/files\?file=vf_1"/);
@@ -203,11 +204,24 @@ describe("the Library page", () => {
       },
       { actions: true, lang: "zh" },
     );
+    assert.match(html, /class="nx-works nx-files nx-picked"/);
     assert.match(html, /class="nx-detail"/);
+    assert.match(html, /class="nx-back" href="nexus-nav:\/files"/);
     assert.match(html, /客户 A/);
     assert.match(html, /href="nexus-nav:\/goals\/g1"/);
     assert.match(html, /data-nx-act="file-open" data-nx-id="vf_1"/);
     // A 48 KB spreadsheet is small enough to download.
     assert.match(html, /data-nx-act="file-download" data-nx-id="vf_1"/);
+  });
+
+  it("keeps the inbox explanation in a stable slot below the filters", () => {
+    const all = renderFilesPage({ files: [], total: 0, query, stats }, { lang: "en" });
+    const inbox = renderFilesPage(
+      { files: [], total: 0, query: { ...query, tab: "inbox" }, stats },
+      { lang: "en" },
+    );
+    assert.match(all, /<div class="nx-file-note-slot"><\/div>/);
+    assert.match(inbox, /Nothing in the inbox expires on its own/);
+    assert.ok(inbox.indexOf("nx-filebar-slot") < inbox.indexOf("nx-file-note-slot"));
   });
 });

@@ -540,6 +540,7 @@ describe("files tab", () => {
     const html = f.container.querySelector("main")?.innerHTML ?? "";
     expect(html.indexOf('data-nx-act="file-new"')).toBeLessThan(html.indexOf("nx-filebar-slot"));
     expect(html.indexOf("nx-filebar-slot")).toBeLessThan(html.indexOf("nx-seg"));
+    expect(html.indexOf("nx-seg")).toBeLessThan(html.indexOf("nx-file-note-slot"));
     (input as HTMLInputElement).value = "  invoice ";
     (slot.querySelector('select[name="size"]') as HTMLSelectElement).value = "100";
     slot.querySelector("form")?.dispatchEvent(new Event("submit", { cancelable: true }));

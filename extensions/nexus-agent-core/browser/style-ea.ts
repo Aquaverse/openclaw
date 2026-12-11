@@ -85,8 +85,8 @@ export const NEXUS_EA_CSS = `
 }
 /* ---------------------------------------------------------------- workbench & collaboration, one column */
 /* The workbench and Collaboration are single columns at every width (the prototype's S02/S03 and S04/S05): the list is the
-   page, and one Work or one person opens as a page of its own. The split grid in style-work.ts is scoped to Goals and
-   Library, so nothing here has to undo it — these rules only restyle the list as a wide page. */
+   page, and one Work or one person opens as a page of its own. The split grid in style-work.ts is scoped to Goals, so
+   nothing here has to undo it — these rules only restyle the list as a wide page. */
 .nx-works.nx-work .nx-wlist,.nx-works.nx-people .nx-wlist{display:block;position:static;height:auto;min-height:0;background:var(--nx-bg);max-width:none;margin:0;padding:32px 40px 72px;box-sizing:border-box}
 .nx-works.nx-work.nx-auto .nx-detail,.nx-works.nx-people.nx-auto .nx-detail{display:none}
 .nx-works.nx-work.nx-picked .nx-wlist,.nx-works.nx-people.nx-picked .nx-wlist{display:none}
