@@ -1,0 +1,199 @@
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { text } from "node:stream/consumers";
+import { expect, it, vi } from "vitest";
+
+it("admits only the verified desktop owner and invalidates the browser grant on account change", async () => {
+  const state = await mkdtemp(path.join(os.tmpdir(), "askpepio-web-account-"));
+  const directory = path.join(state, "desktop-account");
+  const file = path.join(directory, "browser-owner");
+  const owner = randomUUID();
+  await mkdir(directory);
+  vi.stubEnv("OPENCLAW_STATE_DIR", state);
+  vi.stubEnv("ASK_PEPIO_ACCOUNTS_BASE_URL", "https://accounts.example.test");
+  const request = globalThis.fetch;
+  let verified = randomUUID();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: URL) =>
+      Response.json(
+        url.pathname.endsWith("/code") ? { challenge_id: randomUUID() } : { ap_user_id: verified },
+      ),
+    ),
+  );
+  const { handleAskPepioBrowser, acceptsAskPepioBrowserUpgrade } =
+    await import("./browser-login.js");
+  const server = createServer(async (req, res) => {
+    if (req.url === "/check-upgrade") {
+      res.writeHead(acceptsAskPepioBrowserUpgrade(req, true) ? 200 : 401).end();
+    } else if (
+      !(await handleAskPepioBrowser(req, res, new URL(req.url ?? "/", "http://localhost").pathname))
+    ) {
+      res.end("account data");
+    }
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Missing test port");
+    }
+    const origin = "http://127.0.0.1:" + address.port;
+    const verify = () =>
+      new Promise<IncomingMessage>((resolve, reject) => {
+        const post = httpRequest(
+          origin + "/__askpepio/login",
+          {
+            method: "POST",
+            headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+          },
+          (response) => {
+            resolve(response);
+          },
+        );
+        post.on("error", reject);
+        post.end(
+          new URLSearchParams({
+            next: "/settings",
+            challenge: randomUUID(),
+            code: "123456",
+          }).toString(),
+        );
+      });
+    const loginUrl = origin + "/__askpepio/login";
+    const locked = await request(loginUrl);
+    expect(locked.status).toBe(403);
+    expect(await locked.text()).not.toContain("Send code");
+    expect((await verify()).statusCode).toBe(403);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    await writeFile(file, owner + "\n" + randomBytes(32).toString("hex"));
+    expect(
+      await (await request(origin + "/settings", { headers: { Accept: "text/html" } })).text(),
+    ).toContain("Send code");
+    expect((await request(loginUrl)).status).toBe(200);
+    for (const [language, sent] of [
+      ["en", "We sent a sign-in code"],
+      ["zh-CN", "验证码已发送"],
+    ] as const) {
+      const response = await request(loginUrl, {
+        method: "POST",
+        headers: {
+          Origin: origin,
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Accept-Language": language,
+        },
+        body: new URLSearchParams({ email: "user@example.org" }),
+      });
+      expect(await response.text()).toContain(sent);
+      expect(globalThis.fetch).toHaveBeenLastCalledWith(
+        new URL("/v1/auth/code", "https://accounts.example.test"),
+        expect.objectContaining({ body: JSON.stringify({ email: "user@example.org", language }) }),
+      );
+    }
+    const denied = await verify();
+    expect(denied.statusCode).toBe(403);
+    const denial = await text(denied);
+    expect(denial).toContain("The email does not match");
+    verified = owner;
+    const admitted = await verify();
+    expect(admitted.statusCode).toBe(303);
+    const cookie = (admitted.headers["set-cookie"] ?? [])[0].split(";")[0];
+    const headers = { origin, cookie };
+    expect(await (await request(origin + "/settings", { headers })).text()).toBe("account data");
+    expect((await request(origin + "/check-upgrade", { headers })).status).toBe(200);
+    const switchedOwner = randomUUID();
+    const desktopSecret = randomBytes(32).toString("hex");
+    await writeFile(file, switchedOwner + "\n" + desktopSecret);
+    await vi.waitFor(async () =>
+      expect((await request(origin + "/check-upgrade", { headers })).status).toBe(401),
+    );
+    expect((await request(origin + "/settings", { headers })).status).toBe(401);
+    // The relaunched Mac app signs its first document request with B's current key.
+    const instant = String(Math.floor(Date.now() / 1000));
+    const mac = createHmac("sha256", desktopSecret)
+      .update(origin + "\ndesktop:" + instant)
+      .digest("hex");
+    const document = await request(origin + "/", {
+      headers: { accept: "text/html", cookie, "x-askpepio-desktop": instant + "." + mac },
+    });
+    expect(await document.text()).toBe("account data");
+    const desktopCookie = document.headers.get("set-cookie")!.split(";")[0];
+    expect(
+      (await request(origin + "/check-upgrade", { headers: { origin, cookie: desktopCookie } }))
+        .status,
+    ).toBe(200);
+    vi.stubEnv("OPENCLAW_PROFILE", "dev");
+    vi.stubEnv("ASKPEPIO_DEV_WEB_MANAGED", "1");
+    verified = switchedOwner;
+    const newSession = await verify();
+    const sessionCookie = newSession.headers["set-cookie"]![0].split(";")[0];
+    const logoutUrl = origin + "/__askpepio/logout";
+    const stop = vi.spyOn(process, "kill").mockReturnValue(true);
+    try {
+      const capability = await request(logoutUrl, {
+        method: "HEAD",
+        headers: { cookie: sessionCookie },
+      });
+      expect(capability.headers.get("X-AskPepio-Logout")).toBe("available");
+      expect((await request(logoutUrl, { method: "HEAD" })).headers.has("X-AskPepio-Logout")).toBe(
+        false,
+      );
+      const page = await request(logoutUrl + "?lang=zh-CN", { headers: { cookie: sessionCookie } });
+      expect(page.headers.get("content-language")).toBe("zh-CN");
+      expect(await page.text()).toContain("退出并返回邮箱登录");
+      const savedLanguage = page.headers.get("set-cookie")!.split(";")[0];
+      const nextLogin = await request(loginUrl, {
+        headers: { cookie: savedLanguage, "accept-language": "en-US" },
+      });
+      expect(await nextLogin.text()).toContain("发送验证码");
+
+      expect(
+        await (
+          await request(logoutUrl, {
+            headers: { cookie: sessionCookie, "accept-language": "en-US" },
+          })
+        ).text(),
+      ).toContain("Sign out and return to sign-in");
+      const post = (grant: string, from: string) =>
+        request(logoutUrl, {
+          method: "POST",
+          headers: {
+            cookie: grant,
+            origin: from,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+        });
+      expect((await post(sessionCookie, "https://other.example")).status).toBe(403);
+      expect((await post("", origin)).status).toBe(403);
+      expect(stop).not.toHaveBeenCalled();
+      const before = await readFile(file, "utf8");
+      const signedOut = await post(sessionCookie, origin);
+      expect(signedOut.headers.get("set-cookie")).toContain("Max-Age=0");
+      expect(await signedOut.text()).toContain("Signing out of AskPepio");
+      expect(stop).toHaveBeenCalledWith(process.pid, "SIGTERM");
+      const after = await readFile(file, "utf8");
+      expect(after.split("\n")[0]).toBe(verified);
+      expect(after).not.toBe(before);
+      expect(
+        (await request(origin + "/check-upgrade", { headers: { origin, cookie: sessionCookie } }))
+          .status,
+      ).toBe(401);
+    } finally {
+      stop.mockRestore();
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    await rm(state, { recursive: true, force: true });
+  }
+});
