@@ -12,6 +12,7 @@ import { readWorkCounts, readWorkPage, WORK_PAGE_SIZE, type WorkListInit } from 
 
 export type WorkList = {
   /** How many rows the pane shows now (a reload asks for at least this many, so the scroll position survives). */
+  mode(): WorkViewMode;
   loaded(): number;
   /** Shows the list for another filter without leaving the page. Rejects when the rows cannot be read. */
   refresh(filter: WorkFilter): Promise<boolean>;
@@ -27,6 +28,7 @@ export function attachWorkList(options: {
   hrefOf: (route: NexusRoute) => string;
   lang: Lang;
   init: WorkListInit;
+  mode?: WorkViewMode;
 }): WorkList | undefined {
   const { root, request, hrefOf, lang, init } = options;
   const rows = root.querySelector<HTMLElement>(".nx-rows");
@@ -42,7 +44,7 @@ export function attachWorkList(options: {
   let last: WorkPrimaryState | undefined = init.last;
   let busy = false;
   let failed = false;
-  let viewMode: WorkViewMode = "list";
+  let viewMode = options.mode ?? "list";
   // Bumped by every refresh and by dispose: an answer that arrives for an older token is dropped.
   let token = 0;
 
@@ -234,6 +236,7 @@ export function attachWorkList(options: {
   applyViewMode();
 
   return {
+    mode: () => viewMode,
     loaded: () => loaded,
     async refresh(next) {
       const mine = ++token;

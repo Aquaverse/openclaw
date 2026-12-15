@@ -263,7 +263,7 @@ export function ScheduleSummary(props: CronProps) {
   });
   const runtimeSummary = () => {
     const job = savedOneShot();
-    return job ? describeJobNextRun(job, true) : null;
+    return job ? describeJobNextRun(job, true, props.runs) : null;
   };
   return (
     <>

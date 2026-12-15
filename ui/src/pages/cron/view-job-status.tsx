@@ -1,4 +1,4 @@
-import type { CronJob } from "../../api/types.ts";
+import type { CronJob, CronRunLogEntry } from "../../api/types.ts";
 import { Icon } from "../../components/solid/icon.tsx";
 import { isCronJobRunning } from "../../lib/cron-status.ts";
 import { formatUiExternalText } from "../../lib/format-error.ts";
@@ -19,9 +19,25 @@ export function describeJobSchedule(job: CronJob): string {
 }
 
 /** Runtime facts, not the authored occurrence, decide what happens next. */
-export function describeJobNextRun(job: CronJob, absolute = false): string {
+export function describeJobNextRun(
+  job: CronJob,
+  absolute = false,
+  history?: CronRunLogEntry[],
+): string {
+  const labels = {
+    ok: "cron.runs.runStatusOk",
+    error: "cron.runs.runStatusError",
+    skipped: "cron.runs.runStatusSkipped",
+  };
   if (isCronJobRunning(job)) {
-    return t("cron.runs.runStatusRunning");
+    // A terminal history row supersedes a stale snapshot only for that exact occurrence.
+    const terminal = history?.find(
+      (entry) => entry.jobId === job.id && entry.runAtMs === job.state.runningAtMs && entry.status,
+    );
+    return t(terminal?.status ? labels[terminal.status] : "cron.runs.runStatusRunning");
+  }
+  if (job.schedule.kind === "at" && job.state?.nextRunAtMs == null && job.state?.lastRunStatus) {
+    return t(labels[job.state.lastRunStatus]);
   }
   if (job.state?.autoDisabled) {
     return t("cron.attention.noNextRun");

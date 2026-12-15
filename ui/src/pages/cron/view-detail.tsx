@@ -124,7 +124,7 @@ function DetailHeader(
     return reading() && job
       ? `${
           job.schedule.kind === "event" ? describeJobSchedule(job) : formatCronCadence(job)
-        } · ${describeJobNextRun(job)}`
+        } · ${describeJobNextRun(job, false, props.runs)}`
       : undefined;
   };
   return (

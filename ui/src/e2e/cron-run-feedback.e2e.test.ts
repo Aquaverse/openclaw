@@ -38,6 +38,94 @@ function cronResponses(jobs: CronJob[]) {
 }
 
 suite.define(() => {
+  it("tracks separate one-shot runs and opens history when the definition expires", async () => {
+    await suite.withPage(createControlUiE2eContextOptions(), async ({ page }) => {
+      const alpha = {
+        ...job("one-shot", "Weekly report"),
+        schedule: { kind: "at" as const, at: "2026-12-14T13:30:00Z" },
+        state: { runningAtMs: 2000 },
+      };
+      const run = (runId: string, runAtMs: number) => ({
+        jobId: alpha.id,
+        action: "finished",
+        runId,
+        runAtMs,
+        ts: runAtMs + 500,
+        status: "ok",
+        summary: runId,
+      });
+      const history = (entries: ReturnType<typeof run>[]) => ({
+        entries,
+        total: entries.length,
+        limit: 50,
+        offset: 0,
+        hasMore: false,
+      });
+      const earlier = run("previous", 1000);
+      const gateway = await installMockGateway(page, {
+        featureMethods: cronSidebarFeatureMethods,
+        methodResponses: {
+          ...cronResponses([alpha]),
+          "cron.runs": history([earlier]),
+          "cron.run": { ok: true, enqueued: true, runId: "current" },
+        },
+      });
+      await page.goto(suite.server.baseUrl + "cron");
+      await openAutomation(page, alpha.id);
+      const status = page.locator(".cron-detail-meta .cron-detail-sub");
+      await expect.poll(() => status.textContent()).toContain("Running");
+      await page.locator('[data-test-id="cron-run-now"]').click();
+      const queued = page.getByRole("status").filter({ hasText: "Run queued" });
+      await queued.waitFor();
+      await gateway.emitGatewayEvent("cron", {
+        jobId: alpha.id,
+        action: "finished",
+        runId: "previous",
+        runAtMs: 1000,
+      });
+      await expect.poll(() => queued.count()).toBe(1);
+      await gateway.emitGatewayEvent("cron", {
+        jobId: alpha.id,
+        action: "started",
+        runId: "current",
+        runAtMs: 2000,
+      });
+      await queued.waitFor({ state: "detached" });
+      await gateway.setMethodResponse("cron.runs", history([run("current", 2000), earlier]));
+      await gateway.emitGatewayEvent("cron", {
+        jobId: alpha.id,
+        action: "finished",
+        runId: "current",
+        runAtMs: 2000,
+      });
+      await expect.poll(() => status.textContent()).toContain("Completed");
+      const beforeMissing = await gateway.deferNext("cron.get", { id: alpha.id });
+      await gateway.emitGatewayEvent("cron", { jobId: alpha.id, action: "removed" });
+      await gateway.waitForRequest("cron.get", { match: { id: alpha.id }, after: beforeMissing });
+      const missing = {
+        code: "INVALID_REQUEST",
+        message: "cron job not found: one-shot",
+        details: { code: "CRON_JOB_NOT_FOUND", jobId: alpha.id },
+      };
+      await gateway.rejectDeferred("cron.get", missing);
+      await page.locator('[data-panel-mode="activity"]').waitFor();
+      await expect.poll(() => page.locator(".cron-run-entry").count()).toBe(2);
+      expect(await page.getByRole("alert").textContent()).toContain("may have been removed");
+      expect(await status.count()).toBe(0);
+      const beforeDenied = await gateway.deferNext("cron.get", { id: alpha.id });
+      await page.evaluate((id) => {
+        window.history.pushState(null, "", "?job=" + id + "&run=current");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      }, alpha.id);
+      await gateway.waitForRequest("cron.get", { match: { id: alpha.id }, after: beforeDenied });
+      await gateway.rejectDeferred("cron.get", { code: "FORBIDDEN", message: "forbidden" });
+      await expect
+        .poll(() => page.getByRole("alert").textContent())
+        .toContain("does not have permission");
+      expect(await page.locator('[data-test-id="cron-run-now"]').count()).toBe(0);
+    });
+  });
+
   it.each([
     { reason: "queued", selection: "same" },
     { reason: "error", selection: "other" },

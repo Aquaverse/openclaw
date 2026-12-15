@@ -238,6 +238,10 @@ it("keeps an acknowledged manual run ahead of a later timer tick", async ({ sign
   try {
     const runId = expectQueuedRunAck(await enqueueRun(state, job.id, "force"));
     await withinTest(started.promise, signal);
+    expectSingleEvent(
+      terminal.events.filter((event) => event.action === "started"),
+      { jobId: job.id, action: "started", runId },
+    );
 
     await onTimer(state);
     expect(runIsolatedAgentJob).toHaveBeenCalledTimes(1);

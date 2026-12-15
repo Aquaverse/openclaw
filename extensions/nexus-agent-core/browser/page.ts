@@ -574,6 +574,7 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
         }
         mounted = { key: mountKey, html: view.html, ...(sig !== undefined ? { sig } : {}), base };
         shownInit = listInit;
+        const previousWorkMode = workList?.mode();
         workList?.dispose();
         workList = undefined;
         peopleList?.dispose();
@@ -628,6 +629,7 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
             hrefOf,
             lang,
             init: view.workList,
+            mode: previousWorkMode,
           });
         }
         if (view.peopleList) {

@@ -17,6 +17,9 @@ const enCron = {
       "This automation changed on the Gateway. The latest definition is loaded; review it before retrying.",
     changedOnGatewayLoadFailed:
       "This automation changed on the Gateway, but the latest definition could not be loaded. Refresh before retrying.",
+    jobUnavailable:
+      "This automation may have been removed or may be hidden from this account. Check run history for its outcome.",
+    jobAccessDenied: "This account does not have permission to access this automation.",
     runQueued: "Run queued. Run ID: {runId}",
     adminRequired: "Only the owner with automation access or an admin can change this automation.",
     runNotStarted: {

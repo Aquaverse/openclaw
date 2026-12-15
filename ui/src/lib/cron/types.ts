@@ -147,6 +147,9 @@ export type CronState<Row = CronJob> = CronJobsState<Row> & {
   cronError: string | null;
   // Neutral outcome of the last action, e.g. a queued run; failures use cronError.
   cronNotice: string | null;
+  cronAwaitingRunAck?: { jobId: string; observed: Set<string> };
+  cronQueuedRun?: { jobId: string; runId: string; notice: string | null };
+  onJobUnavailable?: (message: string, jobId: string, runId?: string | null) => void;
   cronForm: CronFormState;
   // True while the create panel owns the detail pane; job selection (editing)
   // always wins over it when deriving the visible panel.

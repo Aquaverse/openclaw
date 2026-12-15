@@ -7,6 +7,7 @@ import {
   formatMissingOperatorReadScopeMessage,
   isMissingOperatorReadScopeError,
 } from "../gateway-errors.ts";
+import { cronLookupMessage } from "./run-feedback.ts";
 import type { CronFormState, CronState } from "./types.ts";
 
 export const DEFAULT_CRON_FORM: CronFormState = {
@@ -135,6 +136,7 @@ type CronStatusState = Pick<
   | "cronEditingJob"
   | "cronStatus"
   | "cronError"
+  | "onJobUnavailable"
   | "cronBusy"
 >;
 
@@ -190,12 +192,18 @@ export async function loadCronStatus(
         (fresh) => {
           if (ownsSelectedJob() && fresh.id === selectedJob.id) {
             // Runtime refresh must not replace the editor's saved definition or dirty form.
+            selectedJob.enabled = fresh.enabled;
             selectedJob.state = fresh.state;
           }
         },
         (error: unknown) => {
+          const unavailable = cronLookupMessage(error);
+          if (ownsSelectedJob() && unavailable && state.onJobUnavailable) {
+            state.onJobUnavailable(unavailable, selectedJob.id);
+            return;
+          }
           if (ownsSelectedJob() && request.reportErrors && (!opts?.coalesce || !request.queued)) {
-            state.cronError = formatUiError(error);
+            state.cronError = unavailable ?? formatUiError(error);
           }
         },
       )

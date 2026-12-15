@@ -1,3 +1,4 @@
+import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { createSignal, onSettled } from "solid-js";
 import { cronRunEntryMatchesLink } from "../../../../src/cron/run-link.js";
 import type { CronJob, CronRunLogEntry } from "../../api/types.ts";
@@ -30,6 +31,7 @@ import {
   hasCronInventoryEvents,
   isCronInventoryInvalidation,
 } from "../../lib/cron/inventory-connection.ts";
+import { retireQueuedRun } from "../../lib/cron/run-feedback.ts";
 import { loadCronRuns, selectCronRunsForJob, updateCronRunsFilter } from "../../lib/cron/runs.ts";
 import type { CronFormState, CronState } from "../../lib/cron/types.ts";
 import { isGatewayAvailable } from "../../lib/gateway-availability.ts";
@@ -209,6 +211,16 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
             (hasCronInventoryEvents(currentContext.gateway.snapshot) &&
               isCronInventoryInvalidation(event, currentContext.gateway.snapshot)))
         ) {
+          const payload = event.payload;
+          if (
+            event.event === "cron" &&
+            isRecord(payload) &&
+            (payload.action === "started" || payload.action === "finished") &&
+            typeof payload.jobId === "string" &&
+            typeof payload.runId === "string"
+          ) {
+            retireQueuedRun(cron, payload.jobId, payload.runId);
+          }
           void refreshCron({
             coalesce: true,
             event: event.event === "cron" ? event.payload : undefined,
@@ -267,6 +279,17 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
       client: snapshot.client,
       connected,
     });
+    nextCron.onJobUnavailable = (message, jobId, runId) => {
+      const selectedRun =
+        runId ?? (nextCron.cronRunsJobId === jobId ? nextCron.cronRunsRunId : null);
+      resetEditor(false);
+      // The history RPC independently checks whether this account can see the recorded runs.
+      selectCronRunsForJob(nextCron, jobId, selectedRun);
+      setActivityOpen(true);
+      nextCron.cronError = message;
+      publishCronState();
+      onSettled(() => void presentation.runTask(loadCronRuns));
+    };
     nextCron.canRefresh = () => canRefreshCron(nextCron);
     nextCron.canRefreshRuns = () =>
       nextCron.cronEditingJob

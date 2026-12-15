@@ -230,6 +230,7 @@ export async function launchCronRun(
     jobId: entry.job.id,
     job: entry.job,
     action: "started",
+    runId: options.runId,
     runAtMs: entry.runReceipt.startedAtMs,
   });
   if (state.stopped || pending.generation !== state.lifecycleGeneration) {

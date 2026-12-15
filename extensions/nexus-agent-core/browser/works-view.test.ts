@@ -741,25 +741,42 @@ describe("work page", () => {
     assert.equal((q(f.container, ".nx-wsearch input") as HTMLInputElement).value, "");
   });
 
-  it("clearing the filter from the empty list works while a search is in place", async () => {
-    const f = mount({ view: "works" }, { "nexus.work.list": { works: [], total: 0 } });
-    await flush();
-    const input = q(f.container, ".nx-wsearch input") as HTMLInputElement;
-    input.value = "nothing";
-    input.form?.dispatchEvent(new Event("submit", { cancelable: true }));
-    await flush();
-    assert.match(q(f.container, ".nx-rows")?.textContent ?? "", /当前筛选下没有工作/);
-    const before = f.calls.filter((c) => c.method === "nexus.work.counts").length;
-    // The link goes to the address the host already has: the page reloads itself without the search.
-    click(f.container, ".nx-rows a");
-    await flush();
-    assert.ok(f.calls.filter((c) => c.method === "nexus.work.counts").length > before);
-    assert.equal(
-      f.calls.findLast((c) => c.method === "nexus.work.list")?.params?.keyword,
-      undefined,
-    );
-    assert.equal((q(f.container, ".nx-wsearch input") as HTMLInputElement).value, "");
-  });
+  it.each(["board-first", "search-first", "list"])(
+    "preserves %s presentation when clearing filters",
+    async (order) => {
+      const f = mount(
+        { view: "works" },
+        {
+          "nexus.work.list": (params: { keyword?: string }) =>
+            params.keyword ? { works: [], total: 0 } : { works: [work("w1")], total: 1 },
+        },
+      );
+      await flush();
+      const board = ".nx-view-toggle button:last-child";
+      if (order === "board-first") click(f.container, board);
+      const input = q(f.container, ".nx-wsearch input") as HTMLInputElement;
+      input.value = "nothing";
+      input.form?.dispatchEvent(new Event("submit", { cancelable: true }));
+      await flush();
+      assert.match(q(f.container, ".nx-rows")?.textContent ?? "", /当前筛选下没有工作/);
+      if (order === "search-first") click(f.container, board);
+      const before = f.calls.filter((c) => c.method === "nexus.work.counts").length;
+      click(f.container, ".nx-rows a");
+      await flush();
+      assert.ok(f.calls.filter((c) => c.method === "nexus.work.counts").length > before);
+      assert.equal(
+        f.calls.findLast((c) => c.method === "nexus.work.list")?.params?.keyword,
+        undefined,
+      );
+      assert.equal((q(f.container, ".nx-wsearch input") as HTMLInputElement).value, "");
+      assert.equal(q(f.container, board)?.getAttribute("aria-pressed"), String(order !== "list"));
+      assert.equal(
+        q(f.container, ".nx-view-toggle button:first-child")?.getAttribute("aria-pressed"),
+        String(order === "list"),
+      );
+      assert.equal(f.container.querySelectorAll(".nx-rows a.nx-wrow").length, 1);
+    },
+  );
 
   it("reloads when a work changes elsewhere", async () => {
     const f = mount({ view: "works" });

@@ -9,6 +9,7 @@ import type {
 } from "../../api/types.ts";
 import { productShellPolicy } from "../../product-shell-policy.ts";
 import { formatUiError } from "../format-error.ts";
+import { cronLookupMessage, retireQueuedRun } from "./run-feedback.ts";
 import type { CronState } from "./types.ts";
 
 type CronRunsLoadStatus = "ok" | "error" | "skipped";
@@ -168,6 +169,9 @@ export async function loadCronRuns(
     cronRunsViews.set(state, request);
     state.cronRunsError = null;
     state.cronRuns = append ? [...state.cronRuns, ...res.entries] : res.entries;
+    if (state.cronQueuedRun) {
+      for (const entry of res.entries) retireQueuedRun(state, entry.jobId, entry.runId);
+    }
     state.cronRunsHasMore = res.hasMore;
     state.cronRunsNextOffset = res.nextOffset;
     return "ok";
@@ -176,7 +180,7 @@ export async function loadCronRuns(
       return "skipped";
     }
     cronRunsViews.set(state, request);
-    state.cronRunsError = formatUiError(err);
+    state.cronRunsError = cronLookupMessage(err) ?? formatUiError(err);
     return "error";
   } finally {
     const reload = ownsCronRunsRequest(state, request);

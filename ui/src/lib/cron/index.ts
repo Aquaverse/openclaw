@@ -18,7 +18,11 @@ import {
 import { loadCronJobsPage } from "./jobs-full.ts";
 import { retireCronJobsRequest } from "./jobs.ts";
 import { buildCronPayload } from "./payload.ts";
-import { cronRunNotStartedMessage, isCronRunNotStartedNotice } from "./run-feedback.ts";
+import {
+  cronLookupMessage,
+  cronRunNotStartedMessage,
+  isCronRunNotStartedNotice,
+} from "./run-feedback.ts";
 import { clearCronRunsPage, loadCronRuns, retireCronRunsRequest } from "./runs.ts";
 import {
   DEFAULT_CRON_FORM,
@@ -70,7 +74,7 @@ async function withCronBusy(
   try {
     await run(client, reportFeedback, isCurrent);
   } catch (err) {
-    reportFeedback(formatUiError(err));
+    reportFeedback(cronLookupMessage(err) ?? formatUiError(err));
     return isCurrent() ? state.cronError : null;
   } finally {
     if (isCurrent()) {
@@ -430,7 +434,15 @@ export async function runCronJob(state: CronState, jobId: string) {
       ? state.cronEditingJob
       : (state.cronJobs.find((candidate) => candidate.id === jobId) ?? { id: jobId, name: jobId });
   return withCronBusy(state, job, async (client, reportFeedback, isCurrent) => {
-    const result = await client.request<CronRunResult>("cron.run", { id: jobId, mode: "force" });
+    // The scheduler can publish started/finished before the acknowledgement reaches this tab.
+    const ack = { jobId, observed: new Set<string>() };
+    state.cronAwaitingRunAck = ack;
+    let result: CronRunResult;
+    try {
+      result = await client.request<CronRunResult>("cron.run", { id: jobId, mode: "force" });
+    } finally {
+      if (state.cronAwaitingRunAck === ack) state.cronAwaitingRunAck = undefined;
+    }
     if (!isCurrent()) {
       return;
     }
@@ -446,10 +458,11 @@ export async function runCronJob(state: CronState, jobId: string) {
       }
       return;
     }
-    await loadCronRuns(state);
-    if ("enqueued" in result && result.enqueued) {
+    if ("enqueued" in result && result.enqueued && !ack.observed.has(result.runId)) {
       reportFeedback(t("cron.runQueued", { runId: result.runId }), "cronNotice");
+      state.cronQueuedRun = { jobId, runId: result.runId, notice: state.cronNotice };
     }
+    await loadCronRuns(state);
   });
 }
 
