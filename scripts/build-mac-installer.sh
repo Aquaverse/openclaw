@@ -486,7 +486,7 @@ else
   find "$ROOT_DIR/dist" -maxdepth 1 -type f \( -name '*.dmg' -o -name '*.pkg' -o -name '*.zip' \) \
     -exec mv -f {} "$DIST_STASH_DIR/" \;
   echo "==> Packing this checkout's OpenClaw CLI ${CLI_PACKAGE_VERSION} (reusing dist/ from pnpm build)"
-  CLI_TGZ="$(cd "$ROOT_DIR" && node scripts/package-openclaw-for-docker.mjs \
+  CLI_TGZ="$(cd "$ROOT_DIR" && NPM_CONFIG_PREFER_OFFLINE="${NPM_CONFIG_PREFER_OFFLINE:-true}" node scripts/package-openclaw-for-docker.mjs \
     --skip-build \
     --pnpm-pack \
     --allow-unreleased-changelog \

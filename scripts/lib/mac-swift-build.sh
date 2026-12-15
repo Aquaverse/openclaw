@@ -263,10 +263,29 @@ prepare_swift_package_root() {
   ln -s "$ROOT_DIR/apps/macos-mlx-tts/Tests" "$MLX_TTS_HELPER_ROOT/Tests"
 }
 
-clear_peekaboo_edit() {
+clear_peekaboo_edit() (
   local build_path="$1"
-  swift package --scratch-path "$build_path" unedit --force Peekaboo >/dev/null 2>&1 || true
-}
+  # SwiftPM owns this link and removes it after unedit, including when the
+  # normal build and its cleanup worker run in separate processes.
+  [[ -L "$SWIFT_PACKAGE_ROOT/Packages/Peekaboo" ]] || return 0
+
+  # SwiftPM recreates the checkout on unedit. Git can obtain the pinned
+  # submodules from this build's verified read-only snapshot. insteadOf keeps
+  # the canonical origin URLs in the restored checkout after the mount goes away.
+  local modules="$PEEKABOO_SNAPSHOT_MOUNT/.gitmodules" key url subpath
+  local index="${GIT_CONFIG_COUNT:-0}"
+  if [[ -f "$modules" ]]; then
+    while read -r key url; do
+      subpath="$(git config -f "$modules" --get "${key%.url}.path")" || return 1
+      export "GIT_CONFIG_KEY_$index=url.file://$PEEKABOO_SNAPSHOT_MOUNT/$subpath.insteadOf"
+      export "GIT_CONFIG_VALUE_$index=$url"
+      index=$((index + 1))
+    done < <(git config -f "$modules" --get-regexp '^submodule\..*\.url$')
+    export "GIT_CONFIG_KEY_$index=protocol.file.allow" "GIT_CONFIG_VALUE_$index=always"
+    export GIT_CONFIG_COUNT=$((index + 1))
+  fi
+  swift package --scratch-path "$build_path" unedit --force Peekaboo
+)
 
 edit_peekaboo_from_snapshot() {
   local build_path="$1"
@@ -497,7 +516,7 @@ cleanup_swift_architecture() {
   local cleanup_status=0
   restore_swiftpm_resource_sources || cleanup_status=1
   if [[ -d "$SWIFT_PACKAGE_ROOT" ]]; then
-    (cd "$SWIFT_PACKAGE_ROOT" && clear_peekaboo_edit "$BUILD_PATH") || cleanup_status=1
+    (cd "$SWIFT_PACKAGE_ROOT" && clear_peekaboo_edit "$BUILD_PATH") || return 1
   fi
   if [[ -d "$PEEKABOO_SNAPSHOT_MOUNT" ]]; then
     hdiutil detach -quiet "$PEEKABOO_SNAPSHOT_MOUNT" >/dev/null 2>&1 || {

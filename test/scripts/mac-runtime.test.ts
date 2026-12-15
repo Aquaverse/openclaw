@@ -588,9 +588,7 @@ describe.skipIf(process.platform !== "darwin")("Mac runtime materialization", ()
             ? path.join(fixture.root, ".artifacts/mac-installer-npm-cache")
             : null,
         );
-        expect(observation.npmPreferOffline).toBe(
-          observation.phase === "driver" || observation.phase === "install" ? "true" : null,
-        );
+        expect(observation.npmPreferOffline).toBe(observation.phase === "verify" ? null : "true");
         expect(observation.privateRoot).not.toBeNull();
         expect(path.dirname(observation.privateRoot!)).toBe(fixture.tmp);
         expect(observation.privateRootMode).toBe(0o700);

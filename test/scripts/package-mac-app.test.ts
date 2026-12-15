@@ -1985,11 +1985,16 @@ try {
           local operation
           case "$*" in
             'package --scratch-path '*' resolve --force-resolved-versions') operation=locked-resolve ;;
-            'package --scratch-path '*' edit Peekaboo --path '*) operation=edit ;;
+            'package --scratch-path '*' edit Peekaboo --path '*)
+              operation=edit
+              mkdir -p Packages
+              ln -s "$PEEKABOO_SNAPSHOT_MOUNT" Packages/Peekaboo ;;
             'package --scratch-path '*' resolve')
               operation=edited-resolve
               cp ${JSON.stringify(edited)} "$SWIFT_PACKAGE_ROOT/Package.resolved" ;;
-            'package --scratch-path '*' unedit --force Peekaboo') operation=unedit ;;
+            'package --scratch-path '*' unedit --force Peekaboo')
+              operation=unedit
+              rm Packages/Peekaboo ;;
             'build '*"--product OpenClaw "*) operation=app-build ;;
             'build '*"--product openclaw-mac "*) operation=cli-build ;;
             'build '*"--product openclaw-mlx-tts "*' --show-bin-path')
@@ -2010,6 +2015,7 @@ try {
         compiled_peekaboo_commit() { event compiled; printf '%s' "$2"; }
         restore_swiftpm_resource_sources() { event restore; }
         build_swift_architecture arm64
+        clear_peekaboo_edit "$BUILD_PATH"
       `);
       const allEvents = [
         "locked-resolve",
@@ -2095,6 +2101,37 @@ try {
           "// native fixture\n",
         );
       }
+    },
+  );
+
+  it.runIf(process.platform === "darwin")(
+    "restores a pinned submodule without network access",
+    () => {
+      const root = tempDirs.make("openclaw-peekaboo-offline-");
+      const result = runHelper(`
+      set -euo pipefail
+      source ${JSON.stringify(path.resolve(swiftScriptPath))}
+      SWIFT_PACKAGE_ROOT=${JSON.stringify(root)}
+      cd "$SWIFT_PACKAGE_ROOT"
+      PEEKABOO_SNAPSHOT_MOUNT="$PWD/read only snapshot"
+      mkdir -p "$PEEKABOO_SNAPSHOT_MOUNT/Vendor" Packages
+      ln -s "$PEEKABOO_SNAPSHOT_MOUNT" Packages/Peekaboo
+      git -C "$PEEKABOO_SNAPSHOT_MOUNT/Vendor" init -q
+      git -C "$PEEKABOO_SNAPSHOT_MOUNT/Vendor" -c user.name=Fixture -c user.email=test@example.invalid \
+        -c commit.gpgsign=false commit --allow-empty -qm pinned
+      git config -f "$PEEKABOO_SNAPSHOT_MOUNT/.gitmodules" submodule.lib.path Vendor
+      git config -f "$PEEKABOO_SNAPSHOT_MOUNT/.gitmodules" submodule.lib.url https://example.invalid/vendor.git
+      export GIT_ALLOW_PROTOCOL=file
+      swift() {
+        git clone -q https://example.invalid/vendor.git restored || return 1
+        rm Packages/Peekaboo
+      }
+      clear_peekaboo_edit "$PWD/build"
+      clear_peekaboo_edit "$PWD/build"
+      test "$(git -C restored rev-parse HEAD)" = "$(git -C "$PEEKABOO_SNAPSHOT_MOUNT/Vendor" rev-parse HEAD)"
+      test "$(git -C restored remote get-url origin)" = https://example.invalid/vendor.git
+    `);
+      expect(result.status, result.stderr).toBe(0);
     },
   );
 
