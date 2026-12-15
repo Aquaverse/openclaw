@@ -401,6 +401,7 @@ chmod 0644 "$APP/Contents/Resources/mac-llama-fallback-setup.sh"
 # Keep the fast wrapper path aligned with the full app build for default-model
 # credential provisioning as well.
 cp "$ROOT_DIR/scripts/mac-default-provider-setup.sh" "$APP/Contents/Resources/mac-default-provider-setup.sh"
+cp "$ROOT_DIR/src/askpepio/model-window.mts" "$APP/Contents/Resources/model-window.mts"
 chmod 0755 "$APP/Contents/Resources/mac-default-provider-setup.sh"
 # Nexus Agent Core preset (enables the bundled Nexus plugin; a no-op unless step 4 below bakes nexus-preset.env).
 cp "$ROOT_DIR/scripts/mac-nexus-preset.sh" "$APP/Contents/Resources/mac-nexus-preset.sh"

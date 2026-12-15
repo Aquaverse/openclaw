@@ -555,6 +555,7 @@ if [ ! -f "$DEFAULT_PROVIDER_SETUP_SRC" ]; then
   exit 1
 fi
 cp "$DEFAULT_PROVIDER_SETUP_SRC" "$APP_ROOT/Contents/Resources/mac-default-provider-setup.sh"
+cp "$ROOT_DIR/src/askpepio/model-window.mts" "$APP_ROOT/Contents/Resources/model-window.mts"
 chmod 0755 "$APP_ROOT/Contents/Resources/mac-default-provider-setup.sh"
 
 echo "📦 Provisioning the matching private Bun runtime [${BUILD_ARCHS[*]}]"

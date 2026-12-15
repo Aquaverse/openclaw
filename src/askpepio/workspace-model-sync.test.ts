@@ -1,0 +1,78 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { expect, it, vi } from "vitest";
+import { upsertAuthProfileWithLockOrThrow } from "../agents/auth-profiles/profiles.js";
+import { readConfigFileSnapshot } from "../config/io.js";
+import { closeOpenClawAgentDatabasesAsync } from "../state/openclaw-agent-db.js";
+import { closeOpenClawStateDatabaseAsync } from "../state/openclaw-state-db.js";
+import { syncWorkspaceModelWindow } from "./workspace-model-sync.js";
+
+vi.mock("./browser-login.js", () => ({
+  activeWorkspaceModelEndpoint: () => "https://models.example.invalid/v1",
+}));
+
+it("resumes each workspace with its saved key and restores the reported window after an offline startup", async () => {
+  const states = await Promise.all(
+    ["one", "two"].map((id) => mkdtemp(path.join(os.tmpdir(), "askpepio-model-" + id))),
+  );
+  let online = true;
+  const fetchModel = vi.fn(async (_url: string, options: RequestInit) => {
+    expect(new Headers(options.headers).get("authorization")).toBe(
+      "Bearer synthetic-" + states.indexOf(process.env.OPENCLAW_STATE_DIR!),
+    );
+    if (!online) throw new TypeError("offline");
+    return Response.json({ data: [{ id: "gpt-6.1-sol", max_input_tokens: 922000 }] });
+  });
+  vi.stubGlobal("fetch", fetchModel);
+  try {
+    for (const [i, state] of states.entries()) {
+      const file = path.join(state, "openclaw.json");
+      vi.stubEnv("OPENCLAW_STATE_DIR", state);
+      vi.stubEnv("OPENCLAW_CONFIG_PATH", file);
+      vi.stubEnv("OPENCLAW_AGENT_DIR", undefined);
+      vi.stubEnv("OPENCLAW_OAUTH_DIR", undefined);
+      await writeFile(
+        file,
+        JSON.stringify({
+          auth: { profiles: { "vllm:manual": { provider: "vllm", mode: "api_key" } } },
+          models: {
+            providers: {
+              vllm: {
+                api: "openai-completions",
+                baseUrl: "https://models.example.invalid/v1",
+                apiKey: "vllm:manual",
+                models: [
+                  { id: "gpt-6.1-sol", name: "Managed", contextWindow: 128000, maxTokens: 8192 },
+                ],
+              },
+            },
+          },
+        }),
+      );
+      await upsertAuthProfileWithLockOrThrow({
+        profileId: "vllm:manual",
+        credential: { type: "api_key", provider: "vllm", key: "synthetic-" + i },
+      });
+      for (const expected of [922000, 256000, 922000]) {
+        online = expected !== 256000;
+        expect(
+          await syncWorkspaceModelWindow(await readConfigFileSnapshot(), { warn: vi.fn() }),
+        ).toBe(true);
+        expect(
+          JSON.parse(await readFile(file, "utf8")).models.providers.vllm.models[0],
+        ).toMatchObject({ contextWindow: expected, maxTokens: 8192 });
+      }
+      expect(
+        await syncWorkspaceModelWindow(await readConfigFileSnapshot(), { warn: vi.fn() }),
+      ).toBe(false);
+    }
+    expect(fetchModel).toHaveBeenCalledTimes(8);
+  } finally {
+    await closeOpenClawAgentDatabasesAsync();
+    await closeOpenClawStateDatabaseAsync();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    await Promise.all(states.map((state) => rm(state, { recursive: true, force: true })));
+  }
+});

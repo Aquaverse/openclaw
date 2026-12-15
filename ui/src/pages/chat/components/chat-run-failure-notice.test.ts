@@ -213,3 +213,33 @@ it("names a provider's billing problem and sends its fix to Models, not another 
   expect(container.querySelectorAll(".chat-run-failure__retry")).toHaveLength(1);
   expect(query(".chat-run-failure__retry")?.classList.contains("primary")).toBe(true);
 });
+
+it.each([
+  { summary: "Provider error", cause: { provider: "test", failoverReason: "context_overflow" } },
+  { summary: "⚠️ Auto-compaction could not recover this turn. Please use /new." },
+])("opens a fresh conversation instead of continuing an overflowing transcript: %j", (error) => {
+  const navigate = vi.fn();
+  const onRetryRun = vi.fn();
+  mountSolid(
+    () =>
+      createComponent(ApplicationProvider, {
+        value: {
+          navigate,
+          agentSelection: { state: { selectedId: "main" } },
+        } as unknown as ApplicationContext,
+        get children() {
+          return createComponent(ChatNotice, {
+            item: { ...failure(error.summary), runError: { runId: "run-a", ...error } },
+            recovery: { failureActionsRunId: "run-a", onRetryRun },
+          });
+        },
+      }),
+    { container },
+  );
+  expect(part("retry")).toBeNull();
+  const action = container.querySelector<HTMLButtonElement>(".chat-run-failure button.btn.primary");
+  expect(action).not.toBeNull();
+  action!.click();
+  expect(navigate).toHaveBeenCalledWith("new-session", { search: "?agent=main" });
+  expect(onRetryRun).not.toHaveBeenCalled();
+});

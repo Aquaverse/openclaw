@@ -1,6 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { useAutoCleanupTempDirTracker } from "../helpers/temp-dir.js";
 
@@ -144,25 +147,60 @@ exit 9
     expect(active.status, active.stderr).toBe(0);
   });
 
-  it("syncs PII capability without onboarding, credentials, or default-model changes", () => {
-    const root = tempDirs.make("openclaw-default-provider-pii-sync-");
-    const cli = path.join(root, "openclaw");
-    writeFileSync(
-      path.join(root, "providers.json"),
-      JSON.stringify({
-        vllm: {
-          baseUrl: "https://models.example.invalid/v1/",
-          models: [{ id: "gpt-test", params: { temperature: 0.2 } }],
-        },
-        other: {
-          baseUrl: "https://other.example.invalid/v1",
-          models: [{ id: "other", params: { supportsPiiReplace: true, custom: "kept" } }],
-        },
-      }),
-    );
-    writeExecutable(
-      cli,
-      `#!/bin/bash
+  it.each([
+    { listing: 922000, group: undefined, expected: 922000 },
+    { listing: undefined, group: 96000, expected: 96000 },
+    { listing: undefined, group: undefined, expected: 256000 },
+    { listing: undefined, group: undefined, expected: 128000, keyless: true },
+  ])(
+    "syncs endpoint capabilities with model limits $listing / $group",
+    async ({ listing, group, expected, keyless }) => {
+      const root = tempDirs.make("openclaw-default-provider-pii-sync-");
+      const cli = path.join(root, "openclaw");
+      const routes: string[] = [];
+      const server = createServer((request, response) => {
+        routes.push(request.url ?? "");
+        if (request.headers.authorization !== "Bearer test-key") {
+          response.writeHead(401).end();
+          return;
+        }
+        const data =
+          request.url === "/v1/models"
+            ? [{ id: "gpt-6.1-sol", max_input_tokens: listing, max_tokens: 128000 }]
+            : [{ model_group: "gpt-6.1-sol", max_input_tokens: group, max_output_tokens: 128000 }];
+        response.end(JSON.stringify({ data }));
+      });
+      await new Promise<void>((resolve, reject) =>
+        server.once("error", reject).listen(0, "127.0.0.1", resolve),
+      );
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+      writeFileSync(path.join(root, "key"), "test-key");
+      try {
+        writeFileSync(
+          path.join(root, "providers.json"),
+          JSON.stringify({
+            vllm: {
+              baseUrl: base + "/",
+              models: [
+                { id: "gpt-test", params: { temperature: 0.2 } },
+                { id: "gpt-6.1-sol", contextWindow: 128000, maxTokens: 8192 },
+              ],
+            },
+            other: {
+              baseUrl: "https://other.example.invalid/v1",
+              models: [
+                {
+                  id: "gpt-6.1-sol",
+                  contextWindow: 128000,
+                  params: { supportsPiiReplace: true, custom: "kept" },
+                },
+              ],
+            },
+          }),
+        );
+        writeExecutable(
+          cli,
+          `#!/bin/bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$FIXTURE_ROOT/calls"
 if [[ "$*" == *"config get models.providers --json"* ]]; then
@@ -179,38 +217,55 @@ if [[ "$*" == *"config set models.providers.other.models"* ]]; then
 fi
 exit 9
 `,
-    );
+        );
 
-    const result = spawnSync(
-      "/bin/bash",
-      [
-        setupScript,
-        "--openclaw-bin",
-        cli,
-        "--profile",
-        "installer-proof",
-        "--base-url",
-        "https://models.example.invalid/v1",
-        "--sync-pii-capability",
-      ],
-      { encoding: "utf8", env: { ...process.env, FIXTURE_ROOT: root } },
-    );
+        await promisify(execFile)(
+          "/bin/bash",
+          [
+            setupScript,
+            "--openclaw-bin",
+            cli,
+            "--profile",
+            "installer-proof",
+            "--base-url",
+            base,
+            ...(keyless ? [] : ["--api-key-file", path.join(root, "key")]),
+            "--sync-pii-capability",
+          ],
+          { encoding: "utf8", env: { ...process.env, FIXTURE_ROOT: root } },
+        );
 
-    expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(readFileSync(path.join(root, "vllm-models.json"), "utf8"))).toEqual([
-      {
-        id: "gpt-test",
-        params: { temperature: 0.2, supportsPiiReplace: true },
-      },
-    ]);
-    expect(JSON.parse(readFileSync(path.join(root, "other-models.json"), "utf8"))).toEqual([
-      { id: "other", params: { custom: "kept" } },
-    ]);
-    const calls = readFileSync(path.join(root, "calls"), "utf8");
-    expect(calls).not.toContain("onboard");
-    expect(calls).not.toContain("models auth");
-    expect(calls).not.toContain("models set");
-  });
+        expect(routes).toEqual(
+          keyless
+            ? []
+            : listing
+              ? ["/v1/models"]
+              : ["/v1/models", "/model_group/info?model_group=gpt-6.1-sol"],
+        );
+        expect(JSON.parse(readFileSync(path.join(root, "vllm-models.json"), "utf8"))).toEqual([
+          {
+            id: "gpt-test",
+            params: { temperature: 0.2, supportsPiiReplace: true },
+          },
+          {
+            id: "gpt-6.1-sol",
+            contextWindow: expected,
+            maxTokens: 8192,
+            params: { supportsPiiReplace: true },
+          },
+        ]);
+        expect(JSON.parse(readFileSync(path.join(root, "other-models.json"), "utf8"))).toEqual([
+          { id: "gpt-6.1-sol", contextWindow: 128000, params: { custom: "kept" } },
+        ]);
+        const calls = readFileSync(path.join(root, "calls"), "utf8");
+        expect(calls).not.toContain("onboard");
+        expect(calls).not.toContain("models auth");
+        expect(calls).not.toContain("models set");
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+  );
 
   it("overwrites one active profile from installer config across repeated installs", () => {
     const root = tempDirs.make("openclaw-default-provider-");

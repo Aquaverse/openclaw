@@ -42,7 +42,11 @@ async function activateWorkspace(
     const credential = path.join(temp, "credential");
     const catalog = path.join(temp, "models");
     await writeFile(credential, key, { mode: 0o600 });
-    await writeFile(catalog, JSON.stringify(models), { mode: 0o600 });
+    await writeFile(
+      catalog,
+      JSON.stringify({ models, model_configurations: login.model_configurations }),
+      { mode: 0o600 },
+    );
     await promisify(execFile)(
       "/bin/bash",
       [
@@ -78,7 +82,7 @@ export async function prepareDevWebAccount(options: {
   env: NodeJS.ProcessEnv;
   args: string[];
   signal: AbortSignal;
-}) {
+}): Promise<NodeJS.ProcessEnv> {
   const { cwd, env, args, signal } = options;
   const accounts = env.ASK_PEPIO_ACCOUNTS_BASE_URL?.trim();
   const legacy = env.OPENCLAW_STATE_DIR;
@@ -108,7 +112,7 @@ export async function prepareDevWebAccount(options: {
   }
   const restored = restoreDevWorkspace(legacy, accounts, env);
   if (restored) {
-    return restored;
+    return { ...restored, OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL: base };
   }
   const portArg = args.indexOf("--port");
   const port = Number(
@@ -205,7 +209,7 @@ export async function prepareDevWebAccount(options: {
   if (!selected) {
     throw new Error("开发账号尚未验证。");
   }
-  return selected;
+  return { ...selected, OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL: base };
 }
 
 export async function runDevWebAccounts<T>(

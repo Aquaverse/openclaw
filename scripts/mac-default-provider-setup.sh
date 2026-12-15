@@ -118,10 +118,34 @@ sync_pii_capability() {
   local providers_json node_bin changed_provider_models capability_provider_id updated_models_json
   providers_json="$("${CLI[@]}" config get models.providers --json)"
   node_bin="$(resolve_node_bin)"
-  changed_provider_models="$(printf '%s' "$providers_json" | "$node_bin" -e '
-const fs = require("node:fs");
+  local window_module
+  window_module="$(dirname "$0")/model-window.mts"
+  [[ -f "$window_module" ]] || window_module="$(dirname "$0")/../src/askpepio/model-window.mts"
+  changed_provider_models="$(printf '%s' "$providers_json" | "$node_bin" --input-type=module -e '
+import fs from "node:fs";
 const providers = JSON.parse(fs.readFileSync(0, "utf8"));
 const target = String(process.argv[1] || "").trim().replace(/\/+$/, "");
+import { pathToFileURL } from "node:url";
+const { managedModel, offlineWindow, discoverManagedWindow } = await import(pathToFileURL(process.argv[3]).href);
+const endpoint = (model, provider) => String(model.baseUrl || provider.baseUrl || "").trim().replace(/\/+$/, "");
+async function readManagedWindow() {
+  const keyFile = process.argv[2];
+  if (!keyFile || !Object.values(providers || {}).some(provider =>
+    provider.models?.some(model => model.id === managedModel && endpoint(model, provider) === target))) {
+    return;
+  }
+  if (process.argv[4]) {
+    const catalog = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
+    const limit = catalog.model_configurations?.[managedModel]?.max_input_tokens;
+    if (Number.isSafeInteger(limit) && limit > 0) return limit;
+  }
+  const key = fs.readFileSync(keyFile, "utf8").trim();
+  return discoverManagedWindow(target, key).catch(() => {
+    console.error("Model window discovery unavailable; using 256k.");
+    return offlineWindow;
+  });
+}
+const reported = await readManagedWindow();
 const changed = [];
 for (const [providerId, provider] of Object.entries(providers || {})) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(providerId)) {
@@ -129,7 +153,7 @@ for (const [providerId, provider] of Object.entries(providers || {})) {
   }
   const models = Array.isArray(provider.models) ? provider.models : [];
   const nextModels = models.map((model) => {
-    const effective = String(model.baseUrl || provider.baseUrl || "").trim().replace(/\/+$/, "");
+    const effective = endpoint(model, provider);
     const params = model.params && typeof model.params === "object" && !Array.isArray(model.params)
       ? { ...model.params }
       : {};
@@ -139,6 +163,12 @@ for (const [providerId, provider] of Object.entries(providers || {})) {
       delete params.supportsPiiReplace;
     }
     const next = { ...model };
+    if (effective === target && model.id === managedModel) {
+      if (reported) next.contextWindow = reported;
+      else if (model.contextWindow == null) {
+        next.contextWindow = offlineWindow;
+      }
+    }
     if (Object.keys(params).length > 0) {
       next.params = params;
     } else {
@@ -151,7 +181,7 @@ for (const [providerId, provider] of Object.entries(providers || {})) {
   }
 }
 process.stdout.write(changed.join("\n"));
-' "$BASE_URL")"
+' "$BASE_URL" "$API_KEY_FILE" "$window_module" "$ACCOUNT_MODELS_FILE")"
   while IFS=$'\t' read -r capability_provider_id updated_models_json; do
     [[ -z "$capability_provider_id" ]] && continue
     echo "Updating model capability metadata for provider $capability_provider_id..."
@@ -272,8 +302,9 @@ if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then
   ALLOWED="$("${CLI[@]}" config get agents.defaults.models --json)"
   BATCH="$("$NODE_BIN" -e '
 const fs = require("node:fs");
-const [file, provider, first, definitions, allowed] = process.argv.slice(1);
-const ids = JSON.parse(fs.readFileSync(file, "utf8"));
+const [file, provider, first, definitions, allowed, base] = process.argv.slice(1);
+const catalog = JSON.parse(fs.readFileSync(file, "utf8"));
+const ids = Array.isArray(catalog) ? catalog : catalog.models;
 if (!Array.isArray(ids) || ids[0] !== first || ids.some(id => typeof id !== "string" || !id.trim())) {
   throw Error("Invalid account model catalog");
 }
@@ -283,10 +314,15 @@ const prefix = provider + "/";
 const other = Object.entries(entries).filter(([ref]) => !ref.startsWith(prefix));
 const picker = ids.map(id => [prefix + id, entries[prefix + id] ?? {}]);
 process.stdout.write(JSON.stringify([
-  {path: "models.providers." + provider + ".models", value: ids.map(id => existing.get(id) ?? {id, name:id})},
+  {path: "models.providers." + provider + ".models", value: ids.map(id => {
+    const entry = existing.get(id) ?? {id, name:id};
+    const limit = catalog.model_configurations?.[id]?.max_input_tokens;
+    return Number.isSafeInteger(limit) && limit > 0 && (!entry.baseUrl || entry.baseUrl.replace(/\/+$/, "") === base.replace(/\/+$/, ""))
+      ? {...entry, contextWindow: limit} : entry;
+  })},
   {path: "agents.defaults.models", value: Object.fromEntries([...other, ...picker])},
 ]));
-' "$ACCOUNT_MODELS_FILE" "$EFFECTIVE_PROVIDER_ID" "$MODEL_ID" "$DEFINITIONS" "$ALLOWED")"
+' "$ACCOUNT_MODELS_FILE" "$EFFECTIVE_PROVIDER_ID" "$MODEL_ID" "$DEFINITIONS" "$ALLOWED" "$BASE_URL")"
   "${CLI[@]}" config set --batch-json "$BATCH" --replace
 fi
 

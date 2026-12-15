@@ -247,12 +247,23 @@ async function prepareGatewayServerBootstrapSelected(input: {
   // Persist before secrets/runtime snapshots and the managed reload owner exist.
   // Transfer this activation owner so failures and the startup edge are not retried.
   const memberRolePresets = createMemberRolePresetActivation(log);
+  const syncedWorkspaceModel =
+    !minimalTestGateway &&
+    !opts.updateCanary &&
+    (await (
+      await import("../askpepio/workspace-model-sync.js")
+    )
+      .syncWorkspaceModelWindow(startupConfigLoad.snapshot, log)
+      .catch(() => {
+        log.warn("AskPepio model configuration could not be synchronized at startup.");
+        return false;
+      }));
   const seededMemberRoles = await startupTrace.measure("openclaw-id.member-roles", () =>
     memberRolePresets.reconcile(
       isOpenClawIdEnabled(startupConfigLoad.snapshot.config.gateway?.openclawId),
     ),
   );
-  if (seededMemberRoles) {
+  if (seededMemberRoles || syncedWorkspaceModel) {
     startupConfigLoad = await loadGatewayStartupConfigSnapshot({
       minimalTestGateway,
       ambientEnvTriggers,

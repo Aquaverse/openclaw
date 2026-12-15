@@ -12,6 +12,7 @@ import { t } from "../../../lib/reactive/i18n.ts";
 import { listen } from "../../../lib/reactive/listener.ts";
 import { createScrollStateRef } from "../../../lib/reactive/scroll-state.ts";
 import { PluginSurface } from "../../../plugins/control-ui-view.solid.tsx";
+import { newSessionSearch } from "../../new-session/location.ts";
 import type { FailedMessageEditSource } from "../failed-message-edit.ts";
 import { openChatRewindConfirmation } from "./chat-message-confirmation-view.tsx";
 
@@ -57,6 +58,12 @@ export function ChatRunFailureNotice(props: {
       provider: providerDisplayLabel(props.cause?.provider ?? ""),
     });
   const app = useOptionalApplication();
+  // A continuation reuses the full history and cannot relieve an exhausted context.
+  const contextFull = () =>
+    props.cause?.failoverReason === "context_overflow" ||
+    /^(?:⚠️?\s*)?(?:Context overflow: prompt too large|Auto-compaction could not recover this turn\.|Context window exceeded: estimated input)/iu.test(
+      props.summary,
+    );
   const openModels = () => (app && fixTitle() ? props.cause?.provider : undefined);
   const detail = createMemo(() => formatWebUiIconErrorText(props.summary).trim());
   const concise = createMemo(() => {
@@ -182,7 +189,22 @@ export function ChatRunFailureNotice(props: {
             </button>
           )}
         </Show>
-        <Show when={props.onRetry}>
+        <Show when={props.onRetry && contextFull() && app}>
+          {(context) => (
+            <button
+              type="button"
+              class="btn primary btn--sm"
+              onClick={() =>
+                context().navigate("new-session", {
+                  search: newSessionSearch(context().agentSelection.state.selectedId ?? ""),
+                })
+              }
+            >
+              {t("agentChip.newConversation")}
+            </button>
+          )}
+        </Show>
+        <Show when={props.onRetry && !contextFull()}>
           <button
             type="button"
             class={`btn ${openModels() ? "" : "primary "}btn--sm chat-run-failure__retry`}

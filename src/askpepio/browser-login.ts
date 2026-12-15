@@ -10,6 +10,7 @@ import {
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { TLSSocket } from "node:tls";
+import { parseEnv } from "node:util";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { resolveStateDir } from "../config/state-dir.js";
 import { isLocalDirectRequest } from "../gateway/net.js";
@@ -64,6 +65,19 @@ function currentOwner() {
 
 export function hasActiveAskPepioWorkspace(): boolean {
   return Boolean(configured && currentOwner());
+}
+
+export function activeWorkspaceModelEndpoint(): string | undefined {
+  if (!hasActiveAskPepioWorkspace()) return;
+  if (bundled) {
+    const settings = path.join(resources, "default-ai-provider.env");
+    return existsSync(settings)
+      ? parseEnv(readFileSync(settings, "utf8")).DEFAULT_AI_BASE_URL
+      : undefined;
+  }
+  return process.env.ASKPEPIO_DEV_WEB_MANAGED === "1"
+    ? process.env.OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL
+    : undefined;
 }
 
 function localOrigin(req: IncomingMessage) {
