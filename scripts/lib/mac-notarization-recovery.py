@@ -14,7 +14,8 @@ import zipfile
 
 FILES = {
     "app.zip", "symbols.zip", "app.dmg", "app-submission.json",
-    "dmg-submission.json", "sparkle-tools.zip",
+    "dmg-submission.json", "installer.pkg", "pkg-submission.json",
+    "sparkle-tools.zip",
 }
 
 
@@ -39,18 +40,18 @@ def inventory(root):
     return result
 
 
-def verify_app_archive(path):
+def verify_app_archive(path, app_name):
     with zipfile.ZipFile(path) as archive:
         for item in archive.infolist():
             parts = item.filename.rstrip("/").split("/")
-            if parts[0] not in {"OpenClaw.app", "__MACOSX"} or ".." in parts:
+            if parts[0] not in {app_name, "__MACOSX"} or ".." in parts:
                 raise ValueError("Recovery app archive contains an unsafe path")
             if stat.S_ISLNK(item.external_attr >> 16):
                 if item.file_size > 4096:
                     raise ValueError("Recovery app archive contains an oversized symlink")
                 target = archive.read(item).decode("utf-8")
                 resolved = posixpath.normpath(posixpath.join(posixpath.dirname(item.filename), target))
-                if not resolved.startswith("OpenClaw.app/"):
+                if not resolved.startswith(f"{app_name}/"):
                     raise ValueError("Recovery app symlink escapes its bundle")
 
 
@@ -61,11 +62,19 @@ def main():
     if root.is_symlink() or manifest.is_symlink():
         raise ValueError("Recovery paths must not be symlinks")
     if command == "init":
-        source, version, build, skip_dmg, skip_dsym = args
+        if len(args) not in {5, 6}:
+            raise ValueError("init expects source, version, build, skip flags, and optional app name")
+        source, version, build, skip_dmg, skip_dsym, *optional = args
+        app_name = optional[0] if optional else "OpenClaw.app"
         data = dict(schemaVersion=1, sourceSha=source, version=version, build=build,
-                    skipDmg=skip_dmg == "1", skipDsym=skip_dsym == "1", completed=False)
+                    skipDmg=skip_dmg == "1", skipDsym=skip_dsym == "1", completed=False,
+                    appName=app_name)
     else:
         data = json.loads(manifest.read_text())
+        app_name = data.get("appName", "OpenClaw.app")
+    if (not isinstance(app_name, str) or not app_name.endswith(".app")
+            or app_name in {".app", "..app"} or "/" in app_name or "\\" in app_name):
+        raise ValueError("Invalid recovery app name")
     if (data.get("schemaVersion") != 1
             or not re.fullmatch(r"[0-9a-f]{40}", data.get("sourceSha", ""))
             or not re.fullmatch(r"[0-9]+", data.get("build", ""))
@@ -86,7 +95,7 @@ def main():
             raise ValueError("retire-completed does not accept extra arguments")
         if files != data.get("files"):
             raise ValueError("Recovery artifact inventory or SHA-256 mismatch")
-        verify_app_archive(root / "app.zip")
+        verify_app_archive(root / "app.zip", app_name)
         if command == "verify":
             print(json.dumps(data))
             return
@@ -100,7 +109,7 @@ def main():
     if command not in {"init", "seal", "complete"} or (command != "init" and args):
         raise ValueError("Expected init, seal, complete, verify, or retire-completed")
     if command == "complete":
-        verify_app_archive(root / "app.zip")
+        verify_app_archive(root / "app.zip", app_name)
         data["completed"] = True
     data["files"] = files
     temporary = root / "manifest.json.tmp"

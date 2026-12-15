@@ -521,7 +521,15 @@ cleanup_swift_architecture() {
 }
 
 build_swift_architecture() {
-  local arch="$1" arch_peekaboo_commit
+  local arch="$1" arch_peekaboo_commit git_config_index
+  # SwiftPM recreates the Peekaboo checkout during resolve and unedit.
+  # Fetch its independent submodules concurrently, honoring an explicit Git setting.
+  if ! git config --get submodule.fetchJobs >/dev/null; then
+    git_config_index="${GIT_CONFIG_COUNT:-0}"
+    export "GIT_CONFIG_KEY_${git_config_index}=submodule.fetchJobs"
+    export "GIT_CONFIG_VALUE_${git_config_index}=4"
+    export GIT_CONFIG_COUNT="$((git_config_index + 1))"
+  fi
   prepare_swift_package_root
   cd "$SWIFT_PACKAGE_ROOT"
   BUILD_PATH="$(build_path_for_arch "$arch")"
@@ -552,9 +560,11 @@ build_swift_architecture() {
   echo "🔨 Building openclaw-mac ($BUILD_CONFIG) [$arch]"
   swift build -c "$BUILD_CONFIG" --jobs "$SWIFT_BUILD_JOBS" --product openclaw-mac --build-path "$BUILD_PATH" --arch "$arch" "${target_flags[@]}" -Xlinker -rpath -Xlinker @executable_path/../Frameworks
   verify_snapshot_swift_lock
+  echo "🔒 Verifying compiled Peekaboo sources [$arch]"
   arch_peekaboo_commit="$(compiled_peekaboo_commit "$PEEKABOO_SNAPSHOT_MOUNT" "$PEEKABOO_LOCKED_SOURCE_COMMIT")"
   printf '%s\n' "$arch_peekaboo_commit" > "$SWIFT_WORK_ROOT/peekaboo-commit"
   restore_swiftpm_resource_sources
+  echo "📦 Restoring pinned Peekaboo checkout [$arch]"
   clear_peekaboo_edit "$BUILD_PATH"
   cd "$ROOT_DIR/apps/macos"
   if [[ "$SKIP_MLX_TTS" == "1" ]]; then

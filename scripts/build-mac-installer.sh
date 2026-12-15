@@ -63,12 +63,22 @@ set -euo pipefail
 #   ALLOW_ADHOC_SIGNING=1  Fall back to ad-hoc ("-") signing when no real
 #                          identity is found/configured. Required if this
 #                          machine has no signing identity at all.
-#   NOTARIZE=1              Submit the signed app for notarization and
-#                          staple the ticket (needs a real, non-ad-hoc
-#                          SIGN_IDENTITY). See scripts/notarize-mac-artifact.sh
-#                          for its NOTARYTOOL_* credential env vars. Given
+#   NOTARIZE=1              Submit the signed app and final signed pkg for
+#                          notarization and staple their tickets (needs real,
+#                          non-ad-hoc Application and Installer identities).
+#                          See scripts/notarize-mac-artifact.sh for its
+#                          NOTARYTOOL_* credential env vars. Given
 #                          the entitlements caveat above, don't reach for
-#                          this without first working through that.
+#                          this without first working through that. The zip
+#                          and submission checkpoint are kept under
+#                          dist/.notarization-recovery so a transient network
+#                          failure can be recovered on the next run with
+#                          RESUME_NOTARIZATION=1. SKIP_PKG=1 only notarizes the
+#                          app.
+#   RESUME_NOTARIZATION=1 Resume an unfinished NOTARIZE=1 submission from
+#                          dist/.notarization-recovery without rebuilding the
+#                          exact signed app. An existing submission ID is
+#                          reused without re-uploading.
 #   SKIP_DMG=1             Skip the styled dmg (the pkg is still built).
 #   SKIP_PKG=1             Skip the .pkg installer (the dmg is still built).
 #   SKIP_NODE_BUNDLE=1     Don't bundle a Node tarball into the app --
@@ -132,7 +142,95 @@ export LC_ALL="${LC_ALL:-en_US.UTF-8}"
 DIST_DIR="$ROOT_DIR/dist"
 PRODUCT_FILE_NAME="${OPENCLAW_PRODUCT_FILE_NAME:-OpenClaw}"
 PRODUCT_DISPLAY_NAME="${OPENCLAW_PRODUCT_DISPLAY_NAME:-OpenClaw}"
+NOTARY_RECOVERY_DIR="$DIST_DIR/.notarization-recovery"
+NOTARY_RECOVERY_HELPER="$ROOT_DIR/scripts/lib/mac-notarization-recovery.py"
+NOTARIZE_ZIP="$NOTARY_RECOVERY_DIR/app.zip"
+NOTARY_CHECKPOINT="$NOTARY_RECOVERY_DIR/app-submission.json"
+NOTARIZE_PKG="$NOTARY_RECOVERY_DIR/installer.pkg"
+PKG_NOTARY_CHECKPOINT="$NOTARY_RECOVERY_DIR/pkg-submission.json"
+RESUME_NOTARIZATION="${RESUME_NOTARIZATION:-0}"
 INPUT="${1:-$DIST_DIR/${PRODUCT_FILE_NAME}.app}"
+
+case "$RESUME_NOTARIZATION" in
+  0 | 1) ;;
+  *) echo "ERROR: RESUME_NOTARIZATION must be 0 or 1." >&2; exit 1 ;;
+esac
+if [[ "$RESUME_NOTARIZATION" == "1" && "${NOTARIZE:-0}" != "1" ]]; then
+  echo "ERROR: RESUME_NOTARIZATION=1 requires NOTARIZE=1." >&2
+  exit 1
+fi
+if [[ "$RESUME_NOTARIZATION" == "0" && "${NOTARIZE:-0}" == "1" && -e "$NOTARY_RECOVERY_DIR" ]]; then
+  if ! python3 "$NOTARY_RECOVERY_HELPER" retire-completed "$NOTARY_RECOVERY_DIR"; then
+    echo "ERROR: An unfinished notarization checkpoint exists." >&2
+    echo "       Re-run with NOTARIZE=1 RESUME_NOTARIZATION=1 to continue the same Apple submission." >&2
+    exit 1
+  fi
+fi
+
+select_identity() {
+  local preferred
+  local pattern
+  for pattern in "Developer ID Application" "Apple Distribution" "Apple Development"; do
+    preferred="$(security find-identity -p codesigning -v 2>/dev/null \
+      | awk -F'"' -v p="$pattern" '$0 ~ p { print $2; exit }')"
+    [[ -n "$preferred" ]] && { echo "$preferred"; return 0; }
+  done
+  preferred="$(security find-identity -p codesigning -v 2>/dev/null \
+    | sed -n 's/.*"\(.*\)"/\1/p' | head -n1)"
+  [[ -n "$preferred" ]] && { echo "$preferred"; return 0; }
+  return 1
+}
+
+APP="$DIST_DIR/${PRODUCT_FILE_NAME}.app"
+if [[ "$RESUME_NOTARIZATION" == "1" ]]; then
+  [[ -f "$NOTARIZE_ZIP" && -f "$NOTARY_RECOVERY_DIR/manifest.json" ]] || {
+    echo "ERROR: Notarization recovery is missing app.zip or manifest.json." >&2
+    exit 1
+  }
+  command -v jq >/dev/null 2>&1 || { echo "ERROR: jq is required to resume notarization." >&2; exit 1; }
+  RECOVERY_VERSION="$(jq -er '.version | select(type == "string")' "$NOTARY_RECOVERY_DIR/manifest.json")"
+  RECOVERY_DATA="$(python3 "$NOTARY_RECOVERY_HELPER" verify "$NOTARY_RECOVERY_DIR" \
+    "$(openclaw_resolve_git_commit "$ROOT_DIR")" "$RECOVERY_VERSION")"
+  RECOVERY_APP_NAME="$(jq -r '.appName // "OpenClaw.app"' <<<"$RECOVERY_DATA")"
+  [[ "$RECOVERY_APP_NAME" == "${PRODUCT_FILE_NAME}.app" ]] || {
+    echo "ERROR: Recovery app '$RECOVERY_APP_NAME' does not match ${PRODUCT_FILE_NAME}.app." >&2
+    exit 1
+  }
+  RECOVERY_APP_DIR="$(mktemp -d "$DIST_DIR/.notary-resume.XXXXXX")"
+  trap 'rm -rf "$RECOVERY_APP_DIR"' EXIT
+  ditto -x -k "$NOTARIZE_ZIP" "$RECOVERY_APP_DIR"
+  RECOVERED_APP="$RECOVERY_APP_DIR/$RECOVERY_APP_NAME"
+  [[ -x "$RECOVERED_APP/Contents/MacOS/OpenClaw" ]] || {
+    echo "ERROR: Recovered app does not contain the OpenClaw executable." >&2
+    exit 1
+  }
+  codesign --verify --deep --strict --verbose=2 "$RECOVERED_APP"
+  RECOVERED_VERSION="$(plist_print_required "$RECOVERED_APP/Contents/Info.plist" CFBundleShortVersionString)"
+  RECOVERED_BUILD="$(plist_print_required "$RECOVERED_APP/Contents/Info.plist" CFBundleVersion)"
+  [[ "$RECOVERED_VERSION" == "$(jq -r .version <<<"$RECOVERY_DATA")" && "$RECOVERED_BUILD" == "$(jq -r .build <<<"$RECOVERY_DATA")" ]] || {
+    echo "ERROR: Recovered app identity does not match its notarization manifest." >&2
+    exit 1
+  }
+  rm -rf "$APP"
+  mv "$RECOVERED_APP" "$APP"
+  rmdir "$RECOVERY_APP_DIR"
+  RECOVERY_APP_DIR=""
+  trap - EXIT
+
+  APP_BIN="$APP/Contents/MacOS/OpenClaw"
+  APP_VERSION="$RECOVERED_VERSION"
+  APP_BUILD="$RECOVERED_BUILD"
+  IDENTITY="${SIGN_IDENTITY:-}"
+  if [[ -z "$IDENTITY" ]] && ! IDENTITY="$(select_identity)"; then
+    echo "ERROR: No signing identity found for the remaining installer artifacts." >&2
+    exit 1
+  fi
+  if [[ "$IDENTITY" == "-" ]]; then
+    echo "ERROR: RESUME_NOTARIZATION=1 cannot use ad-hoc signing." >&2
+    exit 1
+  fi
+  echo "==> Resuming notarization for retained $APP (version $APP_VERSION)"
+else
 if [[ ! -e "$INPUT" ]]; then
   echo "ERROR: Not found: $INPUT" >&2
   echo "Usage: $0 [path/to/OpenClaw.app | path/to/OpenClaw-*.dmg]" >&2
@@ -140,7 +238,6 @@ if [[ ! -e "$INPUT" ]]; then
 fi
 
 mkdir -p "$DIST_DIR"
-APP="$DIST_DIR/${PRODUCT_FILE_NAME}.app"
 VERIFY_LOCAL_SOURCE=0
 if [[ "$INPUT" == "$APP" ]]; then
   VERIFY_LOCAL_SOURCE=1
@@ -966,37 +1063,19 @@ if [[ "$NEXUS_PRESET_FOR_BUNDLE" == "1" ]]; then
   # A Nexus distribution must not attach to another OpenClaw-derived app's
   # default Gateway. The existing named-profile owner isolates state, service,
   # defaults, Keychain entries, app instance locks, and the derived port.
-  plist_set_or_add_string "$APP/Contents/Info.plist" OpenClawDefaultProfile nexus
+  /usr/libexec/PlistBuddy -c "Add :OpenClawDefaultProfile string nexus" "$APP/Contents/Info.plist"
 else
   echo "==> OPENCLAW_INSTALLER_NEXUS_PRESET is not 1 -- Nexus stays off in this build"
 fi
 
 # ---------------------------------------------------------------------
 # 5. Signing identity -- same auto-selection and ALLOW_ADHOC_SIGNING
-# fallback as scripts/codesign-mac-app.sh, so this behaves consistently
-# with package-mac-app.sh rather than defaulting to ad-hoc silently. See
-# the "IMPORTANT signing/entitlements caveat" note at the top of this file:
-# this is a plain whole-bundle re-sign, not a reproduction of
-# codesign-mac-app.sh's per-binary entitlements/Team-ID-audit handling.
-# --deep re-signs everything inside the bundle (openclaw-mac,
-# openclaw-mlx-tts, Sparkle.framework, ...) in one consistent pass, needed
-# because adding default-ai-provider.env above changes the bundle's
-# contents after package-mac-app.sh's own signing pass.
+# fallback as scripts/codesign-mac-app.sh. Installer mutations invalidate the
+# package-mac-app.sh signature, so delegate the complete leaf-first re-sign to
+# the shared signer rather than using a second, less capable --deep path here.
+# That owner preserves per-binary entitlements, audits Team IDs, and retries
+# transient Apple timestamp failures before sealing the enclosing app.
 # ---------------------------------------------------------------------
-select_identity() {
-  local preferred
-  local pattern
-  for pattern in "Developer ID Application" "Apple Distribution" "Apple Development"; do
-    preferred="$(security find-identity -p codesigning -v 2>/dev/null \
-      | awk -F'"' -v p="$pattern" '$0 ~ p { print $2; exit }')"
-    [[ -n "$preferred" ]] && { echo "$preferred"; return 0; }
-  done
-  preferred="$(security find-identity -p codesigning -v 2>/dev/null \
-    | sed -n 's/.*"\(.*\)"/\1/p' | head -n1)"
-  [[ -n "$preferred" ]] && { echo "$preferred"; return 0; }
-  return 1
-}
-
 IDENTITY="${SIGN_IDENTITY:-}"
 if [[ -z "$IDENTITY" ]]; then
   if ! IDENTITY="$(select_identity)"; then
@@ -1013,11 +1092,7 @@ if [[ -z "$IDENTITY" ]]; then
   fi
 fi
 echo "==> Re-signing $APP with: $IDENTITY"
-if [[ "$IDENTITY" == "-" ]]; then
-  codesign --force --deep --sign - "$APP"
-else
-  codesign --force --deep --sign "$IDENTITY" --options runtime --timestamp "$APP"
-fi
+SIGN_IDENTITY="$IDENTITY" "$ROOT_DIR/scripts/codesign-mac-app.sh" "$APP"
 
 echo "==> Verifying signature (simulates Gatekeeper locally, before this leaves the build machine)"
 codesign --verify --deep --strict --verbose=2 "$APP"
@@ -1025,6 +1100,7 @@ spctl --assess --type execute --verbose=2 "$APP" || echo "WARN: spctl assessment
 
 detach_src
 trap - EXIT
+fi
 
 # ---------------------------------------------------------------------
 # Notarization (NOTARIZE=1 only; needs a real, non-ad-hoc SIGN_IDENTITY).
@@ -1032,18 +1108,42 @@ trap - EXIT
 # NOTARYTOOL_* env vars it documents (NOTARYTOOL_PROFILE, or
 # NOTARYTOOL_KEY+KEY_ID+ISSUER). See the entitlements caveat above before
 # reaching for this.
+#
+# The retained zip is the exact signed app submitted to Apple. On failure the
+# manifest and submission checkpoint remain intact; RESUME_NOTARIZATION=1
+# restores that app without rebuilding it. When a submission ID was recorded,
+# the helper continues that submission without re-uploading. A normal
+# NOTARIZE=1 build refuses to overwrite unfinished recovery state.
 # ---------------------------------------------------------------------
 NOTARIZED=0
 if [[ "${NOTARIZE:-0}" == "1" ]]; then
   if [[ "$IDENTITY" == "-" ]]; then
     echo "WARN: NOTARIZE=1 but signing is ad-hoc -- notarization requires a real Developer ID identity. Skipping."
   else
-    echo "==> Submitting for notarization"
-    NOTARIZE_ZIP="$(mktemp -t openclaw-installer-notarize).zip"
-    rm -f "$NOTARIZE_ZIP"
-    ditto -c -k --keepParent "$APP" "$NOTARIZE_ZIP"
-    STAPLE_APP_PATH="$APP" "$ROOT_DIR/scripts/notarize-mac-artifact.sh" "$NOTARIZE_ZIP"
-    rm -f "$NOTARIZE_ZIP"
+    if [[ "$RESUME_NOTARIZATION" == "0" ]]; then
+      echo "==> Preparing signed app notarization checkpoint"
+      mkdir "$NOTARY_RECOVERY_DIR"
+      ditto -c -k --keepParent "$APP" "$NOTARIZE_ZIP"
+      APP_BUILD="$(plist_print_required "$APP/Contents/Info.plist" CFBundleVersion)"
+      python3 "$NOTARY_RECOVERY_HELPER" init "$NOTARY_RECOVERY_DIR" \
+        "$(openclaw_resolve_git_commit "$ROOT_DIR")" "$APP_VERSION" "$APP_BUILD" 1 1 \
+        "${PRODUCT_FILE_NAME}.app"
+    else
+      echo "==> Continuing retained Apple notarization submission"
+    fi
+
+    seal_notarization_recovery() {
+      python3 "$NOTARY_RECOVERY_HELPER" seal "$NOTARY_RECOVERY_DIR"
+    }
+    trap seal_notarization_recovery EXIT
+    NOTARIZE_EXIT=0
+    STAPLE_APP_PATH="$APP" "$ROOT_DIR/scripts/notarize-mac-artifact.sh" \
+      --submission-file "$NOTARY_CHECKPOINT" "$NOTARIZE_ZIP" || NOTARIZE_EXIT=$?
+    seal_notarization_recovery || NOTARIZE_EXIT=1
+    trap - EXIT
+    if [[ "$NOTARIZE_EXIT" -ne 0 ]]; then
+      exit "$NOTARIZE_EXIT"
+    fi
     NOTARIZED=1
   fi
 fi
@@ -1083,25 +1183,14 @@ fi
 # a Developer ID Installer identity when one is available (a *different*
 # identity type than the Developer ID Application one used to sign the
 # app above -- security find-identity lists both separately); otherwise
-# built unsigned, which still installs fine locally but shows Gatekeeper's
-# "unidentified developer" warning once (right-click -> Open), same as an
-# ad-hoc-signed app.
+# built unsigned for local, non-notarized builds. NOTARIZE=1 instead requires
+# the Installer identity because Apple cannot accept an unsigned final pkg.
 # ---------------------------------------------------------------------
 OUT_PKG=""
+PKG_NOTARIZED=0
 if [[ "${SKIP_PKG:-0}" == "1" ]]; then
   echo "==> SKIP_PKG=1 -- not building the .pkg installer"
 else
-  echo "==> Building .pkg installer (silent Node/CLI/Gateway provisioning)"
-  PKG_BUNDLE_ID="$(plist_print_required "$APP/Contents/Info.plist" CFBundleIdentifier)"
-  PKG_ROOT="$(mktemp -d)"
-  PKG_SCRIPTS_DIR="$(mktemp -d)"
-  ditto "$APP" "$PKG_ROOT/${PRODUCT_FILE_NAME}.app"
-  codesign --verify --deep --strict --verbose=2 "$PKG_ROOT/${PRODUCT_FILE_NAME}.app"
-  mkdir -p "$PKG_SCRIPTS_DIR/lib"
-  cp "$ROOT_DIR/scripts/mac-pkg-postinstall.sh" "$PKG_SCRIPTS_DIR/postinstall"
-  cp "$ROOT_DIR/scripts/lib/mac-installer-node-runtime.sh" "$PKG_SCRIPTS_DIR/lib/mac-installer-node-runtime.sh"
-  chmod 0755 "$PKG_SCRIPTS_DIR/postinstall"
-
   select_installer_identity() {
     local preferred
     local pattern
@@ -1112,6 +1201,21 @@ else
     done
     return 1
   }
+
+  OUT_PKG="$DIST_DIR/${PRODUCT_FILE_NAME}-${APP_VERSION}-Install.pkg"
+  if [[ "${NOTARIZE:-0}" == "1" && "$IDENTITY" != "-" && "$RESUME_NOTARIZATION" == "1" && -f "$NOTARIZE_PKG" ]]; then
+    echo "==> Continuing retained signed pkg notarization"
+  else
+    echo "==> Building .pkg installer (silent Node/CLI/Gateway provisioning)"
+    PKG_BUNDLE_ID="$(plist_print_required "$APP/Contents/Info.plist" CFBundleIdentifier)"
+    PKG_ROOT="$(mktemp -d)"
+    PKG_SCRIPTS_DIR="$(mktemp -d)"
+    ditto "$APP" "$PKG_ROOT/${PRODUCT_FILE_NAME}.app"
+    codesign --verify --deep --strict --verbose=2 "$PKG_ROOT/${PRODUCT_FILE_NAME}.app"
+    mkdir -p "$PKG_SCRIPTS_DIR/lib"
+    cp "$ROOT_DIR/scripts/mac-pkg-postinstall.sh" "$PKG_SCRIPTS_DIR/postinstall"
+    cp "$ROOT_DIR/scripts/lib/mac-installer-node-runtime.sh" "$PKG_SCRIPTS_DIR/lib/mac-installer-node-runtime.sh"
+    chmod 0755 "$PKG_SCRIPTS_DIR/postinstall"
 
   # A plain `pkgbuild --root` auto-derives a component plist that marks
   # OpenClaw.app "relocatable" -- installd then treats *any* path Launch
@@ -1129,22 +1233,22 @@ else
   # already knows. BundleIsVersionChecked=false is the companion fix for
   # a same-version reinstall otherwise being silently skipped because a
   # prior pkgutil receipt already matches.
-  COMPONENT_PLIST="$(mktemp -t openclaw-pkg-component).plist"
-  rm -f "$COMPONENT_PLIST"
-  pkgbuild --analyze --root "$PKG_ROOT" "$COMPONENT_PLIST"
-  plist_set_or_add_bool "$COMPONENT_PLIST" "0:BundleIsRelocatable" false
-  plist_set_or_add_bool "$COMPONENT_PLIST" "0:BundleIsVersionChecked" false
+    COMPONENT_PLIST="$(mktemp -t openclaw-pkg-component).plist"
+    rm -f "$COMPONENT_PLIST"
+    pkgbuild --analyze --root "$PKG_ROOT" "$COMPONENT_PLIST"
+    plist_set_or_add_bool "$COMPONENT_PLIST" "0:BundleIsRelocatable" false
+    plist_set_or_add_bool "$COMPONENT_PLIST" "0:BundleIsVersionChecked" false
 
-  COMPONENT_PKG="$DIST_DIR/.${PRODUCT_FILE_NAME}-component.pkg"
-  rm -f "$COMPONENT_PKG"
-  pkgbuild --root "$PKG_ROOT" \
-    --component-plist "$COMPONENT_PLIST" \
-    --scripts "$PKG_SCRIPTS_DIR" \
-    --identifier "${PKG_BUNDLE_ID}.installer" \
-    --version "$APP_VERSION" \
-    --install-location /Applications \
-    "$COMPONENT_PKG"
-  rm -f "$COMPONENT_PLIST"
+    COMPONENT_PKG="$DIST_DIR/.${PRODUCT_FILE_NAME}-component.pkg"
+    rm -f "$COMPONENT_PKG"
+    pkgbuild --root "$PKG_ROOT" \
+      --component-plist "$COMPONENT_PLIST" \
+      --scripts "$PKG_SCRIPTS_DIR" \
+      --identifier "${PKG_BUNDLE_ID}.installer" \
+      --version "$APP_VERSION" \
+      --install-location /Applications \
+      "$COMPONENT_PKG"
+    rm -f "$COMPONENT_PLIST"
 
   # Wrap the component package in a product archive so Installer.app shows the
   # branded product title (for example, "Install Ask Pepio" / "Installing Ask Pepio"). A bare component
@@ -1152,11 +1256,11 @@ else
   # ("OpenClaw-<version>-Install"). Only the display title changes: the app
   # bundle, the install location and the postinstall script are untouched.
   # Override with PKG_INSTALLER_TITLE=... if needed.
-  PKG_INSTALLER_TITLE="${PKG_INSTALLER_TITLE:-$PRODUCT_DISPLAY_NAME}"
-  echo "==> Installer UI product title: $PKG_INSTALLER_TITLE"
-  PKG_DIST_WORK="$(mktemp -d)"
-  cp "$COMPONENT_PKG" "$PKG_DIST_WORK/component.pkg"
-  cat > "$PKG_DIST_WORK/distribution.xml" <<DISTXML
+    PKG_INSTALLER_TITLE="${PKG_INSTALLER_TITLE:-$PRODUCT_DISPLAY_NAME}"
+    echo "==> Installer UI product title: $PKG_INSTALLER_TITLE"
+    PKG_DIST_WORK="$(mktemp -d)"
+    cp "$COMPONENT_PKG" "$PKG_DIST_WORK/component.pkg"
+    cat > "$PKG_DIST_WORK/distribution.xml" <<DISTXML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
     <title>${PKG_INSTALLER_TITLE}</title>
@@ -1173,32 +1277,64 @@ else
     <pkg-ref id="${PKG_BUNDLE_ID}.installer" version="${APP_VERSION}" onConclusion="none" auth="root">component.pkg</pkg-ref>
 </installer-gui-script>
 DISTXML
-  PKG_PRODUCT="$DIST_DIR/.${PRODUCT_FILE_NAME}-product.pkg"
-  rm -f "$PKG_PRODUCT"
-  productbuild --distribution "$PKG_DIST_WORK/distribution.xml" \
-    --package-path "$PKG_DIST_WORK" \
-    "$PKG_PRODUCT"
-  rm -rf "$PKG_DIST_WORK" "$COMPONENT_PKG"
-  COMPONENT_PKG="$PKG_PRODUCT"
+    PKG_PRODUCT="$DIST_DIR/.${PRODUCT_FILE_NAME}-product.pkg"
+    rm -f "$PKG_PRODUCT"
+    productbuild --distribution "$PKG_DIST_WORK/distribution.xml" \
+      --package-path "$PKG_DIST_WORK" \
+      "$PKG_PRODUCT"
+    rm -rf "$PKG_DIST_WORK" "$COMPONENT_PKG"
+    COMPONENT_PKG="$PKG_PRODUCT"
 
-  OUT_PKG="$DIST_DIR/${PRODUCT_FILE_NAME}-${APP_VERSION}-Install.pkg"
-  rm -f "$OUT_PKG"
-  if PKG_IDENTITY="$(select_installer_identity)"; then
-    echo "==> Signing pkg with: $PKG_IDENTITY"
-    productsign --sign "$PKG_IDENTITY" "$COMPONENT_PKG" "$OUT_PKG"
-    rm -f "$COMPONENT_PKG"
-  else
-    echo "WARN: No Developer ID Installer identity found -- building an unsigned pkg."
-    echo "      It still installs fine locally; Gatekeeper will warn \"unidentified"
-    echo "      developer\" the first time (right-click -> Open), same as an"
-    echo "      ad-hoc-signed app. Set up a Developer ID Installer certificate and"
-    echo "      re-run for a pkg that installs cleanly on other Macs."
-    mv "$COMPONENT_PKG" "$OUT_PKG"
+    rm -f "$OUT_PKG"
+    if PKG_IDENTITY="$(select_installer_identity)"; then
+      echo "==> Signing pkg with: $PKG_IDENTITY"
+      productsign --sign "$PKG_IDENTITY" "$COMPONENT_PKG" "$OUT_PKG"
+      rm -f "$COMPONENT_PKG"
+    elif [[ "${NOTARIZE:-0}" == "1" && "$IDENTITY" != "-" ]]; then
+      echo "ERROR: NOTARIZE=1 requires a Developer ID Installer identity for the final pkg." >&2
+      exit 1
+    else
+      echo "WARN: No Developer ID Installer identity found -- building an unsigned pkg."
+      echo "      It still installs fine locally; Gatekeeper will warn \"unidentified"
+      echo "      developer\" the first time (right-click -> Open), same as an"
+      echo "      ad-hoc-signed app. Set up a Developer ID Installer certificate and"
+      echo "      re-run for a pkg that installs cleanly on other Macs."
+      mv "$COMPONENT_PKG" "$OUT_PKG"
+    fi
+    rm -rf "$PKG_ROOT" "$PKG_SCRIPTS_DIR"
+
+    if [[ "${NOTARIZE:-0}" == "1" && "$IDENTITY" != "-" ]]; then
+      cp -p "$OUT_PKG" "$NOTARIZE_PKG"
+      seal_notarization_recovery
+    fi
   fi
-  rm -rf "$PKG_ROOT" "$PKG_SCRIPTS_DIR"
+
+  if [[ "${NOTARIZE:-0}" == "1" && "$IDENTITY" != "-" ]]; then
+    echo "==> Notarizing final signed pkg"
+    seal_notarization_recovery() {
+      python3 "$NOTARY_RECOVERY_HELPER" seal "$NOTARY_RECOVERY_DIR"
+    }
+    trap seal_notarization_recovery EXIT
+    PKG_NOTARIZE_EXIT=0
+    "$ROOT_DIR/scripts/notarize-mac-artifact.sh" \
+      --submission-file "$PKG_NOTARY_CHECKPOINT" "$NOTARIZE_PKG" || PKG_NOTARIZE_EXIT=$?
+    seal_notarization_recovery || PKG_NOTARIZE_EXIT=1
+    trap - EXIT
+    if [[ "$PKG_NOTARIZE_EXIT" -ne 0 ]]; then
+      exit "$PKG_NOTARIZE_EXIT"
+    fi
+    cp -p "$NOTARIZE_PKG" "$OUT_PKG"
+    pkgutil --check-signature "$OUT_PKG"
+    spctl --assess --type install --verbose=2 "$OUT_PKG"
+    PKG_NOTARIZED=1
+  fi
 
   echo "==> Final app signature verification after PKG packaging"
   codesign --verify --deep --strict --verbose=2 "$APP"
+fi
+
+if [[ "$NOTARIZED" == "1" ]]; then
+  python3 "$NOTARY_RECOVERY_HELPER" complete "$NOTARY_RECOVERY_DIR"
 fi
 
 # ---------------------------------------------------------------------

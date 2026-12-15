@@ -349,7 +349,7 @@ const script = "scripts/lib/mac-notarization-recovery.py";
 const sourceSha = "a".repeat(40);
 const version = "2026.8.2";
 
-function recoveryFixture(archiveCase = "valid") {
+function recoveryFixture(archiveCase = "valid", appName = "OpenClaw.app") {
   const root = tempDirs.make("mac-notary-checkpoint-");
   const archive = path.join(root, "app.zip");
   const create = spawnSync(
@@ -359,17 +359,18 @@ function recoveryFixture(archiveCase = "valid") {
       `
 import stat, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "w") as archive:
-    archive.writestr("OpenClaw.app/Contents/Info.plist", "signed bundle metadata")
+    archive.writestr(f"{sys.argv[3]}/Contents/Info.plist", "signed bundle metadata")
     if sys.argv[2] == "traversal":
-        archive.writestr("OpenClaw.app/../../outside", "escape")
+        archive.writestr(f"{sys.argv[3]}/../../outside", "escape")
     if sys.argv[2] in ("escaping-link", "valid"):
-        entry = zipfile.ZipInfo("OpenClaw.app/Contents/Frameworks/Current")
+        entry = zipfile.ZipInfo(f"{sys.argv[3]}/Contents/Frameworks/Current")
         entry.create_system = 3
         entry.external_attr = (stat.S_IFLNK | 0o777) << 16
         archive.writestr(entry, "../../../outside" if sys.argv[2] == "escaping-link" else "VersionA")
 `,
       archive,
       archiveCase,
+      appName,
     ],
     { encoding: "utf8" },
   );
@@ -377,9 +378,15 @@ with zipfile.ZipFile(sys.argv[1], "w") as archive:
   fs.writeFileSync(path.join(root, "symbols.zip"), "symbols");
   const run = (command: string, ...args: string[]) =>
     spawnSync("python3", [script, command, root, ...args], { encoding: "utf8" });
-  expectSuccess(run("init", sourceSha, version, "202609011", "0", "0"));
+  expectSuccess(run("init", sourceSha, version, "202609011", "0", "0", appName));
   return { root, archive, run, manifest: path.join(root, "manifest.json") };
 }
+
+it("binds a branded app name into the retained notarization archive", () => {
+  const fixture = recoveryFixture("valid", "AskPepio.app");
+  expectSuccess(fixture.run("verify", sourceSha, version));
+  expect(readJson(fixture.manifest)).toMatchObject({ appName: "AskPepio.app" });
+});
 
 it("seals publication artifacts and retires only after completion while preserving the workflow envelope", () => {
   const fixture = recoveryFixture();

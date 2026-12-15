@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 describe("scripts/mac-pkg-postinstall.sh", () => {
   it("writes Ask Pepio and OpenClaw installer diagnostics to separate logs", () => {
@@ -105,9 +105,23 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     expect(preset).toBeGreaterThanOrEqual(0);
     expect(nonPreset).toBeGreaterThan(preset);
     expect(script.slice(preset, nonPreset)).toContain(
-      'plist_set_or_add_string "$APP/Contents/Info.plist" OpenClawDefaultProfile nexus',
+      '/usr/libexec/PlistBuddy -c "Add :OpenClawDefaultProfile string nexus"',
     );
     expect(script.slice(0, preset)).toContain("Delete :OpenClawDefaultProfile");
+  });
+
+  it("delegates the post-mutation app signature to the shared macOS signer", () => {
+    const script = readFileSync("scripts/build-mac-installer.sh", "utf8");
+    const signing = script.indexOf('echo "==> Re-signing $APP with: $IDENTITY"');
+    const notarization = script.indexOf("# Notarization (NOTARIZE=1 only", signing);
+
+    expect(signing).toBeGreaterThanOrEqual(0);
+    expect(notarization).toBeGreaterThan(signing);
+    const signingBlock = script.slice(signing, notarization);
+    expect(signingBlock).toContain(
+      'SIGN_IDENTITY="$IDENTITY" "$ROOT_DIR/scripts/codesign-mac-app.sh" "$APP"',
+    );
+    expect(signingBlock).not.toContain("codesign --force --deep");
   });
 
   it("uses the app's bundled profile for state, service, defaults, and CLI children", () => {
@@ -469,7 +483,7 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
   it("still applies the Nexus preset when default-provider onboarding fails", () => {
     const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
     const failure = script.indexOf(
-      'log "WARN: non-interactive onboarding failed (see $LOG_FILE above)',
+      'log "WARN: onboarding or subsequent provider setup did not finish.',
     );
     const nexus = script.indexOf("NEXUS_PRESET_SCRIPT=", failure);
     const defaults = script.indexOf('if [[ "$ONBOARD_OK" == "1" ]]', nexus);
@@ -519,36 +533,113 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     expect(script).toContain('"$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1"');
   });
 
-  it("refreshes model capabilities when unchanged credentials skip onboarding", () => {
-    const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
-    const unchanged = script.indexOf(
-      'log "Bundled default-provider settings are unchanged -- preserving the existing credential authorization."',
-    );
-    const capabilitySync = script.indexOf("--sync-pii-capability", unchanged);
-    const onboardingSkip = script.indexOf(
-      'log "Onboarding already completed -- skipping non-interactive onboarding."',
-      unchanged,
-    );
-
-    expect(unchanged).toBeGreaterThanOrEqual(0);
-    expect(capabilitySync).toBeGreaterThan(unchanged);
-    expect(capabilitySync).toBeLessThan(onboardingSkip);
-    expect(script.slice(unchanged, capabilitySync)).toContain(
-      'DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1"',
-    );
-    expect(script).toContain('DEFAULT_PROVIDER_CAPABILITY_VERSION="pii-replace-v1"');
-    expect(script).toContain("DEFAULT_PROVIDER_CAPABILITIES_SYNCED=1");
-  });
+  it.each([true, false])(
+    "settles skipped-onboarding capability sync (Gateway ready before deadline: %s)",
+    (readyBeforeDeadline) => {
+      const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
+      const start = script.indexOf("default_provider_auth_binding_ready() {");
+      const root = mkdtempSync(join(tmpdir(), "pkg-delayed-owner-"));
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      const cli = join(root, "openclaw");
+      writeFileSync(
+        cli,
+        `#!/bin/bash
+set -eu
+case "$1 $2" in
+  "gateway start") touch "$OPENCLAW_PREFIX/starting" ;;
+  "models set") printf '%s' "$3" > "$OPENCLAW_PREFIX/primary" ;;
+  "config get") cat "$OPENCLAW_PREFIX/providers.json" ;;
+  "config set")
+    if [[ ! -f "$OPENCLAW_PREFIX/ready" ]]; then
+      if [[ -f "$OPENCLAW_PREFIX/starting" ]]; then touch "$OPENCLAW_PREFIX/ready"; fi
+      echo "Gateway owning config: ECONNREFUSED" >&2
+      exit 1
+    fi
+    printf '%s' "$4" > "$OPENCLAW_PREFIX/written.json" ;;
+  *) exit 2 ;;
+esac
+`,
+      );
+      chmodSync(cli, 0o755);
+      writeFileSync(join(root, "env"), "");
+      writeFileSync(
+        join(root, "providers.json"),
+        JSON.stringify({
+          vllm: {
+            baseUrl: "https://example.invalid/v1/",
+            models: [{ id: "existing", params: { supportsPiiReplace: null, keep: true } }],
+          },
+        }),
+      );
+      const result = spawnSync(
+        "/bin/bash",
+        [
+          "-c",
+          `
+set -eu
+cd "$PREFIX"
+log() { echo "$*"; }
+run_as_console_user() {
+  if [[ "$READY_BEFORE_DEADLINE" == "false" && -n "\${SYNC_DEADLINE:-}" ]]; then
+    SECONDS=$SYNC_DEADLINE
+  fi
+  "$@"
+}
+AI_API_KEY="" AI_PROVIDER=vllm AI_MODEL=existing AI_BASE_URL=https://example.invalid/v1
+ENV_FILE="$PREFIX/env" OPENCLAW_BIN="$PREFIX/openclaw" CONSOLE_HOME="$PREFIX"
+APPLY_DEFAULT_PROVIDER=1 DEFAULT_PROVIDER_AUTH_ALREADY_APPLIED=0 DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED=0
+DEFAULT_PROVIDER_CAPABILITIES_SYNCED=0 DEFAULT_PROVIDER_CAPABILITY_VERSION=pii-replace-v1
+ONBOARDING_ALREADY_COMPLETED=1 ONBOARDING_CONNECTION_MODE=local HOSTS_LOCAL_GATEWAY_WITH_REMOTE_PRIMARY=0
+GATEWAY_WAS_LOADED=1 PRODUCT_IDENTITY_PREFIX=ai.openclaw GATEWAY_SERVICE_PLIST="$PREFIX/service"
+APP_PATH="$PREFIX/Fixture.app" APP_DEFAULTS_DOMAIN=""
+ONBOARD_KEY_FILE="" RESOLVED_MODEL_FILE="" LOG_FILE="$PREFIX/log"
+printf '%s:old\nvllm/existing\n' "$(/usr/bin/shasum -a 256 "$ENV_FILE" | awk '{print $1}')" > .default-provider-applied
+${script.slice(start)}
+`,
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PREFIX: root,
+            READY_BEFORE_DEADLINE: String(readyBeforeDeadline),
+            DEFAULT_PROVIDER_SETUP: join(process.cwd(), "scripts/mac-default-provider-setup.sh"),
+          },
+        },
+      );
+      expect(result.stdout).toContain("skipping non-interactive onboarding");
+      expect(readFileSync(join(root, "primary"), "utf8")).toBe("vllm/existing");
+      if (!readyBeforeDeadline) {
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain("model capabilities are still pending");
+        expect(readFileSync(join(root, ".default-provider-applied"), "utf8")).not.toContain(
+          "pii-replace-v1",
+        );
+        return;
+      }
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(join(root, ".default-provider-applied"), "utf8").split("\n")[2]).toBe(
+        "pii-replace-v1",
+      );
+      expect(JSON.parse(readFileSync(join(root, "written.json"), "utf8"))).toEqual([
+        { id: "existing", params: { supportsPiiReplace: true, keep: true } },
+      ]);
+    },
+  );
 
   it("refreshes model capabilities on a DMG upgrade without rerunning provider onboarding", () => {
     const source = readFileSync("apps/macos/Sources/OpenClaw/AutoOnboardBootstrap.swift", "utf8");
-    const sync = source.indexOf("private static func syncDefaultProviderCapabilities");
+    const sync = source.indexOf("func syncPendingCapabilitiesAfterConnection()");
     const command = source.indexOf('"--sync-pii-capability"', sync);
 
     expect(sync).toBeGreaterThanOrEqual(0);
     expect(command).toBeGreaterThan(sync);
-    expect(source.match(/await Self[.]syncDefaultProviderCapabilities\(provider\)/g)).toHaveLength(
-      2,
+    const channel = readFileSync("apps/macos/Sources/OpenClaw/ControlChannel.swift", "utf8");
+    const connected = channel.slice(
+      channel.indexOf('self.logger.info("control channel state -> connected")'),
+    );
+    expect(connected.slice(0, connected.indexOf("case .connecting:"))).toContain(
+      "AutoOnboardBootstrap.shared.syncPendingCapabilitiesAfterConnection()",
     );
     expect(source).toContain('defaultProviderCapabilityVersion = "pii-replace-v1"');
     expect(source).toContain("defaultProviderCapabilitiesNeedSync(provider)");
