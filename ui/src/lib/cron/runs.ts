@@ -7,6 +7,7 @@ import type {
   CronRunsStatusValue,
   CronSortDir,
 } from "../../api/types.ts";
+import { productShellPolicy } from "../../product-shell-policy.ts";
 import { formatUiError } from "../format-error.ts";
 import type { CronState } from "./types.ts";
 
@@ -147,6 +148,7 @@ export async function loadCronRuns(
   state.cronRunsLoadingMore = append;
   try {
     const res = await client.request<CronRunsResult>("cron.runs", {
+      ...(productShellPolicy.userAutomationsOnly ? { userJobsOnly: true } : {}),
       view: "summary",
       // An exact job owns its history; the overview's agent filter may select another owner.
       ...(request.scope === "all" && request.agentId ? { agentId: request.agentId } : {}),

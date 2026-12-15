@@ -1,7 +1,9 @@
+import path from "node:path";
 import type { BrowserContextOptions, Locator, Page } from "playwright";
 import { expect, it } from "vitest";
 import { createRequireRecord } from "../../../test/helpers/record.js";
 import type { CronJob } from "../api/types.ts";
+import { createControlUiE2eArtifactDir } from "../test-helpers/control-ui-e2e-artifacts.ts";
 import {
   installMockGateway,
   type MockGatewayControls,
@@ -143,6 +145,60 @@ async function dismissDropdownToNextTrigger(page: Page, trigger: Locator, nextTr
 }
 
 suite.define(() => {
+  it("shows the rail clock only while a personal automation exists", async () => {
+    await suite.withPage(contextOptions, async ({ page }) => {
+      const gateway = await installCronGateway(page);
+      await page.goto(suite.server.baseUrl);
+      const clock = page.locator('[data-sidebar-entry="route:cron"]');
+      await expect
+        .poll(async () =>
+          (await gateway.getRequests("cron.list")).some((r) => {
+            const params = requestParams(r);
+            return params.userJobsOnly === true && params.includeDisabled === true;
+          }),
+        )
+        .toBe(true);
+      await expect.poll(() => clock.count()).toBe(0);
+      const artifacts = createControlUiE2eArtifactDir("personal-automation-clock");
+      await page.screenshot({ path: path.join(artifacts, "empty.png") });
+      const job = {
+        ...cronJob("personal", "Weekly report", { kind: "every", everyMs: 60000 }),
+        enabled: false,
+      };
+      await gateway.setMethodResponse("cron.list", cronListResponse([job]));
+      await gateway.emitGatewayEvent("cron.inventory.changed", undefined);
+      await clock.waitFor({ state: "visible" });
+      await page.screenshot({ path: path.join(artifacts, "paused.png") });
+      await gateway.setMethodResponse("cron.list", cronListResponse([]));
+      await gateway.emitGatewayEvent("cron.inventory.changed", undefined);
+      await clock.waitFor({ state: "detached" });
+    });
+  });
+
+  it("opens personal run history after the last user automation is removed", async () => {
+    await suite.withPage(contextOptions, async ({ page }) => {
+      const id = "af875bee-ca69-49cb-af2f-a895cbb80a98";
+      const gateway = await installCronGateway(page, {
+        "cron.runs": cronRunsResponse([
+          { ...run(1720000000000, id, "Daily report completed"), jobName: "Daily report" },
+          run(1710000000000, id, "Earlier run"),
+        ]),
+      });
+      await openRunHistoryByAddress(page, suite.server.baseUrl);
+      await expectRunCount(page, "Earlier run", 1);
+      await expectRunRequest(gateway, 0, (params) => params.userJobsOnly === true);
+      const names = await page.locator(".cron-run-entry__job").allTextContents();
+      expect(names).toEqual(["Daily report", "Automations"]);
+      await page.getByRole("link", { name: "Run history" }).waitFor({ state: "visible" });
+      await page.screenshot({
+        path: path.join(
+          createControlUiE2eArtifactDir("personal-automation-history"),
+          "history.png",
+        ),
+      });
+    });
+  });
+
   it("keeps read-only operators on Cron browse and history surfaces", async () => {
     const readOnlyJob = {
       ...cronJob(

@@ -1144,7 +1144,7 @@ var External = [
     /(^sessionId$|^answer$)/u,
     /(^sessionId$|^closeInput$)/u,
     /(^text$)/u,
-    /(^sessionKey$|^sessionAgentId$|^includeDisabled$|^limit$|^offset$|^query$|^enabled$|^scheduleKind$|^lastRunStatus$|^trigger$|^sortBy$|^sortDir$|^agentId$|^compact$|^includeDeliveryPreviews$)/u,
+    /(^userJobsOnly$|^sessionKey$|^sessionAgentId$|^includeDisabled$|^limit$|^offset$|^query$|^enabled$|^scheduleKind$|^lastRunStatus$|^trigger$|^sortBy$|^sortDir$|^agentId$|^compact$|^includeDeliveryPreviews$)/u,
     /(^id$)/u,
     /(^jobId$)/u,
     /(^name$|^declarationKey$|^displayName$|^owner$|^agentId$|^sessionKey$|^description$|^enabled$|^deleteAfterRun$|^schedule$|^pacing$|^activeHours$|^idleOnly$|^cyberAccessProgram$|^trigger$|^sessionTarget$|^wakeMode$|^payload$|^delivery$|^failureAlert$)/u,
@@ -1193,7 +1193,7 @@ var External = [
     /(^jobId$|^expectedConfigRevision$)/u,
     /(^id$|^mode$|^expectedProcessInstanceId$|^waitTimeoutMs$)/u,
     /(^jobId$|^mode$|^expectedProcessInstanceId$|^waitTimeoutMs$)/u,
-    /(^agentId$|^view$|^scope$|^id$|^jobId$|^runId$|^limit$|^offset$|^statuses$|^status$|^deliveryStatuses$|^deliveryStatus$|^query$|^sortDir$)/u,
+    /(^userJobsOnly$|^agentId$|^view$|^scope$|^id$|^jobId$|^runId$|^limit$|^offset$|^statuses$|^status$|^deliveryStatuses$|^deliveryStatus$|^query$|^sortDir$)/u,
     /^[^/\\]+$/u,
     /(^id$|^runId$|^runAtMs$|^cursor$|^limit$)/u,
     /(^id$|^content$|^expectedRevision$)/u,
@@ -10639,6 +10639,9 @@ var External = [
     Object.getOwnPropertyNames(value).every(
       (unique_1020, unique_1021) => External[521].test(unique_1020) || check_2(value[unique_1020]),
     ) &&
+    (value.userJobsOnly === void 0 ||
+      !("userJobsOnly" in value) ||
+      check_181(value.userJobsOnly)) &&
     (value.sessionKey === void 0 || !("sessionKey" in value) || check_63(value.sessionKey)) &&
     (value.sessionAgentId === void 0 ||
       !("sessionAgentId" in value) ||
@@ -11643,6 +11646,9 @@ var External = [
     Object.getOwnPropertyNames(value).every(
       (unique_1107, unique_1108) => External[570].test(unique_1107) || check_2(value[unique_1107]),
     ) &&
+    (value.userJobsOnly === void 0 ||
+      !("userJobsOnly" in value) ||
+      check_181(value.userJobsOnly)) &&
     (value.agentId === void 0 || !("agentId" in value) || check_63(value.agentId)) &&
     (value.view === void 0 || !("view" in value) || check_1757(value.view)) &&
     (value.scope === void 0 || !("scope" in value) || check_1759(value.scope)) &&

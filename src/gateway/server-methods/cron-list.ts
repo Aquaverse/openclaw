@@ -1,6 +1,8 @@
 import { validateCronListParams } from "../../../packages/gateway-protocol/src/index.js";
+import { readSetupAutomationIds } from "../../askpepio/automation-visibility.js";
 import { resolveCronDeliveryPreviews } from "../../cron/delivery-preview.js";
 import { resolveCronJobSessionBindings } from "../../cron/job-session-bindings.js";
+import { isManagedMaintenanceJob } from "../../cron/maintenance-job.js";
 import type { CronListPageResult } from "../../cron/service/list-page-types.js";
 import type { CronJob } from "../../cron/types.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
@@ -63,7 +65,9 @@ export const cronListHandler = createPreparedReadHandler((options) => {
           // Owners retain visibility when execution is retargeted to another agent.
           agentId: callerScope ? undefined : p.agentId,
         };
+        const setupIds = p.userJobsOnly ? await readSetupAutomationIds(context) : undefined;
         const matchesRequestScope = (job: CronJob) => {
+          if (setupIds && (setupIds.has(job.id) || isManagedMaintenanceJob(job))) return false;
           const scope = readCronCallerScope(client);
           const currentScope = scope?.manageAll ? undefined : scope;
           const currentDefault = context.cron.getDefaultAgentId();
@@ -133,7 +137,7 @@ export const cronListHandler = createPreparedReadHandler((options) => {
           throw new Error("Cron list visibility changed; refresh the page");
         };
         let matchesJob: ((job: CronJob) => boolean) | undefined;
-        if (callerScope || cronVisibility || p.sessionKey) {
+        if (setupIds || callerScope || cronVisibility || p.sessionKey) {
           diagnostics?.startScopeAttempt();
           matchesJob = (job) => {
             const matched = matchesCurrentJob(job);

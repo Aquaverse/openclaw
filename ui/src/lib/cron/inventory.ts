@@ -8,6 +8,7 @@ import {
 } from "../../../../src/cron/service/list-page-validation.ts";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { CronCompactJob, CronJobsListResult } from "../../api/types.ts";
+import { productShellPolicy } from "../../product-shell-policy.ts";
 import { subscribeToSharedRequest } from "../shared-request-subscription.ts";
 import {
   getCronInventory,
@@ -108,6 +109,7 @@ export function readCronInventory(
   params: CronListParams,
   options: ReadOptions = {},
 ) {
+  if (productShellPolicy.userAutomationsOnly) params = { ...params, userJobsOnly: true };
   options.signal?.throwIfAborted();
   const owner = getCronInventory(client);
   if (!owner.supported && !options.legacyCache) {
@@ -372,7 +374,9 @@ export function cronInventoryHasJob(
     return false;
   }
   const owner = getCronInventory(client);
-  const source = inventoryQuery(params);
+  const source = inventoryQuery(
+    productShellPolicy.userAutomationsOnly ? { ...params, userJobsOnly: true } : params,
+  );
   const key = queryKey(source, true);
   const page = params.compact ? owner?.compact.get(key)?.value : owner?.full.get(key)?.value;
   return page?.jobs.some((job) => job.id === payload.jobId) === true;

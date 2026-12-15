@@ -18,6 +18,7 @@ import {
 } from "../app-navigation.ts";
 import { isMobileNavLayout } from "../app/mobile-nav-layout.ts";
 import { beginNativeWindowDragFromTopInset } from "../app/native-window-drag.ts";
+import { observePersonalJobs } from "../lib/cron/observe-personal-jobs.ts";
 import { handleContextMenuEvent } from "../lib/keyboard-shortcuts.ts";
 import { handleNavigationClick } from "../lib/navigation-click.ts";
 import { projectOnlinePresenceViewers, presenceViewerLabel } from "../lib/presence-users.ts";
@@ -183,8 +184,18 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
         !entry.startsWith("session:") && !productShellPolicy.hiddenSidebarEntries.has(entry),
     ),
   );
+  const app = useApplication();
+  const [hasPersonalJobs, setHasPersonalJobs] = createSignal(false);
+  if (productShellPolicy.userAutomationsOnly && app?.gateway) {
+    onSettled(() => observePersonalJobs(app.gateway, setHasPersonalJobs));
+  }
   // Saved order is kept; the rail shows native sections first, then everything else.
-  const sectionPins = createMemo(() => pins().filter(isRailSectionPin));
+  const sectionPins = createMemo(() => {
+    const entries = pins().filter(isRailSectionPin);
+    if (!productShellPolicy.userAutomationsOnly) return entries;
+    if (!hasPersonalJobs()) return entries.filter((key) => key !== "route:cron");
+    return entries.includes("route:cron") ? entries : [...entries, "route:cron"];
+  });
   const otherPins = createMemo(() => pins().filter((entry) => !isRailSectionPin(entry)));
   // The agent avatar above is the Sessions item; "more" below the sections opens a page menu.
   const peoplePressed = () =>
@@ -196,7 +207,6 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
   let moreButton: HTMLButtonElement | undefined;
   const [pagesMenuOpen, setPagesMenuOpen] = createSignal(false);
   // Boards share one route but not one address, so the rail follows the router and the plugins.
-  const app = useApplication();
   const [opened, setOpened] = createSignal(0);
   onSettled(() => {
     const changed = () => setOpened((value) => value + 1);

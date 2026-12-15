@@ -1,4 +1,6 @@
 import { validateCronRunsParams } from "../../../packages/gateway-protocol/src/index.js";
+import { readSetupAutomationIds } from "../../askpepio/automation-visibility.js";
+import { isManagedMaintenanceJob } from "../../cron/maintenance-job.js";
 import {
   isInvalidCronRunJobIdError,
   projectCronRunHistoryPage,
@@ -48,10 +50,14 @@ export const cronRunsHandler: GatewayRequestHandler = async (options) => {
     return;
   }
   try {
+    const hidden = p.userJobsOnly ? await readSetupAutomationIds(context) : undefined;
     const loadedJobs =
       scope === "all"
         ? await context.cron.list({ includeDisabled: true })
         : [await context.cron.readJob(jobId!)].filter((job) => job !== undefined);
+    for (const job of loadedJobs) {
+      if (hidden && isManagedMaintenanceJob(job)) hidden.add(job.id);
+    }
     const storeKey = context.cron.getStoreKey?.() ?? cronStoreKey(context.cronStorePath);
     // The admitted job reads its own recorded outcomes, not the conversations
     // attached to those runs. Other callers still need session visibility.
@@ -81,13 +87,17 @@ export const cronRunsHandler: GatewayRequestHandler = async (options) => {
         return {
           storeKey,
           ...cronRunLogPageFilters(p),
+          userJobsOnly: p.userJobsOnly,
           agentId: p.agentId,
           jobNameById: Object.fromEntries(jobs.map((job) => [job.id, job.name])),
-          entryFilter: visibility
-            ? (entry) =>
-                visibleIds.has(entry.jobId) &&
-                (!entry.sessionKey || visibility(entry.sessionKey, p.agentId))
-            : undefined,
+          entryFilter:
+            visibility || hidden
+              ? (entry) =>
+                  !hidden?.has(entry.jobId) &&
+                  (!visibility ||
+                    (visibleIds.has(entry.jobId) &&
+                      (!entry.sessionKey || visibility(entry.sessionKey, p.agentId))))
+              : undefined,
         };
       }
       const job = context.cron.getJob(jobId!);
@@ -99,7 +109,7 @@ export const cronRunsHandler: GatewayRequestHandler = async (options) => {
           ? job
           : undefined;
       // Operator history survives deletion; scoped reads need a live matching owner.
-      if ((callerScope || p.agentId || visibility) && !matchedJob) {
+      if (hidden?.has(jobId!) || ((callerScope || p.agentId || visibility) && !matchedJob)) {
         respondCronJobNotFound(respond, jobId!);
         return undefined;
       }
@@ -107,6 +117,7 @@ export const cronRunsHandler: GatewayRequestHandler = async (options) => {
         storeKey,
         jobId,
         ...cronRunLogPageFilters(p),
+        userJobsOnly: p.userJobsOnly,
         jobNameById:
           matchedJob && typeof matchedJob.name === "string"
             ? { [jobId!]: matchedJob.name }

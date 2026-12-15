@@ -17,6 +17,7 @@ import { registerEnglishCatalog, t } from "../lib/reactive/i18n.ts";
 import { createSectionItemsSource, sectionLocation } from "../lib/section-navigation.ts";
 import { resolveSessionNavigationAgentId } from "../lib/sessions/route-navigation.ts";
 import { normalizeAgentId } from "../lib/sessions/session-key.ts";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import type { AppSidebarRenderHost } from "./app-sidebar-render.tsx";
 import { SidebarListGroup } from "./sidebar-list-group.tsx";
 import { Icon } from "./solid/icon.tsx";
@@ -107,6 +108,7 @@ export function SidebarAutomations(props: {
   // state. An agent picked in the filter keeps the sidebar, so the filter stays in reach.
   const listed = createMemo(
     () =>
+      productShellPolicy.userAutomationsOnly ||
       Boolean(inventory().error) ||
       typeof automationsFilter().agentId === "string" ||
       scoped().length > 0,

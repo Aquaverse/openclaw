@@ -71,7 +71,7 @@ function recordInterruptedRun(params: {
         durationMs: interrupted.durationMs,
         nextRunAtMs: job?.state.nextRunAtMs,
       },
-      { storeKey },
+      { storeKey, job },
     ),
   });
   return interrupted;

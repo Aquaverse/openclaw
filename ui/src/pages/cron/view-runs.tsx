@@ -579,7 +579,7 @@ function Run(props: {
         <span class="cron-run-entry__title">
           {props.showJobName ? (
             <>
-              <span class="cron-run-entry__job">{props.entry.jobName ?? props.entry.jobId}</span>
+              <span class="cron-run-entry__job">{props.entry.jobName ?? t("tabs.cron")}</span>
               {" · "}
             </>
           ) : undefined}

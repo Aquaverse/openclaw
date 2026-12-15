@@ -558,6 +558,7 @@ export const CronJobSchema = closedObject({
 
 /** Query params for listing cron jobs with filters and pagination. */
 export const CronListParamsSchema = closedObject({
+  userJobsOnly: Type.Optional(Type.Boolean()),
   sessionKey: Type.Optional(NonEmptyString),
   sessionAgentId: Type.Optional(NonEmptyString),
   includeDisabled: Type.Optional(Type.Boolean()),
@@ -713,6 +714,7 @@ export const CronRunParamsSchema = cronIdOrJobIdParams({
 
 /** Query params for cron run history. */
 export const CronRunsParamsSchema = closedObject({
+  userJobsOnly: Type.Optional(Type.Boolean()),
   agentId: Type.Optional(NonEmptyString),
   /** Summary pages omit diagnostics and delivery traces; full is the default. */
   view: Type.Optional(stringLiteralUnion(["full", "summary"])),

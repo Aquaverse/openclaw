@@ -8,6 +8,7 @@ import {
   deleteSessionEntryLifecycle,
   upsertSessionEntryCore,
 } from "../../config/sessions/session-accessor.js";
+import { recordDefaultProactiveJobInDatabase } from "../../cron/proactive-job-receipt.kernel.js";
 import type { CronRunLogEntry } from "../../cron/run-log-types.js";
 import type { CronService } from "../../cron/service.js";
 import { loadCronStore, saveCronStore } from "../../cron/store.js";
@@ -210,6 +211,27 @@ async function withCronHistory(
 }
 
 describe("cron.runs session visibility", () => {
+  it("omits the setup job from personal inventory and history without deleting its runs", () =>
+    withCronHistory(async ({ jobId, storePath, query, owner }) => {
+      runOpenClawStateWriteTransaction(({ db }) => {
+        recordDefaultProactiveJobInDatabase(db, cronStoreKey(storePath), "main", jobId, Date.now());
+      });
+      expectReply(
+        await query({ scope: "all", userJobsOnly: true }, owner),
+        expect.objectContaining({ entries: [], total: 0 }),
+      );
+      expectReply(
+        await query({ includeDisabled: true, userJobsOnly: true }, owner, "cron.list"),
+        expect.objectContaining({ jobs: [], total: 0 }),
+      );
+      expectReply(
+        await query({ scope: "all" }, owner),
+        expect.objectContaining({
+          entries: expect.arrayContaining([expect.objectContaining({ jobId })]),
+        }),
+      );
+    }));
+
   it("lets an admitted job read its receipts across delivery accounts, but no other job", async () => {
     await withCronHistory(
       async ({ jobId, foreignJobId, query, owner }) => {

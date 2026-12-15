@@ -91,6 +91,7 @@ export async function finishCronRun(
       error: entry.error,
       summary: entry.summary,
       detail: cronRunLogEntryToDetail(entry, {
+        job,
         storeKey,
         scriptResult: result.scriptResult,
         triggerEval: result.triggerEval,

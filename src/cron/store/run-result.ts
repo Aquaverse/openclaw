@@ -79,6 +79,7 @@ export function cronRunResultHistory(
       quiet && !result.request?.runId && result.triggerEval
         ? cronQuietTriggerDetail(storeKey, { ...result.triggerEval, fired: false })
         : cronRunLogEntryToDetail(entry, {
+            job,
             storeKey,
             scriptResult: result,
             triggerEval: result.triggerEval,

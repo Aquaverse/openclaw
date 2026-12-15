@@ -20,6 +20,7 @@ import { normalizeCronRunTimestamps } from "./run-history.kernel.js";
 import type { CronRunRecord } from "./run-history.types.js";
 
 const SELECTION_KEYS = [
+  "maintenance",
   "kind",
   "storeKey",
   "status",
@@ -28,9 +29,18 @@ const SELECTION_KEYS = [
   "runAtMs",
   "sessionId",
 ];
-const SEARCH_KEYS = ["error", "summary", "deliveryError", "errorReason", "diagnostics", "delivery"];
+const SEARCH_KEYS = [
+  "jobName",
+  "error",
+  "summary",
+  "deliveryError",
+  "errorReason",
+  "diagnostics",
+  "delivery",
+];
 const RESPONSE_KEYS = [
   ...SELECTION_KEYS,
+  "jobName",
   "completionStatus",
   "error",
   "summary",
