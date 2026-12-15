@@ -218,7 +218,6 @@ const enCron = {
       timezoneHelp:
         "Leave blank to use the time zone of the computer running OpenClaw, or enter an IANA time zone.",
       runsIn: "Runs in",
-      mainSession: "Main session",
       isolatedSession: "Isolated session",
       sessionHelp:
         "Main adds the task to the agent’s timeline. Isolated starts a reply in a separate session.",
@@ -446,8 +445,9 @@ const enCron = {
 
 export const registerCronEnglish = Object.assign(
   () => {
-    const { runNotStarted, errors, ...cron } = enCron.cron;
+    const { runNotStarted, errors, form, ...cron } = enCron.cron;
     Object.assign(en.cron, cron);
+    Object.assign(en.cron.form, form);
     Object.assign(en.cron.runNotStarted, runNotStarted);
     Object.assign(en.cron.errors, errors);
   },

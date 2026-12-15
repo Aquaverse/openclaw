@@ -13,6 +13,7 @@ import { TLSSocket } from "node:tls";
 import { parseEnv } from "node:util";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { resolveStateDir } from "../config/state-dir.js";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { isLocalDirectRequest } from "../gateway/net.js";
 import { readRequestBodyWithLimit } from "../infra/http-body.js";
 import { browserAccountCopy, type AccountLanguage } from "./browser-account-copy.js";
@@ -65,6 +66,23 @@ function currentOwner() {
 
 export function hasActiveAskPepioWorkspace(): boolean {
   return Boolean(configured && currentOwner());
+}
+
+// Standalone AskPepio installers have a default provider but no email login.
+// A configured account service always requires the selected workspace owner.
+export function hasAskPepioCronWorkspace(cfg: OpenClawConfig): boolean {
+  if (configured) return hasActiveAskPepioWorkspace();
+  if (!bundled || path.basename(path.resolve(resources, "../..")) !== "AskPepio.app") return false;
+  const file = path.join(resources, "default-ai-provider.env");
+  if (!existsSync(file)) return false;
+  const settings = parseEnv(readFileSync(file, "utf8"));
+  const id = settings.DEFAULT_AI_PROVIDER;
+  const provider = id && cfg.models?.providers?.[id];
+  return Boolean(
+    provider &&
+    provider.apiKey === id + ":manual" &&
+    provider.baseUrl.replace(/\/+$/, "") === settings.DEFAULT_AI_BASE_URL?.replace(/\/+$/, ""),
+  );
 }
 
 export function activeWorkspaceModelEndpoint(): string | undefined {

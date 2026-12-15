@@ -76,16 +76,18 @@ export function startGatewayCronWithLogging(params: {
     runWithGatewayIndependentRootWorkAdmission(async () => {
       try {
         if (params.cronState.cronEnabled) {
-          const { hasActiveAskPepioWorkspace } = await import("../askpepio/browser-login.js");
-          if (hasActiveAskPepioWorkspace()) {
-            const { repairWorkspaceCronAccounts } = await import("../askpepio/workspace-cron.js");
-            await repairWorkspaceCronAccounts(
-              params.config,
-              params.cronState.cron,
-              params.cronState.storePath,
-            ).catch((error) =>
-              params.logCron.error(`AskPepio automation account setup: ${String(error)}`),
-            );
+          try {
+            const { hasAskPepioCronWorkspace } = await import("../askpepio/browser-login.js");
+            if (hasAskPepioCronWorkspace(params.config)) {
+              const { repairWorkspaceCronAccounts } = await import("../askpepio/workspace-cron.js");
+              await repairWorkspaceCronAccounts(
+                params.config,
+                params.cronState.cron,
+                params.cronState.storePath,
+              );
+            }
+          } catch (error) {
+            params.logCron.error(`AskPepio automation account setup: ${String(error)}`);
           }
         }
         await params.cronState.cron.start();

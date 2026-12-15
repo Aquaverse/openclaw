@@ -1,5 +1,6 @@
 import type { GatewaySessionRow, SessionsListResult } from "../api/types.ts";
 import type { ApplicationContext } from "../app/context.ts";
+import { t } from "../i18n/index.ts";
 import {
   filterVisibleSessionRows,
   sessionMatchesArchivedFilter,
@@ -13,6 +14,7 @@ import {
   resolveUiDefaultAgentId,
   resolveUiSessionRowAgentId,
 } from "../lib/sessions/session-key.ts";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import { projectSidebarArchiveVisibility } from "./app-sidebar-session-archive-visibility.ts";
 import {
   collectCategorizedChildRootRows,
@@ -111,7 +113,7 @@ export function projectSidebarAgentSessionRows({
     rows,
     childRowsByParent: childSessionRowsByParent,
   });
-  // Home belongs to its navigation entry (the agent header in team mode), never a session row.
+  // Build the ordinary forest without Home so its children retain their existing placement.
   const canonicalMainKeys = agentIds.map((agentId) => host.selectedAgentMainSessionKey(agentId));
   const isMainSession = (key: string) =>
     canonicalMainKeys.some((mainKey) => areUiSessionKeysEquivalent(key, mainKey));
@@ -263,6 +265,22 @@ export function projectSidebarAgentSessionRows({
     !findSidebarSessionInTree(projected, (row) => row.key === selectedFallback.key)
   ) {
     projected.unshift(navigationState.toSidebarSession(selectedFallback));
+  }
+  if (!productShellPolicy.showHomeShortcut) {
+    const mainKey = host.selectedAgentMainSessionKey(selected);
+    const main = rows.find(
+      (row) =>
+        areUiSessionKeysEquivalent(row.key, mainKey) &&
+        sessionMatchesArchivedFilter(row, host.sessionsStatusFilter) &&
+        (row.lastMessagePreview || row.lastAssistantMessage || row.lastInteractionAt),
+    );
+    if (main) {
+      // Only add the conversation itself; its children already have rows in the forest.
+      projected.unshift({
+        ...navigationState.toSidebarSession(main),
+        label: t("cron.form.mainSession"),
+      });
+    }
   }
   return projected;
 }

@@ -1981,7 +1981,7 @@ const startupEnglish = {
     runNotStarted: {},
     jobs: {},
     runs: {},
-    form: {},
+    form: { mainSession: "Main session" },
     jobState: {},
     runEntry: {},
     errors: {},

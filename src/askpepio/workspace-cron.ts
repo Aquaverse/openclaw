@@ -20,14 +20,22 @@ async function withWorkspaceBinding<T>(
   cfg: OpenClawConfig,
   agentId: string,
   session: SessionEntry | undefined,
-  commit: (binding: CronInferenceBinding | undefined, assertCurrent: () => void) => Promise<T>,
+  commit: (
+    binding: CronInferenceBinding | undefined,
+    assertCurrent: () => void,
+    modelOverride?: string,
+  ) => Promise<T>,
 ) {
-  const { provider } = resolveDefaultModelForAgent({ cfg, agentId });
+  const { provider, model } = resolveDefaultModelForAgent({ cfg });
+  const main = resolveDefaultModelForAgent({ cfg, agentId });
+  const ref = provider + "/" + model;
+  const modelOverride = main.provider !== provider || main.model !== model ? ref : undefined;
   let authority: AuthProfileAuthorization | undefined;
   try {
     const binding = await captureCronInferenceBinding({
       cfg,
       agentId,
+      model: ref + "@" + provider + ":manual",
       sessionEntry: session,
       executionSessionEntry: session,
       runtimeSessionEntry: session,
@@ -43,7 +51,7 @@ async function withWorkspaceBinding<T>(
         authority = captured;
       },
     });
-    return await commit(binding ?? undefined, () => authority?.assertCurrent());
+    return await commit(binding ?? undefined, () => authority?.assertCurrent(), modelOverride);
   } finally {
     authority?.dispose();
   }
@@ -56,14 +64,23 @@ export async function addWorkspaceDreamingJob(
 ) {
   const cfg = readRuntimeConfig();
   const agentId = resolveCronJobEffectiveAgentId(job, tryResolveAmbientOwnerAgentId(cfg));
-  return withWorkspaceBinding(cfg, agentId, undefined, (inferenceBinding, assertCurrent) =>
-    cron.add(job, {
-      inferenceBinding,
-      commitGuard: () => {
-        commitGuard();
-        assertCurrent();
-      },
-    }),
+  return withWorkspaceBinding(
+    cfg,
+    agentId,
+    undefined,
+    (inferenceBinding, assertCurrent, modelOverride) =>
+      cron.add(
+        modelOverride && job.payload.kind === "agentTurn"
+          ? { ...job, payload: { ...job.payload, model: modelOverride } }
+          : job,
+        {
+          inferenceBinding,
+          commitGuard: () => {
+            commitGuard();
+            assertCurrent();
+          },
+        },
+      ),
   );
 }
 
@@ -72,6 +89,8 @@ export async function repairWorkspaceCronAccounts(
   cron: Pick<CronServiceContract, "list" | "readJob" | "updateWithPrecondition">,
   storePath: string,
 ) {
+  const workspaceModel = resolveDefaultModelForAgent({ cfg });
+  const workspaceRef = workspaceModel.provider + "/" + workspaceModel.model;
   const jobs = await cron.list({ includeDisabled: true });
   const receipt = (await readDefaultProactiveJobReceiptsAsync(storePath, ["main"])).main;
   for (const row of jobs) {
@@ -84,36 +103,57 @@ export async function repairWorkspaceCronAccounts(
       const job = await cron.readJob(row.id);
       if (
         !job ||
-        job.inferenceBinding ||
+        (job.schedule.kind !== "every" && job.schedule.kind !== "cron") ||
         job.runtimeAuthority ||
         job.runtimeAuthorityRecoveryRequired ||
         job.payload.kind !== "agentTurn" ||
-        job.payload.model ||
+        (job.payload.model && job.payload.model !== workspaceRef) ||
         resolveCronJobEffectiveAgentId(job, tryResolveAmbientOwnerAgentId(cfg)) !== "main"
       )
         continue;
+      const payloadModel = job.payload.model;
       const revision = resolveCronJobConfigRevision(job);
       const { initialSessionEntry } = await prepareCronInferenceDiagnosticSession({
         cfg,
         agentId: "main",
         job,
       });
-      if (initialSessionEntry?.modelSelectionLocked) continue;
+      if (
+        initialSessionEntry?.modelSelectionLocked ||
+        (initialSessionEntry?.modelOverride &&
+          (initialSessionEntry.modelOverride !== workspaceModel.model ||
+            (initialSessionEntry.providerOverride &&
+              initialSessionEntry.providerOverride !== workspaceModel.provider)))
+      )
+        continue;
       await withWorkspaceBinding(
         cfg,
         "main",
         initialSessionEntry,
-        async (inferenceBinding, commitGuard) => {
-          if (inferenceBinding)
-            await cron.updateWithPrecondition(
-              job.id,
-              {},
-              (current) => {
-                if (revision !== resolveCronJobConfigRevision(current))
-                  throw new Error("Automation changed during account setup");
-              },
-              { inferenceBinding, commitGuard },
-            );
+        async (inferenceBinding, commitGuard, modelOverride) => {
+          if (!inferenceBinding) return;
+          const previous = job.inferenceBinding;
+          if (
+            previous?.authorizationId === inferenceBinding.authorizationId &&
+            previous.profileId === inferenceBinding.profileId &&
+            (!modelOverride || payloadModel === modelOverride)
+          )
+            return;
+          // Only a changed credential justifies rearming a failure-stopped job.
+          // An unchanged binding must not reset the scheduler's failure limit on every restart.
+          const resume = !job.enabled && job.state.autoDisabled?.reason === "consecutive-failures";
+          await cron.updateWithPrecondition(
+            job.id,
+            {
+              ...(resume ? { enabled: true } : {}),
+              ...(modelOverride ? { payload: { kind: "agentTurn", model: modelOverride } } : {}),
+            },
+            (current) => {
+              if (revision !== resolveCronJobConfigRevision(current))
+                throw new Error("Automation changed during account setup");
+            },
+            { inferenceBinding, commitGuard },
+          );
         },
       );
     } catch (error) {

@@ -12,6 +12,7 @@ import { CronService } from "../cron/service.js";
 import { createNoopLogger } from "../cron/service.test-harness.js";
 import { createTestGatewayScheduler } from "../test-utils/gateway-scheduler-clock.js";
 import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
+import { loadCronStore, saveCronStore } from "./store.js";
 
 it("retains account-local bindings for the built-in default-model jobs across startup", async () =>
   withOpenClawTestState({ label: "askpepio-cron" }, async (state) => {
@@ -37,7 +38,7 @@ it("retains account-local bindings for the built-in default-model jobs across st
       profiles: { "vllm:manual": { type: "api_key", provider: "vllm", key: "synthetic" } },
     });
     const storePath = state.statePath("cron", "jobs.json");
-    const cron = new CronService({
+    const deps = {
       scheduler: createTestGatewayScheduler(),
       storePath,
       defaultAgentId: "main",
@@ -45,7 +46,8 @@ it("retains account-local bindings for the built-in default-model jobs across st
       log: createNoopLogger(),
       enqueueSystemEvent: vi.fn(),
       runIsolatedAgentJob: vi.fn(),
-    });
+    };
+    const cron = new CronService(deps);
     try {
       const proactive = await provisionDefaultProactiveJob(cfg, "main", { cadenceMs: 60000 });
       expect(proactive).toBeDefined();
@@ -67,7 +69,50 @@ it("retains account-local bindings for the built-in default-model jobs across st
         expect(job?.inferenceBinding?.profileId).toBe("vllm:manual");
         expect(job?.payload).not.toHaveProperty("model");
       }
+      expect((await cron.readJob(oldDreaming.id))?.enabled).toBe(false);
       expect((await cron.readJob(authored.id))?.inferenceBinding).toBeUndefined();
+      // Reopen the scheduler on an old installation whose two built-ins stopped after failures.
+      cron.stop();
+      const saved = await loadCronStore(storePath);
+      for (const job of saved.jobs) {
+        if (job.id === authored.id) continue;
+        job.enabled = false;
+        job.state.autoDisabled = {
+          reason: "consecutive-failures",
+          consecutiveErrors: 5,
+          atMs: Date.now(),
+        };
+        job.state.consecutiveErrors = 5;
+        job.inferenceBinding = { ...job.inferenceBinding!, profileId: "vllm:setup-old" };
+      }
+      await saveCronStore(storePath, saved);
+      const reopened = new CronService(deps);
+      try {
+        const legacyMain = {
+          ...cfg,
+          agents: {
+            ...cfg.agents,
+            entries: {
+              main: {
+                ...cfg.agents!.entries!.main,
+                model: "openai/old-model",
+              },
+            },
+          },
+        };
+        await repairWorkspaceCronAccounts(legacyMain, reopened, storePath);
+        for (const id of [proactive!.id, oldDreaming.id]) {
+          const restored = await reopened.readJob(id);
+          expect(restored?.enabled).toBe(true);
+          expect(restored?.inferenceBinding?.profileId).toBe("vllm:manual");
+          expect(restored?.payload).toMatchObject({ model: "vllm/test" });
+          expect(restored?.state.autoDisabled).toBeUndefined();
+          expect(restored?.state.nextRunAtMs).toBeGreaterThan(0);
+        }
+        expect((await reopened.readJob(authored.id))?.enabled).toBe(false);
+      } finally {
+        reopened.stop();
+      }
       const first = await cron.readJob(proactive!.id);
       await repairWorkspaceCronAccounts(cfg, cron, storePath);
       expect(await cron.readJob(proactive!.id)).toEqual(first);
