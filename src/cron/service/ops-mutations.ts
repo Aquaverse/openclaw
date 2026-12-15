@@ -31,6 +31,7 @@ import {
   cronPatchTouchesDeliveryResolution,
   resolveConfiguredChannelsForValidation,
 } from "./jobs-validation.js";
+import { logCronLifecycle } from "./lifecycle-log.js";
 import {
   getPendingCronSessionCleanup,
   locked,
@@ -447,6 +448,13 @@ export async function remove(state: CronServiceState, id: string, opts?: CronRem
         });
       },
       afterPublish: () => {
+        logCronLifecycle({
+          action: "removed",
+          reason: "remove-request",
+          jobId: removedJob.id,
+          scheduleKind: removedJob.schedule.kind,
+          deleteAfterRun: removedJob.deleteAfterRun,
+        });
         emit(state, { jobId: id, action: "removed", job: removedJob });
       },
     });
@@ -562,6 +570,13 @@ export async function removeAgentJobsTransactional<T>(
         },
         afterPublish() {
           for (const job of removedJobs) {
+            logCronLifecycle({
+              action: "removed",
+              reason: "agent-removed",
+              jobId: job.id,
+              scheduleKind: job.schedule.kind,
+              deleteAfterRun: job.deleteAfterRun,
+            });
             emit(state, { jobId: job.id, action: "removed", job });
           }
         },

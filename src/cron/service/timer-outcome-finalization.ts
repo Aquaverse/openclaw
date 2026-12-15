@@ -6,6 +6,7 @@ import { resolveCronRunErrorReason } from "../run-error-reason.js";
 import { getCronJobsStoreRevision, noteCronJobsStoreCommit } from "../store.js";
 import { cronRunResultEvent } from "../store/run-result.js";
 import { needsCronTimerMaintenance } from "./jobs-scheduling.js";
+import { logCronLifecycle } from "./lifecycle-log.js";
 import { locked } from "./locked.js";
 import { clearManualCronJobActive, maybeNotifyManualIsolatedSetupTimeout } from "./ops-shared.js";
 import { wakeCronRunQueues } from "./run-queue-wake.js";
@@ -175,7 +176,17 @@ export async function finalizeCompletedCronRunOutcomes(
         }
       }
       for (const job of result.removedJobs) {
-        if (finalized.some((outcome) => outcome.jobId === job.id)) {
+        const run = finalized.find((outcome) => outcome.jobId === job.id);
+        if (run) {
+          logCronLifecycle({
+            action: "removed",
+            reason: "one-shot-completed",
+            jobId: job.id,
+            scheduleKind: job.schedule.kind,
+            deleteAfterRun: job.deleteAfterRun,
+            runAtMs: run.startedAt,
+            runId: run.request?.runId ?? run.taskRunId,
+          });
           emit(state, { jobId: job.id, action: "removed", job });
         }
       }

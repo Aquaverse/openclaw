@@ -41,7 +41,7 @@ export function recoverCronRunsInWorker(
       }
       const outcome: CronRunRecoveryOutcome = {
         jobs: [],
-        removedJobIds: [],
+        removedJobs: [],
         interruptedRuns: [],
         notifications: [],
         skipJobIds: [],
@@ -72,7 +72,12 @@ export function recoverCronRunsInWorker(
         });
         receipts.delete(job.id);
         if (result.removed) {
-          outcome.removedJobIds.push(job.id);
+          outcome.removedJobs.push({
+            jobId: job.id,
+            scheduleKind: job.schedule.kind,
+            deleteAfterRun: job.deleteAfterRun,
+            runAtMs: job.state.lastRunAtMs,
+          });
         } else {
           outcome.jobs.push(job);
         }

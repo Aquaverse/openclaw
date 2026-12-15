@@ -395,7 +395,9 @@ describe("worker-owned startup recovery", () => {
     const receipt = await activateManual(store, entry);
     await record(store, receipt, { status: "ok", delivered: true, deliveryStatus: "delivered" });
     const outcome = await store.recover();
-    expect(outcome.removedJobIds).toEqual([entry.id]);
+    expect(outcome.removedJobs).toEqual([
+      { jobId: entry.id, scheduleKind: "at", deleteAfterRun: true, runAtMs: receipt.startedAtMs },
+    ]);
     expect(outcome.interruptedRuns).toEqual([]);
     expect((await loadCronStore(store.storePath)).jobs).toEqual([]);
     expect(await store.history()).toMatchObject([{ status: "ok", delivered: true }]);

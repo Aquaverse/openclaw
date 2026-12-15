@@ -1,6 +1,7 @@
 import { captureOpenClawStateWorkerContext } from "../../state/openclaw-state-worker-context.js";
 import { executeOpenClawStateWorker } from "../../state/openclaw-state-worker-store.js";
 import { getCronJobsStoreRevision } from "../store.js";
+import { logCronLifecycle } from "./lifecycle-log.js";
 import { listLiveCronRunReceiptIds } from "./run-queue.js";
 import { emitInterruptedCronRun } from "./run-recovery-events.js";
 import { applyCronRuntimeRowsToState } from "./runtime-publication.js";
@@ -21,7 +22,14 @@ export async function recoverCronRuns(state: CronServiceState): Promise<Set<stri
       liveReceiptIds: listLiveCronRunReceiptIds(state),
     },
   });
-  applyCronRuntimeRowsToState(state, outcome.jobs, outcome.removedJobIds);
+  applyCronRuntimeRowsToState(
+    state,
+    outcome.jobs,
+    outcome.removedJobs.map((job) => job.jobId),
+  );
+  for (const job of outcome.removedJobs) {
+    logCronLifecycle({ action: "removed", reason: "one-shot-recovered", ...job });
+  }
   noteLoadedCronStoreCommit(state, observedRevision);
   for (const entry of outcome.logs) {
     state.deps.log[entry.level](entry.fields, entry.message);

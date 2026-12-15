@@ -14,7 +14,12 @@ export type CronRunRecoveryInput = {
 
 export type CronRunRecoveryOutcome = {
   jobs: CronJob[];
-  removedJobIds: string[];
+  removedJobs: Array<{
+    jobId: string;
+    scheduleKind: CronJob["schedule"]["kind"];
+    deleteAfterRun?: boolean;
+    runAtMs?: number;
+  }>;
   interruptedRuns: InterruptedStartupRun[];
   notifications: CronNotificationIntent[];
   skipJobIds: string[];

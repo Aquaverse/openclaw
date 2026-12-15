@@ -44,6 +44,7 @@ import type {
   CronStoreFile,
 } from "../types.js";
 import type { CronAddOptions } from "./job-options.types.js";
+import { logCronLifecycle } from "./lifecycle-log.js";
 import type { CronJobsSortBy, CronSortDir } from "./list-page-types.js";
 import type {
   CronNotificationIntent,
@@ -542,6 +543,17 @@ export function prepareCronServiceStore(state: CronServiceState): Promise<void> 
 
 /** Dispatches a cron event without letting subscriber errors escape scheduler work. */
 export function emit(state: CronServiceState, evt: CronEvent, context?: CronEventContext) {
+  if (evt.action === "finished") {
+    logCronLifecycle({
+      action: evt.action,
+      jobId: evt.jobId,
+      scheduleKind: evt.job?.schedule.kind,
+      deleteAfterRun: evt.job?.deleteAfterRun,
+      runAtMs: evt.runAtMs,
+      runId: evt.runId,
+      status: evt.status,
+    });
+  }
   try {
     const publicEvent = evt.job ? { ...evt, job: toPublicCronJob(evt.job) } : evt;
     if (context) {

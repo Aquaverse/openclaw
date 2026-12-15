@@ -4,6 +4,8 @@ import { openOpenClawStateDatabase } from "../state/openclaw-state-db.js";
 import { readCronJobScratchState } from "./scratch-store.js";
 import { cronTestDeps, cronTestJob } from "./service.fixture-builders.test-support.js";
 import { setupCronServiceSuite } from "./service.test-harness.js";
+import * as lifecycleLog from "./service/lifecycle-log.js";
+import { remove } from "./service/ops-mutations.js";
 import { run } from "./service/ops-run.js";
 import { createCronServiceState } from "./service/state.js";
 import { onTimer, runMissedJobs } from "./service/timer.test-support.js";
@@ -66,7 +68,20 @@ describe("cron one-shot removal", () => {
     const { job, events, state, durableStateAtRemoval, writeScratch } = await createFixture();
     expect(await writeScratch("original scratch")).toMatchObject({ ok: true, currentRevision: 1 });
 
+    const log = vi.spyOn(lifecycleLog, "logCronLifecycle");
     await run(state, job.id, "force");
+    const records = log.mock.calls.map(([entry]) => entry);
+    expect(records).toMatchObject([
+      { action: "started", jobId: job.id, scheduleKind: "at" },
+      { action: "finished", jobId: job.id, status: "ok", runAtMs: records[0]?.runAtMs },
+      {
+        action: "removed",
+        jobId: job.id,
+        reason: "one-shot-completed",
+        deleteAfterRun: true,
+        runAtMs: records[0]?.runAtMs,
+      },
+    ]);
 
     const relevantEvents = events.filter((event) => event.jobId === job.id);
     expect(relevantEvents.map((event) => event.action)).toEqual(["started", "finished", "removed"]);
@@ -82,12 +97,27 @@ describe("cron one-shot removal", () => {
     expect(state.store?.jobs).toEqual([]);
   });
 
+  it("distinguishes explicit removal of the same single-run schedule", async () => {
+    const { state, job } = await createFixture();
+    const log = vi.spyOn(lifecycleLog, "logCronLifecycle");
+    await remove(state, job.id);
+    expect(log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobId: job.id,
+        action: "removed",
+        reason: "remove-request",
+        scheduleKind: "at",
+      }),
+    );
+  });
+
   it.each([
     { path: "timer", execute: onTimer },
     { path: "startup catch-up", execute: runMissedJobs },
   ])("restores $path wake state when the final deletion write fails", async ({ execute }) => {
     const { storePath, job, events, state, writeScratch } = await createFixture();
     await writeScratch("scratch must survive rollback", "original-source");
+    const log = vi.spyOn(lifecycleLog, "logCronLifecycle");
     const scratchBefore = readCronJobScratchState(storePath, job.id);
 
     const database = openOpenClawStateDatabase().db;
@@ -103,6 +133,7 @@ describe("cron one-shot removal", () => {
     try {
       await expect(execute(state)).rejects.toThrow("final persist failed");
 
+      expect(log.mock.calls.some(([entry]) => entry.action === "removed")).toBe(false);
       expect(events.some((event) => event.action === "removed")).toBe(false);
 
       const durableStore = await loadCronStore(storePath);

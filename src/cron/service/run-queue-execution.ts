@@ -14,6 +14,7 @@ import { hasUnstartedCronAdmission } from "./admission-deferred.js";
 import { normalizeCronRunErrorText } from "./execution-errors.js";
 import { isJobEnabled } from "./jobs-scheduling.js";
 import { assertExecutionPolicy } from "./jobs-validation.js";
+import { logCronLifecycle } from "./lifecycle-log.js";
 import { clearManualCronJobActive, markManualCronJobActive } from "./ops-shared.js";
 import { createCronRunHandle } from "./run-history.js";
 import type { CronRunOptions as RunOptions } from "./run-queue-requests.js";
@@ -226,6 +227,14 @@ export async function launchCronRun(
     runReceipt: entry.runReceipt,
     publicRunId: options.runId,
   }).runId;
+  logCronLifecycle({
+    action: "started",
+    jobId: entry.job.id,
+    scheduleKind: entry.job.schedule.kind,
+    deleteAfterRun: entry.job.deleteAfterRun,
+    runId: options.runId ?? taskRunId,
+    runAtMs: entry.runReceipt.startedAtMs,
+  });
   emit(state, {
     jobId: entry.job.id,
     job: entry.job,
