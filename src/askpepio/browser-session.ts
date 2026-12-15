@@ -1,0 +1,100 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { isRecord } from "@openclaw/normalization-core/record-coerce";
+
+export type BrowserSession = {
+  ap_user_id: string;
+  access_expires_at: number | null;
+  refresh_expires_at: number | null;
+  access_refresh_left_days: number;
+  browser_refresh_token: string;
+};
+
+export function readBrowserSession(value: unknown): BrowserSession | undefined {
+  if (!isRecord(value)) return;
+  const {
+    ap_user_id,
+    access_expires_at,
+    refresh_expires_at,
+    access_refresh_left_days,
+    browser_refresh_token,
+  } = value;
+  if (
+    typeof ap_user_id !== "string" ||
+    typeof browser_refresh_token !== "string" ||
+    !browser_refresh_token ||
+    typeof access_refresh_left_days !== "number" ||
+    !Number.isSafeInteger(access_refresh_left_days) ||
+    !(
+      access_expires_at === null ||
+      (typeof access_expires_at === "number" && Number.isFinite(access_expires_at))
+    ) ||
+    !(
+      refresh_expires_at === null ||
+      (typeof refresh_expires_at === "number" && Number.isFinite(refresh_expires_at))
+    )
+  )
+    return;
+  return {
+    ap_user_id,
+    access_expires_at,
+    refresh_expires_at,
+    access_refresh_left_days,
+    browser_refresh_token,
+  };
+}
+
+export function unexpired(expiry: number | null) {
+  return expiry === null || expiry * 1000 > Date.now();
+}
+
+export function writeBrowserSession(
+  req: IncomingMessage,
+  res: ServerResponse,
+  origin: string,
+  grant: BrowserSession,
+  sign: (value: string) => string,
+) {
+  const body = "v2." + Buffer.from(JSON.stringify(grant)).toString("base64url");
+  const expiry =
+    grant.access_expires_at === null
+      ? null
+      : grant.access_refresh_left_days > 0
+        ? grant.refresh_expires_at === null
+          ? null
+          : Math.max(grant.access_expires_at, grant.refresh_expires_at)
+        : grant.access_expires_at;
+  // Browsers cap persistent cookies even when the server session has no expiry.
+  const maxAge = expiry === null ? 400 * 86400 : Math.max(0, Math.ceil(expiry - Date.now() / 1000));
+  res.setHeader(
+    "Set-Cookie",
+    `askpepio_browser_${req.socket.localPort}=${body}.${sign(body)}; Max-Age=${maxAge}; HttpOnly; SameSite=Strict; Path=/${origin.startsWith("https:") ? "; Secure" : ""}`,
+  );
+}
+
+const pending = new Map<string, Promise<BrowserSession | null>>();
+export async function renewBrowserSession(accounts: string, grant: BrowserSession) {
+  const token = grant.browser_refresh_token;
+  const existing = pending.get(token);
+  if (existing) return existing;
+  const renewal = (async () => {
+    const response = await fetch(new URL("/v1/auth/browser/refresh", accounts), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({ refresh_token: token }),
+    });
+    if (response.status === 401) return null;
+    if (!response.ok) throw new Error("Account service unavailable");
+    const next = readBrowserSession(await response.json());
+    if (!next || next.ap_user_id !== grant.ap_user_id || !unexpired(next.access_expires_at))
+      throw new Error("Invalid browser renewal");
+    return next;
+  })();
+  pending.set(token, renewal);
+  try {
+    return await renewal;
+  } finally {
+    pending.delete(token);
+  }
+}

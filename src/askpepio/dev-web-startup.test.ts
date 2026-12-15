@@ -147,7 +147,15 @@ it("hands the verified browser off even with an unused browser preconnection", a
   const request = globalThis.fetch;
   const user = randomUUID();
   vi.stubGlobal("fetch", async () =>
-    Response.json({ ap_user_id: user, virtual_key: "fixture", models: ["fixture"] }),
+    Response.json({
+      ap_user_id: user,
+      virtual_key: "fixture",
+      models: ["fixture"],
+      browser_refresh_token: "fixture",
+      access_expires_at: null,
+      refresh_expires_at: null,
+      access_refresh_left_days: 0,
+    }),
   );
   vi.doMock("../commands/control-ui-handoff.js", () => ({
     issueControlUiBrowserHandoff: async () => ({ browserUrl: "http://localhost/#fixture" }),

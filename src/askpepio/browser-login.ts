@@ -15,6 +15,13 @@ import { resolveStateDir } from "../config/state-dir.js";
 import { isLocalDirectRequest } from "../gateway/net.js";
 import { readRequestBodyWithLimit } from "../infra/http-body.js";
 import { browserAccountCopy, type AccountLanguage } from "./browser-account-copy.js";
+import {
+  readBrowserSession,
+  writeBrowserSession,
+  unexpired,
+  renewBrowserSession,
+  type BrowserSession,
+} from "./browser-session.js";
 
 const loginPath = "/__askpepio/login";
 const logoutPath = "/__askpepio/logout";
@@ -86,7 +93,7 @@ function cookieName(req: IncomingMessage) {
   return "askpepio_browser_" + req.socket.localPort;
 }
 
-function signedIn(req: IncomingMessage) {
+function browserGrant(req: IncomingMessage): BrowserSession | boolean {
   const origin = localOrigin(req);
   const active = currentOwner();
   if (!active || !origin) {
@@ -98,12 +105,28 @@ function signedIn(req: IncomingMessage) {
     .map((item) => item.trim())
     .find((item) => item.startsWith(prefix))
     ?.slice(prefix.length);
+  if (value?.startsWith("v2.")) {
+    const [, payload, mac] = value.split(".");
+    if (!payload || !matches(mac ?? "", signature(active.secret, origin, "v2." + payload)))
+      return false;
+    try {
+      const grant = readBrowserSession(JSON.parse(Buffer.from(payload, "base64url").toString()));
+      return grant?.ap_user_id === active.id ? grant : false;
+    } catch {
+      return false;
+    }
+  }
   const [expiry, mac] = value?.split(".") ?? [];
   return (
     typeof expiry === "string" &&
     Number(expiry) > Date.now() &&
     matches(mac ?? "", signature(active.secret, origin, expiry))
   );
+}
+
+function signedIn(req: IncomingMessage) {
+  const grant = browserGrant(req);
+  return typeof grant === "boolean" ? grant : unexpired(grant.access_expires_at);
 }
 
 export function acceptsAskPepioBrowserUpgrade(req: IncomingMessage, browserClient = false) {
@@ -115,7 +138,12 @@ export function acceptsAskPepioBrowserUpgrade(req: IncomingMessage, browserClien
   );
 }
 
-function issueCookie(req: IncomingMessage, res: ServerResponse, secret: string, origin: string) {
+function issueDesktopBridgeCookie(
+  req: IncomingMessage,
+  res: ServerResponse,
+  secret: string,
+  origin: string,
+) {
   const expiry = String(Date.now() + 8 * 3600_000);
   res.setHeader(
     "Set-Cookie",
@@ -264,8 +292,39 @@ export async function handleAskPepioBrowser(
     res.writeHead(503, { "Cache-Control": "no-store" }).end();
     return true;
   }
+  const grant = startup ? false : browserGrant(req);
+  let authenticated = typeof grant === "boolean" ? grant : unexpired(grant.access_expires_at);
+  if (
+    typeof grant !== "boolean" &&
+    grant.access_expires_at !== null &&
+    grant.access_refresh_left_days > 0 &&
+    unexpired(grant.refresh_expires_at) &&
+    grant.access_expires_at - Date.now() / 1000 < grant.access_refresh_left_days * 86400
+  ) {
+    const active = currentOwner();
+    if (active) {
+      try {
+        const next = await renewBrowserSession(configured, grant);
+        authenticated = !!next && currentOwner()?.secret === active.secret;
+        if (next && authenticated)
+          writeBrowserSession(req, res, origin, next, (value) =>
+            signature(active.secret, origin, value),
+          );
+        if (!next)
+          res.setHeader(
+            "Set-Cookie",
+            cookieName(req) + "=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/",
+          );
+      } catch {
+        if (!authenticated) {
+          res.writeHead(503, { "Cache-Control": "no-store", "Retry-After": "5" }).end(copy.offline);
+          return true;
+        }
+      }
+    }
+  }
   if (pathname === logoutPath && (managedDev || startup)) {
-    if (startup || !signedIn(req)) {
+    if (startup || !authenticated) {
       res
         .writeHead(req.method === "GET" ? 303 : 403, {
           Location: loginPath,
@@ -313,6 +372,15 @@ export async function handleAskPepioBrowser(
     renameSync(pending, record);
     owner = undefined;
     signingOut = true;
+    if (typeof grant !== "boolean") {
+      await fetch(new URL("/v1/auth/browser/logout", configured), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        redirect: "error",
+        signal: AbortSignal.timeout(3000),
+        body: JSON.stringify({ refresh_token: grant.browser_refresh_token }),
+      }).catch(() => undefined);
+    }
     res.setHeader(
       "Set-Cookie",
       cookieName(req) + "=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/",
@@ -328,7 +396,7 @@ export async function handleAskPepioBrowser(
     );
     return true;
   }
-  if (managedDev && login && req.method === "GET" && signedIn(req)) {
+  if (managedDev && login && req.method === "GET" && authenticated) {
     loginPage(
       lang,
       res,
@@ -339,7 +407,7 @@ export async function handleAskPepioBrowser(
     );
     return true;
   }
-  if (!startup && !login && signedIn(req)) {
+  if (!startup && !login && authenticated) {
     return false;
   }
   const active = startup ? null : currentOwner();
@@ -371,7 +439,7 @@ export async function handleAskPepioBrowser(
       Math.abs(Date.now() / 1000 - Number(proof.slice(0, 10))) < 30 &&
       matches(proof.slice(11), signature(active.secret, origin, "desktop:" + proof.slice(0, 10)))
     ) {
-      issueCookie(req, res, active.secret, origin);
+      issueDesktopBridgeCookie(req, res, active.secret, origin);
       return false;
     }
     if (
@@ -418,7 +486,11 @@ export async function handleAskPepioBrowser(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           challenge
-            ? { challenge_id: challenge, code: fields.get("code") }
+            ? {
+                challenge_id: challenge,
+                code: fields.get("code"),
+                ...(startup ? { browser_session: true } : {}),
+              }
             : { email: fields.get("email"), language: lang },
         ),
       },
@@ -443,6 +515,9 @@ export async function handleAskPepioBrowser(
       form(lang, res, next, data.challenge_id, "", 200, Boolean(startup));
       return true;
     }
+    const session = readBrowserSession(data);
+    if (!session || !unexpired(session.access_expires_at))
+      throw new Error("Missing browser session from account service");
     if (startup && challenge) {
       let grant: Awaited<ReturnType<typeof startup.activate>>;
       try {
@@ -455,7 +530,9 @@ export async function handleAskPepioBrowser(
         startup.ready();
         return true;
       }
-      issueCookie(req, res, grant.secret, origin);
+      writeBrowserSession(req, res, origin, session, (value) =>
+        signature(grant.secret, origin, value),
+      );
       res.once("close", startup.ready);
       loginPage(
         lang,
@@ -476,7 +553,9 @@ export async function handleAskPepioBrowser(
       form(lang, res, next, "", copy.mismatch, 403);
       return true;
     }
-    issueCookie(req, res, active.secret, origin);
+    writeBrowserSession(req, res, origin, session, (value) =>
+      signature(active.secret, origin, value),
+    );
     res.writeHead(303, { Location: next, "Cache-Control": "no-store" }).end();
   } catch {
     form(lang, res, next, challenge, copy.offline, 503, Boolean(startup));

@@ -20,7 +20,15 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     "fetch",
     vi.fn(async (url: URL) =>
       Response.json(
-        url.pathname.endsWith("/code") ? { challenge_id: randomUUID() } : { ap_user_id: verified },
+        url.pathname.endsWith("/code")
+          ? { challenge_id: randomUUID() }
+          : {
+              ap_user_id: verified,
+              browser_refresh_token: "fixture",
+              access_expires_at: Date.now() / 1000 + 60 * 86400,
+              refresh_expires_at: null,
+              access_refresh_left_days: 10,
+            },
       ),
     ),
   );
@@ -107,6 +115,22 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     const headers = { origin, cookie };
     expect(await (await request(origin + "/settings", { headers })).text()).toBe("account data");
     expect((await request(origin + "/check-upgrade", { headers })).status).toBe(200);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(now + 9 * 3600_000);
+      expect((await request(origin + "/check-upgrade", { headers })).status).toBe(200);
+      clock.mockReturnValue(now + 55 * 86400_000);
+      const renewed = await request(origin + "/settings", { headers });
+      expect(await renewed.text()).toBe("account data");
+      expect(renewed.headers.get("set-cookie")).toContain("Max-Age=");
+      expect(globalThis.fetch).toHaveBeenLastCalledWith(
+        new URL("/v1/auth/browser/refresh", "https://accounts.example.test"),
+        expect.objectContaining({ body: JSON.stringify({ refresh_token: "fixture" }) }),
+      );
+    } finally {
+      clock.mockRestore();
+    }
     const switchedOwner = randomUUID();
     const desktopSecret = randomBytes(32).toString("hex");
     await writeFile(file, switchedOwner + "\n" + desktopSecret);
