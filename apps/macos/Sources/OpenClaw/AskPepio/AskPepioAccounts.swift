@@ -2,6 +2,11 @@ import Foundation
 
 /// Wire client for the local desktop sign-in owner. Session and inference credentials have separate types.
 struct AskPepioAccounts {
+    struct ModelLimits: Codable {
+        let maxInputTokens: Int?
+        let maxOutputTokens: Int?
+    }
+
     struct Login: Decodable {
         let apUserId: UUID
         let email: String
@@ -10,6 +15,7 @@ struct AskPepioAccounts {
         let refreshExpiresAt: TimeInterval?
         let accessExpiresAt: TimeInterval?
         let accessRefreshLeftDays: Int?
+        let modelConfigurations: [String: ModelLimits]?
         let models: [String]
         let virtualKey: String
     }

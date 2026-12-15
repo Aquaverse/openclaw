@@ -259,7 +259,13 @@ enum DesktopAccount {
         let file = directory.appendingPathComponent("credential")
         try Data(login.virtualKey.utf8).write(to: file)
         let catalog = directory.appendingPathComponent("models.json")
-        try JSONEncoder().encode(login.models).write(to: catalog)
+        struct Catalog: Encodable {
+            let models: [String]
+            let modelConfigurations: [String: AskPepioAccounts.ModelLimits]?
+        }
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        try encoder.encode(Catalog(models: login.models, modelConfigurations: login.modelConfigurations)).write(to: catalog)
         var args = ["/bin/bash", script.path, "--openclaw-bin", runtime.bun.path,
                     "--bundled-entrypoint", runtime.cliCommand[1], "--base-url", base, "--model-id", model,
                     "--api-key-file", file.path, "--account-models-file", catalog.path, "--skip-daemon"]
