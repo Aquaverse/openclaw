@@ -271,7 +271,8 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
   }
 
   function release() {
-    deviceAuthorization.retire(true);
+    // Personal device requests remain on the Gateway so a remounted page can resume them.
+    deviceAuthorization.retire(target?.kind !== "personal");
     retireRequests();
     listeners.clear();
     requestRevision += 1;

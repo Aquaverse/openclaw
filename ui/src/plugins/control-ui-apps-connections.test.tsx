@@ -9,6 +9,7 @@ import {
   gmailAccountFixture,
   gmailActionPolicies,
 } from "./control-ui-apps-connections.test-fixtures.ts";
+import { rowByTitle, cardByTitle } from "./control-ui-apps-connections.test-support.tsx";
 import { AppsConnections } from "./control-ui-apps-connections.tsx";
 
 const {
@@ -138,28 +139,11 @@ vi.mock("../pages/channels/view.tsx", () => ({
     channel,
   resolveChannelOrder: () => ["slack", "whatsapp", "telegram", "discord"],
 }));
-vi.mock("../pages/channels/channels-page.tsx", () => ({
-  ChannelsPage: (props: { render: (channels: unknown) => unknown }) => (
-    <>
-      {props.render({
-        channels: {
-          channelsSnapshot: {
-            ts: 1,
-            channelOrder: ["slack", "whatsapp", "telegram", "discord"],
-            channelLabels: {},
-            channels: { slack: { configured: true }, whatsapp: {}, telegram: {}, discord: {} },
-            channelAccounts: {},
-            channelDefaultAccountId: {},
-          },
-        },
-        presentation: { pluginIconUrls: {} },
-        onDisconnect,
-        onShowDetail,
-        onStartSetup,
-      })}
-    </>
-  ),
-}));
+vi.mock("../pages/channels/channels-page.tsx", async () => {
+  const { createChannelsPageFixture } =
+    await import("./control-ui-apps-connections.test-support.tsx");
+  return { ChannelsPage: createChannelsPageFixture({ onDisconnect, onShowDetail, onStartSetup }) };
+});
 
 beforeEach(() => {
   gatewayRequest.mockReset();
@@ -225,24 +209,6 @@ it("refreshes GitHub status when the retained page is presented again", async ()
   await vi.waitFor(() => expect(githubVerify).toHaveBeenCalledOnce());
   view.unmount();
 });
-
-function rowByTitle(container: HTMLElement, title: string) {
-  const rows = [...container.querySelectorAll<HTMLElement>(".apps-connections__row")];
-  const row = rows.find(
-    (candidate) => candidate.querySelector(".apps-connections__row-title")?.textContent === title,
-  );
-  expect(row, `row ${title}`).toBeDefined();
-  return row!;
-}
-
-function cardByTitle(container: HTMLElement, title: string) {
-  const cards = [...container.querySelectorAll<HTMLElement>(".apps-connections__card")];
-  const card = cards.find(
-    (candidate) => candidate.querySelector(".apps-connections__row-title")?.textContent === title,
-  );
-  expect(card, `card ${title}`).toBeDefined();
-  return card!;
-}
 
 it("counts and lists the one connected Slack account", () => {
   onDisconnect.mockClear();
@@ -316,59 +282,82 @@ it("opens mail and channel setup in the current page", async () => {
   view.unmount();
 });
 
-it("completes personal GitHub authorization and shows the account after closing the dialog", async () => {
-  const actual = await vi.importActual<typeof import("../lib/reactive/domain-github-identity.ts")>(
-    "../lib/reactive/domain-github-identity.ts",
-  );
-  vi.mocked(createGitHubIdentityView).mockImplementationOnce(actual.createGitHubIdentityView);
-  const accepted = Promise.withResolvers<unknown>();
-  gatewayRequest.mockImplementation(async (method: string) => {
-    if (method === "users.github.status") {
-      return { personal: { state: "disconnected", account: null, pending: null }, system: null };
-    }
-    if (method === "users.github.authorize.start") {
-      return { ...authorizationCode, pollAfterMs: 10 };
-    }
-    if (method === "users.github.authorize.poll") {
-      return accepted.promise;
-    }
-  });
-  gatewayState.snapshot = {
-    client: { request: gatewayRequest },
-    phase: "connected",
-    sessionKey: "main",
-    hello: {
-      auth: { role: "operator", scopes: ["operator.read"] },
-      server: { connId: "test-connection" },
-    },
-  };
-  const view = mountConnections();
+it.each(["retained", "remounted"])(
+  "finishes pending GitHub authorization when returning to a %s connections page",
+  async (mode) => {
+    const actual = await vi.importActual<
+      typeof import("../lib/reactive/domain-github-identity.ts")
+    >("../lib/reactive/domain-github-identity.ts");
+    vi.mocked(createGitHubIdentityView).mockImplementationOnce(actual.createGitHubIdentityView);
+    let pending = false;
+    const device = { ...authorizationCode, pollAfterMs: 10 };
+    const accepted = Promise.withResolvers<unknown>();
+    gatewayRequest.mockImplementation(async (method: string) => {
+      if (method === "users.github.status") {
+        return {
+          personal: { state: "disconnected", account: null, pending: pending ? device : null },
+          system: null,
+        };
+      }
+      if (method === "users.github.authorize.start") {
+        pending = true;
+        return device;
+      }
+      if (method === "users.github.authorize.cancel") {
+        pending = false;
+        return { cancelled: true };
+      }
+      if (method === "users.github.authorize.poll") {
+        return accepted.promise;
+      }
+    });
+    gatewayState.snapshot = {
+      client: { request: gatewayRequest },
+      phase: "connected",
+      sessionKey: "main",
+      hello: {
+        auth: { role: "operator", scopes: ["operator.read"] },
+        server: { connId: "test-connection" },
+      },
+    };
+    let view = mountConnections();
 
-  rowByTitle(view.container, "GitHub").querySelector("button")?.click();
-  await vi.waitFor(() =>
-    expect(view.container.querySelector("[data-authorize-github]")).not.toBeNull(),
-  );
-  view.container.querySelector<HTMLElement>("[data-authorize-github]")?.click();
+    rowByTitle(view.container, "GitHub").querySelector("button")?.click();
+    await vi.waitFor(() =>
+      expect(view.container.querySelector("[data-authorize-github]")).not.toBeNull(),
+    );
+    view.container.querySelector<HTMLElement>("[data-authorize-github]")?.click();
 
-  await vi.waitFor(() =>
-    expect(gatewayRequest.mock.calls.some(([m]) => m === "users.github.authorize.start")).toBe(
-      true,
-    ),
-  );
-  view.container.querySelector<HTMLButtonElement>(".oc-dialog__close")?.click();
-  await vi.waitFor(() =>
-    expect(view.container.querySelector("[data-authorize-github]")).toBeNull(),
-  );
-  accepted.resolve({
-    status: "success",
-    personal: { state: "connected", account: { login: "fixture-owner" } },
-  });
-  await vi.waitFor(
-    () => expect(cardByTitle(view.container, "GitHub").textContent).toContain("@fixture-owner"),
-    { timeout: 4000 },
-  );
-  view.unmount();
-});
+    await vi.waitFor(() =>
+      expect(gatewayRequest.mock.calls.some(([m]) => m === "users.github.authorize.start")).toBe(
+        true,
+      ),
+    );
+    view.container.querySelector<HTMLButtonElement>(".oc-dialog__close")?.click();
+    await vi.waitFor(() =>
+      expect(view.container.querySelector("[data-authorize-github]")).toBeNull(),
+    );
+    if (mode === "remounted") {
+      view.unmount();
+      vi.mocked(createGitHubIdentityView).mockImplementationOnce(actual.createGitHubIdentityView);
+      view = mountConnections();
+    } else {
+      const page = view.container.querySelector("openclaw-plugin-apps-connections")!;
+      page.presented = false;
+      page.presented = true;
+    }
+    expect(pending).toBe(true);
+    accepted.resolve({
+      status: "success",
+      personal: { state: "connected", account: { login: "fixture-owner" } },
+    });
+    await vi.waitFor(
+      () => expect(cardByTitle(view.container, "GitHub").textContent).toContain("@fixture-owner"),
+      { timeout: 4000 },
+    );
+    view.unmount();
+  },
+);
 
 it.each([
   { state: "unavailable", refreshState: "available" },
