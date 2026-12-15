@@ -13,6 +13,7 @@
 // The same applies to a reply: `reply_payload_sending` names the files the agent is about to send, and they are taken in
 // through the identical path so a file the user received is filed next to one they sent.
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Principal } from "../store/types.js";
 import type { VaultService } from "./vault-service.js";
 
@@ -183,7 +184,7 @@ function localReplyPath(value: unknown): string | undefined {
   }
   if (raw.startsWith("file:")) {
     try {
-      return decodeURIComponent(new URL(raw).pathname);
+      return fileURLToPath(raw);
     } catch {
       return undefined;
     }
@@ -206,7 +207,12 @@ function explicitReplyPaths(value: unknown): string[] {
     candidates.push(match[1] ?? "");
   }
   for (const match of body.matchAll(/\[[^\]\r\n]*\]\(([^)\r\n]+)\)/gu)) {
-    candidates.push(match[1] ?? "");
+    const target = (match[1] ?? "").trim().replace(/^<(.+)>$/u, "$1");
+    try {
+      candidates.push(target.startsWith("/") ? decodeURI(target) : target);
+    } catch {
+      candidates.push(target);
+    }
   }
   const found = new Set<string>();
   for (const candidate of candidates) {
@@ -254,13 +260,13 @@ export function createReplyIntake(deps: ReplyIntakeDeps): (event: unknown) => vo
       return;
     }
     let taken = 0;
-    for (const [index, raw] of urls.entries()) {
+    for (const raw of urls) {
       const file = localReplyPath(raw);
       if (file === undefined) {
         continue;
       }
       // The path is part of the identity: one reply may send the same name twice from different places.
-      if (!remember(`out#${sessionKey}#${messageId}#${index}#${file}`)) {
+      if (!remember(`out#${sessionKey}#${messageId}#${file}`)) {
         continue;
       }
       if (taken >= limit) {

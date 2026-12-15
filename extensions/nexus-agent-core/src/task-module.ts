@@ -489,10 +489,14 @@ export function registerTaskModule(
   // ---- Stage 5: the personal file vault (Vault design). Files stay on this computer, next to nexus.sqlite. ----
   let vault: VaultService | undefined;
   let vaultRoot: string | undefined;
+  let replyOutputDirectory: string | undefined;
   let vaultUploads: VaultUploadHandler | undefined;
   if (vaultEnabled) {
     const stateDir = path.dirname(resolveNexusDatabasePath());
     const vaultConfig = resolveVaultConfig(config, stateDir);
+    if (vaultConfig.chatMediaRoot) {
+      replyOutputDirectory = path.join(vaultConfig.chatMediaRoot, "outbound");
+    }
     vaultRoot = path.join(stateDir, "vault");
     const files = createFsVaultFileStore(vaultRoot);
     const created = createVaultService({
@@ -623,6 +627,11 @@ export function registerTaskModule(
             ? `${NEXUS_VAULT_PROTOCOL}\n${NEXUS_VAULT_ATTACH_PROTOCOL}`
             : NEXUS_VAULT_PROTOCOL,
         );
+        if (replyOutputDirectory) {
+          protocols.push(
+            `When delivering a file you generated, place a copy of the finished file in a new unique subdirectory of ${JSON.stringify(replyOutputDirectory)}, keeping its filename. If the user specified a destination, also save the original there. Attach the staged copy in the final reply, or link its absolute path in Markdown, so it can be filed in the personal vault. Only stage files you actually generated for this request.`,
+          );
+        }
       }
       // F3: a `#VF…` reference code in the user's message names a vault file; the Agent learns which file (metadata only).
       let fileRefs: string | undefined;

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 import { applyMigrations } from "../store/kernel.js";
 import { createNexusKernel } from "../store/nexus-kernel.js";
 import type { Principal } from "../store/types.js";
@@ -183,6 +183,39 @@ describe("chat media intake: ingestChatMedia", () => {
       importedBy: "operator:console",
     });
     assert.deepEqual(out, { outcome: "refused", reason: "too_large" });
+  });
+
+  it("keeps the staged reply workbook as an independent deliverable after temporary outputs are removed", async () => {
+    const world = tile();
+    const original = write(world.dir, "gateway-export.xlsx", "workbook fixture");
+    const stage = path.join(world.media, "outbound", "run 1");
+    fs.mkdirSync(stage, { recursive: true });
+    const staged = path.join(stage, path.basename(original));
+    fs.copyFileSync(original, staged);
+    const ingest = vi.spyOn(world.service, "ingestReplyFile");
+    const intake = createReplyIntake({
+      vault: world.service,
+      resolvePrincipal: () => A,
+      importedBy: "operator:console",
+    });
+    intake({
+      kind: "final",
+      sessionKey: "agent:main:main",
+      runId: "run-1",
+      payload: { text: `[gateway-export.xlsx](<${encodeURI(staged)}>)`, mediaUrl: staged },
+    });
+    const result = await ingest.mock.results[0]!.value;
+    assert.equal(result.outcome, "ok");
+    if (result.outcome !== "ok") throw new Error("expected deliverable");
+    assert.equal(result.file.collection, "deliverable");
+    await flush();
+    assert.equal(ingest.mock.calls.length, 1);
+    fs.unlinkSync(original);
+    fs.unlinkSync(staged);
+    assert.equal(
+      fs.readFileSync(path.join(world.root, vaultObjectKey(result.file.objectId)), "utf8"),
+      "workbook fixture",
+    );
   });
 
   it("files an assistant-generated local file as a deliverable", async () => {
