@@ -419,13 +419,43 @@ describe("chat media intake: the reply hook", () => {
     ]);
   });
 
-  it("ignores tool and block payloads: they are the same reply in pieces", async () => {
+  it("files delivered tool and streamed attachments once even when the final contains only text", async () => {
     const { taken, intake } = collect();
-    intake(reply({ kind: "block" }));
-    intake(reply({ kind: "tool" }));
-    intake(reply({ payload: { text: "no files" } }));
+    const path = "/tmp/media/generated-id.xlsx";
+    const payload = { mediaUrls: [path], attachments: [{ path, name: "report.xlsx" }] };
+    intake(reply({ kind: "tool", payload }));
+    intake(reply({ kind: "block", payload }));
+    intake(reply({ payload: { text: "Done" } }));
+    await flush();
+    assert.deepEqual(
+      taken.map((item) => [item.path, item.displayName]),
+      [[path, "report.xlsx"]],
+    );
+  });
+
+  it("ignores intermediate text mentioning files and media marked live-only", async () => {
+    const { taken, intake } = collect();
+    intake(reply({ kind: "tool", payload: { text: "Reading `/tmp/media/input.csv`" } }));
+    intake(reply({ payload: { sensitiveMedia: true, mediaUrl: "/tmp/media/private.pdf" } }));
     await flush();
     assert.equal(taken.length, 0);
+  });
+
+  it("returns before a file write settles and lets final delivery retry a failed import", async () => {
+    const world = tile();
+    const pathToFile = path.join(world.media, "report.xlsx");
+    const ingest = vi.spyOn(world.service, "ingestReplyFile");
+    const intake = createReplyIntake({
+      vault: world.service,
+      resolvePrincipal: () => A,
+      importedBy: "operator:console",
+    });
+    const payload = { mediaUrl: pathToFile };
+    assert.equal(intake(reply({ kind: "block", payload })), undefined);
+    assert.equal((await ingest.mock.results[0]!.value).outcome, "refused");
+    fs.writeFileSync(pathToFile, "completed output");
+    intake(reply({ payload }));
+    assert.equal((await ingest.mock.results[1]!.value).outcome, "ok");
   });
 
   it("takes one reply once, so a repeated announcement cannot add a second copy", async () => {

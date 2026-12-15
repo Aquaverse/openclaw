@@ -64,22 +64,21 @@ function displayName(fact: MediaFact, file: string): string {
 }
 
 /** A bounded record of identities already taken in, so a re-delivery never adds a second copy of the same file. */
-function seenTracker(capacity: number): (key: string) => boolean {
+function seenTracker(capacity: number) {
   const seen = new Set<string>();
-  const order: string[] = [];
-  return (key) => {
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    order.push(key);
-    if (order.length > capacity) {
-      const dropped = order.shift();
-      if (dropped !== undefined) {
-        seen.delete(dropped);
+  return {
+    remember(key: string): boolean {
+      if (seen.has(key)) return false;
+      seen.add(key);
+      if (seen.size > capacity) {
+        const oldest = seen.values().next();
+        if (!oldest.done) seen.delete(oldest.value);
       }
-    }
-    return true;
+      return true;
+    },
+    forget(key: string) {
+      seen.delete(key);
+    },
   };
 }
 
@@ -88,7 +87,7 @@ function seenTracker(capacity: number): (key: string) => boolean {
  * Returns a handler that never throws and never blocks the caller.
  */
 export function createChatIntake(deps: ChatIntakeDeps): (event: unknown) => void {
-  const remember = seenTracker(SEEN_LIMIT);
+  const seen = seenTracker(SEEN_LIMIT);
   const limit = deps.maxPerMessage ?? DEFAULT_MAX_PER_MESSAGE;
   const warn = (message: string) => deps.logger?.warn(message);
 
@@ -115,7 +114,7 @@ export function createChatIntake(deps: ChatIntakeDeps): (event: unknown) => void
     for (const [index, raw] of facts.entries()) {
       // Remembered before the cap is applied: an attachment skipped because this message carried too many must not slip in
       // on a re-delivery of the same message, or one message would end up contributing more than `limit` files.
-      if (!remember(`${sessionKey}#${messageId}#${index}`)) {
+      if (!seen.remember(`${sessionKey}#${messageId}#${index}`)) {
         continue;
       }
       if (taken >= limit) {
@@ -172,6 +171,12 @@ type ReplyPayloadFacts = {
   text?: unknown;
   mediaUrl?: unknown;
   mediaUrls?: unknown;
+  attachments?: unknown;
+  sensitiveMedia?: boolean;
+  isError?: boolean;
+  isReasoning?: boolean;
+  isCommentary?: boolean;
+  ttsSupplement?: unknown;
 };
 
 const REMOTE = /^(?:https?|data|media|blob):/iu;
@@ -226,16 +231,15 @@ function explicitReplyPaths(value: unknown): string[] {
 
 /**
  * Watches `reply_payload_sending` and files the local files the agent sends with a reply, so "what the assistant gave me"
- * is in the library next to "what I gave it". Only the final payload counts: tool and block payloads are the same reply in
- * pieces and would otherwise file one file several times.
+ * is in the library next to "what I gave it". Tool and block deliveries may be the only event carrying a file.
  */
 export function createReplyIntake(deps: ReplyIntakeDeps): (event: unknown) => void {
-  const remember = seenTracker(SEEN_LIMIT);
+  const seen = seenTracker(SEEN_LIMIT);
   const limit = deps.maxPerMessage ?? DEFAULT_MAX_PER_MESSAGE;
   const warn = (message: string) => deps.logger?.warn(message);
 
   const ingest = async (event: Record<string, unknown>): Promise<void> => {
-    if (event.kind !== "final") {
+    if (event.kind !== "final" && event.kind !== "block" && event.kind !== "tool") {
       return;
     }
     const payload = event.payload;
@@ -243,13 +247,33 @@ export function createReplyIntake(deps: ReplyIntakeDeps): (event: unknown) => vo
       return;
     }
     const bag = payload as ReplyPayloadFacts;
-    const listed = Array.isArray(bag.mediaUrls) ? bag.mediaUrls : [];
-    const urls = [...listed, bag.mediaUrl, ...explicitReplyPaths(bag.text)].filter(
-      (value) => value !== undefined,
-    );
-    if (urls.length === 0) {
+    if (
+      bag.sensitiveMedia ||
+      bag.isError ||
+      bag.isReasoning ||
+      bag.isCommentary ||
+      bag.ttsSupplement
+    ) {
       return;
     }
+    const listed = Array.isArray(bag.mediaUrls) ? bag.mediaUrls : [];
+    const urls = [...listed, bag.mediaUrl];
+    const names = new Map<string, string>();
+    if (Array.isArray(bag.attachments)) {
+      for (const [index, item] of bag.attachments.entries()) {
+        if (!item || typeof item !== "object") continue;
+        const file = localReplyPath(
+          listed[index] ?? item.path ?? item.filePath ?? item.mediaUrl ?? item.url ?? bag.mediaUrl,
+        );
+        if (!file) continue;
+        urls.push(file);
+        const name = text(item.name);
+        if (name) names.set(file, path.basename(name));
+      }
+    }
+    // Tool text can mention inputs and logs. Only assistant answer text describes deliverables.
+    if (event.kind !== "tool") urls.push(...explicitReplyPaths(bag.text));
+    if (!urls.some(Boolean)) return;
     const sessionKey = text(event.sessionKey) ?? "";
     const runId = text(event.runId);
     // A reply has no message id of its own at this point; the run is what ties the files back to the answer that carried
@@ -260,31 +284,27 @@ export function createReplyIntake(deps: ReplyIntakeDeps): (event: unknown) => vo
       return;
     }
     let taken = 0;
-    for (const raw of urls) {
-      const file = localReplyPath(raw);
-      if (file === undefined) {
-        continue;
-      }
-      // The path is part of the identity: one reply may send the same name twice from different places.
-      if (!remember(`out#${sessionKey}#${messageId}#${file}`)) {
-        continue;
-      }
-      if (taken >= limit) {
-        continue;
-      }
+    const paths = new Set(urls.map(localReplyPath));
+    for (const file of paths) {
+      if (!file) continue;
+      if (taken >= limit) break;
+      const key = `out#${sessionKey}#${messageId}#${file}`;
+      if (!seen.remember(key)) continue;
       taken += 1;
       try {
         const outcome = await deps.vault.ingestReplyFile(principal, {
           path: file,
-          displayName: path.basename(file).slice(0, NAME_MAX),
+          displayName: (names.get(file) || path.basename(file)).slice(0, NAME_MAX),
           sessionKey,
           messageId,
           importedBy: deps.importedBy,
         });
         if (outcome.outcome !== "ok") {
+          seen.forget(key);
           warn(`vault: reply attachment not taken in (${JSON.stringify(outcome).slice(0, 200)})`);
         }
       } catch (error) {
+        seen.forget(key);
         warn(`vault: reply attachment failed: ${String(error)}`);
       }
     }
