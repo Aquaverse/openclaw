@@ -141,6 +141,8 @@ describe("people page", () => {
     const another = () => dialogButton(f.container, "确认是另一个人，仍然保存");
     assert.ok(save()?.disabled, "needs a name");
     typeInto(q(f.container, ".nx-dialog input"), "钱经理");
+    typeInto(q(f.container, ".nx-dialog input[type=email]"), "q@example.org");
+    typeInto(q(f.container, ".nx-dialog input[inputmode=numeric]"), "987654321");
     assert.equal(save()?.disabled, false);
     assert.ok(another()?.disabled, "only offered once the server named who already has the name");
     save()?.click();
@@ -155,6 +157,10 @@ describe("people page", () => {
     const last = f.calls.findLast((c) => c.method === "nexus.counterpart.create");
     assert.equal(last?.params?.allowSameName, true);
     assert.equal(last?.params?.displayName, "钱经理");
+    assert.deepEqual(last?.params?.contacts, [
+      { type: "email", value: "q@example.org" },
+      { type: "telegram_user", value: "987654321" },
+    ]);
     assert.equal(q(f.container, ".nx-dialog"), null);
   });
 
@@ -404,7 +410,7 @@ describe("people page", () => {
     await flush();
     assert.doesNotMatch(q(f.container, ".nx-rows")?.textContent ?? "", /qian_wx/);
     assert.match(q(f.container, ".nx-detail")?.textContent ?? "", /微信：qian_wx/);
-    assert.match(q(f.container, ".nx-detail")?.textContent ?? "", /不会用它给任何人发消息/);
+    assert.match(q(f.container, ".nx-detail")?.textContent ?? "", /发送时遵循已有授权设置/);
     assert.ok(q(f.container, 'button[data-nx-act="pp-cdel"][data-nx-id="c0"]'));
   });
 

@@ -322,15 +322,20 @@ function listPane(
 }
 
 function contactRows(c: CounterpartRecord, lang: Lang, withActions: boolean): string[] {
-  const rows = c.contacts.map((contact, index) =>
-    row(
-      `<span class="nx-grow">${esc(contact.label)}：${esc(contact.value)}</span>` +
+  const rows = c.contacts.map((contact, index) => {
+    const label =
+      contact.label === contact.type &&
+      (contact.type === "telegram_user" || contact.type === "email")
+        ? tr(lang, `pp.ct.${contact.type}`)
+        : contact.label;
+    return row(
+      `<span class="nx-grow">${esc(label)}：${esc(contact.value)}</span>` +
         (withActions
           ? marker("pp-cmove", `c${index}`, "nx-btn", esc(tr(lang, "pp.btn.cmove"))) +
             marker("pp-cdel", `c${index}`, "nx-btn", esc(tr(lang, "pp.btn.cdel")))
           : ""),
-    ),
-  );
+    );
+  });
   return [
     ...rows,
     `<p class="nx-cm-hint">${esc(tr(lang, c.contacts.length === 0 ? "pp.contact.none" : "pp.contact.note"))}</p>`,

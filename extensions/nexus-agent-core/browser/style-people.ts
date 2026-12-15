@@ -46,5 +46,16 @@ export const NEXUS_PEOPLE_CSS = `
 .nexus-page .nx-cl-name{font-weight:600;word-break:break-word}
 .nexus-page .nx-cl-meta{font-size:12px;word-break:break-word}
 .nexus-page .nx-cl-pager{margin:10px 0}
+.nexus-page .nx-person-create{padding:12px 0}
+.nexus-page .nx-person-fields,.nexus-page .nx-person-methods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.nexus-page .nx-person-fields>.nx-row:first-child,.nexus-page .nx-person-fields>.nx-row:last-child{grid-column:1/-1}
+.nexus-page .nx-person-create .nx-row{display:grid;gap:5px;margin:0}
+.nexus-page .nx-person-create .nx-label{font-size:13px;font-weight:550;color:var(--nx-sub);opacity:1}
+.nexus-page .nx-person-create .nx-row :is(input,select){box-sizing:border-box;width:100%;height:38px;padding:6px 10px;border:1px solid var(--nx-line);border-radius:8px;background:var(--nx-panel)}
+.nexus-page .nx-person-methods{box-sizing:border-box;min-width:0;margin:16px 0 0;border:1px solid var(--nx-line);border-radius:10px;padding:12px 14px 14px;background:var(--nx-soft)}
+.nexus-page .nx-person-methods legend{padding:0 5px;font-size:13px;font-weight:650}
+.nexus-page .nx-person-create>.muted{margin:8px 0 0;font-size:12px;line-height:1.5}
+.nexus-page .nx-dialog:has(.nx-person-create):not(:has(.nx-imp)) .nx-footer .nx-danger{display:none}
+@media(max-width:520px){.nexus-page .nx-person-fields,.nexus-page .nx-person-methods{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:860px){.nx-people .nx-pst{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}}
 `;

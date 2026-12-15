@@ -131,10 +131,40 @@ describe("counterpart rpc", () => {
     const first = await create("钱经理", {
       relation: { relation: "client", scopeLabel: "华东" },
       aliases: ["老钱"],
-      contacts: [{ type: "email", value: "q@example.com" }],
+      contacts: [
+        { type: "email", value: "q@example.com" },
+        { type: "telegram_user", value: "987654321" },
+      ],
     });
     assert.equal(first.payload?.outcome, "created");
     assert.equal(first.payload?.counterpart.confirmation, "confirmed");
+    const fetched = await s.call("nexus.counterpart.get", {
+      counterpartId: first.payload?.counterpart.id,
+    });
+    assert.deepEqual(
+      fetched.payload?.view.counterpart.contacts.map(
+        ({ type, value }: { type: string; value: string }) => [type, value],
+      ),
+      [
+        ["email", "q@example.com"],
+        ["telegram_user", "987654321"],
+      ],
+    );
+    for (const keyword of ["钱经理", "老钱"]) {
+      const result = await s.tool("nexus_counterpart_search", { keyword });
+      assert.equal(result.total, 1);
+      assert.equal(result.people[0].counterpartId, first.payload?.counterpart.id);
+      assert.deepEqual(
+        result.people[0].contacts,
+        fetched.payload?.view.counterpart.contacts.map(
+          ({ type, label, value }: { type: string; label: string; value: string }) => ({
+            type,
+            label,
+            value,
+          }),
+        ),
+      );
+    }
     const taken = await s.call("nexus.counterpart.create", { displayName: "钱经理" });
     assert.equal(taken.ok, true);
     assert.equal(taken.payload?.outcome, "name_taken");

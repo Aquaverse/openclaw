@@ -170,10 +170,11 @@ if [[ "$SYNC_PII_CAPABILITY" == "1" ]]; then
     echo "ERROR: --base-url is required when syncing the PII capability" >&2
     exit 2
   fi
-  sync_pii_capability
+  # Apply the package default even when optional capability sync must retry.
   if [[ -n "$EXPECTED_MODEL_REF" ]]; then
     "${CLI[@]}" models set "$EXPECTED_MODEL_REF"
   fi
+  sync_pii_capability
   exit 0
 fi
 

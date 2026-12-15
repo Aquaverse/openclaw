@@ -14,7 +14,8 @@ export const COUNTERPART_RELATIONS = [
 ] as const;
 export type CounterpartRelation = (typeof COUNTERPART_RELATIONS)[number];
 /** The ways to reach someone that the console can record by hand (the endpoint table allows more; adapters write those). */
-export const CONTACT_TYPES = ["email", "phone", "im", "other"] as const;
+export const PERSON_CONTACT_METHODS = ["email", "telegram_user"] as const;
+export const CONTACT_TYPES = [...PERSON_CONTACT_METHODS, "phone", "im", "other"] as const;
 export type ContactType = (typeof CONTACT_TYPES)[number];
 export type CounterpartActor = "user" | "agent";
 

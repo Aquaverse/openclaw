@@ -5,7 +5,7 @@
 // kept for the user; saving one authorizes nothing. Stopping a person and claiming a typed name are in people-move-dialogs.ts.
 import {
   COUNTERPART_LIMITS,
-  CONTACT_TYPES,
+  PERSON_CONTACT_METHODS,
   type CounterpartRecord,
   type NameMatch,
 } from "../src/counterpart/types.js";
@@ -108,8 +108,7 @@ function personFields(
 function createPersonDialog(ctx: ActionContext): void {
   const lang = ctx.lang;
   const draft: PersonDraft = { name: "", kind: "person", relation: "", scope: "", aliases: "" };
-  let contactType: (typeof CONTACT_TYPES)[number] = "email";
-  let contactValue = "";
+  const values = { email: "", telegram_user: "" };
   let taken: NameMatch["candidates"] | undefined;
   let refresh = () => {};
   let slot: HTMLElement | undefined;
@@ -117,14 +116,16 @@ function createPersonDialog(ctx: ActionContext): void {
     peopleGuard(ctx, async () => {
       const aliases = parseAliases(draft.aliases);
       const relation = relationOf(draft);
+      const contacts = PERSON_CONTACT_METHODS.filter((type) => values[type].trim()).map((type) => ({
+        type,
+        value: values[type].trim(),
+      }));
       const reply = await ctx.request<Saved>("nexus.counterpart.create", {
         displayName: draft.name.trim(),
         kind: draft.kind,
         ...(relation ? { relation } : {}),
         ...(aliases.length > 0 ? { aliases } : {}),
-        ...(contactValue.trim()
-          ? { contacts: [{ type: contactType, value: contactValue.trim() }] }
-          : {}),
+        ...(contacts.length ? { contacts } : {}),
         ...(allowSameName ? { allowSameName: true } : {}),
       });
       if (reply.outcome === "name_taken") {
@@ -158,9 +159,12 @@ function createPersonDialog(ctx: ActionContext): void {
     actions,
     build: (body, changed) => {
       refresh = changed;
+      body.classList.add("nx-person-create");
+      const identity = el("div", "nx-person-fields");
+      body.append(identity);
       personFields(
         ctx,
-        body,
+        identity,
         draft,
         () => {
           taken = undefined;
@@ -170,28 +174,29 @@ function createPersonDialog(ctx: ActionContext): void {
         true,
       );
       slot = el("div");
-      body.append(
-        slot,
+      identity.append(
         field(
           tr(lang, "pp.f.aliases"),
           textBox(draft.aliases, 200, (v) => (draft.aliases = v), tr(lang, "pp.f.aliasesHint")),
         ),
-        field(
-          tr(lang, "pp.f.contactType"),
-          select(
-            CONTACT_TYPES.map((type): [string, string] => [tr(lang, `pp.ct.${type}`), type]),
-            contactType,
-            (v) =>
-              (contactType = (CONTACT_TYPES as readonly string[]).includes(v)
-                ? (v as typeof contactType)
-                : "other"),
-          ),
-        ),
-        field(
-          tr(lang, "pp.f.contactValue"),
-          textBox(contactValue, COUNTERPART_LIMITS.contactValue, (v) => (contactValue = v)),
-        ),
       );
+      const methods = el("fieldset", "nx-person-methods");
+      methods.append(el("legend", "", tr(lang, "pp.contacts.optional")));
+      for (const type of PERSON_CONTACT_METHODS) {
+        const input = textBox(
+          "",
+          COUNTERPART_LIMITS.contactValue,
+          (value) => {
+            values[type] = value;
+            changed();
+          },
+          type === "email" ? "name@example.com" : "123456789",
+        );
+        input.type = type === "email" ? "email" : "text";
+        input.inputMode = type === "email" ? "email" : "numeric";
+        methods.append(field(tr(lang, `pp.ct.${type}`), input));
+      }
+      body.append(slot, methods);
       note(body, tr(lang, "pp.contact.note"));
     },
   });
@@ -378,7 +383,7 @@ function contactAddDialog(ctx: ActionContext): void {
     ctx.changed({ ok: false, text: tr(lang, "pp.err.gone") });
     return;
   }
-  let type: (typeof CONTACT_TYPES)[number] = "email";
+  let type: (typeof PERSON_CONTACT_METHODS)[number] = "email";
   let label = "";
   let value = "";
   openDialog({
@@ -411,12 +416,9 @@ function contactAddDialog(ctx: ActionContext): void {
         field(
           tr(lang, "pp.f.contactType"),
           select(
-            CONTACT_TYPES.map((t): [string, string] => [tr(lang, `pp.ct.${t}`), t]),
+            PERSON_CONTACT_METHODS.map((t): [string, string] => [tr(lang, `pp.ct.${t}`), t]),
             type,
-            (v) =>
-              (type = (CONTACT_TYPES as readonly string[]).includes(v)
-                ? (v as typeof type)
-                : "other"),
+            (v) => (type = v === "telegram_user" ? v : "email"),
           ),
         ),
         field(
