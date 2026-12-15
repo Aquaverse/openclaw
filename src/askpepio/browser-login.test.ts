@@ -131,6 +131,25 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     } finally {
       clock.mockRestore();
     }
+    const browserLogout = origin + "/__askpepio/logout";
+    expect(
+      (await request(browserLogout, { headers, method: "HEAD" })).headers.get("X-AskPepio-Logout"),
+    ).toBe("available");
+    const ownerBeforeLogout = await readFile(file, "utf8");
+    const browserSignedOut = await request(browserLogout, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },
+      redirect: "manual",
+    });
+    expect(browserSignedOut.status).toBe(303);
+    expect(browserSignedOut.headers.get("location")).toBe("/__askpepio/login");
+    expect(browserSignedOut.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(globalThis.fetch).toHaveBeenLastCalledWith(
+      new URL("/v1/auth/browser/logout", "https://accounts.example.test"),
+      expect.objectContaining({ body: JSON.stringify({ refresh_token: "fixture" }) }),
+    );
+    expect(await readFile(file, "utf8")).toBe(ownerBeforeLogout);
+    expect((await request(origin + "/settings")).status).toBe(401);
     const switchedOwner = randomUUID();
     const desktopSecret = randomBytes(32).toString("hex");
     await writeFile(file, switchedOwner + "\n" + desktopSecret);

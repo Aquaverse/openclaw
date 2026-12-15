@@ -39,7 +39,7 @@ func traceLog(_ message: String) {
 /// Routes private maintenance commands before SwiftUI constructs or activates the application.
 @main
 enum OpenClawProcessMain {
-    @MainActor static func main() async {
+    @MainActor static func main() {
         if let status = OpenClawProcessEntrypoint.run(arguments: CommandLine.arguments, launchApplication: {}) {
             Darwin.exit(status)
         }
@@ -48,8 +48,19 @@ enum OpenClawProcessMain {
             Darwin.exit(2)
         }
         AppActivation.shared.configureLaunch()
-        guard await DesktopAccount.prepareLaunch() else { return }
-        OpenClawApp.main()
+        switch DesktopAccount.launchDestination() {
+        case .workspace:
+            OpenClawApp.main()
+        case .signIn:
+            AskPepioSignInApp.main()
+        case let .failure(message):
+            let alert = NSAlert()
+            alert.messageText = AskPepioAccountText.string("AskPepio could not verify the account.")
+            alert.informativeText = message
+            alert.runModal()
+        case .exit:
+            return
+        }
     }
 }
 

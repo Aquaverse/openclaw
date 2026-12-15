@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import {
   existsSync,
   readFileSync,
+  realpathSync,
   watch,
   type FSWatcher,
   renameSync,
@@ -28,7 +29,14 @@ import {
 const loginPath = "/__askpepio/login";
 const logoutPath = "/__askpepio/logout";
 let signingOut = false;
-const resources = path.resolve(path.dirname(process.execPath), "../..");
+const runtimeRoot = path.resolve(path.dirname(process.execPath), "../..");
+const appResources = path.join(runtimeRoot, "askpepio-app-resources");
+const resources =
+  process.platform === "darwin" &&
+  path.basename(runtimeRoot) === "tools" &&
+  existsSync(appResources)
+    ? realpathSync(appResources)
+    : runtimeRoot;
 const bundled =
   path.basename(resources) === "Resources" && path.basename(path.dirname(resources)) === "Contents";
 const originFile = path.join(resources, "askpepio-accounts.url");
@@ -324,7 +332,7 @@ export async function handleAskPepioBrowser(
     res.writeHead(503, { "Cache-Control": "no-store" }).end();
     return true;
   }
-  const grant = startup ? false : browserGrant(req);
+  let grant = startup ? false : browserGrant(req);
   let authenticated = typeof grant === "boolean" ? grant : unexpired(grant.access_expires_at);
   if (
     typeof grant !== "boolean" &&
@@ -338,10 +346,12 @@ export async function handleAskPepioBrowser(
       try {
         const next = await renewBrowserSession(configured, grant);
         authenticated = !!next && currentOwner()?.secret === active.secret;
-        if (next && authenticated)
+        if (next && authenticated) {
+          grant = next;
           writeBrowserSession(req, res, origin, next, (value) =>
             signature(active.secret, origin, value),
           );
+        }
         if (!next)
           res.setHeader(
             "Set-Cookie",
@@ -355,7 +365,7 @@ export async function handleAskPepioBrowser(
       }
     }
   }
-  if (pathname === logoutPath && (managedDev || startup)) {
+  if (pathname === logoutPath) {
     if (startup || !authenticated) {
       res
         .writeHead(req.method === "GET" ? 303 : 403, {
@@ -380,7 +390,7 @@ export async function handleAskPepioBrowser(
         lang,
         res,
         200,
-        `<p>${copy.logoutInfo}</p><form action="${logoutPath}" method="post"><button>${copy.logoutAction}</button></form><p><a href="/">${copy.workspace}</a></p>`,
+        `<p>${managedDev ? copy.logoutInfo : copy.browserLogoutInfo}</p><form action="${logoutPath}" method="post"><button>${copy.logoutAction}</button></form><p><a href="/">${copy.workspace}</a></p>`,
         "",
         copy.logoutTitle,
       );
@@ -394,16 +404,18 @@ export async function handleAskPepioBrowser(
       res.writeHead(403).end();
       return true;
     }
-    const record = path.join(directory, "browser-owner");
-    const pending = record + "." + randomBytes(12).toString("hex");
-    // Preserve ownership but retire every browser grant for this development session.
-    writeFileSync(pending, currentOwner()!.id + "\n" + randomBytes(32).toString("hex"), {
-      flag: "wx",
-      mode: 0o600,
-    });
-    renameSync(pending, record);
-    owner = undefined;
-    signingOut = true;
+    if (managedDev) {
+      const record = path.join(directory, "browser-owner");
+      const pending = record + "." + randomBytes(12).toString("hex");
+      // Preserve ownership but retire every browser grant for this development session.
+      writeFileSync(pending, currentOwner()!.id + "\n" + randomBytes(32).toString("hex"), {
+        flag: "wx",
+        mode: 0o600,
+      });
+      renameSync(pending, record);
+      owner = undefined;
+      signingOut = true;
+    }
     if (typeof grant !== "boolean") {
       await fetch(new URL("/v1/auth/browser/logout", configured), {
         method: "POST",
@@ -417,6 +429,10 @@ export async function handleAskPepioBrowser(
       "Set-Cookie",
       cookieName(req) + "=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/",
     );
+    if (!managedDev) {
+      res.writeHead(303, { Location: loginPath, "Cache-Control": "no-store" }).end();
+      return true;
+    }
     res.once("close", () => process.kill(process.pid, "SIGTERM"));
     loginPage(
       lang,

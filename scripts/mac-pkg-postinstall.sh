@@ -679,6 +679,12 @@ if [[ ! -x "$OPENCLAW_BIN" ]]; then
   exit 0
 fi
 
+# The installed Gateway runs the private Node runtime outside the app bundle.
+# Point it to the same account and model settings used by the desktop app.
+if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio" ]]; then
+  run_as_console_user /bin/ln -sfn "$APP_PATH/Contents/Resources" "$PREFIX/tools/askpepio-app-resources" || exit 1
+fi
+
 # Repair active paths retained by an earlier Ask Pepio migration. Version 5
 # covers both legacy state roots across chained migrations while deliberately
 # preserving transcript, trajectory, diagnostic, and migration-history rows.

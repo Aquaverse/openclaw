@@ -64,8 +64,26 @@ enum DesktopAccount {
             Bundle.main.url(forResource: "askpepio-accounts", withExtension: "url") != nil
     }
 
-    @MainActor static func prepareLaunch() async -> Bool {
-        guard self.enabled else { return true }
+    enum LaunchDestination {
+        case workspace, signIn, exit, failure(String)
+    }
+
+    @MainActor static func launchDestination() -> LaunchDestination {
+        guard self.enabled else { return .workspace }
+        // App.main() owns the main event loop. Enter it only after the account
+        // task returns, so AppKit can dispatch the delegate's main-actor tasks.
+        var destination: LaunchDestination?
+        Task { @MainActor in
+            destination = await self.prepareLaunch()
+            CFRunLoopStop(CFRunLoopGetMain())
+        }
+        while true {
+            if let destination { return destination }
+            CFRunLoopRun()
+        }
+    }
+
+    @MainActor private static func prepareLaunch() async -> LaunchDestination {
         do {
             if let stored = try self.session() {
                 do {
@@ -88,7 +106,7 @@ enum DesktopAccount {
                             "OPENCLAW_PRODUCT_LOG_DIR": AppDistribution.current.logDirectoryURL().path,
                         ]) { _, new in new }, timeout: 180)
                     }
-                    return true
+                    return .workspace
                 } catch AskPepioAccounts.Failure.rejected(401) {
                     try self.lockManagedModel(try self.profile(for: stored.user))
                     let status = SecItemDelete(self.query("session") as CFDictionary)
@@ -100,17 +118,14 @@ enum DesktopAccount {
                 try self.lockManagedModel(profile)
             }
             if AppLaunchRuntimePlan.current.allowsAutomaticPresentation && AppLaunchRuntimePlan.current.allowsActivation {
-                AskPepioSignInApp.main()
+                return .signIn
             }
-            return false
+            return .exit
         } catch {
             if AppLaunchRuntimePlan.current.allowsAutomaticPresentation && AppLaunchRuntimePlan.current.allowsActivation {
-                let alert = NSAlert()
-                alert.messageText = AskPepioAccountText.string("AskPepio could not verify the account.")
-                alert.informativeText = error.localizedDescription
-                alert.runModal()
+                return .failure(error.localizedDescription)
             }
-            return false
+            return .exit
         }
     }
 
