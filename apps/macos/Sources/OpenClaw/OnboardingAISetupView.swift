@@ -161,7 +161,7 @@ struct OnboardingAISetupView: View {
                         : "Looking for AI you already use…")
                         .font(.callout.weight(.semibold))
                     Text(self.model.waitingForPendingActivationDeadline
-                        ? "OpenClaw will check again before changing any inference settings."
+                        ? "AskPepio will check again before changing any inference settings."
                         : "Checking CLI logins, saved API keys, and local model servers on the Gateway.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -177,7 +177,6 @@ struct OnboardingAISetupView: View {
                         title: "AI setup needs verification",
                         message: failure.summary,
                         details: failure.detail,
-                        docsSlug: "start/onboarding",
                         retryTitle: "Check again",
                         retry: { self.retryConfiguredGatewayProbe(.inspectOnly) })
                 } else {
@@ -214,7 +213,6 @@ struct OnboardingAISetupView: View {
             OnboardingErrorCard(
                 title: card.title,
                 message: card.message,
-                docsSlug: "start/onboarding",
                 retryTitle: card.primaryTitle,
                 secondaryTitle: card.secondaryTitle,
                 secondary: { self.retryConfiguredGatewayProbe(.startSetup) },
@@ -226,7 +224,6 @@ struct OnboardingAISetupView: View {
                     : "Couldn’t check this Gateway for AI access",
                 message: detectError.summary,
                 details: detectError.detail,
-                docsSlug: "start/onboarding",
                 retryTitle: "Try again")
             {
                 if self.model.configuredGatewayProbeUnavailable {
@@ -241,7 +238,6 @@ struct OnboardingAISetupView: View {
             OnboardingErrorCard(
                 title: "Couldn’t load the full provider list",
                 message: providerCatalogError,
-                docsSlug: "start/onboarding",
                 retryTitle: "Try again")
             {
                 self.model.retryFromScratch()
@@ -418,7 +414,6 @@ struct OnboardingAISetupView: View {
                 OnboardingErrorCard(
                     title: "No key-based providers are available",
                     message: "Enable or install a text-inference provider plugin on this Gateway, then check again.",
-                    docsSlug: "concepts/model-providers",
                     retryTitle: "Check again")
                 {
                     self.model.retryFromScratch()
@@ -485,7 +480,7 @@ struct OnboardingAISetupView: View {
                     .font(.headline)
                 // Localization: the sign-in/API-key flow belongs to the selected provider, not OpenClaw.
                 Text(
-                    "Choose any supported provider. OpenClaw asks before installing a provider plugin, " +
+                    "Choose any supported provider. AskPepio asks before installing a provider plugin, " +
                         "then continues into its own sign-in or API-key flow and verifies a real reply.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -641,7 +636,6 @@ struct OnboardingAISetupView: View {
                     title: "That key didn’t work",
                     message: manualError.summary,
                     details: manualError.detail,
-                    docsSlug: "concepts/model-providers",
                     retryTitle: nil,
                     retry: nil)
             }
@@ -655,20 +649,16 @@ struct OnboardingAISetupView: View {
     private var manualProviderHelp: String {
         let hint = self.model.selectedManualProvider?.hint?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let hint, !hint.isEmpty else {
-            return "Paste the key or token here, and OpenClaw checks it with a real test question."
+            return "Paste the key or token here, and AskPepio checks it with a real test question."
         }
-        return "\(hint). Paste it here, and OpenClaw checks it with a real test question."
+        return "\(hint). Paste it here, and AskPepio checks it with a real test question."
     }
 }
 
-/// Friendly error presentation with a consistent docs escape hatch.
-/// Every onboarding failure points at a docs.openclaw.ai page so people are
-/// never stuck staring at a raw error string.
 struct OnboardingErrorCard: View {
     let title: String
     let message: String
     var details: String?
-    let docsSlug: String
     var retryTitle: String?
     var retry: (() -> Void)?
     var secondaryTitle: String?
@@ -680,7 +670,6 @@ struct OnboardingErrorCard: View {
         title: String,
         message: String,
         details: String? = nil,
-        docsSlug: String,
         retryTitle: String? = nil,
         secondaryTitle: String? = nil,
         secondary: (() -> Void)? = nil,
@@ -689,7 +678,6 @@ struct OnboardingErrorCard: View {
         self.title = title
         self.message = message
         self.details = details
-        self.docsSlug = docsSlug
         self.retryTitle = retryTitle
         self.retry = retry
         self.secondaryTitle = secondaryTitle
@@ -723,13 +711,6 @@ struct OnboardingErrorCard: View {
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     }
-                    Button("Open help…") {
-                        if let url = URL(string: "https://docs.openclaw.ai/\(docsSlug)") {
-                            AppActivation.shared.open(url)
-                        }
-                    }
-                    .buttonStyle(.link)
-                    .font(.caption)
                     if details == nil {
                         Button("Copy error") {
                             OnboardingErrorDetails.copy(self.message)

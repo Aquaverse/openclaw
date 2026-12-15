@@ -138,8 +138,6 @@ enum PostUpdateNotificationOutcome: Equatable {
 @MainActor
 final class PostUpdateController: NSObject, NSWindowDelegate {
     static let shared = PostUpdateController()
-    static let updateGuideURL = URL(string: "https://docs.openclaw.ai/install/updating")!
-    static let supportURL = URL(string: "https://community.openclaw.ai/")!
 
     let model = PostUpdateModel()
     private var receipt: PostAppUpdateReceipt?
@@ -734,7 +732,7 @@ final class PostUpdateController: NSObject, NSWindowDelegate {
         }
 
         let text =
-            "OpenClaw updated to \(receipt.toVersion). Briefly welcome the user back and say you are updated, " +
+            "AskPepio updated to \(receipt.toVersion). Briefly welcome the user back and say you are updated, " +
             "then continue normally."
         guard let notificationReceipt = PostAppUpdateReceiptStore.setNotificationInFlight(
             true,

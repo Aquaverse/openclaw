@@ -266,7 +266,6 @@ struct OnboardingViewSmokeTests {
             OnboardingErrorCard(
                 title: "Setup failed",
                 message: "Fixture failure",
-                docsSlug: "start/onboarding",
                 retryTitle: "Try again")
             {
                 primaryInvocations += 1
@@ -275,7 +274,6 @@ struct OnboardingViewSmokeTests {
             OnboardingErrorCard(
                 title: "Setup failed",
                 message: "Fixture failure",
-                docsSlug: "start/onboarding",
                 retryTitle: "Back to Gateway",
                 secondaryTitle: "Try again",
                 secondary: { secondaryInvocations += 1 },
@@ -284,7 +282,6 @@ struct OnboardingViewSmokeTests {
             OnboardingErrorCard(
                 title: "Setup failed",
                 message: "Fixture failure",
-                docsSlug: "start/onboarding",
                 retry: nil)
         }
 

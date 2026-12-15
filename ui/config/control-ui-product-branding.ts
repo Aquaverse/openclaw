@@ -1,5 +1,6 @@
 import type { Plugin } from "vite";
 import { askPepioStatusMark } from "../../src/shared/askpepio-status-mark.ts";
+import { productCopyName } from "../../src/shared/product-copy-name.ts";
 
 /** Rewrites only static, user-visible HTML in branded distribution builds. */
 export function controlUiProductBrandingPlugin(productName: string | undefined): Plugin {
@@ -16,11 +17,14 @@ export function controlUiProductBrandingPlugin(productName: string | undefined):
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;")
         .replaceAll("'", "&#39;");
+      const copyName = productCopyName(escapedName);
       const brandedHtml = html
-        .replaceAll("OpenClaw", escapedName)
+        .replace(/<title>OpenClaw Control<\/title>|OpenClaw/g, (match) =>
+          match === "OpenClaw" ? copyName : `<title>${escapedName} Control</title>`,
+        )
         .replaceAll(
           '<use href="#openclaw-wordmark-letters" />',
-          `<text x="0" y="0" fill="currentColor" font-family="system-ui, sans-serif" font-size="82" font-weight="700">${escapedName}</text>`,
+          `<text x="0" y="0" fill="currentColor" font-family="system-ui, sans-serif" font-size="82" font-weight="700">${copyName}</text>`,
         );
       if (name !== "Ask Pepio") {
         return brandedHtml;

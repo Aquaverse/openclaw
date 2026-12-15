@@ -15,7 +15,7 @@ describe("Control UI product branding", () => {
     const branded = transform.call({} as never, html, {} as never);
 
     expect(branded).toContain("Ask Pepio Control");
-    expect(branded).toContain(">Ask Pepio</text>");
+    expect(branded).toContain(">AskPepio</text>");
     expect(branded).toContain('id="openclaw-shell"');
     expect(branded).toContain('href="/askpepio/favicon.svg"');
     expect(branded).toContain('href="/askpepio/manifest.webmanifest"');
@@ -25,7 +25,8 @@ describe("Control UI product branding", () => {
     const transform = controlUiProductBrandingPlugin("Ask Pepio").transformIndexHtml;
     if (typeof transform !== "function") throw new Error("expected HTML transform");
     const branded = transform.call({} as never, html, {} as never);
-    expect(branded).toContain("Couldn’t reach Ask Pepio");
+    expect(branded).toContain("Couldn’t reach AskPepio");
+    expect(branded).not.toContain("https://docs.openclaw.ai/web/control-ui");
     expect(branded).toContain('id="askpepio-sidebar-mark"');
     expect(branded).toContain('id="askpepio-status-mark"');
     expect(branded).not.toContain('id="mount-fallback-mascot-shell"');

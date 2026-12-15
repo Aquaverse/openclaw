@@ -14,7 +14,7 @@ struct AboutSettings: View {
                 .accessibilityHidden(true)
 
             VStack(spacing: 5) {
-                Text("OpenClaw")
+                Text(verbatim: "AskPepio")
                     .font(.system(size: 24, weight: .bold))
                 Text(String(format: String(localized: "Version %@"), self.build.versionDisplay))
                     .foregroundStyle(.secondary)
@@ -22,25 +22,6 @@ struct AboutSettings: View {
                 Text("The AI that really does things.")
                     .padding(.top, 5)
             }
-
-            HStack(spacing: 20) {
-                Link(destination: URL(string: "https://community.openclaw.ai/")!) {
-                    Label("Support", systemImage: "questionmark.circle")
-                }
-                Link(destination: URL(string: "https://openclaw.ai")!) {
-                    Label("Website", systemImage: "globe")
-                }
-                Link(destination: URL(string: "https://docs.openclaw.ai")!) {
-                    Label("Docs", systemImage: "book")
-                }
-                Link(destination: URL(string: "https://github.com/openclaw/openclaw")!) {
-                    Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
-                }
-                Link(destination: URL(string: "https://openclaw.ai/discord?from=openclaw-app-macos-about")!) {
-                    Label("Discord", systemImage: "bubble.left.and.bubble.right")
-                }
-            }
-            .padding(.vertical, 5)
 
             Divider()
                 .frame(width: 360)
@@ -76,6 +57,5 @@ struct AboutSettings: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(24)
-        .environment(\.openURL, AppActivation.shared.openURLAction)
     }
 }

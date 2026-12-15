@@ -37,7 +37,7 @@ struct AppDistribution: Equatable, Sendable {
 
     func branded(_ value: String) -> String {
         guard self.displayName != "OpenClaw" else { return value }
-        return value.replacingOccurrences(of: "OpenClaw", with: self.displayName)
+        return value.replacingOccurrences(of: "OpenClaw", with: self.displayName == "Ask Pepio" ? "AskPepio" : self.displayName)
     }
 
     func stateDirectoryURL(

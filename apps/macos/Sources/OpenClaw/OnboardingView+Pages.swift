@@ -681,7 +681,6 @@ extension OnboardingView {
                             : (bundled ? "OpenClaw preparation failed" : "OpenClaw installation failed")),
                         message: AppDistribution.current.branded(
                             self.cliStatus ?? "OpenClaw setup did not finish."),
-                        docsSlug: "platforms/mac/bundled-gateway",
                         retryTitle: "Try again")
                     {
                         if self.cliExecutableReady {

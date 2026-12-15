@@ -29,7 +29,7 @@ struct GatewayCompatibilityIssue: Equatable {
 
     var message: String {
         let action = self.problem.actionCommand.map { "Run \($0) on the Gateway host, then reconnect." }
-            ?? "Update app from https://docs.openclaw.ai/platforms/macos, then reconnect."
+            ?? "Update the app, then reconnect."
         return "\(self.problem.title). \(self.versions) \(self.problem.message) \(action)"
     }
 }

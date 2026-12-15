@@ -1585,28 +1585,6 @@
         margin-top: 20px;
       }
 
-      .mount-fallback__panel .mount-fallback__help {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        width: max-content;
-        margin: 32px auto 0;
-        font-size: 13px;
-        line-height: 16px;
-        text-decoration: none;
-      }
-
-      .mount-fallback__help svg {
-        flex: none;
-        width: 14px;
-        height: 14px;
-      }
-
-      .mount-fallback__panel .mount-fallback__help[hidden],
-      .mount-fallback:not([data-recovery="stopped"]) .mount-fallback__panel .mount-fallback__help {
-        display: none;
-      }
-
       .mount-fallback__button {
         appearance: none;
         height: 32px;
@@ -2136,26 +2114,6 @@
                 Reload
               </button>
             </div>
-            <a
-              id="openclaw-mount-help"
-              class="mount-fallback__help"
-              href="https://docs.openclaw.ai/web/control-ui#blank-control-ui-page"
-              target="_blank"
-              rel="noopener noreferrer"
-              ><svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                <path d="M12 17h.01" /></svg
-              >Troubleshooting</a
-            >
           </div>
         </div>
       </div>
@@ -2359,7 +2317,6 @@
           function () {
             title.textContent = "Browser guidance didn’t load";
             setSummary("Check your connection, then reload the page.");
-            document.getElementById("openclaw-mount-help").hidden = true;
             fallback.hidden = false;
             document.body.replaceChildren(
               document.getElementById("openclaw-wordmark-letters").ownerSVGElement,

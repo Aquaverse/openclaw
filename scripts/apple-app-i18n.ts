@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { productCopyName } from "../src/shared/product-copy-name.ts";
 import { decodeXml } from "../src/shared/xml.ts";
 import { selectDeterministicTranslation } from "./android-app-i18n.ts";
 import { compareAscii as compareCodeUnits } from "./lib/canonical-json.mjs";
@@ -935,7 +936,9 @@ export async function compileMacosLocalizations(outputDir: string) {
   const infoPlistEntries = parseInfoPlistStrings(infoPlistSource);
   const productName = process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim();
   const brandValue = (value: string) =>
-    productName && productName !== "OpenClaw" ? value.replaceAll("OpenClaw", productName) : value;
+    productName && productName !== "OpenClaw"
+      ? value.replaceAll("OpenClaw", productCopyName(productName))
+      : value;
 
   for (const locale of REQUIRED_LOCALES) {
     const localeDir = APPLE_LOCALE_DIRECTORIES[locale] ?? locale;

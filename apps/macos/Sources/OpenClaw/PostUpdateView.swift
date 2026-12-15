@@ -53,8 +53,6 @@ struct PostUpdateView: View {
         switch self.model.phase {
         case .failed:
             HStack {
-                Button("Update guide") { AppActivation.shared.open(PostUpdateController.updateGuideURL) }
-                Button("Get support") { AppActivation.shared.open(PostUpdateController.supportURL) }
                 Spacer()
                 Button("Retry") { PostUpdateController.shared.retry() }
                     .buttonStyle(.borderedProminent)
