@@ -52,6 +52,8 @@ enum OpenClawProcessMain {
         case .workspace:
             OpenClawApp.main()
         case .signIn:
+            // This interactive login scene runs before DockIconManager starts.
+            NSApplication.shared.setActivationPolicy(.regular)
             AskPepioSignInApp.main()
         case let .failure(message):
             let alert = NSAlert()
@@ -624,7 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // immediately when the launch is already genuinely ready.
             if launchPlan.allowsAutomaticPresentation, shouldWaitForConnection {
                 traceLog("applicationDidFinishLaunching: shouldWaitForConnection path calling scheduleFirstRunOnboardingIfNeeded() (before ConnectionModeCoordinator.apply())")
-                await self.scheduleFirstRunOnboardingIfNeeded()
+                await self.scheduleFirstRunOnboardingIfNeeded(openAfterProvisioning: false)
             }
             traceLog("applicationDidFinishLaunching: awaiting ConnectionModeCoordinator.apply()")
             await ConnectionModeCoordinator.shared.apply(
@@ -783,7 +785,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sender.reply(toApplicationShouldTerminate: true)
     }
 
-    private func scheduleFirstRunOnboardingIfNeeded() async {
+    private func scheduleFirstRunOnboardingIfNeeded(openAfterProvisioning: Bool = true) async {
         let connectionMode = AppStateStore.shared.connectionMode
         let onboardingSeen = AppStateStore.shared.onboardingSeen
         let gateDiagnostics = await CLIInstaller.launchGateDiagnostics()
@@ -819,7 +821,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // returns false on any real failure, so falling through to the
         // normal wizard below is exactly what would have happened without
         // this existing.
-        if await AutoOnboardBootstrap.shared.runIfEligible() {
+        if await AutoOnboardBootstrap.shared.runIfEligible(openAfterProvisioning: openAfterProvisioning) {
             return
         }
         self.scheduleFirstRunOnboardingPresentation()

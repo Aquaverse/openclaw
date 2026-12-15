@@ -1,4 +1,5 @@
 import Foundation
+import OpenClawKit
 import OpenClawProtocol
 
 extension GatewayConnection {
@@ -29,8 +30,20 @@ extension GatewayConnection {
             // Discover on a fresh connection before binding browser authentication
             // to a route. This read-only preflight owns ordinary TLS renewal; route-
             // and socket-bound mutations must never gain recovery or retargeting.
-            let lease = try await self.acquireServerLease(
-                timeoutMs: 15000, retryTransportFailures: false, preflightRoute: route)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+            let lease: ServerLease
+            while true {
+                do {
+                    lease = try await self.acquireServerLease(
+                        timeoutMs: 15000, retryTransportFailures: false, preflightRoute: route)
+                    break
+                } catch let error as GatewayConnectAuthError where error.detailsReason == "gateway-restarting"
+                    && ContinuousClock.now < deadline
+                {
+                    try await Task.sleep(for: .seconds(1))
+                    guard await self.isCurrentRoute(route) else { throw CancellationError() }
+                }
+            }
             guard lease.route.matches(config: config),
                   lease.route.authority == route.authority,
                   lease.route.deviceAuthGatewayID == route.deviceAuthGatewayID,

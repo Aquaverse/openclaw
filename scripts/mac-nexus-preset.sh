@@ -227,17 +227,32 @@ else
   log "enabled: nexus-agent-core"
 fi
 
-# 2. Feature switches (names are validated: letters only).
+# 2. A missing account entry has no user switches to compare. Install those defaults
+# in one validated CLI transaction instead of starting two CLI processes per switch.
+batch_new_entry=0
+if [[ "$ACCOUNT_STARTUP" == 1 && "${ENTRY_STATUS:-}" == 10 ]]; then batch_new_entry=1; fi
+batch_ops=()
 IFS=',' read -r -a SWITCH_LIST <<<"$SWITCHES"
 for key in "${SWITCH_LIST[@]}"; do
   key="${key//[[:space:]]/}"
   [[ -n "$key" ]] || continue
   [[ "$key" =~ ^[A-Za-z]+$ ]] || soft_exit "refusing odd switch name '$key'"
-  ensure "$P.config.$key" true true || soft_exit "config set $key failed"
+  if [[ "$batch_new_entry" == 1 ]]; then
+    batch_ops+=("{\"path\":\"$P.config.$key\",\"value\":true}")
+  else
+    ensure "$P.config.$key" true true || soft_exit "config set $key failed"
+  fi
 done
 
 # 3. The only provider that exists in this build is the fake one.
-ensure "$P.config.fakeProviderMode" ok '"ok"' --strict-json || soft_exit "config set fakeProviderMode failed"
+if [[ "$batch_new_entry" == 1 ]]; then
+  batch_ops+=("{\"path\":\"$P.config.fakeProviderMode\",\"value\":\"ok\"}")
+  batch_json="$(IFS=,; printf '[%s]' "${batch_ops[*]}")"
+  oc config set --batch-json "$batch_json" || soft_exit "configuring Nexus switches failed"
+  CHANGED=1
+else
+  ensure "$P.config.fakeProviderMode" ok '"ok"' --strict-json || soft_exit "config set fakeProviderMode failed"
+fi
 
 # 4. Append to tools.alsoAllow without losing or duplicating anything. `config get` prints the JSON array (or fails
 # when the key is unset); node does the merge. Anything that is not a plain array of strings is left exactly as it is:

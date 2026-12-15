@@ -17,6 +17,7 @@ struct DashboardIdentityFixture: Sendable {
     init(
         announcement: String?,
         controlUiBasePath: String? = nil,
+        restartDuringFirstHandshake: Bool = false,
         endpointGate: GatewayConnectionSuspensionGate? = nil,
         source: GatewayConnectionEndpointSource? = nil) throws
     {
@@ -27,6 +28,7 @@ struct DashboardIdentityFixture: Sendable {
         let announcement = LockIsolated(announcement)
         let requests = LockIsolated<[String]>([])
         let suspendEndpoint = LockIsolated(false)
+        let restartPending = LockIsolated(restartDuringFirstHandshake)
         let session = GatewayTestWebSocketSession(taskFactory: {
             GatewayTestWebSocketTask(sendHook: { socket, message, sendIndex in
                 guard sendIndex > 0, let id = GatewayWebSocketTestSupport.requestID(from: message) else { return }
@@ -41,7 +43,19 @@ struct DashboardIdentityFixture: Sendable {
                 socket.emitReceiveSuccess(.data(GatewayWebSocketTestSupport.okResponseData(id: id)))
             }, receiveHook: { socket, index in
                 if index == 0 { return .data(GatewayWebSocketTestSupport.connectChallengeData()) }
-                let data = GatewayWebSocketTestSupport.connectOkData(id: socket.snapshotConnectRequestID() ?? "connect")
+                let id = socket.snapshotConnectRequestID() ?? "connect"
+                if restartPending.withValue({ pending in
+                    let refuse = pending
+                    pending = false
+                    return refuse
+                }) {
+                    return try .data(JSONSerialization.data(withJSONObject: [
+                        "type": "res", "id": id, "ok": false,
+                        "error": ["code": "UNAVAILABLE", "message": "connect unavailable during gateway restart",
+                                  "retryable": true, "details": ["reason": "gateway-restarting"]],
+                    ]))
+                }
+                let data = GatewayWebSocketTestSupport.connectOkData(id: id)
                 let identityURL = announcement.value
                 guard identityURL != nil || controlUiBasePath != nil else { return .data(data) }
                 var frame = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -104,6 +118,13 @@ struct DashboardIdentityFixture: Sendable {
 
 @Suite(.serialized, .testWaitLimit)
 struct GatewayConnectionDashboardIdentityTests {
+    @Test func dashboardWaitsForRestartingGateway() async throws {
+        let url = "https://team.example.test/"
+        let fixture = try DashboardIdentityFixture(announcement: url, restartDuringFirstHandshake: true)
+        #expect(try await fixture.connection.controlUiBrowserIdentityURL(config: fixture.config)?.absoluteString == url)
+        await fixture.connection.shutdown()
+    }
+
     @Test(arguments: [nil, "https://team.example.test/", "https://renewed.example.test/"])
     @MainActor
     func `open saved profile windows follow their native connection identity`(announcement: String?) async throws {

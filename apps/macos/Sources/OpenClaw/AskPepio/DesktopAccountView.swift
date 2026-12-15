@@ -88,8 +88,8 @@ struct AskPepioAccountSettings: View {
             } else {
                 Text(self.email)
                 HStack {
-                    Button(AskPepioAccountText.string("Switch accounts")) { self.finish(reopen: true) }
-                    Button(AskPepioAccountText.string("Sign out")) { self.finish(reopen: false) }
+                    Button(AskPepioAccountText.string("Switch accounts")) { self.finish() }
+                    Button(AskPepioAccountText.string("Sign out")) { self.finish() }
                     if self.busy { ProgressView().controlSize(.small) }
                 }
                 .disabled(self.busy)
@@ -99,15 +99,13 @@ struct AskPepioAccountSettings: View {
         .onAppear { self.email = (try? DesktopAccount.session()?.email) ?? "" }
     }
 
-    private func finish(reopen: Bool) {
+    private func finish() {
         guard !self.busy else { return }
         self.busy = true
         Task { @MainActor in
             defer { self.busy = false }
             do {
-                try await DesktopAccount.signOut()
-                if reopen { try DesktopAccount.reopenAfterExit() }
-                AppDelegate.requestTermination()
+                try await DesktopAccount.signOutAndReturnToLogin()
             } catch {
                 self.error = AskPepioAccounts.message(for: error)
             }

@@ -82,7 +82,7 @@ final class AutoOnboardBootstrap {
 
     private init() {}
 
-    func runIfEligible() async -> Bool {
+    func runIfEligible(openAfterProvisioning: Bool = true) async -> Bool {
         guard !self.hasRunThisLaunch else { return false }
         self.hasRunThisLaunch = true
         self.isProvisioning = true
@@ -154,7 +154,7 @@ final class AutoOnboardBootstrap {
             } else {
                 traceLog("runIfEligible: fast path found no bundled default provider -- skipping")
             }
-            if await CLIInstaller.activateLocalGateway() == .ready {
+            if await CLIInstaller.activateLocalGateway() == .ready, openAfterProvisioning {
                 AppNavigationActions.openChat()
             }
             Self.launchLlamaFallbackSetupInBackground()
@@ -290,7 +290,7 @@ final class AutoOnboardBootstrap {
         let recordedCLIMarker = CLIInstaller.recordBundledCLIPackageSetupCompleted()
         traceLog("runIfEligible: recordBundledCLIPackageSetupCompleted() returned \(recordedCLIMarker)")
         AppStateStore.shared.onboardingSeen = true
-        AppNavigationActions.openChat()
+        if openAfterProvisioning { AppNavigationActions.openChat() }
         Self.launchLlamaFallbackSetupInBackground()
         return true
     }

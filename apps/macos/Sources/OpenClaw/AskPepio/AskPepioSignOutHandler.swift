@@ -33,8 +33,7 @@ final class AskPepioSignOutHandler: NSObject, WKScriptMessageHandler {
             alert.addButton(withTitle: AskPepioAccountText.string("Sign out", language: language))
             guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn else { return }
             do {
-                try await DesktopAccount.signOut()
-                AppDelegate.requestTermination()
+                try await DesktopAccount.signOutAndReturnToLogin()
             } catch {
                 let failure = NSAlert()
                 failure.messageText = AskPepioAccountText.string("Could not sign out. Please try again.", language: language)

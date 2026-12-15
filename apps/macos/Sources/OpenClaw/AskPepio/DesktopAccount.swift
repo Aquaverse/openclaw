@@ -297,7 +297,7 @@ enum DesktopAccount {
         try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user)
     }
 
-    @MainActor static func signOut() async throws {
+    @MainActor static func signOutAndReturnToLogin() async throws {
         guard let session = try self.session() else { throw Failure.identity }
         try self.lockManagedModel(try self.profile(for: session.user))
         let manager = GatewayProcessManager.shared
@@ -308,6 +308,8 @@ enum DesktopAccount {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain(status) }
         // Local logout must work offline. Remote revocation is best effort when disconnected.
         if let client = try? AskPepioAccounts() { try? await client.logout(session: session) }
+        try self.reopenAfterExit()
+        AppDelegate.requestTermination()
     }
 
     @MainActor static func reopenAfterExit() throws {
