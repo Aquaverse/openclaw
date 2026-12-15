@@ -13,8 +13,10 @@ import { FAILOVER_REASONS } from "../../packages/gateway-protocol/src/failover-r
 import { parseAutomationResult } from "./automation-result.js";
 import { resolveCronCompletionStatus } from "./completion-status.js";
 import { isCronTimeoutErrorText } from "./execution-error-constants.js";
+import { isManagedMaintenanceJob } from "./maintenance-job.js";
 import { normalizeCronRunDiagnosticsCore } from "./run-diagnostics-normalize.js";
 import type { CronJsonValue as JsonValue, CronRunRecord } from "./store/run-history.types.js";
+import type { CronJob } from "./types.js";
 
 type CronRunLogEntry = import("./run-log-types.js").CronRunLogEntry;
 type CronDeliveryStatus = import("./types.js").CronDeliveryStatus;
@@ -66,6 +68,7 @@ const cronFailureNotificationDeliverySchema = z
   .catch(undefined);
 const cronRunLogEntrySchema = z.looseObject({
   action: z.literal("finished"),
+  jobName: optionalNonBlankCronStringSchema,
   jobId: z.string().refine((value) => value.trim().length > 0),
   ts: z
     .unknown()
@@ -146,6 +149,7 @@ export function parseCronRunLogEntryObject(
   return {
     ts: entryObj.ts,
     jobId: entryObj.jobId,
+    jobName: entryObj.jobName,
     action: "finished",
     status: entryObj.status,
     completionStatus:
@@ -184,12 +188,15 @@ export function cronRunLogEntryToDetail(
   entry: CronRunLogEntry,
   options: {
     storeKey: string;
+    job?: CronJob;
     triggerEval?: { fired: boolean; stateChanged: boolean; state?: unknown };
     scriptResult?: { scriptStateChanged?: boolean; scriptState?: unknown };
   },
 ): JsonValue {
   const detail = toJsonValue({
     kind: CRON_RUN_DETAIL_KIND,
+    maintenance: (options.job && isManagedMaintenanceJob(options.job)) || undefined,
+    jobName: options.job?.displayName ?? options.job?.name ?? entry.jobName,
     status: entry.status,
     completionStatus: entry.completionStatus,
     error: entry.error ?? null,

@@ -162,6 +162,21 @@ it.each(["asc", "desc"] as const)("orders history timestamps and ties %s", (sort
   expect(runIds(page.entries)).toEqual(sortDir === "desc" ? newestFirst : newestFirst.toReversed());
 });
 
+it("keeps the recorded name of a retired automation and omits maintenance before paging", () => {
+  const page = projectCronRunHistoryPage(
+    [
+      historyRecord("sweep", { endedAt: 9, detail: runDetail("store", { maintenance: true }) }),
+      historyRecord("report", {
+        endedAt: 8,
+        detail: outcomeDetail("store", { jobName: "Daily report" }),
+      }),
+    ],
+    { storeKey: "store", limit: 1, userJobsOnly: true },
+  );
+  expect(page.total).toBe(1);
+  expect(page.entries[0]?.jobName).toBe("Daily report");
+});
+
 it("seeks linked runs before pagination without confusing public ids or ambiguous aliases", () => {
   const record = (id: string, sessionId: string, runAtMs: number, jobId = "job"): CronRunRecord =>
     historyRecord(id, {

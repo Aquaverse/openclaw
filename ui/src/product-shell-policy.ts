@@ -8,6 +8,7 @@ export type ProductShellPolicy = {
   showHomeShortcut: boolean;
   showInbox: boolean;
   showReportIssue: boolean;
+  userAutomationsOnly: boolean;
   showPagesMenu: boolean;
   showPeopleSection: boolean;
   useProductBrandMark: boolean;
@@ -29,6 +30,7 @@ export function resolveProductShellPolicy(productName: string): ProductShellPoli
       showHomeShortcut: false,
       showInbox: false,
       showReportIssue: false,
+      userAutomationsOnly: true,
       showPagesMenu: false,
       showPeopleSection: false,
       useProductBrandMark: true,
@@ -43,6 +45,7 @@ export function resolveProductShellPolicy(productName: string): ProductShellPoli
     showHomeShortcut: true,
     showInbox: true,
     showReportIssue: true,
+    userAutomationsOnly: false,
     showPagesMenu: true,
     showPeopleSection: true,
     useProductBrandMark: false,

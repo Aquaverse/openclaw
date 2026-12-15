@@ -38,6 +38,7 @@ export type ReadCronRunHistoryPageOptions = {
   sortDir?: CronRunHistorySortDir;
   jobNameById?: Record<string, string>;
   /** Filter before paging so hidden runs cannot consume page slots or inflate totals. */
+  userJobsOnly?: boolean;
   entryFilter?: (entry: CronRunLogEntry) => boolean;
 };
 
@@ -87,7 +88,7 @@ function queryText(entry: CronRunLogEntry, jobNameById?: Record<string, string>)
     entry.diagnostics?.summary ?? "",
     ...(entry.diagnostics?.entries ?? []).map((diagnostic) => diagnostic.message),
     entry.jobId,
-    jobNameById?.[entry.jobId] ?? "",
+    jobNameById?.[entry.jobId] ?? entry.jobName ?? "",
     entry.delivery?.intended?.channel ?? "",
     entry.delivery?.resolved?.channel ?? "",
     ...(entry.delivery?.messageToolSentTo ?? []).map((target) => target.channel),
@@ -142,6 +143,16 @@ export function selectCronRunHistoryPage(
     .filter(
       (record) =>
         (!jobId || record.jobId === jobId) && cronRunRecordStoreKey(record) === options.storeKey,
+    )
+    .filter(
+      (record) =>
+        !options.userJobsOnly ||
+        !(
+          record.detail &&
+          typeof record.detail === "object" &&
+          !Array.isArray(record.detail) &&
+          record.detail.maintenance === true
+        ),
     )
     .filter((record) => !agentId || record.agentId === agentId)
     .map((record) => ({ record, entry: cronRunRecordToRunLogEntry(record) }))
