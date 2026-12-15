@@ -96,8 +96,10 @@ function AppsConnectionsSurface(
 ) {
   const context = useApplication();
   const runtimeConfig = projectRuntimeConfig(context.runtimeConfig);
-  const github = createGitHubIdentityView();
   const [dialog, setDialog] = createSignal<ConnectionDialog>(null);
+  const github = createGitHubIdentityView({
+    authorizationSucceeded: () => setDialog((open) => (open === "github" ? null : open)),
+  });
   const [disconnecting, setDisconnecting] = createSignal<string | null>(null);
   const [disconnectError, setDisconnectError] = createSignal<string | null>(null);
   const [firefliesAuthStatus, setFirefliesAuthStatus] = createSignal<McpAuthStatusResult | null>(

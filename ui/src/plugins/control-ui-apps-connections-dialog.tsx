@@ -1,7 +1,11 @@
 import "../components/modal-dialog.tsx";
 import { Icon } from "../components/solid/icon.tsx";
-import { GitHubConnections } from "../features/github-connections/github-connections.tsx";
+import {
+  GitHubConnectionError,
+  GitHubConnectionSetup,
+} from "../features/github-connections/github-identity-view.tsx";
 import type { createGitHubIdentityView } from "../lib/reactive/domain-github-identity.ts";
+import { t } from "../lib/reactive/i18n.ts";
 import { EmailAccounts } from "../pages/profile/email-accounts.tsx";
 import type { AppsConnectionsCopy } from "./control-ui-apps-connections.tsx";
 import {
@@ -82,10 +86,18 @@ export function AppsConnectionsDialog(props: {
         </div>
         <div class="oc-dialog__body apps-connections__dialog-body">
           {props.current === "github" ? (
-            <GitHubConnections
-              personalOnly
-              onAuthorizationSucceeded={() => void props.github.verify()}
-            />
+            <>
+              <GitHubConnectionSetup identity={props.github} />
+              <GitHubConnectionError
+                error={props.github.read().error}
+                completion={props.github.read().completion}
+                control={
+                  <button class="btn btn--sm" onClick={() => void props.github.verify()}>
+                    {t("common.retry")}
+                  </button>
+                }
+              />
+            </>
           ) : props.current === "gmail" ? (
             <GmailConnectionsDialog
               controller={props.gmail}

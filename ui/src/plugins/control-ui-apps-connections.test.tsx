@@ -1,6 +1,8 @@
 /* @vitest-environment jsdom */
 
 import { beforeEach, expect, it, vi } from "vitest";
+import { authorizationCode } from "../features/github-connections/github-identity-harness.test-support.ts";
+import { createGitHubIdentityView } from "../lib/reactive/domain-github-identity.ts";
 import { mountSolid } from "../test-helpers/mount-solid.ts";
 import {
   appsConnectionsTestCopy as copy,
@@ -94,13 +96,13 @@ vi.mock("../components/wizard-login-controller.tsx", () => ({
   WizardLogin: () => <div data-surface="fireflies-login" />,
 }));
 vi.mock("../lib/reactive/domain-github-identity.ts", () => ({
-  createGitHubIdentityView: () => ({
+  createGitHubIdentityView: vi.fn(() => ({
     disconnect: githubDisconnect,
     read: githubRead,
     sync: githubSync,
     ensureVerified: githubEnsureVerified,
     verify: githubVerify,
-  }),
+  })),
 }));
 vi.mock("../pages/profile/email-accounts.tsx", () => ({
   configuredEmailAccounts: () => emailAccountsState.accounts,
@@ -115,11 +117,12 @@ vi.mock("../pages/profile/email-accounts.tsx", () => ({
     </div>
   ),
 }));
-vi.mock("../features/github-connections/github-connections.tsx", () => ({
-  GitHubConnections: (props: { onAuthorizationSucceeded?: () => void }) => (
+vi.mock("../features/github-connections/github-identity-view.tsx", () => ({
+  GitHubConnectionError: () => null,
+  GitHubConnectionSetup: (props: { identity: { startAuthorization: () => void } }) => (
     <div data-surface="github">
       GitHub account
-      <button data-authorize-github onClick={() => props.onAuthorizationSucceeded?.()}>
+      <button data-authorize-github onClick={() => props.identity.startAuthorization()}>
         Authorize
       </button>
     </div>
@@ -313,7 +316,23 @@ it("opens mail and channel setup in the current page", async () => {
   view.unmount();
 });
 
-it("refreshes the GitHub card as soon as authorization succeeds in its dialog", async () => {
+it("completes personal GitHub authorization and shows the account after closing the dialog", async () => {
+  const actual = await vi.importActual<typeof import("../lib/reactive/domain-github-identity.ts")>(
+    "../lib/reactive/domain-github-identity.ts",
+  );
+  vi.mocked(createGitHubIdentityView).mockImplementationOnce(actual.createGitHubIdentityView);
+  const accepted = Promise.withResolvers<unknown>();
+  gatewayRequest.mockImplementation(async (method: string) => {
+    if (method === "users.github.status") {
+      return { personal: { state: "disconnected", account: null, pending: null }, system: null };
+    }
+    if (method === "users.github.authorize.start") {
+      return { ...authorizationCode, pollAfterMs: 10 };
+    }
+    if (method === "users.github.authorize.poll") {
+      return accepted.promise;
+    }
+  });
   gatewayState.snapshot = {
     client: { request: gatewayRequest },
     phase: "connected",
@@ -329,10 +348,25 @@ it("refreshes the GitHub card as soon as authorization succeeds in its dialog", 
   await vi.waitFor(() =>
     expect(view.container.querySelector("[data-authorize-github]")).not.toBeNull(),
   );
-  githubVerify.mockClear();
   view.container.querySelector<HTMLElement>("[data-authorize-github]")?.click();
 
-  await vi.waitFor(() => expect(githubVerify).toHaveBeenCalledOnce());
+  await vi.waitFor(() =>
+    expect(gatewayRequest.mock.calls.some(([m]) => m === "users.github.authorize.start")).toBe(
+      true,
+    ),
+  );
+  view.container.querySelector<HTMLButtonElement>(".oc-dialog__close")?.click();
+  await vi.waitFor(() =>
+    expect(view.container.querySelector("[data-authorize-github]")).toBeNull(),
+  );
+  accepted.resolve({
+    status: "success",
+    personal: { state: "connected", account: { login: "fixture-owner" } },
+  });
+  await vi.waitFor(
+    () => expect(cardByTitle(view.container, "GitHub").textContent).toContain("@fixture-owner"),
+    { timeout: 4000 },
+  );
   view.unmount();
 });
 
