@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { controlUiProductBrandingPlugin } from "../../config/control-ui-product-branding.ts";
+import html from "../../index.html?raw";
 
 describe("Control UI product branding", () => {
   it("brands static copy and rendered wordmarks without changing internal identifiers", () => {
@@ -18,6 +19,17 @@ describe("Control UI product branding", () => {
     expect(branded).toContain('id="openclaw-shell"');
     expect(branded).toContain('href="/askpepio/favicon.svg"');
     expect(branded).toContain('href="/askpepio/manifest.webmanifest"');
+  });
+
+  it("brands both illustrations and the retry copy in the actual mount fallback", () => {
+    const transform = controlUiProductBrandingPlugin("Ask Pepio").transformIndexHtml;
+    if (typeof transform !== "function") throw new Error("expected HTML transform");
+    const branded = transform.call({} as never, html, {} as never);
+    expect(branded).toContain("Couldn’t reach Ask Pepio");
+    expect(branded).toContain('id="askpepio-sidebar-mark"');
+    expect(branded).toContain('id="askpepio-status-mark"');
+    expect(branded).not.toContain('id="mount-fallback-mascot-shell"');
+    expect(branded).not.toContain('id="mount-fallback-sidebar-shell"');
   });
 
   it("keeps relative public asset URLs relative in packaged builds", () => {

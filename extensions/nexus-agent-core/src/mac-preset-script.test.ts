@@ -77,7 +77,10 @@ type Sandbox = {
   get: (key: string) => string | undefined;
   calls: () => string[];
   marker: () => string | undefined;
-  run: (options?: { repairMissing?: boolean }) => { status: number | null; stderr: string };
+  run: (options?: { repairMissing?: boolean; accountStartup?: boolean }) => {
+    status: number | null;
+    stderr: string;
+  };
 };
 
 function sandbox(): Sandbox {
@@ -120,6 +123,24 @@ function sandbox(): Sandbox {
     },
     run: (options) => {
       const args = [presetScript, "--app-path", app, "--prefix", prefix];
+      if (options?.accountStartup) {
+        args.push("--account-startup");
+        const runtime = path.join(app, "Contents/Resources/runtime");
+        const bin = path.join(runtime, "bin");
+        const entry = path.join(runtime, "lib/node_modules/openclaw/openclaw.mjs");
+        fs.mkdirSync(bin, { recursive: true });
+        fs.mkdirSync(path.dirname(entry), { recursive: true });
+        fs.writeFileSync(
+          path.join(bin, "bun"),
+          `#!/bin/bash
+if [[ "$1" == "-e" ]]; then exec "${process.execPath}" "$@"; fi
+[[ "$1" == "${entry}" ]] || exit 2
+shift
+exec "${cli}" "$@"
+`,
+          { mode: 0o755 },
+        );
+      }
       if (options?.repairMissing) {
         args.push("--repair-missing");
       }
@@ -257,6 +278,30 @@ describe("scripts/mac-nexus-preset.sh", () => {
 });
 
 describe("scripts/mac-nexus-preset.sh across versions", () => {
+  it("provisions an account with the bundled runtime before Gateway start and preserves its choices on relaunch", () => {
+    if (!runnable) {
+      return;
+    }
+    const box = sandbox();
+    box.set("plugins.entries", '{"openai":{"enabled":true}}');
+    box.run({ accountStartup: true });
+    assert.equal(box.marker(), PRESET_VERSION);
+    assert.equal(box.get(`${PROVIDER}.config.worksEnabled`), "true");
+    box.set(`${PROVIDER}.enabled`, "false");
+    const prior = writes(box.calls());
+    box.run({ accountStartup: true });
+    assert.deepEqual(writes(box.calls()), prior);
+    assert.equal(box.get(`${PROVIDER}.enabled`), "false");
+    assert.deepEqual(restarts(box.calls()), []);
+    // Simulate quitting after plugin enable, before the rest of the feature writes.
+    fs.writeFileSync(markerFile(box), "applying");
+    box.set(`${PROVIDER}.enabled`, "true");
+    box.set(`${PROVIDER}.config.worksEnabled`, "false");
+    box.run({ accountStartup: true });
+    assert.equal(box.get(`${PROVIDER}.config.worksEnabled`), "true");
+    assert.equal(box.marker(), PRESET_VERSION);
+  });
+
   const markerFile = (box: Sandbox) => path.join(box.prefix, ".nexus-preset-applied");
 
   it("a downgrade (marker higher than the build) leaves config, tools, marker and gateway alone", () => {
@@ -409,6 +454,7 @@ describe("scripts/build-mac-installer.sh default-ai-provider.env", () => {
         `DEFAULT_MODEL_SWITCH='${defaultModelSwitch}'`,
         'LLAMA_SWITCH=""',
         'LITELLM_SWITCH=""',
+        'ACCOUNTS_ORIGIN=""',
         'LLAMA_MODEL_FOR_BUNDLE=""',
         'LITELLM_ENABLED_FOR_BUNDLE=""',
         'read_env_var() { case "$1" in',
@@ -491,6 +537,7 @@ describe("scripts/build-mac-installer.sh default-ai-provider.env", () => {
         'DEFAULT_MODEL_SWITCH=""',
         'LLAMA_SWITCH="0"',
         'LITELLM_SWITCH="0"',
+        'ACCOUNTS_ORIGIN=""',
         'LLAMA_MODEL_FOR_BUNDLE=""',
         'LITELLM_ENABLED_FOR_BUNDLE=""',
         "read_env_var() { echo ''; }",

@@ -29,10 +29,12 @@ set -uo pipefail
 APP_PATH=""
 PREFIX=""
 REPAIR_MISSING=0
+ACCOUNT_STARTUP=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app-path) APP_PATH="$2"; shift 2 ;;
     --prefix) PREFIX="$2"; shift 2 ;;
+    --account-startup) ACCOUNT_STARTUP=1; REPAIR_MISSING=1; shift ;;
     --repair-missing) REPAIR_MISSING=1; shift ;;
     *) shift ;;
   esac
@@ -81,7 +83,16 @@ fi
 
 OPENCLAW_BIN="${OPENCLAW_BIN_OVERRIDE:-$PREFIX/bin/openclaw}"
 NODE_BIN="${NODE_BIN_OVERRIDE:-$PREFIX/tools/node/bin/node}"
-[[ -x "$OPENCLAW_BIN" ]] || soft_exit "$OPENCLAW_BIN not found (CLI install must finish first)"
+if [[ "$ACCOUNT_STARTUP" == 1 ]]; then
+  # Account profiles can have a config before they have a managed CLI installation.
+  RUNTIME="$APP_PATH/Contents/Resources/runtime"
+  NODE_BIN="$RUNTIME/bin/bun"
+  CLI=("$NODE_BIN" "$RUNTIME/lib/node_modules/openclaw/openclaw.mjs")
+  export OPENCLAW_SQLITE_LIBRARY="$RUNTIME/lib/libsqlite3.dylib"
+else
+  CLI=("$OPENCLAW_BIN")
+  [[ -x "$OPENCLAW_BIN" ]] || soft_exit "$OPENCLAW_BIN not found (CLI install must finish first)"
+fi
 [[ -x "$NODE_BIN" ]] || soft_exit "$NODE_BIN not found (Node install must finish first)"
 
 # The tools Nexus registers (extensions/nexus-agent-core: *_TOOL_NAMES). The extension's manifest test keeps this
@@ -91,7 +102,7 @@ NEXUS_TOOLS="nexus_task_reserve nexus_task_create nexus_task_get nexus_task_upda
 log "=================================================="
 log "Nexus preset v$PRESET_VERSION starting (switches: $SWITCHES)"
 
-oc() { "$OPENCLAW_BIN" "$@" >>"$LOG_FILE" 2>&1; }
+oc() { "${CLI[@]}" "$@" >>"$LOG_FILE" 2>&1; }
 
 CHANGED=0
 P="plugins.entries.nexus-agent-core"
@@ -100,7 +111,7 @@ P="plugins.entries.nexus-agent-core"
 # value as JSON; surrounding quotes and blank lines are dropped.
 cfg_get() {
   local out
-  out="$("$OPENCLAW_BIN" config get "$1" 2>/dev/null | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
+  out="$("${CLI[@]}" config get "$1" 2>/dev/null | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
   out="${out#\"}"
   out="${out%\"}"
   printf '%s' "$out"
@@ -140,6 +151,9 @@ restart_gateway_if_changed() {
     log "Nothing to change; gateway left running"
     return 0
   fi
+  if [[ "$ACCOUNT_STARTUP" == 1 ]]; then
+    return 0 # The app starts the selected Gateway after this script completes.
+  fi
   if oc gateway restart; then
     log "Gateway restarted"
   else
@@ -160,9 +174,16 @@ fi
 # user-owned entry when it still exists. Do not trust the marker alone: a historical migration or interrupted repair
 # may have removed the entry after the marker was written, and that removes both the Nexus tab and its rail items.
 # Only that missing-entry case replays the full preset.
-if [[ -n "$MARKER_VERSION" ]]; then
-  ENTRY_STATE="$("$OPENCLAW_BIN" config get plugins.entries --json 2>/dev/null)" \
-    || soft_exit "could not inspect existing plugin configuration"
+if [[ "$MARKER_VERSION" != "applying" && ( -n "$MARKER_VERSION" || "$ACCOUNT_STARTUP" == 1 ) ]]; then
+  ENTRY_STATE="$("${CLI[@]}" config get plugins.entries --json 2>/dev/null)" \
+    || {
+      # A newly provisioned account may not have any plugin entries yet.
+      if [[ "$ACCOUNT_STARTUP" == 1 && "$ENTRY_STATE" == *"Config path is valid but unset: plugins.entries."* ]]; then
+        ENTRY_STATE="{}"
+      else
+        soft_exit "could not inspect existing plugin configuration"
+      fi
+    }
   printf '%s' "$ENTRY_STATE" | "$NODE_BIN" -e '
 let raw = "";
 process.stdin.on("data", (chunk) => { raw += chunk; });
@@ -179,6 +200,7 @@ process.stdin.on("end", () => {
   ENTRY_STATUS=$?
   case "$ENTRY_STATUS" in
     0)
+      [[ "$MARKER_VERSION" != "$PRESET_VERSION" ]] || exit 0
       printf '%s' "$PRESET_VERSION" >"$MARKER" 2>/dev/null \
         || log "WARN: could not write $MARKER (preset will inspect the entry again next launch)"
       log "Nexus entry already exists; preserved user configuration and advanced the preset marker to v$PRESET_VERSION"
@@ -188,6 +210,12 @@ process.stdin.on("end", () => {
     10) log "Nexus entry is missing; restoring the bundled preset without touching other plugin entries" ;;
     *) soft_exit "existing plugin configuration was not valid JSON" ;;
   esac
+fi
+
+# If the app quits between enabling the plugin and applying the switches, resume
+# this same preset. Its partially written entry is not a user-customized one.
+if [[ "$ACCOUNT_STARTUP" == 1 ]]; then
+  printf '%s' applying >"$MARKER" || soft_exit "could not record account preset progress"
 fi
 
 # 1. Enable the plugin.
@@ -217,7 +245,7 @@ ensure "$P.config.fakeProviderMode" ok '"ok"' --strict-json || soft_exit "config
 CURRENT_FILE="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/nexus-preset-current.XXXXXX")" || soft_exit "mktemp failed"
 MERGED_FILE="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/nexus-preset-merged.XXXXXX")" || soft_exit "mktemp failed"
 trap '/bin/rm -f "$CURRENT_FILE" "$MERGED_FILE"' EXIT
-"$OPENCLAW_BIN" config get tools.alsoAllow >"$CURRENT_FILE" 2>/dev/null || : >"$CURRENT_FILE"
+"${CLI[@]}" config get tools.alsoAllow >"$CURRENT_FILE" 2>/dev/null || : >"$CURRENT_FILE"
 
 "$NODE_BIN" -e '
 const fs = require("node:fs");

@@ -108,6 +108,19 @@ export function createPluginServiceCronGetter(params: {
         if (!normalized) {
           throw new Error("Plugin service cron create input is invalid");
         }
+        if (
+          params.pluginId === "memory-core" &&
+          normalized.declarationKey === "memory-core:memory-dreaming-promotion" &&
+          normalized.payload.kind === "agentTurn" &&
+          !normalized.payload.model &&
+          normalized.sessionTarget === "isolated"
+        ) {
+          const { hasActiveAskPepioWorkspace } = await import("../askpepio/browser-login.js");
+          if (hasActiveAskPepioWorkspace()) {
+            const { addWorkspaceDreamingJob } = await import("../askpepio/workspace-cron.js");
+            return addWorkspaceDreamingJob(cron, normalized, commitGuard);
+          }
+        }
         return await cron.add(normalized, { commitGuard });
       },
       update: async (id, patch) => {

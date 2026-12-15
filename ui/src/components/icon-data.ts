@@ -97,6 +97,7 @@ export const iconData = {
     ["path", { d: "m15 9-6 6" }],
     ["path", { d: "m9 9 6 6" }],
   ]),
+  signOut: strokePathData("m16 17 5-5-5-5", "M21 12H9", "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"),
   arrowLeftRight: strokePathData("m8 3-4 4 4 4", "M4 7h16", "m16 21 4-4-4-4", "M20 17H4"),
   arrowUpRight: strokePathData("M7 17 17 7", "M7 7h10v10"),
   link: strokePathData(

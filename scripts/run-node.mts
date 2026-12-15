@@ -1183,13 +1183,31 @@ const runNodeChild = async (deps: RunNodeDeps, args: string[], execPath = deps.e
   return res.exitCode ?? 1;
 };
 
-const runOpenClaw = (deps: RunNodeDeps) => {
+const runOpenClaw = async (deps: RunNodeDeps) => {
   const bun = resolveTestRuntime(deps.env) === "bun" ? requirePinnedBun(deps.env) : undefined;
-  return runNodeChild(
-    bun ? { ...deps, env: { ...deps.env, ...pinnedBunEnv(bun, deps.env) } } : deps,
-    [...resolveRunNodeDiagnosticArgs(deps), "openclaw.mjs", ...deps.args],
-    bun ?? deps.execPath,
-  );
+  const run = (childEnv: NodeJS.ProcessEnv) =>
+    runNodeChild(
+      { ...deps, env: bun ? { ...childEnv, ...pinnedBunEnv(bun, childEnv) } : childEnv },
+      [...resolveRunNodeDiagnosticArgs(deps), "openclaw.mjs", ...deps.args],
+      bun ?? deps.execPath,
+    );
+  if (
+    deps.env.ASK_PEPIO_ACCOUNTS_BASE_URL?.trim() &&
+    deps.env.OPENCLAW_PROFILE === "dev" &&
+    isForegroundGatewayRunArgv([deps.execPath, "openclaw.mjs", ...deps.args])
+  ) {
+    const { runDevWebAccounts } = await import("../src/askpepio/dev-web-startup.ts");
+    return runDevWebAccounts(
+      {
+        cwd: deps.cwd,
+        args: deps.args,
+        env: deps.env,
+        signal: deps.cancellation.signal,
+      },
+      run,
+    );
+  }
+  return run(deps.env);
 };
 
 const pipeSpawnedOutput = (

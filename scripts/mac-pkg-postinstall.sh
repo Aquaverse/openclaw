@@ -900,7 +900,7 @@ fi
 # Before a desktop user claims this profile, block existing managed credentials
 # on upgrades as well as fresh installs. An existing directory is owned by the
 # desktop account lifecycle (including the signed-in, unlocked state).
-if [[ -f "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]; then
+if [[ -f "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" ]]; then
   AI_API_KEY=""
   run_as_console_user /bin/bash -c '
     set -eu

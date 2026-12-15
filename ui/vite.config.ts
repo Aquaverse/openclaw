@@ -10,6 +10,7 @@ import { brotliCompress, constants as zlibConstants } from "node:zlib";
 import { gzip } from "libdeflate";
 import { parse, serialize, type DefaultTreeAdapterMap } from "parse5";
 import {
+  loadEnv,
   runnerImport,
   type Plugin,
   type ResolveModulePreloadDependenciesFn,
@@ -444,6 +445,7 @@ export async function refreshControlUiBuildOutput(
   bootAssets?: string[],
   publicDir: string | false = path.join(here, "public"),
   consumedInputs?: Set<string>,
+  productName?: string,
 ) {
   const publicContent = publicDir ? collectControlUiPublicAssets(publicDir) : undefined;
   const publicAssets = publicContent?.paths ?? [];
@@ -457,7 +459,11 @@ export async function refreshControlUiBuildOutput(
     if (!encoded) {
       throw new Error("Cached Control UI service worker has no offline build inventory");
     }
-    const previous = JSON.parse(encoded) as { assets: Array<{ path: string }> };
+    const previous = JSON.parse(encoded) as {
+      assets: Array<{ path: string }>;
+      productName?: string;
+    };
+    productName ??= previous.productName;
     selectedBootAssets = previous.assets
       .map((asset) => asset.path)
       .filter((asset) => asset.startsWith("assets/"));
@@ -506,6 +512,7 @@ export async function refreshControlUiBuildOutput(
     consumedInputs?.add(file);
   }
   const offlineShell = {
+    productName,
     routes: routes.APP_ROUTE_PATHS,
     routePrefixes: routes.APP_ROUTE_OFFLINE_PREFIXES,
     html: fs.readFileSync(path.join(buildOutDir, "index.html"), "utf8"),
@@ -710,6 +717,7 @@ function compactControlUiDocument(html: string): string {
 }
 
 function controlUiBuildOutputPlugin(
+  productName: string,
   buildInfo: ControlUiBuildInfo,
   copiedInputs: Set<string>,
 ): Plugin {
@@ -756,6 +764,7 @@ function controlUiBuildOutputPlugin(
           [...bootAssets.chat, ...bootAssets.new, ...bootAssets.login],
           publicDir,
           copiedInputs,
+          productName,
         );
         const inputs = [...new Set([...this.getModuleIds(), ...copiedInputs])]
           .map((file) => file.split("?")[0])
@@ -820,8 +829,17 @@ export function controlUiRuntimeDefines(
 }
 
 export default function controlUiViteConfig(
-  options: { outDir?: string; command?: "serve" | "build"; buildInfo?: ControlUiBuildInfo } = {},
+  options: {
+    outDir?: string;
+    command?: "serve" | "build";
+    mode?: string;
+    buildInfo?: ControlUiBuildInfo;
+  } = {},
 ): UserConfig {
+  const mode = options.mode ?? (options.command === "serve" ? "development" : "production");
+  const productName =
+    loadEnv(mode, here, "VITE_OPENCLAW_PRODUCT_NAME").VITE_OPENCLAW_PRODUCT_NAME?.trim() ||
+    "Ask Pepio";
   const envBase = process.env.OPENCLAW_CONTROL_UI_BASE_PATH?.trim();
   const polling = process.env.CHOKIDAR_USEPOLLING?.toLowerCase();
   const usePolling = Boolean(polling && polling !== "false" && polling !== "0");
@@ -899,6 +917,7 @@ export default function controlUiViteConfig(
       },
     },
     define: {
+      "import.meta.env.VITE_OPENCLAW_PRODUCT_NAME": JSON.stringify(productName),
       ...controlUiRuntimeDefines(options.command, buildInfo),
       "globalThis.OPENCLAW_UI_DEV_GATEWAY": devGateway
         ? JSON.stringify(devGateway.gateway)
@@ -963,7 +982,7 @@ export default function controlUiViteConfig(
       ...(devGateway ? { proxy: devGateway.proxy } : {}),
     },
     plugins: [
-      controlUiProductBrandingPlugin(process.env.VITE_OPENCLAW_PRODUCT_NAME),
+      controlUiProductBrandingPlugin(productName),
       controlUiSolidPlugin(),
       peleClassicBundlePlugin(),
       controlUiIsolatedDesktopRuntimePlugin(),
@@ -1015,7 +1034,7 @@ export default function controlUiViteConfig(
       controlUiBootPreloadsPlugin(),
       controlUiNavigationPreloadsPlugin(),
       controlUiPrecompressedAssetsPlugin(),
-      controlUiBuildOutputPlugin(buildInfo, copiedInputs),
+      controlUiBuildOutputPlugin(productName, buildInfo, copiedInputs),
       ...controlUiUpdateCachePlugins(),
       {
         name: "control-ui-dev-stubs",

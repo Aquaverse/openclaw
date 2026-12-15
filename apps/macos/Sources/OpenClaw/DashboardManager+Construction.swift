@@ -79,8 +79,13 @@ extension DashboardManager {
             return DashboardManager._testMake()
         }
         #endif
+        let accountStore = AppProfile.current.name.flatMap { name -> WKWebsiteDataStore? in
+            guard DesktopAccount.enabled, name.hasPrefix("ap-"),
+                  let id = UUID(uuidString: String(name.dropFirst(3))) else { return nil }
+            return WKWebsiteDataStore(forIdentifier: id)
+        }
         return DashboardManager(
-            websiteDataStore: .default(),
+            websiteDataStore: accountStore ?? .default(),
             selection: .shared,
             automaticGatewayProfileRefreshEnabled:
             AppLaunchRuntimePlan.current.allowsGatewayUIKeychainAccess)

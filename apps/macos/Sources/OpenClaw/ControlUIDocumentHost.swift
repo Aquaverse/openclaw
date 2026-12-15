@@ -76,6 +76,7 @@ final class ControlUIDocumentHost {
             forKey: "drawsBackground")
         self.webView.underPageBackgroundColor = .windowBackgroundColor
         self.webView.allowsBackForwardNavigationGestures = true
+        AskPepioSignOutHandler.install(on: self)
         nativeAuthHandler.owner = self
         self.registerWindowChromeHandler()
         self.installWindowChromeScript()
@@ -137,7 +138,7 @@ final class ControlUIDocumentHost {
         self.hasLiveContent = false
         self.isShowingFailurePage = false
         guard let browserSessionLease else {
-            self.webView.load(URLRequest(url: url))
+            self.webView.load(DesktopAccount.documentRequest(url))
             return
         }
         let controller = self.webView.configuration.userContentController

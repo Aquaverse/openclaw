@@ -623,11 +623,13 @@ self.addEventListener("push", (event) => {
     return;
   }
 
+  const productName = OFFLINE_BOOT?.productName || "OpenClaw";
+  const assetBase = productName === "Ask Pepio" ? "./askpepio/" : "./";
   let data;
   try {
     data = event.data.json();
   } catch {
-    data = { title: "OpenClaw", body: event.data.text() };
+    data = { title: productName, body: event.data.text() };
   }
 
   const options = {
@@ -637,8 +639,8 @@ self.addEventListener("push", (event) => {
       data.icon.length <= 2400 &&
       /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(data.icon)
         ? data.icon
-        : "./apple-touch-icon.png",
-    badge: "./favicon-32.png",
+        : assetBase + "apple-touch-icon.png",
+    badge: assetBase + "favicon-32.png",
     tag: data.tag || "openclaw-notification",
     renotify: data.renotify === true,
     silent: false, // macOS otherwise defaults Web Push to silent.
@@ -648,7 +650,7 @@ self.addEventListener("push", (event) => {
     },
   };
 
-  const show = () => self.registration.showNotification(data.title || "OpenClaw", options);
+  const show = () => self.registration.showNotification(data.title || productName, options);
   if (typeof data.tag === "string" && data.tag.startsWith("openclaw-approval-")) {
     event.waitUntil(
       self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {

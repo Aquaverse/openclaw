@@ -231,6 +231,10 @@ if [[ "$*" == *"onboard --non-interactive"* ]]; then
   exit 0
 fi
 if [[ "$*" == *"config get agents.defaults.model.primary --json"* ]]; then
+  if [[ ! -e "$FIXTURE_ROOT/default-model" ]]; then
+    printf '%s\n' '{"ok":false,"error":{"type":"cli_error"}}'
+    exit 1
+  fi
   printf '%s\n' '"vllm/gpt-test"'
   exit 0
 fi

@@ -39,19 +39,17 @@ func traceLog(_ message: String) {
 /// Routes private maintenance commands before SwiftUI constructs or activates the application.
 @main
 enum OpenClawProcessMain {
-    static func main() {
-        if let status = OpenClawProcessEntrypoint.run(arguments: CommandLine.arguments, launchApplication: {
-            guard GatewayKeychainAccess.configure(launchPlan: .current) == 0 else {
-                fputs(
-                    "OpenClaw could not disable Keychain interaction for --no-activate. Relaunch without the flag.\n",
-                    stderr)
-                Darwin.exit(2)
-            }
-            AppActivation.shared.configureLaunch()
-            OpenClawApp.main()
-        }) {
+    @MainActor static func main() async {
+        if let status = OpenClawProcessEntrypoint.run(arguments: CommandLine.arguments, launchApplication: {}) {
             Darwin.exit(status)
         }
+        guard GatewayKeychainAccess.configure(launchPlan: .current) == 0 else {
+            fputs("OpenClaw could not disable Keychain interaction for --no-activate. Relaunch without the flag.\n", stderr)
+            Darwin.exit(2)
+        }
+        AppActivation.shared.configureLaunch()
+        guard await DesktopAccount.prepareLaunch() else { return }
+        OpenClawApp.main()
     }
 }
 
@@ -148,6 +146,9 @@ struct OpenClawApp: App {
                 }
                 .keyboardShortcut(",", modifiers: .command)
 
+                if DesktopAccount.enabled {
+                    Button("AskPepio 账号…") { AppNavigationActions.openConnection() }
+                }
                 Button("Connection…") {
                     AppNavigationActions.openConnection()
                 }
@@ -421,6 +422,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
+    func applicationDidBecomeActive(_: Notification) {
+        guard DesktopAccount.enabled else { return }
+        Task { @MainActor in
+            do {
+                guard try DesktopAccount.session()?.needsRefresh == true else { return }
+                _ = try await DesktopAccount.authorizedSession(client: AskPepioAccounts())
+            } catch {
+                Self.logger.warning("AskPepio account renewal unavailable; will retry on next account request.")
+            }
+        }
+    }
+
     func applicationDidFinishLaunching(_: Notification) {
         #if DEBUG
         if CommandLine.arguments.contains("--swarm-chat-fixture") {

@@ -15,12 +15,14 @@ set -euo pipefail
 # `--sync-pii-capability` only refreshes model catalog metadata for the baked
 # endpoint. It does not onboard, touch credentials, or change the default model.
 
+BUNDLED_ENTRYPOINT=""
 OPENCLAW_BIN=""
 PROFILE=""
 PROVIDER_ID=""
 BASE_URL=""
 MODEL_ID=""
 API_KEY_FILE=""
+ACCOUNT_MODELS_FILE=""
 DAEMON_MODE=""
 CHECK_AUTH_BINDING=0
 SYNC_PII_CAPABILITY=0
@@ -29,6 +31,10 @@ RESOLVED_MODEL_FILE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --bundled-entrypoint)
+      BUNDLED_ENTRYPOINT="$2"
+      shift 2
+      ;;
     --openclaw-bin)
       OPENCLAW_BIN="$2"
       shift 2
@@ -47,6 +53,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --model-id)
       MODEL_ID="$2"
+      shift 2
+      ;;
+    --account-models-file)
+      ACCOUNT_MODELS_FILE="$2"
       shift 2
       ;;
     --api-key-file)
@@ -85,11 +95,13 @@ if [[ -z "$OPENCLAW_BIN" || ! -x "$OPENCLAW_BIN" ]]; then
   exit 2
 fi
 CLI=("$OPENCLAW_BIN")
+if [[ -n "$BUNDLED_ENTRYPOINT" ]]; then CLI+=("$BUNDLED_ENTRYPOINT"); fi
 if [[ -n "$PROFILE" ]]; then
   CLI+=(--profile "$PROFILE")
 fi
 
 resolve_node_bin() {
+  if [[ -n "$BUNDLED_ENTRYPOINT" ]]; then printf '%s\n' "$OPENCLAW_BIN"; return; fi
   local cli_prefix node_bin
   cli_prefix="$(cd "$(dirname "$OPENCLAW_BIN")/.." 2>/dev/null && /bin/pwd -P || true)"
   node_bin="$cli_prefix/tools/node/bin/node"
@@ -202,12 +214,14 @@ if [[ -n "$API_KEY_FILE" && ! -r "$API_KEY_FILE" ]]; then
   echo "ERROR: --api-key-file must name a readable file" >&2
   exit 2
 fi
-if [[ -n "$API_KEY_FILE" && -z "$PROVIDER_ID" ]]; then
+if [[ -n "$API_KEY_FILE" && -z "$PROVIDER_ID" && -z "$BUNDLED_ENTRYPOINT" ]]; then
   echo "ERROR: --provider-id is required when installing an API key" >&2
   exit 2
 fi
 
-ORIGINAL_MODEL_REF="$("${CLI[@]}" config get agents.defaults.model.primary --json 2>/dev/null || true)"
+if ! ORIGINAL_MODEL_REF="$("${CLI[@]}" config get agents.defaults.model.primary --json 2>/dev/null)"; then
+  ORIGINAL_MODEL_REF=""
+fi
 ORIGINAL_MODEL_REF="${ORIGINAL_MODEL_REF#\"}"
 ORIGINAL_MODEL_REF="${ORIGINAL_MODEL_REF%\"}"
 [[ "$ORIGINAL_MODEL_REF" == "null" ]] && ORIGINAL_MODEL_REF=""
@@ -258,7 +272,31 @@ fi
 # installer is allowed to initialize an empty primary, but an upgrade must not
 # replace a model the user selected. Restore that choice before credential work
 # so even a later auth-owner failure cannot leave the bundled model selected.
-if [[ -n "$ORIGINAL_MODEL_REF" && "$ORIGINAL_MODEL_REF" != "$MODEL_REF" ]]; then
+if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then
+  # Onboarding registers the first model. Install the rest in the provider
+  # catalog and in the model picker, retaining entries from other providers.
+  NODE_BIN="$(resolve_node_bin)"
+  DEFINITIONS="$("${CLI[@]}" config get "models.providers.$EFFECTIVE_PROVIDER_ID.models" --json)"
+  ALLOWED="$("${CLI[@]}" config get agents.defaults.models --json)"
+  BATCH="$("$NODE_BIN" -e '
+const fs = require("node:fs");
+const [file, provider, first, definitions, allowed] = process.argv.slice(1);
+const ids = JSON.parse(fs.readFileSync(file, "utf8"));
+if (!Array.isArray(ids) || ids[0] !== first || ids.some(id => typeof id !== "string" || !id.trim())) {
+  throw Error("Invalid account model catalog");
+}
+const existing = new Map(JSON.parse(definitions).map(model => [model.id, model]));
+const entries = JSON.parse(allowed);
+const prefix = provider + "/";
+const other = Object.entries(entries).filter(([ref]) => !ref.startsWith(prefix));
+const picker = ids.map(id => [prefix + id, entries[prefix + id] ?? {}]);
+process.stdout.write(JSON.stringify([
+  {path: "models.providers." + provider + ".models", value: ids.map(id => existing.get(id) ?? {id, name:id})},
+  {path: "agents.defaults.models", value: Object.fromEntries([...other, ...picker])},
+]));
+' "$ACCOUNT_MODELS_FILE" "$EFFECTIVE_PROVIDER_ID" "$MODEL_ID" "$DEFINITIONS" "$ALLOWED")"
+  "${CLI[@]}" config set --batch-json "$BATCH" --replace
+elif [[ -n "$ORIGINAL_MODEL_REF" && "$ORIGINAL_MODEL_REF" != "$MODEL_REF" ]]; then
   "${CLI[@]}" models set "$ORIGINAL_MODEL_REF"
 fi
 

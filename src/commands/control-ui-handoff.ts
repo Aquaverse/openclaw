@@ -140,12 +140,13 @@ export async function hasVerifiedControlUiLoopbackAlias(target: {
 }
 
 /** Mint the Control-UI-scoped one-time device grant immediately before actual delivery. */
-export async function issueControlUiBrowserHandoff({
-  httpUrl,
-  wsUrl,
-}: ControlUiHandoffTarget["links"]) {
+export async function issueControlUiBrowserHandoff(
+  { httpUrl, wsUrl }: ControlUiHandoffTarget["links"],
+  baseDir?: string,
+) {
   const issued = await issueDeviceBootstrapToken({
     profile: CONTROL_UI_OWNER_BOOTSTRAP_PROFILE,
+    baseDir,
   });
   const fragment = new URLSearchParams({
     bootstrapToken: issued.token,

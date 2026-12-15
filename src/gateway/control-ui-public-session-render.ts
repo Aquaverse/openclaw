@@ -8,9 +8,10 @@ import {
   DEVICE_AUTH_STORAGE_KEY_PREFIX,
 } from "../shared/control-ui-storage.js";
 import { escapeHtml } from "../shared/html-escape.js";
-import { openClawMascotStyles, renderOpenClawMascot } from "../shared/openclaw-mascot.js";
+import { openClawMascotStyles } from "../shared/openclaw-mascot.js";
 import {
   brandProductText,
+  renderProductStatusMark,
   renderProductWordmark,
   resolveProductDisplayName,
 } from "../shared/product-branding.js";
@@ -561,7 +562,7 @@ ${
   params.unavailable
     ? `${entryPending ? renderGhostFrame(productName) : ""}<div class="page">
 <header class="topbar"><a class="brand" href="https://openclaw.ai" rel="noreferrer noopener">${renderProductWordmark(productName)}${entryPending ? renderProductWordmark(productName, true) : ""}</a>${entryLink}</header>
-<header class="article-head">${entryPending ? '<div class="entry-status" role="status">' + renderOpenClawMascot("openclaw-mascot-shell") + "<h1>" + copyMarkup("loadingConversation") + '</h1><p class="intro">' + copyMarkup("checkingAccess") + '</p><div class="entry-actions"><button class="button primary" type="button" data-public-reload>' + copyMarkup("reload") + '</button></div></div><div class="entry-result">' : ""}<h1 dir="auto">${copyMarkup("unavailableTitle")}</h1><p class="intro">${copyMarkup("unavailable")}</p>${entryPending ? "</div>" : ""}</header>
+<header class="article-head">${entryPending ? '<div class="entry-status" role="status">' + renderProductStatusMark(productName) + "<h1>" + copyMarkup("loadingConversation") + '</h1><p class="intro">' + copyMarkup("checkingAccess") + '</p><div class="entry-actions"><button class="button primary" type="button" data-public-reload>' + copyMarkup("reload") + '</button></div></div><div class="entry-result">' : ""}<h1 dir="auto">${copyMarkup("unavailableTitle")}</h1><p class="intro">${copyMarkup("unavailable")}</p>${entryPending ? "</div>" : ""}</header>
 ${truncated ? '<aside class="notice">' + copyMarkup("omittedHistory") + "</aside>" : ""}${navigation}${navigation}</div>`
     : `${renderGhostFrame(productName, heading)}
 <header class="reader-topbar"><a class="brand" href="https://openclaw.ai" rel="noreferrer noopener">${renderProductWordmark(productName)}</a><div class="reader-title"><b data-public-title dir="auto">${heading}</b>${badge}${state}</div><div class="reader-actions"><a class="reader-link reader-why" href="https://docs.openclaw.ai/start/why-openclaw" rel="noreferrer noopener">${copyMarkup("whyOpenClaw")}</a>${entryLink}<a class="button primary" href="https://docs.openclaw.ai/start/getting-started" rel="noreferrer noopener">${copyMarkup("getStarted")}</a></div></header>

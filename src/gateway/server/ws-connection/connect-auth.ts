@@ -4,6 +4,7 @@ import {
   resolveDeviceAuthConnectErrorDetailCode,
 } from "../../../../packages/gateway-protocol/src/connect-error-details.js";
 import { ErrorCodes } from "../../../../packages/gateway-protocol/src/index.js";
+import { acceptsAskPepioBrowserUpgrade } from "../../../askpepio/browser-login.js";
 import {
   getBoundDeviceBootstrapContext,
   verifyDeviceBootstrapToken,
@@ -18,6 +19,7 @@ import {
   deviceBootstrapProfilesEqual,
 } from "../../../shared/device-bootstrap-profile.js";
 import { intersectOperatorScopes } from "../../../shared/operator-scope-compat.js";
+import { isBrowserOperatorUiClient } from "../../../utils/message-channel.js";
 import { resolveRuntimeServiceBuildId } from "../../../version.js";
 import { captureGatewayAuthPolicy } from "../../auth-policy.js";
 import { AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET } from "../../auth-rate-limit.js";
@@ -120,6 +122,13 @@ async function authenticateGatewayConnectCore(
     markHandshakeFailure,
     sendHandshakeErrorResponse,
   } = context;
+  if (
+    isBrowserOperatorUiClient(connectParams.client) &&
+    !acceptsAskPepioBrowserUpgrade(upgradeReq, true)
+  ) {
+    close(1008, "AskPepio account sign-in required");
+    return undefined;
+  }
   const resolvedAuth = getResolvedAuth();
   const hasRequestedScopes = Array.isArray(connectParams.scopes);
   const admission = await admitGatewayConnect(context);

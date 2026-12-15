@@ -1,9 +1,13 @@
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { REPORT_BUG_URL } from "../lib/issue-links.ts";
 import { t } from "../lib/reactive/i18n.ts";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import { sessionIcon } from "./solid/icon.tsx";
 
 export function ReportIssueLink() {
+  if (!productShellPolicy.showReportIssue) {
+    return null;
+  }
   return (
     <a
       class="session-link report-issue-link"

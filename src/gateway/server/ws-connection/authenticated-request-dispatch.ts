@@ -17,6 +17,7 @@ import {
   formatValidationErrors,
   validateRequestFrame,
 } from "../../../../packages/gateway-protocol/src/index.js";
+import { acceptsAskPepioBrowserUpgrade } from "../../../askpepio/browser-login.js";
 import { racePromiseWithAbortSignal } from "../../../infra/abort-signal.js";
 import {
   createChildDiagnosticTraceContext,
@@ -27,6 +28,7 @@ import { isOperatorAuthorityUnavailable } from "../../../infra/operator-authorit
 import { runOutsideGatewayRootWorkAdmission } from "../../../process/gateway-work-admission.js";
 import { createDeferredCore } from "../../../shared/deferred.js";
 import { createLazyPromise } from "../../../shared/lazy-runtime.js";
+import { isBrowserOperatorUiClient } from "../../../utils/message-channel.js";
 import {
   captureGatewayAuthPolicy,
   isGatewayAuthGrantCurrent,
@@ -124,6 +126,13 @@ export function createGatewayAuthenticatedRequestDispatcher(params: {
     admission?: "continuation",
     sendResponse: (frame: ResponseFrame) => ReturnType<typeof send> = send,
   ): Promise<void> => {
+    if (
+      isBrowserOperatorUiClient(client.connect.client) &&
+      !acceptsAskPepioBrowserUpgrade(params.handler.upgradeReq, true)
+    ) {
+      close(1008, "AskPepio account sign-in required");
+      return;
+    }
     if (!validateRequestFrame(parsed)) {
       send({
         type: "res",

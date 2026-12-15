@@ -477,7 +477,13 @@ DEFAULT_MODEL_SWITCH="$(installer_switch OPENCLAW_INSTALLER_DEFAULT_MODEL)" || e
 LLAMA_SWITCH="$(installer_switch OPENCLAW_INSTALLER_LLAMA)" || exit 1
 LITELLM_SWITCH="$(installer_switch OPENCLAW_INSTALLER_LITELLM)" || exit 1
 echo "==> One-click features: default model=${DEFAULT_MODEL_SWITCH:-auto} llama=${LLAMA_SWITCH:-auto} litellm=${LITELLM_SWITCH:-auto}"
-if [[ "$DEFAULT_MODEL_SWITCH" == "1" ]] \
+ACCOUNTS_ORIGIN="$(read_env_var ASK_PEPIO_ACCOUNTS_BASE_URL)"
+if [[ -n "$ACCOUNTS_ORIGIN" ]]; then
+  if [[ -z "$(read_env_var OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL)" ]]; then
+    echo "ERROR: account login requires OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL" >&2
+    exit 1
+  fi
+elif [[ "$DEFAULT_MODEL_SWITCH" == "1" ]] \
   && [[ -z "$(read_env_var OPENCLAW_INSTALLER_DEFAULT_AI_PROVIDER)" \
     || -z "$(read_env_var OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL)" \
     || -z "$(read_env_var OPENCLAW_INSTALLER_DEFAULT_AI_MODEL)" ]]; then
@@ -791,7 +797,12 @@ fi
 # executed as a command. Progress messages belong to the caller, outside the redirection; errors go to stderr.
 # Uses DEFAULT_MODEL_SWITCH, LLAMA_MODEL_FOR_BUNDLE, LITELLM_ENABLED_FOR_BUNDLE and read_env_var.
 emit_default_ai_provider_env() {
-  if [[ "$DEFAULT_MODEL_SWITCH" == "0" ]]; then
+  if [[ -n "$ACCOUNTS_ORIGIN" ]]; then
+    echo "DEFAULT_AI_PROVIDER=$(read_env_var OPENCLAW_INSTALLER_DEFAULT_AI_PROVIDER)"
+    echo "DEFAULT_AI_BASE_URL=$(read_env_var OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL)"
+    echo "DEFAULT_AI_MODEL="
+    echo "DEFAULT_AI_API_KEY="
+  elif [[ "$DEFAULT_MODEL_SWITCH" == "0" ]]; then
     # Empty values: the pkg postinstall then runs onboarding without a provider and the app's AutoOnboardBootstrap
     # skips default-model configuration; the gateway/daemon setup is unchanged.
     echo "DEFAULT_AI_PROVIDER="
@@ -894,6 +905,17 @@ if [[ -n "$GMAIL_OAUTH_CLIENT_ID_FOR_BUNDLE" || -n "$GMAIL_OAUTH_CLIENT_SECRET_F
   echo "==> Baking Ask Pepio Google Workspace OAuth client metadata"
 else
   echo "==> No ASK_PEPIO_GMAIL_OAUTH_CLIENT_ID -- Google Workspace connections remain unavailable"
+fi
+
+# Public origin consumed by the AskPepio desktop account adapter.
+if [[ -n "$ACCOUNTS_ORIGIN" ]]; then
+  if ! [[ "$ACCOUNTS_ORIGIN" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]]; then
+    echo "ERROR: ASK_PEPIO_ACCOUNTS_BASE_URL must be an HTTPS origin" >&2
+    exit 1
+  fi
+  printf '%s\n' "$ACCOUNTS_ORIGIN" > "$APP/Contents/Resources/askpepio-accounts.url"
+else
+  rm -f "$APP/Contents/Resources/askpepio-accounts.url"
 fi
 
 # Microsoft desktop/public-client OAuth metadata. No client secret is embedded.

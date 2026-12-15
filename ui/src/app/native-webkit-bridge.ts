@@ -1,4 +1,5 @@
 export type WebKitHostMessages = {
+  askPepioSignOut: { type: "sign-out"; language: string };
   openclawLink: { type: "open-link"; url: string; target: "external" };
   openclawUpdate: { type: "start-update" };
   openclawNav: { type: "nav-state"; collapsed: boolean; width: number };

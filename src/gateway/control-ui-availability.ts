@@ -2,9 +2,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { getRuntimeConfigSnapshot } from "../config/runtime-snapshot.js";
 import { escapeHtml } from "../shared/html-escape.js";
-import { openClawMascotStyles, renderOpenClawMascot } from "../shared/openclaw-mascot.js";
+import { openClawMascotStyles } from "../shared/openclaw-mascot.js";
 import {
   brandProductText,
+  renderProductStatusMark,
   renderProductWordmark,
   resolveProductDisplayName,
 } from "../shared/product-branding.js";
@@ -107,7 +108,6 @@ function shellSidebar(productName: string): string {
 }
 
 // The page only ever waits, so the mascot's own motion is its busy indicator.
-const MASCOT = renderOpenClawMascot("openclaw-mascot-shell");
 const MASCOT_STYLES = openClawMascotStyles({
   busy: ".mascot",
   error: ".mascot[data-pose=error]",
@@ -160,7 +160,7 @@ ${MASCOT_STYLES}
 <div class="shell" data-window-drag>${shellSidebar(productName)}
 <div class="content" data-window-drag><header class="topbar" data-window-drag>${renderProductWordmark(productName, true)}</header>
 <main id="openclaw-maintenance" data-window-drag><div class="body" data-window-drag>
-<h1>${MASCOT}${escapeHtml(title)}</h1>
+<h1>${renderProductStatusMark(productName)}${escapeHtml(title)}</h1>
 <p role="status" aria-live="polite">Hang on while the Gateway gets ready.</p>
 </div></main></div></div><script>${recoveryScript}</script></body></html>`;
   return brandProductText(html, productName);

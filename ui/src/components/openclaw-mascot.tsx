@@ -4,6 +4,7 @@ import { createIntersectionObserver } from "../lib/reactive/observers.ts";
 import { createDocumentVisibility, createMediaQuery } from "../lib/reactive/platform.ts";
 import { themeBrandingProjection } from "../lib/reactive/theme-branding.ts";
 import { defineSolidBridge } from "../lib/solid-bridge.ts";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import type { MascotAnimator } from "./mascot-animator.ts";
 import { drawMascot } from "./mascot-canvas.ts";
 import {
@@ -13,6 +14,7 @@ import {
   type MascotMood,
   type MascotPose,
 } from "./mascot-pose.ts";
+import { ProductBrandMark } from "./product-brand-mark.tsx";
 import { ThemeBrandIcon } from "./theme-brand-icon.tsx";
 import "./openclaw-mascot.css";
 
@@ -123,7 +125,10 @@ defineSolidBridge<Props>(
         animator = loadedAnimator;
         stillPose = motionReduced || !animator ? staticMascotPose(currentMood) : undefined;
         playbackEnabled =
-          currentBranding.brandIcon === "claw" && !motionReduced && documentIsVisible;
+          !productShellPolicy.useProductBrandMark &&
+          currentBranding.brandIcon === "claw" &&
+          !motionReduced &&
+          documentIsVisible;
         // Visibility changes resume playback without resetting the tease timestamp.
         if (current !== previous?.[0] || animator !== previous?.[3]) {
           const time = performance.now() / 1_000;
@@ -158,7 +163,10 @@ defineSolidBridge<Props>(
     return (
       <>
         {branding.read().brandIcon === "claw" ? (
-          <canvas ref={(element) => (canvas = element)} />
+          <ProductBrandMark
+            size={size()}
+            fallback={<canvas ref={(element) => (canvas = element)} />}
+          />
         ) : (
           <span class="openclaw-mascot--neutral">
             <ThemeBrandIcon branding={branding.read()} />

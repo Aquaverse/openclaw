@@ -1,6 +1,7 @@
 /**
  * Ordered credential resolution for one provider request.
  */
+import { requireDesktopModelLogin } from "../askpepio/desktop-account.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { resolveMergedModelProviderConfig } from "../config/model-provider-config.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
@@ -210,7 +211,9 @@ export async function resolveApiKeyForProviderCore(input: {
   /** Keep SecretRef-backed model credentials opaque until a sentinel-aware transport boundary. */
   secretSentinels?: boolean;
 }): Promise<ResolvedProviderAuth> {
-  if (resolveMergedModelProviderConfig(input.cfg, input.provider)?.auth === "native-command") {
+  const requestedProvider = resolveMergedModelProviderConfig(input.cfg, input.provider);
+  await requireDesktopModelLogin(input.modelBaseUrl ?? requestedProvider?.baseUrl);
+  if (requestedProvider?.auth === "native-command") {
     throw new Error(
       "Native command auth requires the Codex runtime; host credentials cannot be used.",
     );

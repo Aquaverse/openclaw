@@ -1,0 +1,299 @@
+import AppKit
+import CryptoKit
+import Foundation
+import Security
+
+/// The running process never changes profile. Switching starts a fresh process after the old one exits.
+enum DesktopAccount {
+    struct Session: Codable {
+        let user: UUID
+        let email: String
+        var token: String
+        var accessExpiresAt: TimeInterval?
+        var refreshToken: String?
+        var refreshExpiresAt: TimeInterval?
+        var accessRefreshLeftDays: Int?
+
+        var needsRefresh: Bool {
+            guard refreshToken != nil, let accessExpiresAt else { return false }
+            // Sessions issued before the server supplied this setting used ten days.
+            let days = accessRefreshLeftDays ?? 10
+            let now = Date().timeIntervalSince1970
+            if let refreshExpiresAt, refreshExpiresAt <= now { return false }
+            return days > 0 && accessExpiresAt - now < Double(days) * 86400
+        }
+
+        func renewed(using client: AskPepioAccounts) async throws -> Self {
+            guard self.needsRefresh, let refreshToken else { return self }
+            let access = try await client.refresh(refreshToken)
+            var result = self
+            result.token = access.accessToken
+            result.accessExpiresAt = access.accessExpiresAt
+            result.accessRefreshLeftDays = access.accessRefreshLeftDays
+            return result
+        }
+    }
+
+    enum Failure: LocalizedError {
+        case keychain(OSStatus), identity, setup, gateway(String)
+        var errorDescription: String? { self.message(language: nil) }
+
+        func message(language: String?) -> String {
+            switch self {
+            case let .keychain(status): String(format: AskPepioAccountText.string("Cannot access the system keychain (%d).", language: language), status)
+            case .identity: AskPepioAccountText.string("The account credentials do not match. Sign in again.", language: language)
+            case .setup: AskPepioAccountText.string("Could not configure the managed model. Check the installation and local disk, then try again.", language: language)
+            case let .gateway(message): message
+            }
+        }
+    }
+
+    static let provider: [String: String] = {
+        guard let url = Bundle.main.url(forResource: "default-ai-provider", withExtension: "env"),
+              let content = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
+        var values: [String: String] = [:]
+        for line in content.split(whereSeparator: \.isNewline) {
+            guard let split = line.firstIndex(of: "=") else { continue }
+            values[String(line[..<split])] = String(line[line.index(after: split)...])
+        }
+        return values
+    }()
+
+    static var enabled: Bool {
+        AppDistribution.current.stateDirectoryName == ".askpepio" &&
+            Bundle.main.url(forResource: "askpepio-accounts", withExtension: "url") != nil
+    }
+
+    @MainActor static func prepareLaunch() async -> Bool {
+        guard self.enabled else { return true }
+        do {
+            if let stored = try self.session() {
+                do {
+                    let client = try AskPepioAccounts()
+                    let session = try await self.authorizedSession(client: client)
+                    let owner = try await client.sessionOwner(session.token)
+                    guard owner == session.user else { throw Failure.identity }
+                    let profile = try self.profile(for: owner)
+                    try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user)
+                    for (key, value) in self.environment(for: profile) {
+                        setenv(key, value, 1)
+                    }
+                    if let script = Bundle.main.url(forResource: "mac-nexus-preset", withExtension: "sh"),
+                       Bundle.main.url(forResource: "nexus-preset", withExtension: "env") != nil {
+                        // Both account switching and normal relaunch enter here, before the local Gateway starts.
+                        _ = await ShellExecutor.run(command: [
+                            "/bin/bash", script.path, "--app-path", Bundle.main.bundlePath,
+                            "--prefix", profile.stateDirectoryURL().path, "--account-startup",
+                        ], cwd: nil, env: ProcessInfo.processInfo.environment.merging([
+                            "OPENCLAW_PRODUCT_LOG_DIR": AppDistribution.current.logDirectoryURL().path,
+                        ]) { _, new in new }, timeout: 180)
+                    }
+                    return true
+                } catch AskPepioAccounts.Failure.rejected(401) {
+                    try self.lockManagedModel(try self.profile(for: stored.user))
+                    let status = SecItemDelete(self.query("session") as CFDictionary)
+                    guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain(status) }
+                }
+            } else if try !self.hasClaimedData() {
+                let profile = AppProfile(environment: [:], bundledDefaultProfile:
+                    Bundle.main.object(forInfoDictionaryKey: "OpenClawDefaultProfile") as? String)
+                try self.lockManagedModel(profile)
+            }
+            if AppLaunchRuntimePlan.current.allowsAutomaticPresentation && AppLaunchRuntimePlan.current.allowsActivation {
+                AskPepioSignInApp.main()
+            }
+            return false
+        } catch {
+            if AppLaunchRuntimePlan.current.allowsAutomaticPresentation && AppLaunchRuntimePlan.current.allowsActivation {
+                let alert = NSAlert()
+                alert.messageText = AskPepioAccountText.string("AskPepio could not verify the account.")
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
+            return false
+        }
+    }
+
+    private static func query(_ name: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "ai.pepio.desktop.accounts",
+         kSecAttrAccount as String: name]
+    }
+
+    private static func read(_ name: String) throws -> Data? {
+        var query = self.query(name)
+        query[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = item as? Data else { throw Failure.keychain(status) }
+        return data
+    }
+
+    private static func insert(_ name: String, _ value: Data) throws {
+        var query = self.query(name)
+        query[kSecValueData as String] = value
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess || status == errSecDuplicateItem else { throw Failure.keychain(status) }
+    }
+
+    static func session() throws -> Session? {
+        try self.read("session").map { try JSONDecoder().decode(Session.self, from: $0) }
+    }
+
+    // Concurrent account requests share the same rotation and Keychain write.
+    @MainActor private static var renewal: (token: String, task: Task<Session, Error>)?
+
+    @MainActor static func authorizedSession(client: AskPepioAccounts) async throws -> Session {
+        guard let current = try self.session() else { throw Failure.identity }
+        guard current.needsRefresh else { return current }
+        if let renewal, renewal.token == current.token { return try await renewal.task.value }
+        let task = Task { @MainActor in
+            let next = try await current.renewed(using: client)
+            guard try self.session()?.token == current.token else { throw Failure.identity }
+            let update = [kSecValueData as String: try JSONEncoder().encode(next)]
+            let status = SecItemUpdate(self.query("session") as CFDictionary, update as CFDictionary)
+            guard status == errSecSuccess else { throw Failure.keychain(status) }
+            return next
+        }
+        self.renewal = (current.token, task)
+        defer { if self.renewal?.token == current.token { self.renewal = nil } }
+        return try await task.value
+    }
+
+    static func hasClaimedData() throws -> Bool {
+        try self.read("legacy-owner") != nil
+    }
+
+    static func loginDirectory(_ profile: AppProfile) -> URL {
+        profile.stateDirectoryURL().appendingPathComponent("desktop-account", isDirectory: true)
+    }
+
+    static func lockManagedModel(_ profile: AppProfile) throws {
+        guard let endpoint = self.provider["DEFAULT_AI_BASE_URL"] else { throw Failure.setup }
+        let directory = self.loginDirectory(profile)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                               attributes: [.posixPermissions: 0o700])
+        let owner = directory.appendingPathComponent("browser-owner")
+        do { try FileManager.default.removeItem(at: owner) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile { }
+        try Data(endpoint.utf8).write(to: directory.appendingPathComponent("sign-in-required"), options: .atomic)
+    }
+
+    static func unlockManagedModel(in directory: URL, user: UUID) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let owner = directory.appendingPathComponent("browser-owner")
+        let userID = user.uuidString.lowercased()
+        var matchesOwner = false
+        do {
+            let data = try Data(contentsOf: owner)
+            let fields = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+            matchesOwner = fields.count == 2 && fields[0] == userID &&
+                fields[1].utf8.count == 64 && fields[1].utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {}
+        // A normal launch restores this session. Explicit sign-out removes its signing key.
+        if !matchesOwner {
+            let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
+            try Data((userID + "\n" + secret).utf8).write(to: owner, options: .atomic)
+        }
+        let marker = directory.appendingPathComponent("sign-in-required")
+        do { try FileManager.default.removeItem(at: marker) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile { }
+    }
+
+    @MainActor static func documentRequest(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url)
+        guard self.enabled, let scheme = url.scheme, ["http", "https"].contains(scheme),
+              let host = url.host, ["127.0.0.1", "localhost", "[::1]"].contains(host),
+              let port = url.port, port == GatewayEnvironment.gatewayPort(),
+              let record = try? String(contentsOf: self.loginDirectory(.current).appendingPathComponent("browser-owner"),
+                                       encoding: .utf8),
+              let secret = record.split(separator: "\n").last else { return request }
+        let instant = String(Int(Date().timeIntervalSince1970))
+        let data = Data("\(scheme)://\(host):\(port)\ndesktop:\(instant)".utf8)
+        let mac = HMAC<SHA256>.authenticationCode(for: data, using: SymmetricKey(data: Data(secret.utf8)))
+        request.setValue(instant + "." + mac.map { String(format: "%02x", $0) }.joined(),
+                         forHTTPHeaderField: "X-AskPepio-Desktop")
+        return request
+    }
+
+    static func profile(for user: UUID) throws -> AppProfile {
+        guard let owner = try self.read("legacy-owner"),
+              let value = String(data: owner, encoding: .utf8), let first = UUID(uuidString: value)
+        else { throw Failure.identity }
+        let name = user == first
+            ? (Bundle.main.object(forInfoDictionaryKey: "OpenClawDefaultProfile") as? String ?? "default")
+            : "ap-" + user.uuidString.lowercased()
+        return AppProfile(environment: ["OPENCLAW_PROFILE": name])
+    }
+
+    static func environment(for profile: AppProfile) -> [String: String] {
+        let dir = profile.stateDirectoryURL()
+        var env = ["OPENCLAW_PROFILE": profile.name ?? "default", "OPENCLAW_STATE_DIR": dir.path,
+                   "OPENCLAW_CONFIG_PATH": dir.appendingPathComponent("openclaw.json").path,
+                   "OPENCLAW_LAUNCHD_LABEL": profile.gatewayLaunchAgentLabel]
+        if profile.name?.hasPrefix("ap-") == true {
+            env["OPENCLAW_GATEWAY_PORT"] = String(profile.defaultGatewayPort)
+            env["OPENCLAW_WORKSPACE_DIR"] = dir.appendingPathComponent("workspace").path
+        }
+        return env
+    }
+
+    @MainActor static func signIn(_ login: AskPepioAccounts.Login) async throws {
+        let session = Session(user: login.apUserId, email: login.email, token: login.accessToken,
+                                        accessExpiresAt: login.accessExpiresAt, refreshToken: login.refreshToken,
+                                        refreshExpiresAt: login.refreshExpiresAt, accessRefreshLeftDays: login.accessRefreshLeftDays)
+        guard let model = login.models.first, !model.isEmpty, !login.virtualKey.isEmpty else { throw Failure.setup }
+        try self.insert("legacy-owner", Data(login.apUserId.uuidString.utf8))
+        let profile = try self.profile(for: login.apUserId)
+        try self.lockManagedModel(profile)
+        let runtime = try BundledRuntime.resolve(bundle: .main)
+        guard let script = Bundle.main.url(forResource: "mac-default-provider-setup", withExtension: "sh"),
+              let base = self.provider["DEFAULT_AI_BASE_URL"]
+        else { throw Failure.setup }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                               attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("credential")
+        try Data(login.virtualKey.utf8).write(to: file)
+        let catalog = directory.appendingPathComponent("models.json")
+        try JSONEncoder().encode(login.models).write(to: catalog)
+        var args = ["/bin/bash", script.path, "--openclaw-bin", runtime.bun.path,
+                    "--bundled-entrypoint", runtime.cliCommand[1], "--base-url", base, "--model-id", model,
+                    "--api-key-file", file.path, "--account-models-file", catalog.path, "--skip-daemon"]
+        if let name = profile.name { args += ["--profile", name] }
+        if let provider = self.provider["DEFAULT_AI_PROVIDER"], !provider.isEmpty {
+            args += ["--provider-id", provider]
+        }
+        let env = ProcessInfo.processInfo.environment.merging(self.environment(for: profile)) { _, new in new }
+            .merging(["OPENCLAW_SQLITE_LIBRARY": runtime.sqliteLibrary.path]) { _, new in new }
+        let result = await ShellExecutor.runDetailed(command: args, cwd: nil, env: env, timeout: 180)
+        guard result.success else { throw Failure.setup }
+        try self.insert("session", JSONEncoder().encode(session))
+        guard try self.session()?.token == session.token else { throw Failure.identity }
+        try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user)
+    }
+
+    @MainActor static func signOut() async throws {
+        guard let session = try self.session() else { throw Failure.identity }
+        try self.lockManagedModel(try self.profile(for: session.user))
+        let manager = GatewayProcessManager.shared
+        manager.stop()
+        await manager.waitForStartupAttempt()
+        if let failure = manager.lastFailureReason { throw Failure.gateway(failure) }
+        let status = SecItemDelete(self.query("session") as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain(status) }
+        // Local logout must work offline. Remote revocation is best effort when disconnected.
+        if let client = try? AskPepioAccounts() { try? await client.logout(session: session) }
+    }
+
+    @MainActor static func reopenAfterExit() throws {
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; exec /usr/bin/open -n \"$2\"",
+                            "askpepio-account", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+        try helper.run()
+    }
+}

@@ -32,6 +32,7 @@ struct ConnectionSettingsView: View {
 
     var body: some View {
         Form {
+            if DesktopAccount.enabled { AskPepioAccountSettings() }
             self.statusSection
             if let presentation = self.openClawID.presentation(state: self.state) {
                 OpenClawIDSettingsSection(presentation: presentation, model: self.openClawID)

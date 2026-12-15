@@ -11,6 +11,7 @@ it("brands the self-contained maintenance page", () => {
   const document = renderControlUiUnavailableDocument("OpenClaw is starting", "Ask Pepio");
   expect(document).toContain("Ask Pepio is starting");
   expect(document).toContain('aria-label="Ask Pepio"');
+  expect(document).toContain('id="askpepio-status-mark"');
   expect(document).not.toContain("OpenClaw");
 });
 

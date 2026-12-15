@@ -77,6 +77,7 @@ let package = Package(
             resources: [
                 .copy("Resources/OpenClaw.icns"),
                 .copy("Resources/NativeSessionCatalogs.json"),
+                .copy("Resources/AskPepioAccountStrings"),
                 .copy("Resources/AppIcons"),
                 .copy("Resources/DeviceModels"),
                 .copy("Resources/ProviderIcons"),

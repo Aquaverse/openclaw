@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isControlUiFocusPath } from "@openclaw/session-url-contract";
 import { ARTIFACT_DOWNLOAD_PATH } from "../../packages/gateway-protocol/src/artifact-download.js";
+import { handleAskPepioBrowser } from "../askpepio/browser-login.js";
 import { isCoreCanvasHostEnabled } from "../canvas/config.js";
 import { isCanvasDocumentHttpPath } from "../canvas/constants.js";
 import { getRuntimeConfig } from "../config/io.js";
@@ -125,8 +126,8 @@ export function createGatewayHttpRequestHandler(
     getReadiness,
     getStartup,
   } = opts;
-  const getResolvedAuth = opts.getResolvedAuth ?? (() => resolvedAuth);
   const loadGatewayConfig = opts.getRuntimeConfig ?? getRuntimeConfig;
+  const getResolvedAuth = opts.getResolvedAuth ?? (() => resolvedAuth);
   const controlUiRouteBasePath = normalizeControlUiBasePath(controlUiBasePath);
   const pluginAssetRoot = controlUiPluginAssetRoot(controlUiRouteBasePath);
   const publicSessionRoute = createControlUiSessionRoutes(opts);
@@ -195,10 +196,8 @@ export function createGatewayHttpRequestHandler(
       return undefined;
     }
     if (req.headers.upgrade !== undefined) {
-      res.statusCode = 400;
       res.setHeader("Connection", "close");
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
-      res.end("Bad Request");
+      respondPlainText(res, 400, "Bad Request");
       return undefined;
     }
 
@@ -209,6 +208,9 @@ export function createGatewayHttpRequestHandler(
         return undefined;
       }
       const requestPath = requestUrl.pathname;
+      if (await handleAskPepioBrowser(req, res, requestPath)) {
+        return undefined;
+      }
       // Share documents and images stay fetchable for previews, but never invite
       // indexing, including static, unavailable, and rejected responses.
       if (isControlUiSharePath(requestPath, controlUiRouteBasePath)) {
@@ -329,7 +331,6 @@ export function createGatewayHttpRequestHandler(
         sendGatewayAuthFailure(res, { ok: false, reason: ingressAttribution.reason });
         return undefined;
       }
-      const requestClientIp = ingressAttribution.clientIp;
       const routeAuth = {
         auth: resolvedAuthValue,
         cfg: configSnapshot,
@@ -656,7 +657,7 @@ export function createGatewayHttpRequestHandler(
               gatewayAuthSatisfied: pluginAuthorization !== null,
               gatewayRequestAuth: pluginAuthorization?.requestAuth,
               gatewayRequestOperatorScopes: pluginAuthorization?.operatorScopes,
-              gatewayRequestClientIp: requestClientIp,
+              gatewayRequestClientIp: ingressAttribution.clientIp,
             });
           },
         );

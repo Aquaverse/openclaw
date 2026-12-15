@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server as HttpServer } from "node:http";
 import type { Duplex } from "node:stream";
 import type { WebSocketServer } from "ws";
+import { acceptsAskPepioBrowserUpgrade } from "../askpepio/browser-login.js";
 import { getRuntimeConfig } from "../config/io.js";
 import {
   createDiagnosticTraceContext,
@@ -210,6 +211,10 @@ export function attachGatewayUpgradeHandler(opts: {
       markGatewayIngressTransport(req, opts.ingressTransport ?? { kind: "ordinary" });
     }
     const handleUpgrade = async () => {
+      if (!acceptsAskPepioBrowserUpgrade(req)) {
+        rejectWebSocketUpgrade(socket, { status: 401 });
+        return;
+      }
       await opts.waitForRequestRuntime?.();
       const configSnapshot = getRuntimeConfig();
       assertRemoteControlUiIngressCurrent(remoteIngress);

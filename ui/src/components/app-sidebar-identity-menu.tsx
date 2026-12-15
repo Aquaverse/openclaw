@@ -1,14 +1,15 @@
 import type { JSX as SolidJSX } from "@solidjs/web";
-import { createMemo, onSettled } from "solid-js";
+import { createMemo, createSignal, onSettled } from "solid-js";
 import { titleForRoute, type NavigationRouteId } from "../app-navigation.ts";
 import type { ApplicationNavigationOptions } from "../app/context.ts";
 import type { NativeGatewaysSnapshot } from "../app/native-gateways.runtime.ts";
 import { nativeGatewaysCapability } from "../app/native-gateways.runtime.ts";
+import { webKitHostWindow } from "../app/native-webkit-bridge.ts";
 import type { ThemeMode } from "../app/theme.ts";
 import { registerUpdateActionsEnglish } from "../i18n/locales/en-update-actions.ts";
 import { KEYBOARD_SHORTCUT_COMBOS } from "../lib/keyboard-shortcut-contract.ts";
 import type { PresenceViewer } from "../lib/presence-users.ts";
-import { registerEnglishCatalog, t } from "../lib/reactive/i18n.ts";
+import { getLocale, registerEnglishCatalog, t } from "../lib/reactive/i18n.ts";
 import { createLayoutMeasurement } from "../lib/reactive/layout-measurement.ts";
 import { createMediaQuery } from "../lib/reactive/platform.ts";
 import { requestDebugOverlayToggle } from "../pages/debug/debug-overlay-contract.ts";
@@ -196,6 +197,20 @@ function renderIdentityGateways(
 
 export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): SolidJSX.Element {
   const controls = createMenuControls();
+  const nativeLogout = webKitHostWindow()?.webkit?.messageHandlers?.askPepioSignOut;
+  const [hasDevLogout, setHasDevLogout] = createSignal(false);
+  const logoutPath = "/__askpepio/logout";
+  function checkDevLogout() {
+    if (nativeLogout || !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+      return;
+    }
+    void fetch(logoutPath, { method: "HEAD", cache: "no-store", redirect: "error" })
+      .then((response) =>
+        setHasDevLogout(response.ok && response.headers.get("X-AskPepio-Logout") === "available"),
+      )
+      .catch(() => setHasDevLogout(false));
+  }
+
   const reducedMotion = createMediaQuery("(prefers-reduced-motion: reduce)");
   let menu: MenuHandle | undefined;
   let previousContent: string | undefined;
@@ -350,8 +365,12 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
         />
       ),
     });
+    const accountActions =
+      nativeLogout || hasDevLogout()
+        ? [renderSidebarMenuAction("command:askpepio-logout", t("common.logout"), "signOut")]
+        : [];
     if (productShellPolicy.identityMenu === "settings-only") {
-      return [profile, settings];
+      return [profile, settings, ...accountActions];
     }
     return [
       profile,
@@ -367,6 +386,7 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
         : []),
       appSeparator,
       settings,
+      ...accountActions,
       {
         ...renderSidebarMenuAction("command:updates", titleForRoute("updates"), "download", {
           details: params.updateAvailable ? (
@@ -448,7 +468,10 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
         menu = handle;
         measureMenu();
       }}
-      onAfterShow={() => measureMenu()}
+      onAfterShow={() => {
+        measureMenu();
+        checkDevLogout();
+      }}
       controls={controls}
       class="sidebar-customize-menu sidebar-identity-menu"
       position={params.position}
@@ -465,6 +488,16 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
           return;
         }
         params.onClose(false);
+        if (value === "command:askpepio-logout") {
+          if (nativeLogout) {
+            // WKScriptMessageHandler accepts one argument; the Mac host checks the document origin.
+            // oxlint-disable-next-line unicorn/require-post-message-target-origin
+            nativeLogout.postMessage({ type: "sign-out", language: getLocale() });
+          } else if (hasDevLogout()) {
+            window.location.assign(logoutPath + "?lang=" + encodeURIComponent(getLocale()));
+          }
+          return;
+        }
         if (selectSidebarHelpLink(value)) {
           return;
         }
