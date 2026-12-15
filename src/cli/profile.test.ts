@@ -90,6 +90,21 @@ describe("parseCliProfileArgs", () => {
 
 describe("applyCliProfileEnv", () => {
   const workStateDir = path.join(path.resolve("/home/peter"), ".openclaw-work");
+  it("keeps the Ask Pepio installation for nexus and releases its paths when switching profiles", () => {
+    const stateDir = "/home/peter/.askpepio";
+    const env = inheritedEnv("nexus", {
+      OPENCLAW_STATE_DIR: stateDir,
+      OPENCLAW_CONFIG_PATH: path.join(stateDir, "openclaw.json"),
+      OPENCLAW_LAUNCHD_LABEL: "ai.pepio",
+    });
+    selectProfile(env, "nexus");
+    expect(env.OPENCLAW_STATE_DIR).toBe(stateDir);
+    expect(env.OPENCLAW_LAUNCHD_LABEL).toBe("ai.pepio");
+    selectProfile(env, "work");
+    expect(env.OPENCLAW_STATE_DIR).toBe(workStateDir);
+    expect(env.OPENCLAW_CONFIG_PATH).toBe(path.join(workStateDir, "openclaw.json"));
+    expect(env.OPENCLAW_LAUNCHD_LABEL).toBeUndefined();
+  });
   it.each<[string, NodeJS.ProcessEnv, string, NodeJS.ProcessEnv]>([
     [
       "explicit paths",

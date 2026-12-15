@@ -1086,7 +1086,20 @@ publish_executable_wrapper() {
   temp="$(mktemp "${target_dir}/.openclaw-wrapper.XXXXXX")" || return 1
   TMPFILES+=("$temp")
   # Generated Bash must execute literal paths, not expand their shell characters.
-  printf '#!/usr/bin/env bash\nset -euo pipefail\nexec %q %q "$@"\n' "$2" "$3" > "$temp"
+  {
+    printf '#!/usr/bin/env bash\nset -euo pipefail\n'
+    if [[ "$PREFIX" == "$HOME/.askpepio" ]]; then
+      cat <<'ASKPEPIO_DEFAULTS'
+if [[ "${OPENCLAW_PROFILE:-nexus}" == nexus ]]; then
+  export OPENCLAW_PROFILE=nexus
+  export OPENCLAW_STATE_DIR="${OPENCLAW_STATE_DIR:-$HOME/.askpepio}"
+  export OPENCLAW_CONFIG_PATH="${OPENCLAW_CONFIG_PATH:-$OPENCLAW_STATE_DIR/openclaw.json}"
+  export OPENCLAW_LAUNCHD_LABEL="${OPENCLAW_LAUNCHD_LABEL:-ai.pepio}"
+fi
+ASKPEPIO_DEFAULTS
+    fi
+    printf 'exec %q %q "$@"\n' "$2" "$3"
+  } > "$temp"
   chmod +x "$temp"
   if [[ -z "$WRAPPER_BACKUP_PATH" && ( -e "$target" || -L "$target" ) ]]; then
     backup="$(mktemp "${target}.backup.XXXXXX")" || return 1

@@ -138,12 +138,19 @@ export function applyCliProfileEnv(params: {
   const inheritedProfile = normalizeOptionalString(env.OPENCLAW_PROFILE) ?? "default";
   const existingStateDir = normalizeOptionalString(env.OPENCLAW_STATE_DIR);
   const existingConfigPath = normalizeOptionalString(env.OPENCLAW_CONFIG_PATH);
-  const inheritedProfileStateDir = resolveProfileStateDir(inheritedProfile, env, homedir);
+  const inheritedAskPepio =
+    inheritedProfile === "nexus" && env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio";
+  const inheritedProfileStateDir = inheritedAskPepio
+    ? resolveHomeRelativePath("~/.askpepio", { env, homedir })
+    : resolveProfileStateDir(inheritedProfile, env, homedir);
   const selectedProfileStateDir = resolveProfileStateDir(profile, env, homedir);
-  const switchesInheritedProfile = inheritedProfileStateDir !== selectedProfileStateDir;
+  const switchesInheritedProfile =
+    resolveProfileStateDir(inheritedProfile, env, homedir) !== selectedProfileStateDir;
   const inheritedSystemdServiceName = resolveGatewaySystemdServiceName(inheritedProfile);
   const inheritedServiceSelectors = {
-    OPENCLAW_LAUNCHD_LABEL: [resolveGatewayLaunchAgentLabel(inheritedProfile)],
+    OPENCLAW_LAUNCHD_LABEL: [
+      inheritedAskPepio ? "ai.pepio" : resolveGatewayLaunchAgentLabel(inheritedProfile),
+    ],
     OPENCLAW_SYSTEMD_UNIT: [inheritedSystemdServiceName, `${inheritedSystemdServiceName}.service`],
     OPENCLAW_WINDOWS_TASK_NAME: [resolveGatewayWindowsTaskName(inheritedProfile)],
   };

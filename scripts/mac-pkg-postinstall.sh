@@ -432,6 +432,10 @@ REUSE_INSTALLED_RUNTIME=0
 RUNTIME_ID=""
 if [[ -n "$CLI_PACKAGE_TGZ_SHA256" ]]; then
   RUNTIME_ID="${CLI_PACKAGE_TGZ_SHA256}:${NODE_TARBALL_SHA256:-none}"
+  # Re-publish the terminal wrapper on upgrade even when both archives are unchanged.
+  if [[ "$PREFIX" == "$CONSOLE_HOME/.askpepio" ]]; then
+    RUNTIME_ID+=":askpepio-profile-v1"
+  fi
 fi
 
 GATEWAY_SERVICE_TARGET="gui/$CONSOLE_UID/$GATEWAY_SERVICE_LABEL"

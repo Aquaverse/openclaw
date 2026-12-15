@@ -118,6 +118,41 @@ function runNpmPolicy(spec: string) {
 }
 
 describe("install-cli.sh", () => {
+  it("publishes the Ask Pepio terminal CLI with its packaged profile defaults", () => {
+    const root = tempDirs.make("openclaw-branded-wrapper-");
+    const cli = join(root, ".askpepio/bin/openclaw");
+    const result = runInstallCliShell(
+      `PREFIX="$HOME/.askpepio"
+publish_executable_wrapper "$PREFIX/bin/openclaw" /usr/bin/env "$PROBE"
+commit_wrapper_backup`,
+      { HOME: root, PROBE: join(root, "probe") },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    writeShell(
+      join(root, "probe"),
+      'printf "%s\n" "$OPENCLAW_PROFILE" "$OPENCLAW_STATE_DIR" "$OPENCLAW_CONFIG_PATH" "$OPENCLAW_LAUNCHD_LABEL"',
+    );
+    const run = (overrides = {}) =>
+      spawnSync(cli, [], {
+        env: { HOME: root, PATH: "/usr/bin:/bin", ...overrides },
+        encoding: "utf8",
+      })
+        .stdout.trim()
+        .split("\n");
+    expect(run()).toEqual([
+      "nexus",
+      join(root, ".askpepio"),
+      join(root, ".askpepio/openclaw.json"),
+      "ai.pepio",
+    ]);
+    expect(run({ OPENCLAW_STATE_DIR: root, OPENCLAW_LAUNCHD_LABEL: "custom" })).toEqual([
+      "nexus",
+      root,
+      join(root, "openclaw.json"),
+      "custom",
+    ]);
+  });
+
   const script = readStandaloneInstaller(process.cwd(), SCRIPT_PATH.slice("scripts/".length));
 
   it.each(["--install-method npn", "--method npn", ""])(
