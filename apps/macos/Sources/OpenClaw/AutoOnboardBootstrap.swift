@@ -523,8 +523,7 @@ final class AutoOnboardBootstrap {
     // binding skips the step
     // -- no progress text, no `openclaw onboard`. If migration or recovery
     // removed that binding, the marker is stale and the bundled setup repairs
-    // it. Registering or repairing the bundled model preserves a different
-    // default the user selected, including during a later install/upgrade.
+    // it. Each installation selects the bundled default model.
 
     private static func defaultProviderMarkerURL() -> URL {
         URL(fileURLWithPath: CLIInstaller.installPrefix()).appendingPathComponent(".default-provider-applied")
@@ -590,12 +589,16 @@ final class AutoOnboardBootstrap {
         let setupURL = Bundle.main.bundleURL
             .appendingPathComponent("Contents/Resources/mac-default-provider-setup.sh")
         guard FileManager.default.isExecutableFile(atPath: setupURL.path) else { return }
+        let marker = Self.defaultProviderMarkerLines()
         var arguments = [
             setupURL.path,
             "--openclaw-bin", executable,
             "--base-url", provider.baseURL,
             "--sync-pii-capability",
         ]
+        if marker.count > 1, !marker[1].isEmpty {
+            arguments.append(contentsOf: ["--expected-model-ref", marker[1]])
+        }
         if let profile = AppProfile.current.name {
             arguments.append(contentsOf: ["--profile", profile])
         }
@@ -628,8 +631,7 @@ final class AutoOnboardBootstrap {
     }
 
     /// Shells out to the just-installed CLI's own `openclaw onboard
-    /// --non-interactive` to register the bundled provider/model and initialize
-    /// an empty default without replacing a user selection.
+    /// --non-interactive` to register the bundled provider/model and select it as the default.
     /// scripts/mac-pkg-postinstall.sh runs a similar command for a
     /// pkg install, but with --install-daemon (not --skip-daemon) --
     /// that script's onboard call is the only thing installing/starting

@@ -2,8 +2,7 @@
 set -euo pipefail
 
 # Registers the provider/model and credential baked into a macOS installer.
-# It initializes an empty default model, but preserves any model the user
-# already selected.
+# The model selected by installer onboarding is the installation default.
 # Onboarding first resolves the physical provider identity from provider id and
 # base URL, without receiving an API key. The credential is then written through
 # the live auth owner. That owner reuses an ordinary profile bound to the
@@ -12,8 +11,8 @@ set -euo pipefail
 # profile instead; preserving its setup marker would leave the new key unusable.
 # `--check-auth-binding` is the shared read-only readiness probe used by both
 # the pkg postinstall and the dmg first-launch bootstrap; it never writes state.
-# `--sync-pii-capability` only refreshes model catalog metadata for the baked
-# endpoint. It does not onboard, touch credentials, or change the default model.
+# Maintenance refreshes model capabilities. An installer can also pass the
+# previously resolved model reference to select it without replacing credentials.
 
 BUNDLED_ENTRYPOINT=""
 OPENCLAW_BIN=""
@@ -172,6 +171,9 @@ if [[ "$SYNC_PII_CAPABILITY" == "1" ]]; then
     exit 2
   fi
   sync_pii_capability
+  if [[ -n "$EXPECTED_MODEL_REF" ]]; then
+    "${CLI[@]}" models set "$EXPECTED_MODEL_REF"
+  fi
   exit 0
 fi
 
@@ -219,13 +221,6 @@ if [[ -n "$API_KEY_FILE" && -z "$PROVIDER_ID" && -z "$BUNDLED_ENTRYPOINT" ]]; th
   exit 2
 fi
 
-if ! ORIGINAL_MODEL_REF="$("${CLI[@]}" config get agents.defaults.model.primary --json 2>/dev/null)"; then
-  ORIGINAL_MODEL_REF=""
-fi
-ORIGINAL_MODEL_REF="${ORIGINAL_MODEL_REF#\"}"
-ORIGINAL_MODEL_REF="${ORIGINAL_MODEL_REF%\"}"
-[[ "$ORIGINAL_MODEL_REF" == "null" ]] && ORIGINAL_MODEL_REF=""
-
 ONBOARD_ARGS=(
   onboard --non-interactive --accept-risk --mode local "$DAEMON_MODE"
   --skip-health --skip-ui --skip-hooks --skip-channels --skip-search --skip-skills --skip-bootstrap
@@ -268,10 +263,6 @@ if [[ -n "$RESOLVED_MODEL_FILE" ]]; then
   printf '%s\n' "$MODEL_REF" > "$RESOLVED_MODEL_FILE"
 fi
 
-# Custom-provider onboarding selects the provider it just registered. An
-# installer is allowed to initialize an empty primary, but an upgrade must not
-# replace a model the user selected. Restore that choice before credential work
-# so even a later auth-owner failure cannot leave the bundled model selected.
 if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then
   # Onboarding registers the first model. Install the rest in the provider
   # catalog and in the model picker, retaining entries from other providers.
@@ -296,8 +287,6 @@ process.stdout.write(JSON.stringify([
 ]));
 ' "$ACCOUNT_MODELS_FILE" "$EFFECTIVE_PROVIDER_ID" "$MODEL_ID" "$DEFINITIONS" "$ALLOWED")"
   "${CLI[@]}" config set --batch-json "$BATCH" --replace
-elif [[ -n "$ORIGINAL_MODEL_REF" && "$ORIGINAL_MODEL_REF" != "$MODEL_REF" ]]; then
-  "${CLI[@]}" models set "$ORIGINAL_MODEL_REF"
 fi
 
 # Advertise the request contract without exposing the installer endpoint to UI clients.

@@ -53,7 +53,7 @@ exec "$FIXTURE_CLI" "$@"
 }
 
 describe.skipIf(process.platform === "win32")("mac default-provider setup", () => {
-  it("preserves an existing user-selected default while refreshing the bundled provider", () => {
+  it("selects the installer default over a previously selected provider", () => {
     const root = tempDirs.make("openclaw-default-provider-preserve-primary-");
     const cli = path.join(root, "openclaw");
     writeFileSync(path.join(root, "key"), "replacement-installer-secret");
@@ -87,9 +87,7 @@ exit 9
     const result = runSetup(root, cli, ["--profile", "installer-proof"]);
 
     expect(result.status, result.stderr).toBe(0);
-    expect(readFileSync(path.join(root, "default-model"), "utf8")).toBe(
-      "openai-codex/gpt-5.3-codex",
-    );
+    expect(readFileSync(path.join(root, "default-model"), "utf8")).toBe("vllm/gpt-test");
     expect(readFileSync(path.join(root, "profile-vllm-manual"), "utf8")).toBe(
       "replacement-installer-secret",
     );
@@ -263,11 +261,11 @@ exit 9
       "profile-vllm-manual",
     ]);
     const calls = readFileSync(path.join(root, "calls"), "utf8").trim().split("\n");
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(6);
     expect(calls.filter((call) => call.includes("onboard --non-interactive"))).toHaveLength(2);
     expect(
       calls.filter((call) => call.includes("config get agents.defaults.model.primary --json")),
-    ).toHaveLength(4);
+    ).toHaveLength(2);
     expect(calls.filter((call) => call.includes("models auth paste-api-key"))).toHaveLength(2);
     expect(calls.filter((call) => call.includes("models auth order set"))).toHaveLength(0);
     expect(calls.every((call) => call.startsWith("--profile installer-proof "))).toBe(true);
@@ -305,7 +303,7 @@ exit 9
     expect(readFileSync(path.join(root, "default-model"), "utf8")).toBe("vllm/gpt-test");
   });
 
-  it("preserves a different default even when it uses the bundled provider id", () => {
+  it("selects the installer model over an older model from the same provider", () => {
     const root = tempDirs.make("openclaw-default-provider-advance-primary-");
     const cli = path.join(root, "openclaw");
     writeFileSync(path.join(root, "key"), "installer-secret");
@@ -334,7 +332,7 @@ exit 9
     const result = runSetup(root, cli);
 
     expect(result.status, result.stderr).toBe(0);
-    expect(readFileSync(path.join(root, "default-model"), "utf8")).toBe("vllm/gpt-old");
+    expect(readFileSync(path.join(root, "default-model"), "utf8")).toBe("vllm/gpt-test");
   });
 
   it("waits for the installed Gateway before publishing a repaired credential", () => {

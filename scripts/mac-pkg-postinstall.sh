@@ -954,7 +954,7 @@ default_provider_auth_binding_ready() {
 refresh_default_provider_capabilities() {
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
     "$DEFAULT_PROVIDER_SETUP" --openclaw-bin "$OPENCLAW_BIN" --base-url "$AI_BASE_URL" \
-    --sync-pii-capability >>"$LOG_FILE" 2>&1
+    --sync-pii-capability --expected-model-ref "$DEFAULT_PROVIDER_MODEL_REF" >>"$LOG_FILE" 2>&1
 }
 
 if [[ "$APPLY_DEFAULT_PROVIDER" == "1" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]; then
@@ -992,6 +992,11 @@ if [[ "$APPLY_DEFAULT_PROVIDER" == "1" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]
         ;;
     esac
   fi
+  # Older markers may lack the physical provider/model reference. Resolve it
+  # through onboarding again, retaining the verified credential binding.
+  if [[ "$DEFAULT_PROVIDER_MODEL_REF" != */* || "${DEFAULT_PROVIDER_MODEL_REF#*/}" != "$AI_MODEL" ]]; then
+    DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED=0
+  fi
   # The API key is handed to the default-provider setup owner through a
   # console-user-only file, never a process argument. After onboarding creates
   # or resolves the provider connection without a key, the live auth owner
@@ -1001,8 +1006,7 @@ if [[ "$APPLY_DEFAULT_PROVIDER" == "1" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]
   # Saving even identical key bytes is an intentional account replacement and
   # retires persisted automation authorization. Avoid that on an ordinary CLI
   # upgrade. A changed provider, base URL, model or key fingerprint refreshes
-  # the bundled registration and credential without replacing the user's
-  # selected default model.
+  # the bundled registration and credential.
   if [[ -n "$AI_API_KEY" && "$DEFAULT_PROVIDER_AUTH_ALREADY_APPLIED" != "1" ]]; then
     ONBOARD_KEY_FILE="$(/usr/bin/mktemp /tmp/openclaw-onboard-key.XXXXXX)"
     /bin/chmod 600 "$ONBOARD_KEY_FILE"
@@ -1012,7 +1016,7 @@ if [[ "$APPLY_DEFAULT_PROVIDER" == "1" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]
     log "Bundled default-provider settings are unchanged -- preserving the existing credential authorization."
   fi
   if [[ "$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1" ]]; then
-    log "Refreshing bundled model capabilities without changing credentials or the selected default model..."
+    log "Applying the installer default model and refreshing its capabilities with existing credentials..."
     if refresh_default_provider_capabilities; then
       DEFAULT_PROVIDER_CAPABILITIES_SYNCED=1
     else
@@ -1107,15 +1111,8 @@ if [[ "$ONBOARD_OK" == "1" ]]; then
   if [[ "$ONBOARD_RAN" == "1" ]]; then
     log "Onboarding finished."
   fi
-  # The bundled default provider was just written (install and upgrade alike;
-  # other providers/models and an existing user-selected default are kept).
-  # Record the physical bundled model reference on line two, so the app can
-  # verify this provider's auth without treating the user's current default as
-  # the bundled model. This both skips repeated setup on later launches and
-  # prevents a later install from switching Codex (or any other user choice)
-  # back to the installer model. Must match AutoOnboardBootstrap's
-  # defaultProviderMarkerValue(): "<sha256 of default-ai-provider.env>:<bundled
-  # CLI package sha256, or 'none'>".
+  # Save the resolved physical reference for later credential checks and retries.
+  # The marker fingerprint must match AutoOnboardBootstrap.defaultProviderMarkerValue.
   if [[ "$APPLY_DEFAULT_PROVIDER" == "1" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]; then
     DEFAULT_PROVIDER_MARKER="${ENV_SHA256}:${CLI_PACKAGE_TGZ_SHA256:-none}"
     run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
