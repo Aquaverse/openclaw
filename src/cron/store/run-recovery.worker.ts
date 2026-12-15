@@ -2,6 +2,7 @@ import { executeSqliteQuerySync, getNodeSqliteKysely } from "../../infra/kysely-
 import { getSqliteWorkerStateContext } from "../../infra/sqlite-worker-state-context.js";
 import type { OpenClawStateDatabase } from "../../state/openclaw-state-db-contract.js";
 import { runOpenClawStateWriteTransaction } from "../../state/openclaw-state-db.js";
+import { maintenanceFailurePolicy } from "../proactive-job-receipt.kernel.js";
 import type { CronJobPolicyContext } from "../service/state.js";
 import { loadedCronStoreFromRows, loadCronRows } from "./row-codec.js";
 import { receiptFromRow, type CronRunReceiptDatabase } from "./run-receipt-read.js";
@@ -49,6 +50,7 @@ export function recoverCronRunsInWorker(
       };
       const state: CronJobPolicyContext = {
         deps: {
+          logOnlyFailure: maintenanceFailurePolicy(db, input.storeKey, input.defaultAgentId),
           nowMs: () => input.nowMs,
           cronConfig: input.cronConfig,
           defaultAgentId: input.defaultAgentId,

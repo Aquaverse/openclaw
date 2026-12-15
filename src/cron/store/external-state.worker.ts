@@ -1,6 +1,7 @@
 import { getSqliteWorkerStateContext } from "../../infra/sqlite-worker-state-context.js";
 import type { OpenClawStateDatabase } from "../../state/openclaw-state-db-contract.js";
 import { runOpenClawStateWriteTransaction } from "../../state/openclaw-state-db.js";
+import { maintenanceFailurePolicy } from "../proactive-job-receipt.kernel.js";
 import { resolveFailureAlert } from "../service/failure-alerts.js";
 import type { CronJobPolicyContext } from "../service/state.js";
 import { applyJobResult } from "../service/timer-outcomes.js";
@@ -51,6 +52,11 @@ export function mutateCronExternalStateInWorker(
                 const { nowMs, cronConfig, defaultAgentId } = policy;
                 const state: CronJobPolicyContext = {
                   deps: {
+                    logOnlyFailure: maintenanceFailurePolicy(
+                      db,
+                      input.storeKey,
+                      policy.defaultAgentId,
+                    ),
                     nowMs: () => nowMs,
                     cronConfig,
                     defaultAgentId,

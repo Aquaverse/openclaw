@@ -94,6 +94,17 @@ function outcomeFixture(
   return { state, job, apply, deferredNotifications };
 }
 
+it("keeps maintenance errors in run history without scheduling a repair or disable notice", () => {
+  const { state, job, apply, deferredNotifications } = outcomeFixture(startedAt, {
+    state: { consecutiveErrors: 9 },
+  });
+  state.deps.logOnlyFailure = (candidate) => candidate.id === job.id;
+  apply({ status: "error", error: "Synthetic maintenance failure" });
+  expect(job.state.lastError).toContain("Synthetic maintenance failure");
+  expect(job.state.autoDisabled?.reason).toBe("consecutive-failures");
+  expect(deferredNotifications).toEqual([]);
+});
+
 function restartFailure() {
   return {
     status: "error",

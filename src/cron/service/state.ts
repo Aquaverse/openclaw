@@ -112,6 +112,7 @@ export type CronServiceDeps = {
   log: Logger;
   storePath: string;
   cronEnabled: boolean;
+  logOnlyFailure?: (job: CronJob) => boolean;
   /** CronConfig for session retention settings. */
   cronConfig?: CronConfig;
   /** Best-effort host diagnostics after inventory publication, outside cron readiness and operations. */
@@ -370,7 +371,7 @@ type CronServiceDepsInternal = Omit<CronServiceDeps, "env" | "nowMs"> & {
 /** Dependencies consumed by job policy before its mutation is committed. */
 export type CronJobPolicyContext = {
   deps: Pick<CronServiceDepsInternal, "cronConfig" | "nowMs" | "log" | "defaultAgentId"> &
-    Partial<Pick<CronServiceDepsInternal, "resolveDefaultAgentId">>;
+    Partial<Pick<CronServiceDepsInternal, "resolveDefaultAgentId" | "logOnlyFailure">>;
   /** Resolved by the host for this exact job while its recovery transaction holds the row. */
   preparedFailureAlert?: { jobId: string; value: ResolvedFailureAlert | null };
 };

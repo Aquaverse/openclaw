@@ -6,6 +6,7 @@ import {
   tryResolveCronJobEffectiveAgentId,
 } from "../agent-id.js";
 import { resolveCronJobConfigRevision } from "../config-revision.js";
+import { maintenanceFailurePolicy } from "../proactive-job-receipt.kernel.js";
 import { resolveFailureAlert } from "../service/failure-alerts.js";
 import { hasActiveCronRun } from "../service/jobs-scheduling.js";
 import type { CronJobPolicyContext } from "../service/state.js";
@@ -76,6 +77,7 @@ export function recordSkippedCronRunsInWorker(
             }
             const state: CronJobPolicyContext = {
               deps: {
+                logOnlyFailure: maintenanceFailurePolicy(db, input.storeKey, policy.defaultAgentId),
                 nowMs: () => policy.nowMs,
                 cronConfig: policy.cronConfig,
                 defaultAgentId: policy.defaultAgentId,

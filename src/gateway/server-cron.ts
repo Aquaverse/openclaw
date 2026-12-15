@@ -1,8 +1,7 @@
-import { captureSessionMcpRuntimeRetirement } from "../agents/agent-bundle-mcp-manager-api.js";
 import { prepareAgentRunTerminalReply } from "../agents/agent-run-terminal-reply.js";
 import { listAgentIds, tryResolveAmbientOwnerAgentId } from "../agents/agent-scope-config.js";
-import * as embeddedRuns from "../agents/embedded-agent-runner/runs.js";
 import { loadPreparedInboundPluginRegistry } from "../agents/prepared-model-runtime.inbound-registry.js";
+import { prepareWorkspaceCronStart } from "../askpepio/cron-login-pending.js";
 import { captureSessionEventTargetForHost } from "../auto-reply/reply/session-event-handoff.js";
 import type { CliDeps } from "../cli/deps.types.js";
 import { DEFAULT_CRON_ENABLED } from "../config/cron-limits.js";
@@ -15,6 +14,7 @@ import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { resolveCronJobEffectiveAgentId } from "../cron/agent-id.js";
 import { redactCronCommandSummaryForExternalDelivery } from "../cron/command-output-summary.js";
 import { isCronExecutionIdle } from "../cron/execution-idle.js";
+import { isManagedMaintenanceJob } from "../cron/maintenance-job.js";
 import { cronScriptFailureMetadata } from "../cron/script-failure.js";
 import { CronService } from "../cron/service.js";
 import { resolveCronSessionTargetSessionKey } from "../cron/session-target.js";
@@ -57,6 +57,7 @@ import {
   fenceScheduledGatewayContextResolver,
 } from "./scheduled-run-gateway-context.js";
 import { createGatewayCronAgentDeps } from "./server-cron-agent-run.js";
+import { createCronAgentTimeoutHandlers } from "./server-cron-agent-timeout.js";
 import { finalizeCronCompletionAnnouncement } from "./server-cron-completion.js";
 import type { GatewayCronState } from "./server-cron-contract.js";
 import {
@@ -323,7 +324,11 @@ export function buildGatewayCronService(params: {
       cronLogger.warn({ error }, "Legacy heartbeat diagnostics could not read automation state");
     }
   };
+  let proactiveJobId: string | undefined;
+  const logOnlyFailure = (job: CronJob) =>
+    job.id === proactiveJobId || isManagedMaintenanceJob(job);
   const cron = new CronService({
+    logOnlyFailure,
     env,
     onProvisionedJobsReloaded: async () => {
       await Promise.all([
@@ -380,7 +385,13 @@ export function buildGatewayCronService(params: {
     resolveSessionStorePath,
     sessionStorePath,
     enqueueSystemEvent: (text, opts) => enqueueCronSystemEvent(text, opts, resolveCronTarget(opts)),
-    runSessionEvent: (request) => runGatewayCronSessionEvent(request, resolveCronTarget, storePath),
+    runSessionEvent: (request) =>
+      runGatewayCronSessionEvent(
+        request,
+        resolveCronTarget,
+        storePath,
+        logOnlyFailure(request.job),
+      ),
     resolveOriginDeliveryContext: (opts) =>
       resolveGatewayCronOriginDeliveryContext(opts, resolveCronTarget),
     runSchedulerOwned,
@@ -473,62 +484,7 @@ export function buildGatewayCronService(params: {
       });
       return { ...base, ...completion };
     },
-    cleanupTimedOutAgentRun: async ({ job, execution }) => {
-      if (!execution?.sessionId) {
-        return;
-      }
-      const mcpRetirement = captureSessionMcpRuntimeRetirement({
-        sessionId: execution.sessionId,
-        sessionKey: execution.sessionKey,
-      });
-      const cleanup = {
-        sessionId: execution.sessionId,
-        sessionKey: execution.sessionKey,
-        settleMs: 15_000,
-        forceClear: true,
-        reason: "cron_timeout",
-      };
-      const result = await (execution.runId
-        ? embeddedRuns.abortAndDrainEmbeddedAgentRunByRunId({ ...cleanup, runId: execution.runId })
-        : embeddedRuns.abortAndDrainEmbeddedAgentRun(cleanup));
-      if (!result) {
-        cronLogger.warn(
-          { jobId: job.id, sessionId: execution.sessionId, sessionKey: execution.sessionKey },
-          "cron: timed-out agent run no longer registered; kept the current run",
-        );
-        return;
-      }
-      cronLogger.warn(
-        {
-          jobId: job.id,
-          sessionId: execution.sessionId,
-          sessionKey: execution.sessionKey,
-          aborted: result.aborted,
-          drained: result.drained,
-          forceCleared: result.forceCleared,
-        },
-        "cron: cleaned up timed-out agent run",
-      );
-      await mcpRetirement
-        ?.retire(() => params.scheduler.signal.throwIfAborted())
-        .catch((error: unknown) => {
-          cronLogger.warn(
-            { jobId: job.id, sessionId: execution.sessionId },
-            `cron: failed to retire MCP runtime for timed-out session: ${String(error)}`,
-          );
-        });
-    },
-    onIsolatedAgentSetupTimeout: ({ job, error, timeoutMs }) => {
-      cronLogger.warn(
-        {
-          jobId: job.id,
-          jobName: job.name,
-          timeoutMs,
-          error,
-        },
-        "cron: isolated agent setup timed out before runner start; backing off job without gateway restart",
-      );
-    },
+    ...createCronAgentTimeoutHandlers(params.scheduler, cronLogger),
     sendCronFailureAlert: async (alert) =>
       await sendGatewayCronFailureAlert({
         ...alert,
@@ -914,6 +870,10 @@ export function buildGatewayCronService(params: {
     }
     if (stopped) {
       return;
+    }
+    if (cronEnabled) {
+      proactiveJobId = await prepareWorkspaceCronStart(params.cfg, cron, storePath);
+      if (stopped) return;
     }
     await startCron();
     if (stopped) {

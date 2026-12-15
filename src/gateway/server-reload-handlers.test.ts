@@ -574,7 +574,7 @@ async function withReloadChannelManager(
 function createTestCronReconciliation() {
   const complete = vi.fn<() => Promise<void>>(async () => {});
   return {
-    arm: vi.fn<() => { complete: () => Promise<void> }>(() => ({ complete })),
+    arm: vi.fn(() => ({ signal: new AbortController().signal, complete })),
     invalidate: vi.fn(),
   };
 }

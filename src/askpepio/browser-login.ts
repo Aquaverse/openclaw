@@ -72,6 +72,10 @@ function currentOwner() {
   return owner;
 }
 
+export function requiresAskPepioCronLogin(): boolean {
+  return Boolean(configured);
+}
+
 export function hasActiveAskPepioWorkspace(): boolean {
   return Boolean(configured && currentOwner());
 }
@@ -94,7 +98,12 @@ export function hasAskPepioCronWorkspace(cfg: OpenClawConfig): boolean {
 }
 
 export function activeWorkspaceModelEndpoint(): string | undefined {
-  if (!hasActiveAskPepioWorkspace()) return;
+  if (
+    !hasActiveAskPepioWorkspace() ||
+    signingOut ||
+    existsSync(path.join(directory, "sign-in-required"))
+  )
+    return;
   if (bundled) {
     const settings = path.join(resources, "default-ai-provider.env");
     return existsSync(settings)

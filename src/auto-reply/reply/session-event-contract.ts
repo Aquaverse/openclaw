@@ -126,6 +126,7 @@ export type SessionEventOptions = {
   deliver?: boolean;
   /** Host-owned: runtime error payloads stay in the transcript, out of chat delivery. */
   suppressErrorDelivery?: true;
+  suppressErrorNotice?: true;
   /** Host-owned: the producer's prompt permits NO_REPLY; input provenance never selects it. */
   replyExpectation?: "optional";
   /** Host producer remains live through admission, execution and delivery. */
@@ -188,6 +189,7 @@ export type ScheduledSessionAutomation = {
 /** Producer callbacks stay bound to the queued occurrence, not a later dispatcher. */
 export type SessionEventExecution = {
   /** Admitted restart continuations can pin without an inline renderer. */
+  suppressErrorNotice?: true;
   pinnedWidgetAuthoring?: true;
   /** Admit the prepared input to the occurrence's durable custody before queueing. */
   prepareInput?: (recorder: UserTurnTranscriptRecorder) => Promise<void>;

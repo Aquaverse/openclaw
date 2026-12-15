@@ -18,6 +18,7 @@ type GatewayCronReconciliationArmParams = {
 
 export type GatewayCronReconciliation = {
   arm: (params: GatewayCronReconciliationArmParams) => {
+    signal: AbortSignal;
     complete: () => Promise<void>;
   };
   invalidate: () => void;
@@ -56,6 +57,7 @@ export function createGatewayCronReconciliation(params: {
       let completed = false;
 
       return {
+        signal: abortController.signal,
         complete: async () => {
           if (completed) {
             return;

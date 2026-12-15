@@ -265,20 +265,22 @@ export function applyJobResult(
       job.state.pacedNextRunAtMs = job.state.nextRunAtMs;
     }
     // A parent pause is not a failure: its own notice below replaces the skipped-run alert.
-    const failureNotification = result.parentUnavailable
-      ? undefined
-      : finalizeCronFailureNotifications(state, {
-          job,
-          alertConfig,
-          result,
-          completionStatus,
-          terminalRecurring,
-          terminalOneShot,
-          pendingTransientRetry,
-          replay: opts.replay,
-          deferredNotifications: opts.deferredNotifications,
-        });
-    if (terminalRecurring && failureNotification !== "queued") {
+    const logOnly = result.status !== "ok" && state.deps.logOnlyFailure?.(job);
+    const failureNotification =
+      result.parentUnavailable || logOnly
+        ? undefined
+        : finalizeCronFailureNotifications(state, {
+            job,
+            alertConfig,
+            result,
+            completionStatus,
+            terminalRecurring,
+            terminalOneShot,
+            pendingTransientRetry,
+            replay: opts.replay,
+            deferredNotifications: opts.deferredNotifications,
+          });
+    if (terminalRecurring && !logOnly && failureNotification !== "queued") {
       // Same contract as a terminal one-shot: the route-backed alert carries the
       // safety notice; every other outcome keeps the in-app notice as before.
       queueCronAutoDisableNotification({
@@ -297,7 +299,7 @@ export function applyJobResult(
         terminalOneShot: true,
         failureNotificationDetail: result.failureNotificationDetail,
         // Disabling the job is new information even when a prior alert was suppressed.
-        notify: failureNotification !== "queued" && !opts.replay,
+        notify: !logOnly && failureNotification !== "queued" && !opts.replay,
         deferredNotifications: opts.deferredNotifications,
       });
     }

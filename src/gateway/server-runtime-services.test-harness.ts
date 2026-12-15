@@ -118,7 +118,7 @@ export function createTestCronState(
 export function createTestCronReconciliation(complete: () => Promise<void> = async () => {}) {
   const completeMock = vi.fn<() => Promise<void>>(complete);
   return {
-    arm: vi.fn<() => { complete: () => Promise<void> }>(() => ({ complete: completeMock })),
+    arm: vi.fn(() => ({ signal: new AbortController().signal, complete: completeMock })),
     complete: completeMock,
     invalidate: vi.fn(),
   };

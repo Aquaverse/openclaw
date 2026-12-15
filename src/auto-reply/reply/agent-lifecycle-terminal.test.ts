@@ -41,6 +41,16 @@ describe("createAgentLifecycleTerminalBackstop", () => {
     terminal.note({ stream: "lifecycle", data: { phase: "finishing", ...data } });
   }
 
+  it("retains a maintenance error while suppressing its conversation retry notice", () => {
+    const terminal = createTerminal({ suppressErrorNotice: true });
+    terminal.emit("error", new Error("Synthetic maintenance failure"));
+    expect(emitted().data).toMatchObject({
+      phase: "error",
+      error: "Synthetic maintenance failure",
+      suppressErrorNotice: true,
+    });
+  });
+
   it.each([
     {
       code: "unavailable",

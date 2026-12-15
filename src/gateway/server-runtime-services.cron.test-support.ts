@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { expect, it, vi } from "vitest";
+import { AskPepioCronLoginPending } from "../askpepio/cron-login-pending.js";
 import { CronStoreSelectionRequiredError } from "../cron/store/selection-error.js";
 import { getActiveGatewayRootWorkCount } from "../process/gateway-work-admission.js";
 import { AsyncWorkScope, trackAsyncWork } from "../shared/async-work-scope.js";
@@ -55,6 +56,21 @@ export function registerGatewayCronStartupTests(
       cronState: cron.cronState,
     });
     expect(cron.logCron.error).not.toHaveBeenCalled();
+  });
+
+  it("retries after account setup without holding Gateway admission during login", async () => {
+    const start = vi.fn(async () => {}).mockRejectedValueOnce(new AskPepioCronLoginPending());
+    const cron = makeCron(start);
+    cron.start();
+    await waitForFast(() => {
+      expect(start).toHaveBeenCalledOnce();
+      expect(getActiveGatewayRootWorkCount()).toBe(0);
+    });
+    expect(cron.cronReconciliation.complete).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(cron.cronReconciliation.complete).toHaveBeenCalledOnce(), {
+      timeout: 5000,
+    });
+    expect(start).toHaveBeenCalledTimes(2);
   });
 
   it("does not complete cron reconciliation when scheduler startup rejects", async () => {

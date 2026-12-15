@@ -120,6 +120,7 @@ export async function runEmbeddedFallbackCandidate(
   const lifecycleBackstop = createAgentLifecycleTerminalBackstop({
     runId: params.runId,
     sessionKey: turn.sessionKey,
+    suppressErrorNotice: turn.followupRun.run.internalEventExecution?.suppressErrorNotice,
     onTerminalEvent: turn.followupRun.run.internalEventExecution?.onTerminalEvent,
     getLifecycleGeneration: params.getLifecycleGeneration,
     resolveTerminationFields: (error) =>

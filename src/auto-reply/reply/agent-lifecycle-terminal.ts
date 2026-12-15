@@ -87,6 +87,7 @@ export function createAgentLifecycleTerminalBackstop(params: {
   sessionKey?: string;
   startedAt?: number;
   getLifecycleGeneration: () => string;
+  suppressErrorNotice?: true;
   onTerminalEvent?: (event: Parameters<typeof emitAgentEvent>[0]) => void;
   resolveTerminationFields: (error?: unknown) => {
     aborted?: true;
@@ -195,6 +196,9 @@ export function createAgentLifecycleTerminalBackstop(params: {
       delete data.timeoutPhase;
       delete data.providerStarted;
       delete data.yielded;
+    }
+    if (params.suppressErrorNotice && (data.phase === "error" || data.stopReason === "error")) {
+      data.suppressErrorNotice = true;
     }
     return {
       runId: params.runId,

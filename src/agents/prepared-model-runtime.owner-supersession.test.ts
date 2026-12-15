@@ -196,7 +196,10 @@ it.for(["success", "preserved admission", "failure before retired cleanup"] as c
       logCron: log,
       logReload: log,
       cronReconciliation: {
-        arm: vi.fn(() => ({ complete: vi.fn(async () => {}) })),
+        arm: vi.fn(() => ({
+          signal: new AbortController().signal,
+          complete: vi.fn(async () => {}),
+        })),
         invalidate: vi.fn(),
       },
       requestRecoveryRestart: vi.fn(() => ({ status: "emitted" as const })),

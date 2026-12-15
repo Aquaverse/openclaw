@@ -1,4 +1,6 @@
 // Starts delayed maintenance, cron, recovery, and pricing refresh work.
+import { setTimeout as delay } from "node:timers/promises";
+import { AskPepioCronLoginPending } from "../askpepio/cron-login-pending.js";
 import { getRuntimeConfig } from "../config/config.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { CronStoreSelectionRequiredError } from "../cron/store/selection-error.js";
@@ -72,42 +74,36 @@ export function startGatewayCronWithLogging(params: {
     config: params.config,
     cronState: params.cronState,
   });
-  void runInDetachedAsyncContext(() =>
-    runWithGatewayIndependentRootWorkAdmission(async () => {
-      try {
-        if (params.cronState.cronEnabled) {
-          try {
-            const { hasAskPepioCronWorkspace } = await import("../askpepio/browser-login.js");
-            if (hasAskPepioCronWorkspace(params.config)) {
-              const { repairWorkspaceCronAccounts } = await import("../askpepio/workspace-cron.js");
-              await repairWorkspaceCronAccounts(
-                params.config,
-                params.cronState.cron,
-                params.cronState.storePath,
-              );
-            }
-          } catch (error) {
-            params.logCron.error(`AskPepio automation account setup: ${String(error)}`);
+  const attempt = () =>
+    runInDetachedAsyncContext(() =>
+      runWithGatewayIndependentRootWorkAdmission(async () => {
+        try {
+          await params.cronState.cron.start();
+          await reconciliation.complete();
+        } catch (err) {
+          if (err instanceof AskPepioCronLoginPending) {
+            // Release root admission while signed out; reload and shutdown retire this retry.
+            void delay(2000, undefined, { signal: reconciliation.signal, ref: false })
+              .then(() => attempt())
+              .catch(() => {});
+            return;
           }
+          params.logCron.error(`failed to start: ${String(err)}`);
+          reportSessionAutomationSourceLoadFailed(err);
+          if (err instanceof CronStoreSelectionRequiredError) {
+            return;
+          }
+          // Recovery callbacks must run before this independent root releases its
+          // admission fence; restart and suspension cannot race past this point.
+          params.onStartError?.(err);
         }
-        await params.cronState.cron.start();
-        await reconciliation.complete();
-      } catch (err) {
-        params.logCron.error(`failed to start: ${String(err)}`);
-        reportSessionAutomationSourceLoadFailed(err);
-        if (err instanceof CronStoreSelectionRequiredError) {
-          return;
+      }, "runtime:cron-start").catch((err: unknown) => {
+        if (!isGatewayRestartDrainError(err)) {
+          params.logCron.error(`failed to enter start root: ${String(err)}`);
         }
-        // Recovery callbacks must run before this independent root releases its
-        // admission fence; restart and suspension cannot race past this point.
-        params.onStartError?.(err);
-      }
-    }, "runtime:cron-start").catch((err: unknown) => {
-      if (!isGatewayRestartDrainError(err)) {
-        params.logCron.error(`failed to enter start root: ${String(err)}`);
-      }
-    }),
-  );
+      }),
+    );
+  void attempt();
 }
 
 /** Schedules post-ready maintenance and cleans up if shutdown wins the race. */

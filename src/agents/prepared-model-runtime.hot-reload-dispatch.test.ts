@@ -155,7 +155,7 @@ function createPluginReloadHandler(
     logCron: logger,
     logReload: logger,
     cronReconciliation: {
-      arm: () => ({ complete: async () => {} }),
+      arm: () => ({ signal: new AbortController().signal, complete: async () => {} }),
       invalidate: vi.fn(),
     },
   });

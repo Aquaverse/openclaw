@@ -2,6 +2,7 @@ import { getSqliteWorkerStateContext } from "../../infra/sqlite-worker-state-con
 import type { OpenClawStateDatabase } from "../../state/openclaw-state-db-contract.js";
 import { runOpenClawStateWriteTransaction } from "../../state/openclaw-state-db.js";
 import { resolveCronJobConfigRevision } from "../config-revision.js";
+import { maintenanceFailurePolicy } from "../proactive-job-receipt.kernel.js";
 import {
   CRON_ADMISSION_DEFERRED_RECEIPT_ERROR,
   isDeferredCronAdmission,
@@ -46,6 +47,7 @@ export function finalizeCronRunsInWorker(
           };
           const state: CronJobPolicyContext = {
             deps: {
+              logOnlyFailure: maintenanceFailurePolicy(db, input.storeKey, policy.defaultAgentId),
               nowMs: () => policy.nowMs,
               cronConfig: policy.cronConfig,
               defaultAgentId: policy.defaultAgentId,

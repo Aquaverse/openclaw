@@ -39,6 +39,7 @@ export async function runCronSessionTurn(
     agentId: string;
     sessionKey: string;
     cronStorePath?: string;
+    logOnlyFailure?: boolean;
   },
 ): ReturnType<SessionRun> {
   const { job } = params;
@@ -215,6 +216,7 @@ export async function runCronSessionTurn(
       agentId: params.agentId,
       sessionKey: params.sessionKey,
       source: "cron",
+      ...(params.logOnlyFailure ? { suppressErrorDelivery: true, suppressErrorNotice: true } : {}),
       contextKey: `cron:${job.id}`,
       expectedTarget,
       createIfMissing: true,

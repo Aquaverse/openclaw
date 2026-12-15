@@ -4,7 +4,10 @@ import type { EngineConnection } from "../infra/sql-connection.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { updateConfigMachineStateInDatabase } from "../state/config-machine-state-write.js";
 import { readConfigMachineStateRowInDatabase } from "../state/config-machine-state.js";
+import { tryResolveCronJobEffectiveAgentId } from "./agent-id.js";
+import { isManagedMaintenanceJob } from "./maintenance-job.js";
 import type { DefaultProactiveJobReceipt } from "./proactive-job-receipt.types.js";
+import type { CronJob } from "./types.js";
 export type { DefaultProactiveJobReceipt } from "./proactive-job-receipt.types.js";
 
 export function isProactiveJobMigrationPending(
@@ -57,6 +60,20 @@ export function readDefaultProactiveJobReceiptInDatabase(
     defaultProactiveJobReceiptKey(storePath, agentId),
   );
   return decodeDefaultProactiveJobReceipt(row ? JSON.parse(row.value_json) : undefined);
+}
+
+export function maintenanceFailurePolicy(
+  db: EngineConnection,
+  storeKey: string,
+  defaultAgentId?: string,
+) {
+  return (job: CronJob) => {
+    if (isManagedMaintenanceJob(job)) return true;
+    const agent = tryResolveCronJobEffectiveAgentId(job, defaultAgentId);
+    return Boolean(
+      agent && readDefaultProactiveJobReceiptInDatabase(db, storeKey, agent)?.jobId === job.id,
+    );
+  };
 }
 
 /** Doctor may adopt an existing job; keep this receipt even after the job is deleted. */

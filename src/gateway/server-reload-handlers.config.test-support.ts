@@ -235,7 +235,7 @@ export function createHotReloadHandlerTestParams(
     logCron: { error: vi.fn() },
     logReload: createInfoWarnErrorLogger(),
     cronReconciliation: {
-      arm: vi.fn(() => ({ complete: vi.fn(async () => {}) })),
+      arm: vi.fn(() => ({ signal: new AbortController().signal, complete: vi.fn(async () => {}) })),
       invalidate: vi.fn(),
     },
     ...params,
@@ -283,7 +283,10 @@ export function createManagedReloadTestParams(
     logChannels: log,
     logCron: log,
     logReload: log,
-    cronReconciliation: { arm: () => ({ complete: async () => {} }), invalidate: vi.fn() },
+    cronReconciliation: {
+      arm: () => ({ signal: new AbortController().signal, complete: async () => {} }),
+      invalidate: vi.fn(),
+    },
     resolveSharedGatewaySessionGenerationForConfig: () => undefined,
     sharedGatewaySessionGenerationState: new SharedGatewaySessionGenerationState({
       current: undefined,

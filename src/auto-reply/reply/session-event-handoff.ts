@@ -19,7 +19,6 @@ import { runWithoutOwnedSessionTranscriptWrites } from "../../config/sessions/tr
 import { resolveCronRunToolsAllow } from "../../cron/tools-allow.js";
 import { hasInternalHookListeners } from "../../hooks/internal-hooks.js";
 import { cronRunAcceptance } from "../../infra/agent-run-registry.automation.js";
-import { execRequestAbortSignal } from "../../infra/exec-request-context.js";
 import type { SourceDeliveryOutcome } from "../../infra/outbound/source-delivery-plan.types.js";
 import { resolveSystemEventQueueKey } from "../../infra/system-event-ownership.js";
 import { claimSystemEventTurn } from "../../infra/system-events.js";
@@ -44,11 +43,9 @@ import {
   type ScheduledAutomationAdmission,
 } from "./session-event-automation.js";
 import {
-  claimSessionEventOccurrenceInput,
   buildSessionEventContext,
   prepareSessionEventInput,
   stageSessionEventInput,
-  resolveSessionEventExecRequestOwners,
 } from "./session-event-context.js";
 import type {
   SessionEventOptions,
@@ -56,6 +53,7 @@ import type {
   SessionEventReceipt,
 } from "./session-event-contract.js";
 import { prepareSessionEventDelivery } from "./session-event-delivery.js";
+import { acquireSessionEventOccurrence } from "./session-event-occurrence.js";
 import {
   captureSessionEventConfigPolicy,
   narrowSessionEventSettings,
@@ -98,43 +96,25 @@ function enqueueSessionEventAttempt(
 ): SessionEventReceipt {
   options.assertCurrent?.();
   options.expectedTarget?.assertCurrent?.();
-  const { cfg, agentId, sessionKey, env, storePath, operatorAuthority } = prepareSessionEventInput(
-    text,
-    options,
-  );
+  const input = prepareSessionEventInput(text, options);
+  const { cfg, agentId, sessionKey, env, storePath, operatorAuthority } = input;
   let acceptanceAssertion = cronRunAcceptance(sessionKey, assertAcceptanceCurrent);
   const cleanupContinuation = prepareCronRunContinuationCleanup(sessionKey, storePath, env);
   let target = options.expectedTarget;
   let generationLease: Awaited<ReturnType<typeof prepareSessionEventTargetForHost>> | undefined;
   let preparedBinding: { sessionId: string; lifecycleRevision?: string } | undefined;
   let route = structuredClone(options.deliveryContext ?? options.expectedTarget?.deliveryContext);
-  const controller = new AbortController();
-  const execRequestOwners = resolveSessionEventExecRequestOwners(options);
-  const requestSignal = execRequestAbortSignal(execRequestOwners, options.abortSignal);
-  const signal = AbortSignal.any(
-    [requestSignal, controller.signal, operatorAuthority?.signal].filter(
-      (value): value is AbortSignal => Boolean(value),
-    ),
-  );
-  signal.throwIfAborted();
-  const { occurrence, occurrences, occurrenceId, eventText, ownership } =
-    claimSessionEventOccurrenceInput({
-      text,
-      options,
-      sessionKey,
-      agentId,
-      route,
-      execRequestOwners,
-      cancel: () => controller.abort(),
-    });
-  let releaseOperatorAuthority: (() => void) | undefined;
-  try {
-    // Transfer custody before the completed process releases its original source.
-    releaseOperatorAuthority = operatorAuthority?.retain?.();
-  } catch (error) {
-    ownership.cancel();
-    throw error;
-  }
+  const {
+    controller,
+    signal,
+    execRequestOwners,
+    occurrence,
+    occurrences,
+    occurrenceId,
+    eventText,
+    ownership,
+    releaseOperatorAuthority,
+  } = acquireSessionEventOccurrence(text, options, input, route);
   const { promise: settled, resolve } = createDeferredCore<SessionEventOutcome>();
   const acceptance = createDeferredCore<Awaited<SessionEventReceipt["accepted"]>>();
   let accepted = false;
@@ -600,6 +580,7 @@ function enqueueSessionEventAttempt(
           operation = owned;
         },
         internalEventExecution: {
+          suppressErrorNotice: options.suppressErrorNotice,
           // The admitted source authorizes board writes, not a disconnected inline renderer.
           pinnedWidgetAuthoring:
             options.source === "restart" && operatorAuthority ? true : undefined,

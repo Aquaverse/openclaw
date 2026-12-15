@@ -1,4 +1,5 @@
 import { tryResolveAmbientOwnerAgentId } from "../agents/agent-scope-config.js";
+import { findPersistedAuthProfileCredentialAsync } from "../agents/auth-profiles.js";
 import type { AuthProfileAuthorization } from "../agents/auth-profiles/authorization-contract.js";
 import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
 import { readRuntimeConfig } from "../config/runtime-snapshot.js";
@@ -12,6 +13,20 @@ import { prepareCronInferenceDiagnosticSession } from "../cron/inference-diagnos
 import { readDefaultProactiveJobReceiptsAsync } from "../cron/proactive-job-receipt.js";
 import type { CronServiceContract } from "../cron/service-contract.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { activeWorkspaceModelEndpoint } from "./browser-login.js";
+
+export async function hasWorkspaceCronCredential(cfg: OpenClawConfig): Promise<boolean> {
+  const endpoint = activeWorkspaceModelEndpoint()?.replace(/\/+$/, "");
+  if (!endpoint) return false;
+  for (const [id, provider] of Object.entries(cfg.models?.providers ?? {})) {
+    if (provider.baseUrl.replace(/\/+$/, "") !== endpoint || provider.apiKey !== id + ":manual")
+      continue;
+    const credential = await findPersistedAuthProfileCredentialAsync({ profileId: id + ":manual" });
+    if (credential?.type === "api_key" && credential.provider === id && credential.key?.trim())
+      return true;
+  }
+  return false;
+}
 
 export const dreamingDeclaration = "memory-core:memory-dreaming-promotion";
 
@@ -160,4 +175,5 @@ export async function repairWorkspaceCronAccounts(
       createSubsystemLogger("askpepio").warn(`Automation ${row.id}: ${String(error)}`);
     }
   }
+  return receipt?.jobId;
 }
