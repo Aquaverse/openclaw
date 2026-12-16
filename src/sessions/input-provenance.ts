@@ -17,6 +17,7 @@ export type InputProvenance = {
   sourceTool?: string;
   sourceRole?: "subagent";
   sourcePromptPrefix?: string;
+  maintenance?: true;
   jobId?: string;
   runId?: string;
 };
@@ -77,6 +78,20 @@ export function progressCardRefreshRunProjection(provenance: InputProvenance | u
     : undefined;
 }
 
+/** Hide background work, leaving delivery of the finished notification to cron. */
+export function sessionEventRunProjection(provenance: InputProvenance | undefined) {
+  if (!isCronExecutionInputProvenance(provenance)) {
+    return progressCardRefreshRunProjection(provenance);
+  }
+  return {
+    projectSessionActive: false,
+    projectSessionLifecycle: false,
+    ...(provenance?.maintenance
+      ? { isControlUiVisible: false, projectSessionMessages: false }
+      : {}),
+  };
+}
+
 // Internal completion provenance is distinct from the webchat routing sentinel.
 // Reusing that sentinel here makes internal work look like browser input.
 export const INTERNAL_PROVENANCE_SOURCE_CHANNEL = "internal" as const;
@@ -118,6 +133,9 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
     if (normalized) {
       provenance[key] = normalized;
     }
+  }
+  if (record.maintenance === true && isCronExecutionInputProvenance(provenance)) {
+    provenance.maintenance = true;
   }
   return provenance;
 }

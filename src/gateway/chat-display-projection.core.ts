@@ -5,6 +5,7 @@ import {
   renderAssistantRequestFailureCopy,
   renderRecordedAssistantFailureCopy,
 } from "../agents/failover/assistant-request-failure-copy.js";
+import { filterMaintenanceHistory } from "../askpepio/maintenance-history.js";
 import { readTranscriptSenderIdentity } from "../chat/sender-identity.js";
 import { projectPreservedCatalogMessageForDisplay } from "../chat/session-catalog-display.js";
 import type { PendingTurnBoundary } from "../config/sessions/session-history-types.js";
@@ -600,10 +601,11 @@ export function prepareChatHistoryRecoveryMessages(
 }
 
 export function projectChatDisplayMessagesWithState(
-  messages: unknown[],
+  rawMessages: unknown[],
   options?: ChatDisplayProjectionOptions,
 ): ChatDisplayProjectionResult {
   options?.subagentCoordination?.assertCurrent?.();
+  const messages = filterMaintenanceHistory(rawMessages);
   const recovery = createChatHistoryRecoveryProjection(options);
   const catalogDisplay = messages.flatMap(projectPreservedCatalogMessageForDisplay);
   recovery.append(catalogDisplay);

@@ -139,6 +139,7 @@ export type SessionEventSourcePolicy = Readonly<
 
 /** Cron-owned snapshot and live occurrence fence shared with ordinary reply admission. */
 export type ScheduledSessionAutomation = {
+  maintenance?: true;
   job: CronStoredJob;
   /** The occurrence the cron service admitted; the turn's run admission mints from it. */
   occurrence: import("../../cron/scheduled-occurrence.js").ScheduledOccurrence;

@@ -206,6 +206,7 @@ export function buildSessionEventContext(params: {
     CommandAuthorized: false,
     InputProvenance: {
       kind: "internal_system",
+      ...(automation?.maintenance ? { maintenance: true } : {}),
       sourceTool: automation ? CRON_EXECUTION_SOURCE_TOOL : options.source,
       ...(automation && automation.job.state.runningAtMs !== undefined
         ? {

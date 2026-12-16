@@ -223,6 +223,7 @@ export async function runCronSessionTurn(
       deliveryContext: route,
       abortSignal: params.abortSignal,
       scheduledAutomation: {
+        ...(params.logOnlyFailure ? { maintenance: true } : {}),
         job,
         occurrence: params.occurrence,
         operatorAuthority,

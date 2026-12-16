@@ -13,6 +13,7 @@ import type { AgentDeletionRecoveryHoldPredicate } from "../state/agent-deletion
 import type { OpenClawStateDatabaseOptions } from "../state/openclaw-state-db.js";
 import { captureOpenClawStateWorkerContext } from "../state/openclaw-state-worker-context.js";
 import { runOpenClawStateWorkerOperation } from "../state/openclaw-state-worker-store.js";
+import { DEFAULT_PROACTIVE_PROMPT } from "./default-proactive-prompt.js";
 import { readDefaultProactiveJobReceiptsByKeyAsync } from "./proactive-job-receipt.js";
 import { computeJobNextRunAtMs } from "./service/jobs-scheduling.js";
 import { runCronRuntimeMutation } from "./service/runtime-mutation.js";
@@ -20,8 +21,7 @@ import { noteCronJobsStoreCommit, publishCronJobsStoreMutation } from "./store.j
 import { resolveCronStoreSelectionAsync } from "./store/paths.js";
 import type { CronStoredJob } from "./types.js";
 
-export const DEFAULT_PROACTIVE_PROMPT =
-  "Review your automation scratch checklist and relevant session context. Do not infer or repeat old tasks from prior conversations. Take useful action only when needed. Use NO_REPLY when there is nothing to tell the user.";
+export { DEFAULT_PROACTIVE_PROMPT };
 
 export function createDefaultProactiveJob(
   cfg: OpenClawConfig,

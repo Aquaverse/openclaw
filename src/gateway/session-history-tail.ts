@@ -1,5 +1,6 @@
 import { asPositiveSafeInteger } from "@openclaw/normalization-core/number-coercion";
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
+import { startsInsideAutomation } from "../askpepio/maintenance-history.js";
 import type {
   PaginatedSessionHistory,
   SessionHistoryMessage,
@@ -482,6 +483,7 @@ async function readIncrementalChatHistoryTailAttempt(params: {
   let estimatedProjection: Pick<typeof result.projection, "messages" | "activity"> =
     result.projection;
   let projectionDirty = false;
+  let checkedLeadingAutomation = false;
   let scanLimit = rawHistoryWindowMessages;
   let scannedBytes = 0;
   const unmeasuredPages: unknown[][] = [];
@@ -500,7 +502,10 @@ async function readIncrementalChatHistoryTailAttempt(params: {
       result.projected.length >= params.max ||
       (!projectionDirty && params.isPageFull?.(result.projection))
     ) {
-      break;
+      if (checkedLeadingAutomation || !startsInsideAutomation(rawMessages)) {
+        break;
+      }
+      checkedLeadingAutomation = true;
     }
     if (rawPageMessages >= rawHistoryWindowMessages) {
       scanLimit = rawHistoryWindowMessages + SILENT_CHAT_HISTORY_TAIL_SCAN_MAX_MESSAGES;
