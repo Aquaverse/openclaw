@@ -582,6 +582,8 @@ final class AutoOnboardBootstrap {
         guard AppStateStore.shared.connectionMode == .local, !self.syncingProviderCapabilities,
               let provider = Self.bundledDefaultProvider(), Self.defaultProviderCapabilitiesNeedSync(provider)
         else { return }
+        let syncStart = ContinuousClock.now
+        defer { AskPepioLaunchTiming.span("background.modelCapabilities", from: syncStart) }
         self.syncingProviderCapabilities = true
         defer { self.syncingProviderCapabilities = false }
         let executable = CLIInstaller.managedExecutableLocation()

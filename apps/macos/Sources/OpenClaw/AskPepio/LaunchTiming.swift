@@ -1,0 +1,37 @@
+import Foundation
+
+/// One timeline per App process. Background spans never advance the foreground clock.
+@MainActor
+enum AskPepioLaunchTiming {
+    private static var origin: ContinuousClock.Instant?
+    private static var previous: ContinuousClock.Instant?
+    private static var recorded = Set<String>()
+
+    static func begin(at start: ContinuousClock.Instant) {
+        guard AppDistribution.current.identityPrefix == "ai.pepio" else { return }
+        self.origin = start
+        self.previous = start
+        let bundle = Bundle.main
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+        let created = try? bundle.bundleURL.resourceValues(forKeys: [.creationDateKey]).creationDate
+        self.mark("app.start", "date=\(Date().ISO8601Format()) build=\(build) bundleCreated=\(created?.ISO8601Format() ?? "unknown")")
+    }
+
+    static func milliseconds(_ duration: Duration) -> Int64 {
+        let parts = duration.components
+        return parts.seconds * 1000 + parts.attoseconds / 1_000_000_000_000_000
+    }
+
+    static func mark(_ phase: String, _ detail: String = "") {
+        guard let origin, let previous, self.recorded.insert(phase).inserted else { return }
+        let now = ContinuousClock.now
+        self.previous = phase == "dashboard.ready" ? nil : now
+        traceLog("[startup] phase=\(phase) deltaMs=\(self.milliseconds(now - previous)) totalMs=\(self.milliseconds(now - origin)) \(detail)")
+    }
+
+    static func span(_ phase: String, from start: ContinuousClock.Instant, _ detail: String = "") {
+        guard let origin, self.recorded.insert(phase).inserted else { return }
+        let now = ContinuousClock.now
+        traceLog("[startup] phase=\(phase) durationMs=\(self.milliseconds(now - start)) totalMs=\(self.milliseconds(now - origin)) \(detail)")
+    }
+}

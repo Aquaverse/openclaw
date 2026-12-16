@@ -467,6 +467,7 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
         AppActivation.shared.makeKeyAndOrderFront(window: window)
         window?.makeFirstResponder(self.webView)
         AppActivation.shared.orderFrontRegardless(window: window)
+        self.recordLaunchReadiness()
         AppActivation.shared.activate()
         self.requestBrowserProfileImportOfferIfNeeded()
         self.refreshGatewayHealth()
@@ -816,6 +817,7 @@ extension DashboardWindowController {
         present: Bool = true,
         preservingPendingCommands: Bool = false)
     {
+        AskPepioLaunchTiming.mark("dashboard.failure")
         self.signedOut = nil
         self.showFailureHTML(
             DashboardFailurePage.html(title: title, message: message, detail: detail, url: nil),
@@ -1049,6 +1051,8 @@ extension DashboardWindowController {
             self.nativeCommandsReady = readiness == true
             self.flushReadyNativeActions()
             if self.nativeCommandsReady {
+                AskPepioLaunchTiming.mark("dashboard.commands")
+                self.recordLaunchReadiness()
                 self.finishDocumentLoad(.success(()))
             }
         }
@@ -1093,9 +1097,21 @@ extension DashboardWindowController {
         self.setGatewayHealth(nil)
     }
 
+    private func recordLaunchReadiness() {
+        guard self.window?.isVisible == true else { return }
+        AskPepioLaunchTiming.mark("dashboard.visible")
+        if self.nativeCommandsReady, self.gatewayHealth == .ok, !self.isShowingFailurePage {
+            AskPepioLaunchTiming.mark("dashboard.ready")
+        }
+    }
+
     private func setGatewayHealth(_ health: DashboardGatewayHealth?) {
         guard self.gatewayHealth != health else { return }
         self.gatewayHealth = health
+        if health == .ok {
+            AskPepioLaunchTiming.mark("dashboard.connected")
+            self.recordLaunchReadiness()
+        }
         self.onGatewayHealthChanged?()
     }
 
@@ -1459,6 +1475,7 @@ extension DashboardWindowController {
             return
         }
         guard webView === self.webView else { return }
+        AskPepioLaunchTiming.mark("dashboard.commit")
         self.documentHost.committed()
         self.invalidateGatewayHealth()
         self.deviceSettingsMessageHandler.cancelRequests()
@@ -1515,6 +1532,7 @@ extension DashboardWindowController {
         // commands. Keep pending intent until the verified dashboard returns.
         self.documentHost.hasLiveContent = true
         guard self.isTrustedDashboardDocument else { return }
+        AskPepioLaunchTiming.mark("dashboard.document")
         self.deviceSettingsMessageHandler.refresh(refreshAvailability: true)
         self.lastPublishedNativeTitlebarInset = nil
         self.publishNativeTitlebarInset()
