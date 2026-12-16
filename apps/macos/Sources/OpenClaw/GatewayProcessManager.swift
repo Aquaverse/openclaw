@@ -623,6 +623,7 @@ final class GatewayProcessManager {
     }
 
     func stop(
+        shutdownRuntime: BundledRuntime? = nil,
         preservingActivationIntent: Bool = false,
         expectedServiceAuthority: GatewayLaunchAgentManager.ServiceAuthority? = nil,
         mutationCheck: (@MainActor @Sendable () async throws -> Void)? = nil)
@@ -688,12 +689,15 @@ final class GatewayProcessManager {
                         } else if custody.migrationPending {
                             self.appendLog("[gateway] Pin migration pending; runtime preserved. Run openclaw doctor.\n")
                             failure = await GatewayLaunchAgentManager.runDaemonCommand(
-                                ["stop"], expectedServiceAuthority: custody.authority, checkCurrent: mutationCheck)
+                                shutdownRuntime == nil ? ["stop"] : ["stop", "--force"],
+                                runtime: shutdownRuntime,
+                                expectedServiceAuthority: custody.authority, checkCurrent: mutationCheck)
                         } else {
                             failure = self.launchAgentDisableGeneration == stopGeneration
                                 ? await GatewayLaunchAgentManager.set(
                                     enabled: false,
                                     port: GatewayEnvironment.gatewayPort(),
+                                    shutdownRuntime: shutdownRuntime,
                                     expectedServiceAuthority: custody.authority,
                                     checkCurrent: mutationCheck)
                                 : nil

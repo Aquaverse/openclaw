@@ -225,6 +225,7 @@ enum GatewayLaunchAgentManager {
         enabled: Bool,
         port: Int,
         allowUnconfigured: Bool = false,
+        shutdownRuntime: BundledRuntime? = nil,
         whenMissingCLI: InstalledServiceCLI? = nil,
         expectedServiceAuthority: ServiceAuthority? = nil,
         checkCurrent: (@MainActor @Sendable () async throws -> Void)? = nil) async -> String?
@@ -314,7 +315,7 @@ enum GatewayLaunchAgentManager {
         let label = custody.plist.deletingPathExtension().lastPathComponent
         self.logger.info("launchd disable requested via CLI for \(label)")
         return await self.runDaemonCommand(
-            ["uninstall"], expectedServiceAuthority: custody, checkCurrent: checkCurrent)
+            ["uninstall"], runtime: shutdownRuntime, expectedServiceAuthority: custody, checkCurrent: checkCurrent)
     }
 
     private static func serviceCLIForEnable(
@@ -914,6 +915,16 @@ extension GatewayLaunchAgentManager {
             ?? (response.stdout.isEmpty ? response.stderr : response.stdout).data(using: .utf8)
         if response.success, ok ?? true { return .success(payload) }
 
+        // The CLI summary can discard the database diagnostic. Keep only version numbers in the support log.
+        if DesktopAccount.enabled, args.first == "stop" || args.first == "uninstall" {
+            let output = response.stderr + "\n" + response.stdout
+            if let range = output.range(
+                of: #"uses newer schema version [0-9]+; this build supports [0-9]+"#, options: .regularExpression)
+            {
+                traceLog("[signout] phase=gateway.schemaMismatch \(output[range])")
+                return .failure(String(output[range]))
+            }
+        }
         let detail = message ?? TextSummarySupport.summarizeLastLine(response.stderr)
             ?? TextSummarySupport.summarizeLastLine(response.stdout)
         if !quiet {

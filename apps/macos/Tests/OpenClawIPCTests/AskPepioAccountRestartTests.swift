@@ -3,6 +3,16 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioAccountRestartTests {
+    @Test func signOutDoesNotExposeRawDaemonErrors() {
+        let failure = DesktopAccount.Failure.gateway("This OpenClaw build cannot open your existing data.")
+        let chinese = failure.message(language: "zh-CN")
+        #expect(chinese.contains("AskPepio"))
+        #expect(chinese.contains("数据"))
+        #expect(!chinese.contains("OpenClaw"))
+        #expect(failure.message(language: "en").contains("AskPepio"))
+        #expect(!DesktopAccount.Failure.gateway("OpenClaw: private detail").message(language: "en").contains("private"))
+    }
+
     @Test func onlyCompletedMatchingPresetsCanRunAfterDashboardLaunch() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

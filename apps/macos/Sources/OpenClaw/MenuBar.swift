@@ -61,9 +61,9 @@ enum OpenClawProcessMain {
             // This interactive login scene runs before DockIconManager starts.
             NSApplication.shared.setActivationPolicy(.regular)
             AskPepioSignInApp.main()
-        case let .failure(message):
+        case let .failure(title, message):
             let alert = NSAlert()
-            alert.messageText = AskPepioAccountText.string("AskPepio could not verify the account.")
+            alert.messageText = title
             alert.informativeText = message
             alert.runModal()
         case .exit:

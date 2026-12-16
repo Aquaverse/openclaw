@@ -898,8 +898,16 @@ struct GatewayProcessManagerTests {
                         #"{"ok":true,"service":{"loaded":false,"runtimeIntent":{"status":"known","stored":false,"revision":"absent"}}}"#)
                 }
             })
-            manager.stop()
+            // An account sign-out after an upgrade must use the new app, even with the old service installed.
+            let current = BundledRuntime(root: state.appendingPathComponent("runtime/build-two"))
+            manager.stop(shutdownRuntime: relaunch ? current : nil)
             await manager.waitForStartupAttempt()
+            if relaunch {
+                let shutdown = try #require(GatewayLaunchAgentManager.testingResolvedDaemonCommandsSnapshot()
+                    .first { $0.contains(pending ? "stop" : "uninstall") })
+                #expect(Array(shutdown.prefix(2)) == current.cliCommand)
+                if pending { #expect(shutdown.contains("--force")) }
+            }
             if pending {
                 #expect(manager.status == .stopped)
                 #expect(FileManager.default.fileExists(atPath: plist.path))

@@ -43,7 +43,16 @@ enum DesktopAccount {
             case let .keychain(status): String(format: AskPepioAccountText.string("Cannot access the system keychain (%d).", language: language), status)
             case .identity: AskPepioAccountText.string("The account credentials do not match. Sign in again.", language: language)
             case .setup: AskPepioAccountText.string("Could not configure the managed model. Check the installation and local disk, then try again.", language: language)
-            case let .gateway(message): message
+            case let .gateway(message):
+                if message.contains("build cannot open your existing data") || message.contains("uses newer schema version") {
+                    AskPepioAccountText.string(
+                        "The local service cannot read this newer data format. Install the latest AskPepio over this copy and reopen it to finish signing out. Keep your local data.",
+                        language: language)
+                } else {
+                    AskPepioAccountText.string(
+                        "AskPepio could not stop the local service. Reopen the app to retry signing out. If this continues, contact support.",
+                        language: language)
+                }
             }
         }
     }
@@ -65,7 +74,7 @@ enum DesktopAccount {
     }
 
     enum LaunchDestination {
-        case workspace, signIn, exit, failure(String)
+        case workspace, signIn, exit, failure(title: String, message: String)
     }
 
     @MainActor static func launchDestination() -> LaunchDestination {
@@ -84,6 +93,7 @@ enum DesktopAccount {
     }
 
     @MainActor private static func prepareLaunch() async -> LaunchDestination {
+        var resumingSignOut = false
         do {
             if let stored = try self.session() {
                 AskPepioLaunchTiming.mark("account.keychain")
@@ -94,6 +104,7 @@ enum DesktopAccount {
                 let directory = self.loginDirectory(profile)
                 AskPepioLaunchTiming.mark("account.profile")
                 if self.requiresSignIn(in: directory) {
+                    resumingSignOut = true
                     try await self.endSession(stored)
                     return self.signInDestination
                 }
@@ -119,6 +130,7 @@ enum DesktopAccount {
                     let pid = await listener
                     // Browser logout can arrive while the account server is checking this session.
                     if self.requiresSignIn(in: directory) {
+                        resumingSignOut = true
                         try await self.endSession(session)
                         return self.signInDestination
                     }
@@ -140,9 +152,12 @@ enum DesktopAccount {
             }
             return self.signInDestination
         } catch {
-            AskPepioLaunchTiming.mark("account.failed")
+            AskPepioLaunchTiming.mark(resumingSignOut ? "account.signout.failed" : "account.failed")
             if AppLaunchRuntimePlan.current.allowsAutomaticPresentation && AppLaunchRuntimePlan.current.allowsActivation {
-                return .failure(error.localizedDescription)
+                let title = resumingSignOut
+                    ? AskPepioAccountText.string("Could not sign out. Please try again.")
+                    : AskPepioAccountText.string("AskPepio could not verify the account.")
+                return .failure(title: title, message: error.localizedDescription)
             }
             return .exit
         }
@@ -354,10 +369,24 @@ enum DesktopAccount {
 
     @MainActor private static func endSession(_ session: Session) async throws {
         try self.lockManagedModel(try self.profile(for: session.user))
+        // An upgrade can leave runtime/current pointing at yesterday's build. Use the same
+        // signed CLI as the runtime pin checks, including when retrying a pending sign-out.
+        let runtime: BundledRuntime
+        do {
+            runtime = try BundledRuntime.resolve(bundle: .main)
+        } catch {
+            traceLog("[signout] phase=runtime.invalid")
+            throw Failure.setup
+        }
+        traceLog("[signout] phase=gateway.stop runtime=bundle")
         let manager = GatewayProcessManager.shared
-        manager.stop()
+        manager.stop(shutdownRuntime: runtime)
         await manager.waitForStartupAttempt()
-        if let failure = manager.lastFailureReason { throw Failure.gateway(failure) }
+        if let failure = manager.lastFailureReason {
+            traceLog("[signout] phase=gateway.failed")
+            throw Failure.gateway(failure)
+        }
+        traceLog("[signout] phase=gateway.stopped")
         let status = SecItemDelete(self.query("session") as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain(status) }
         // Local logout must work offline. Remote revocation is best effort when disconnected.
