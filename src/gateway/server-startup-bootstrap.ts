@@ -247,12 +247,18 @@ async function prepareGatewayServerBootstrapSelected(input: {
   // Persist before secrets/runtime snapshots and the managed reload owner exist.
   // Transfer this activation owner so failures and the startup edge are not retried.
   const memberRolePresets = createMemberRolePresetActivation(log);
+  let refreshWorkspaceModel:
+    | import("../askpepio/workspace-model-sync.js").WorkspaceModelRefresh
+    | undefined;
   const syncedWorkspaceModel =
     !minimalTestGateway &&
     !opts.updateCanary &&
     (await startupTrace.measure("askpepio.model-sync", async () => {
       const { syncWorkspaceModelWindow } = await import("../askpepio/workspace-model-sync.js");
-      return syncWorkspaceModelWindow(startupConfigLoad.snapshot, log).catch(() => {
+      return syncWorkspaceModelWindow(startupConfigLoad.snapshot, log, (refresh) => {
+        refreshWorkspaceModel = refresh;
+        log.info("AskPepio model window refresh deferred until Gateway readiness");
+      }).catch(() => {
         log.warn("AskPepio model configuration could not be synchronized at startup.");
         return false;
       });
@@ -636,6 +642,7 @@ async function prepareGatewayServerBootstrapSelected(input: {
     startupTrace,
     configSnapshot,
     memberRolePresets,
+    ...(refreshWorkspaceModel ? { refreshWorkspaceModel } : {}),
     startupActivationSourceConfig,
     startupSessionDatabases,
     cronStorePath,

@@ -53,6 +53,9 @@ extension DesktopAccount {
             AskPepioLaunchTiming.mark("nexus.plan", "mode=background")
             self.deferredNexusCheck = check
         } else {
+            if let port = UInt16(exactly: GatewayEnvironment.gatewayPort()) {
+                AskPepioStartupChecks.beginCold(profile: profile, port: port)
+            }
             AskPepioLaunchTiming.mark("nexus.plan", "mode=foreground")
             await check()
             AskPepioLaunchTiming.mark("nexus.finished")

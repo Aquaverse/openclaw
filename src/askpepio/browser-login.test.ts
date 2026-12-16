@@ -33,8 +33,12 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       ),
     ),
   );
-  const { handleAskPepioBrowser, acceptsAskPepioBrowserUpgrade, onWorkspaceLogout } =
-    await import("./browser-login.js");
+  const {
+    handleAskPepioBrowser,
+    acceptsAskPepioBrowserUpgrade,
+    onWorkspaceLogout,
+    captureWorkspaceLogin,
+  } = await import("./browser-login.js");
   const { serveControlUiIndexHtml } = await import("../gateway/control-ui-index.js");
   const server = createServer(async (req, res) => {
     if (req.url === "/check-upgrade") {
@@ -153,6 +157,8 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     const confirmation = await request(browserLogout + "?lang=zh-CN", { headers });
     expect(await confirmation.text()).toContain("桌面应用和浏览器");
     const stopCron = vi.fn();
+    const originalLogin = captureWorkspaceLogin();
+    expect(originalLogin()).toBe(true);
     const unsubscribe = onWorkspaceLogout(stopCron);
     const browserSignedOut = await request(browserLogout, {
       method: "POST",
@@ -160,6 +166,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       redirect: "manual",
     });
     expect(browserSignedOut.status).toBe(200);
+    expect(originalLogin()).toBe(false);
     expect(stopCron).toHaveBeenCalledOnce();
     unsubscribe();
     stopCron.mockClear();
@@ -181,6 +188,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       expect((await request(origin + "/settings", { headers })).status).toBe(401),
     );
     expect((await request(origin + "/check-upgrade", { headers })).status).toBe(401);
+    expect(originalLogin()).toBe(false);
     // Reload an old A tab after B signs in, including an old pending logout form.
     const oldTab = await request(origin + "/chat/old-session", {
       headers: { cookie, accept: "text/html", "accept-language": "en" },

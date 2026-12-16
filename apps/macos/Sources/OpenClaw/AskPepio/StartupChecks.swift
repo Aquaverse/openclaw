@@ -8,7 +8,33 @@ enum AskPepioStartupChecks {
     enum Step: String { case credentials, nexus, launchAgent }
     private static var launch: (profile: AppProfile, pid: Int32, port: UInt16, stamp: String)?
 
+    // Cold checks precede creation of the plist and PID. Carry only successful checks
+    // across that boundary, and only if their account/config/build inputs stayed fixed.
+    private static var cold: (profile: AppProfile, port: UInt16, inputs: String)?
+    private static var completedCold = Set<Step>()
+
+    static func beginCold(profile: AppProfile, port: UInt16) {
+        self.launch = nil
+        self.completedCold.removeAll()
+        self.cold = self.fingerprint(profile: profile, pid: 0, port: port).map { (profile, port, $0) }
+    }
+
+    static func verifiedService(pid: Int32, port: Int) {
+        guard let cold, port == Int(cold.port) else { return }
+        self.cold = nil
+        guard self.fingerprint(profile: cold.profile, pid: 0, port: cold.port) == cold.inputs else {
+            AskPepioLaunchTiming.mark("maintenance.seed", "mode=changed")
+            return
+        }
+        self.begin(profile: cold.profile, pid: pid, port: cold.port)
+        guard self.launch != nil else { return }
+        for step in self.completedCold { self.completed(step, pid: pid) }
+        self.completed(.launchAgent, pid: pid)
+        AskPepioLaunchTiming.mark("maintenance.seed", "checks=\(self.completedCold.count)")
+    }
+
     static func begin(profile: AppProfile, pid: Int32, port: UInt16) {
+        self.launch = nil
         guard let stamp = self.fingerprint(profile: profile, pid: pid, port: port) else { return }
         self.launch = (profile, pid, port, stamp)
     }
@@ -40,7 +66,7 @@ enum AskPepioStartupChecks {
         var hash = SHA256()
         hash.update(data: Data("\(pid):\(port):\(info.st_ino):\(info.st_mtimespec):\(config.path)".utf8))
         hash.update(data: data)
-        for file in [owner, marker, plist] {
+        for file in (pid == 0 ? [owner, marker] : [owner, marker, plist]) {
             guard let bytes = try? Data(contentsOf: file), !bytes.isEmpty else { return nil }
             hash.update(data: SHA256.hash(data: bytes).withUnsafeBytes { Data($0) })
         }
@@ -56,6 +82,10 @@ enum AskPepioStartupChecks {
     }
 
     static func completed(_ step: Step, pid: Int32? = nil) {
+        if self.cold != nil, pid == nil {
+            self.completedCold.insert(step)
+            return
+        }
         guard let launch, pid == nil || pid == launch.pid else { return }
         // Record the inputs we checked. A concurrent edit won't match on next launch.
         AppDefaults.standard.set(launch.stamp, forKey: "askpepio.startup.\(step.rawValue)")

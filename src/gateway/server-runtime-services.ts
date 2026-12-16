@@ -53,6 +53,7 @@ type StartupMaintenanceParams = Parameters<
   typeof import("./server-startup-plugins.js").runGatewayPostReadyStartupMaintenance
 >[0];
 type GatewayStartupMaintenance = {
+  refreshWorkspaceModel?: import("../askpepio/workspace-model-sync.js").WorkspaceModelRefresh;
   startupSessionDatabases: StartupMaintenanceParams["databases"];
   pluginRuntime: { registry: ReturnType<StartupMaintenanceParams["getPluginRegistry"]> };
   pluginMetadataSnapshot?: StartupMaintenanceParams["pluginMetadataSnapshot"];
@@ -139,6 +140,21 @@ export function scheduleGatewayPostReadyMaintenance(params: {
     waitForReady: params.waitForPostReadyWork,
     log: params.log,
   };
+  const refresh = params.startupMaintenance.refreshWorkspaceModel;
+  if (refresh) {
+    scheduleGatewayIdleTask({
+      ...idle,
+      id: "startup:workspace-model",
+      errorMessage: "AskPepio model window refresh failed",
+      run: async (signal) => {
+        await measureStartup(
+          params.startupMaintenance.startupTrace,
+          "post-ready.askpepio.model-sync",
+          () => refresh(signal),
+        );
+      },
+    });
+  }
   if (process.platform === "linux") {
     scheduleGatewayIdleTask({
       ...idle,

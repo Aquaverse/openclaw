@@ -11,6 +11,19 @@ enum AskPepioGatewayListener {
         return authority.definition.plist == nil
     }
 
+    // Only launchd's explicit "service not found" is negative evidence. A missing
+    // plist alone does not exclude a loaded service, and permission failures are unknown.
+    @MainActor static func confirmedAbsent(manager: GatewayProcessManager) async -> Bool {
+        guard self.canSkipEmptyPortProbe(manager: manager) else { return false }
+        let profile = AppProfile.current
+        let target = "gui/\(geteuid())/\(profile.gatewayLaunchAgentLabel)"
+        let result = await ShellExecutor.runDetailed(
+            command: ["/bin/launchctl", "print", target], cwd: nil, env: nil, timeout: 1)
+        return result.exitCode == 113 && !result.timedOut &&
+            result.stderr.contains("Could not find service \"\(profile.gatewayLaunchAgentLabel)\"") &&
+            self.canSkipEmptyPortProbe(manager: manager)
+    }
+
     @MainActor static func describe(port: Int) async -> PortGuardian.Descriptor? {
         let start = ContinuousClock.now
         if DesktopAccount.enabled, let tcpPort = UInt16(exactly: port),

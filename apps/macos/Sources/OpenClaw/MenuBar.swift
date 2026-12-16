@@ -674,9 +674,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             let connectionStart = ContinuousClock.now
             traceLog("applicationDidFinishLaunching: awaiting ConnectionModeCoordinator.apply()")
+            let manager = GatewayProcessManager.shared
+            var openedDuringStartup = false
+            if DesktopAccount.enabled, launchPlan.allowsAutomaticPresentation, shouldWaitForConnection,
+               state.connectionMode == .local, !state.isPaused, state.onboardingSeen,
+               !AutoOnboardBootstrap.shared.isProvisioning {
+                manager.onAuthenticatedStartup = {
+                    guard state.connectionMode == .local, !state.isPaused,
+                          !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(.current)),
+                          self.terminationCleanupTask == nil, !self.terminationCleanupFinished else { return }
+                    openedDuringStartup = true
+                    AskPepioLaunchTiming.mark("dashboard.request", "mode=authenticatedStartup")
+                    AppNavigationActions.openDashboard(userGesture: false)
+                }
+            }
             await ConnectionModeCoordinator.shared.apply(
                 mode: state.connectionMode,
                 paused: state.isPaused)
+            manager.onAuthenticatedStartup = nil
             traceLog("applicationDidFinishLaunching: ConnectionModeCoordinator.apply() returned")
             AskPepioLaunchTiming.span("connection.apply", from: connectionStart)
             defer {
@@ -698,7 +713,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // unavailable" for a Gateway that was still starting. Only for
             // shouldWaitForConnection (already configured): a fresh/unconfigured launch
             // is owned by the auto-onboard Task above, which opens chat itself.
-            if shouldWaitForConnection,
+            if shouldWaitForConnection, !openedDuringStartup,
                !AutoOnboardBootstrap.shared.isProvisioning,
                AppStateStore.shared.onboardingSeen
             {

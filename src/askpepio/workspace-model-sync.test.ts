@@ -6,9 +6,11 @@ import { upsertAuthProfileWithLockOrThrow } from "../agents/auth-profiles/profil
 import { readConfigFileSnapshot } from "../config/io.js";
 import { closeOpenClawAgentDatabasesAsync } from "../state/openclaw-agent-db.js";
 import { closeOpenClawStateDatabaseAsync } from "../state/openclaw-state-db.js";
-import { syncWorkspaceModelWindow } from "./workspace-model-sync.js";
+import { syncWorkspaceModelWindow, type WorkspaceModelRefresh } from "./workspace-model-sync.js";
 
+const login = vi.hoisted(() => ({ active: true }));
 vi.mock("./browser-login.js", () => ({
+  captureWorkspaceLogin: () => () => login.active,
   activeWorkspaceModelEndpoint: () => "https://models.example.invalid/v1",
 }));
 
@@ -21,7 +23,9 @@ it("resumes each workspace with its saved key and restores the reported window a
     expect(new Headers(options.headers).get("authorization")).toBe(
       "Bearer synthetic-" + states.indexOf(process.env.OPENCLAW_STATE_DIR!),
     );
-    if (!online) throw new TypeError("offline");
+    if (!online) {
+      throw new TypeError("offline");
+    }
     return Response.json({ data: [{ id: "gpt-6.1-sol", max_input_tokens: 922000 }] });
   });
   vi.stubGlobal("fetch", fetchModel);
@@ -54,7 +58,39 @@ it("resumes each workspace with its saved key and restores the reported window a
         profileId: "vllm:manual",
         credential: { type: "api_key", provider: "vllm", key: "synthetic-" + i },
       });
-      for (const expected of [922000, 256000, 922000]) {
+      const deferred: WorkspaceModelRefresh[] = [];
+      const before = fetchModel.mock.calls.length;
+      expect(
+        await syncWorkspaceModelWindow(await readConfigFileSnapshot(), { warn: vi.fn() }, (run) =>
+          deferred.push(run),
+        ),
+      ).toBe(false);
+      expect(fetchModel).toHaveBeenCalledTimes(before);
+      expect(deferred).toHaveLength(1);
+      const run = deferred[0];
+      if (!run) {
+        throw new Error("Model sync was not scheduled");
+      }
+      const controller = new AbortController();
+      await run(AbortSignal.abort());
+      login.active = false;
+      await run(controller.signal);
+      login.active = true;
+      expect(fetchModel).toHaveBeenCalledTimes(before);
+      fetchModel.mockImplementationOnce(async () => {
+        login.active = false;
+        return Response.json({ data: [{ id: "gpt-6.1-sol", max_input_tokens: 333333 }] });
+      });
+      await run(controller.signal);
+      expect(
+        JSON.parse(await readFile(file, "utf8")).models.providers.vllm.models[0].contextWindow,
+      ).toBe(128000);
+      login.active = true;
+      await run(controller.signal);
+      expect(
+        JSON.parse(await readFile(file, "utf8")).models.providers.vllm.models[0].contextWindow,
+      ).toBe(922000);
+      for (const expected of [256000, 922000]) {
         online = expected !== 256000;
         expect(
           await syncWorkspaceModelWindow(await readConfigFileSnapshot(), { warn: vi.fn() }),
@@ -67,7 +103,7 @@ it("resumes each workspace with its saved key and restores the reported window a
         await syncWorkspaceModelWindow(await readConfigFileSnapshot(), { warn: vi.fn() }),
       ).toBe(false);
     }
-    expect(fetchModel).toHaveBeenCalledTimes(8);
+    expect(fetchModel).toHaveBeenCalledTimes(10);
   } finally {
     await closeOpenClawAgentDatabasesAsync();
     await closeOpenClawStateDatabaseAsync();

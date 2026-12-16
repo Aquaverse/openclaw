@@ -146,6 +146,18 @@ export function activeWorkspaceModelEndpoint(): string | undefined {
     : undefined;
 }
 
+// A new sign-in rotates the browser binding even for the same mailbox.
+export function captureWorkspaceLogin() {
+  const login = currentOwner();
+  return () => {
+    owner = undefined;
+    const active = currentOwner();
+    return (
+      !signingOut && login != null && login.id === active?.id && login.secret === active.secret
+    );
+  };
+}
+
 function workspaceModelEndpoint() {
   if (bundled) {
     const settings = path.join(resources, "default-ai-provider.env");

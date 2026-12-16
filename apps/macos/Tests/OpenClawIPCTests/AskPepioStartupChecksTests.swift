@@ -23,6 +23,11 @@ struct AskPepioStartupChecksTests {
         for file in [executable, owner, marker, plist] { try Data("original".utf8).write(to: file) }
         let valid = Data(#"{"plugins":{"entries":{"nexus-agent-core":{}}}}"#.utf8)
         try valid.write(to: config)
+        let cold = try #require(stamp(0))
+        try FileManager.default.removeItem(at: plist)
+        #expect(stamp(0) == cold)
+        #expect(stamp() == nil)
+        try Data("original".utf8).write(to: plist)
         let first = try #require(stamp())
         #expect(stamp() == first)
         #expect(stamp(2) != first)
@@ -30,6 +35,7 @@ struct AskPepioStartupChecksTests {
         for file in [owner, marker, plist] {
             try Data("changed".utf8).write(to: file)
             #expect(stamp() != first)
+            #expect((stamp(0) == cold) == (file == plist))
             try Data("original".utf8).write(to: file)
         }
         try Data("{}".utf8).write(to: config)

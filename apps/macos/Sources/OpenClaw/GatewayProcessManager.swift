@@ -430,6 +430,8 @@ final class GatewayProcessManager {
         return .installedService
     }
 
+    @ObservationIgnored var onAuthenticatedStartup: (@MainActor () -> Void)?
+
     private func performLaunchAgentInstall(_ request: LaunchAgentEnableRequest) async -> LaunchAgentEnableResult {
         if let failure = self.nodeMigrationFailure {
             return .failed(failure)
@@ -437,10 +439,19 @@ final class GatewayProcessManager {
         // App startup and onboarding can request persistence together. One drain owns all installs;
         // a second forced install would kill the first Gateway during startup migrations.
         let launchAgent: GatewayLaunchAgentManager.LoadedGatewayState?
+        let inspectionStart = ContinuousClock.now
         do {
-            launchAgent = try await GatewayLaunchAgentManager.loadedGatewayState(
-                port: request.port,
-                allowUnconfigured: request.allowUnconfigured)
+            if !request.allowUnconfigured, self.isCurrentGatewayStart(request.generation),
+               await AskPepioGatewayListener.confirmedAbsent(manager: self)
+            {
+                launchAgent = .init(runningPID: nil, reusablePID: nil, lastError: nil)
+                AskPepioLaunchTiming.span("gateway.preinstall", from: inspectionStart, "path=launchctl")
+            } else {
+                launchAgent = try await GatewayLaunchAgentManager.loadedGatewayState(
+                    port: request.port,
+                    allowUnconfigured: request.allowUnconfigured)
+                AskPepioLaunchTiming.span("gateway.preinstall", from: inspectionStart, "path=cli")
+            }
         } catch {
             let reason = error.localizedDescription
             self.appendLog("[gateway] launchd inspection failed: \(reason); waiting for readiness\n")
@@ -489,6 +500,8 @@ final class GatewayProcessManager {
         self.setLaunchAgentReadinessState(candidate: nil, failure: nil)
         self.appendLog(
             "[gateway] enabling launchd job (\(gatewayLaunchdLabel)) on port \(request.port)\n")
+        let installStart = ContinuousClock.now
+        defer { AskPepioLaunchTiming.span("gateway.install", from: installStart) }
         if let error = await GatewayLaunchAgentManager.set(
             enabled: true,
             port: request.port,
@@ -1102,6 +1115,18 @@ extension GatewayProcessManager {
                     snapshot: decodeHealthSnapshot(from: data))
             } catch {
                 guard self.isCurrentGatewayReadiness(context) else { return .superseded }
+                // Health already authenticated. Allow the account UI to load while plugins
+                // register, without publishing readiness or releasing scheduled work.
+                if error is GatewayHealthStartupPending, case .launchd = context.purpose,
+                   let present = self.onAuthenticatedStartup, let pid = context.readinessPID,
+                   context.inspectionFailure == nil, context.port == GatewayEnvironment.gatewayPort(),
+                   let instance = await AskPepioGatewayListener.describe(port: context.port),
+                   instance.pid == pid, await self.canPublishGatewayReadiness(instance: instance, context: context)
+                {
+                    self.onAuthenticatedStartup = nil
+                    present()
+                }
+                guard self.isCurrentGatewayReadiness(context) else { return .superseded }
                 latestProbeError = error
                 switch self.probeFailureDisposition(error) {
                 case .fail:
@@ -1369,6 +1394,7 @@ extension GatewayProcessManager {
             if case .launchd = context.purpose, let pid = context.readinessPID, pid == instance?.pid,
                context.inspectionFailure == nil {
                 self.verifiedLaunchAgent = (context.generation, context.port)
+                AskPepioStartupChecks.verifiedService(pid: pid, port: context.port)
             } else {
                 self.verifiedLaunchAgent = nil
             }

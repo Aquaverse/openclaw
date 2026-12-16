@@ -469,6 +469,33 @@ struct GatewayProcessManagerTests {
             fromPropertyList: ["ProgramArguments": arguments], format: .xml, options: 0).write(to: plist)
     }
 
+    @Test(arguments: [Int32(4242), Int32(4343), nil])
+    func earlyPresentationRequiresAuditedListenerAndDoesNotPublishReadiness(pid: Int32?) async throws {
+        try await self.withLaunchAgentEnvironment(port: 29871) {
+            let url = try #require(URL(string: "ws://example.invalid"))
+            let (_, connection, manager) = self.makeGatewayReadinessFixture(url: url) {
+                self.gatewayTask(healthSucceedsAfter: 0, coreReadyAfter: 2)
+            }
+            let port = GatewayEnvironment.gatewayPort()
+            manager._testBeginGatewayStartGeneration()
+            manager.setTestingStatus(.starting)
+            let context = manager.gatewayReadinessContext(
+                purpose: .launchd, port: port, generation: manager.gatewayStartGeneration, readinessPID: pid)
+            await PortGuardian.shared.setTestingDescriptor(self.gatewayDescriptor(pid: 4242), forPort: port)
+            var presentations = 0
+            manager.onAuthenticatedStartup = { [weak manager] in
+                #expect(manager?.status == .starting)
+                presentations += 1
+            }
+            let result = await manager.observeGatewayReadiness(
+                context: context, deadlinePolicy: .fixed(timeout: 4), clock: ContinuousClock())
+            await PortGuardian.shared.setTestingDescriptor(nil, forPort: port)
+            await connection.shutdown()
+            guard case .ready = result else { Issue.record("Gateway never reached ready"); return }
+            #expect(presentations == (pid == 4242 ? 1 : 0))
+        }
+    }
+
     private func makeGatewayReadinessFixture(
         url: URL,
         clock: any Clock<Duration> = ContinuousClock(),

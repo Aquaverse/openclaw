@@ -69,15 +69,16 @@ describe("post-ready maintenance scheduling", () => {
     const { runGatewayPostReadyStartupMaintenance } = await import("./server-startup-plugins.js");
     const facts = vi.fn();
     vi.mocked(runGatewayPostReadyStartupMaintenance).mockClear();
-    scheduleGatewayPostReadyMaintenance(
-      createPostReadyMaintenanceScheduleParams({
-        scheduler,
-        waitForPostReadyWork: () => ready.promise,
-        scheduleSessionFactsBackfill: facts,
-        startMaintenance,
-        cronState: createTestCronState(cron),
-      }),
-    );
+    const refreshWorkspaceModel = vi.fn(async () => {});
+    const params = createPostReadyMaintenanceScheduleParams({
+      scheduler,
+      waitForPostReadyWork: () => ready.promise,
+      scheduleSessionFactsBackfill: facts,
+      startMaintenance,
+      cronState: createTestCronState(cron),
+    });
+    params.startupMaintenance.refreshWorkspaceModel = refreshWorkspaceModel;
+    scheduleGatewayPostReadyMaintenance(params);
     try {
       const pending = clock.advanceBy(1);
       await Promise.resolve();
@@ -86,6 +87,7 @@ describe("post-ready maintenance scheduling", () => {
       }
       ready.resolve();
       await pending;
+      expect(refreshWorkspaceModel).not.toHaveBeenCalled();
       expect(runGatewayPostReadyStartupMaintenance).not.toHaveBeenCalled();
       expect(facts).toHaveBeenCalledOnce();
       expect(runtimeServiceMocks.warmGatewayDatabasePageCache).not.toHaveBeenCalled();
@@ -98,6 +100,7 @@ describe("post-ready maintenance scheduling", () => {
       lowMemory.mockReturnValue(false);
       await clock.advanceBy(1_000);
       await clock.advanceBy(1_000);
+      expect(refreshWorkspaceModel).toHaveBeenCalledOnce();
       expect(runGatewayPostReadyStartupMaintenance).toHaveBeenCalledOnce();
       expect(facts).toHaveBeenCalledOnce();
       expect(cron.start).toHaveBeenCalledOnce();
