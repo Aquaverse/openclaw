@@ -12,6 +12,7 @@ import {
   replaceRuntimeAuthProfileStoreSnapshots,
   setAuthProfileOrder,
 } from "../../agents/auth-profiles.js";
+import { captureAuthProfileAuthorization } from "../../agents/auth-profiles/authorization.js";
 import { loadPersistedAuthProfileStore } from "../../agents/auth-profiles/persisted.js";
 import { upsertAuthProfileWithLockOrThrow } from "../../agents/auth-profiles/profiles.js";
 import { resolveSessionAuthSelection } from "../../agents/auth-profiles/session-override.js";
@@ -155,6 +156,30 @@ afterEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
   }
+});
+
+it("keeps scheduled authorization only for an unchanged managed key sync", async () => {
+  writeConfig(boundConfig());
+  const { profileId } = await save();
+  const authorization = async () => {
+    const current = await captureAuthProfileAuthorization({
+      profileId,
+      agentDir: agentDir("writer"),
+      assertCurrent() {},
+    });
+    current.dispose();
+    return current.authorizationId;
+  };
+  const first = await authorization();
+  vi.stubEnv("ASKPEPIO_SYNC_ACCOUNT_PROVIDER", "sample");
+  await save();
+  expect(await authorization()).toBe(first);
+  await save("rotated-key");
+  const rotated = await authorization();
+  expect(rotated).not.toBe(first);
+  vi.stubEnv("ASKPEPIO_SYNC_ACCOUNT_PROVIDER", undefined);
+  await save("rotated-key");
+  expect(await authorization()).not.toBe(rotated);
 });
 
 it.each([
@@ -383,7 +408,14 @@ it("replaces an inactive setup binding with an active manual profile", async () 
   await replaceCredential(setupProfileId, setupCredential);
   writeConfig(boundConfig(setupProfileId));
 
-  await expect(save()).resolves.toEqual({ profileId: "sample:manual" });
+  const stop = registerRuntimeConfigWriteListener((event) => {
+    getRuntimeConfigWriteApplication(event)?.claim()?.settle("applied");
+  });
+  try {
+    await expect(save()).resolves.toEqual({ profileId: "sample:manual" });
+  } finally {
+    stop();
+  }
 
   expect(await readProvider()).toEqual({ ...connection, apiKey: "sample:manual" });
   expect(savedProfile("sample:manual", null)).toEqual(keyCredential("synthetic-new-key"));

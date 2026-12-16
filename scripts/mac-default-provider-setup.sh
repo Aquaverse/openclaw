@@ -332,7 +332,8 @@ fi
 sync_pii_capability
 
 if [[ -n "$API_KEY_FILE" ]]; then
-  "${CLI[@]}" models auth paste-api-key \
+  ASKPEPIO_SYNC_ACCOUNT_PROVIDER="${ACCOUNT_MODELS_FILE:+$EFFECTIVE_PROVIDER_ID}" \
+    "${CLI[@]}" models auth paste-api-key \
     --provider "$EFFECTIVE_PROVIDER_ID" \
     --agent main < "$API_KEY_FILE"
 fi

@@ -22,7 +22,7 @@ function runSetup(root: string, cli: string, extraArgs: string[] = []) {
     wrapper,
     `#!/bin/bash
 set -euo pipefail
-if [[ "$*" == *"config get models.providers --json"* ]]; then
+if [[ "$*" == *"config get models.providers --json"* && ! -f "$FIXTURE_ROOT/catalog" ]]; then
   printf '{}'
   exit 0
 fi
@@ -56,6 +56,39 @@ exec "$FIXTURE_CLI" "$@"
 }
 
 describe.skipIf(process.platform === "win32")("mac default-provider setup", () => {
+  it("commits the account catalog once and syncs only its provider's key", () => {
+    const root = tempDirs.make("account-provider-");
+    const cli = path.join(root, "openclaw");
+    const catalog = path.join(root, "catalog");
+    writeFileSync(catalog, JSON.stringify({ models: ["gpt-test", "second"] }));
+    writeFileSync(path.join(root, "key"), "synthetic-key");
+    writeExecutable(
+      cli,
+      `#!/bin/bash
+set -eu
+case "$*" in
+  onboard*) ;;
+  "config get agents.defaults.model.primary --json") echo '"vllm/gpt-test"' ;;
+  "config get agents.defaults.models --json") echo '{"other/model":{},"vllm/old":{}}' ;;
+  "config get models.providers --json") echo '{"vllm":{"baseUrl":"https://models.example.invalid/v1","models":[]}}' ;;
+  "config set --batch-json "*) echo "$4" >> "$FIXTURE_ROOT/batch" ;;
+  "models auth paste-api-key "*) test "$ASKPEPIO_SYNC_ACCOUNT_PROVIDER" = vllm && cat > "$FIXTURE_ROOT/synced" ;;
+  *) exit 9 ;;
+esac
+`,
+    );
+    const result = runSetup(root, cli, ["--account-models-file", catalog]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(path.join(root, "batch"), "utf8"))).toMatchObject([
+      {
+        path: "agents.defaults.models",
+        value: { "other/model": {}, "vllm/gpt-test": {}, "vllm/second": {} },
+      },
+      { path: "models.providers.vllm.models", value: [{ id: "gpt-test" }, { id: "second" }] },
+    ]);
+    expect(readFileSync(path.join(root, "synced"), "utf8")).toBe("synthetic-key");
+  });
+
   it("selects the installer default over a previously selected provider", () => {
     const root = tempDirs.make("openclaw-default-provider-preserve-primary-");
     const cli = path.join(root, "openclaw");
@@ -170,9 +203,9 @@ exit 9
             : [{ model_group: "gpt-6.1-sol", max_input_tokens: group, max_output_tokens: 128000 }];
         response.end(JSON.stringify({ data }));
       });
-      await new Promise<void>((resolve, reject) =>
-        server.once("error", reject).listen(0, "127.0.0.1", resolve),
-      );
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject).listen(0, "127.0.0.1", resolve);
+      });
       const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
       writeFileSync(path.join(root, "key"), "test-key");
       try {
@@ -262,7 +295,9 @@ exit 9
         expect(calls).not.toContain("models auth");
         expect(calls).not.toContain("models set");
       } finally {
-        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await new Promise<void>((resolve) => {
+          server.close(() => resolve());
+        });
       }
     },
   );

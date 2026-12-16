@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -531,6 +539,53 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
       '"$DEFAULT_PROVIDER_AUTH_ID" "$DEFAULT_PROVIDER_MODEL_REF" "$PREFIX/.default-provider-auth-applied"',
     );
     expect(script).toContain('"$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1"');
+  });
+
+  it.each([
+    ["fresh", false, true, "onboard", "--skip-daemon"],
+    ["upgrade awaiting login", true, true, "", ""],
+    ["signed-in upgrade", true, false, "gateway install", "--json"],
+  ] as const)("selects the Gateway lifecycle for %s", (_, seen, locked, command, flag) => {
+    const root = mkdtempSync(join(tmpdir(), "pkg-account-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const resources = join(root, "Contents/Resources");
+    mkdirSync(resources, { recursive: true });
+    writeFileSync(join(resources, "askpepio-accounts.url"), "https://accounts.example.invalid");
+    mkdirSync(join(root, "desktop-account"));
+    if (locked) {
+      writeFileSync(join(root, "desktop-account/sign-in-required"), "https://models.invalid");
+    }
+    const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
+    const result = spawnSync(
+      "/bin/bash",
+      [
+        "-c",
+        `
+set -eu
+log() { :; }
+run_as_console_user() { echo "$*" >> "$PREFIX/calls"; }
+APP_PATH="$PREFIX" CONSOLE_HOME="$PREFIX" OPENCLAW_BIN=cli APP_DEFAULTS_DOMAIN=""
+AI_BASE_URL=https://models.invalid AI_MODEL="" APPLY_DEFAULT_PROVIDER=1
+DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED=0 DEFAULT_PROVIDER_CAPABILITIES_SYNCED=0
+ONBOARD_KEY_FILE="" RESOLVED_MODEL_FILE="" LOG_FILE="$PREFIX/log"
+GATEWAY_WAS_LOADED=0 GATEWAY_SERVICE_PLIST="$PREFIX/plist"
+${script.slice(script.indexOf("ONBOARD_ARGS=("), script.indexOf("default_provider_auth_binding_ready()"))}
+ONBOARDING_ALREADY_COMPLETED=${seen ? 1 : 0}
+${script.slice(script.indexOf("DEFER_ACCOUNT_GATEWAY=0"))}
+`,
+      ],
+      { encoding: "utf8", env: { ...process.env, PREFIX: root } },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const recorded = readdirSync(root).includes("calls")
+      ? readFileSync(join(root, "calls"), "utf8")
+      : "";
+    if (!command) {
+      expect(recorded).toBe("");
+    } else {
+      expect(recorded).toContain(command);
+      expect(recorded).toContain(flag);
+    }
   });
 
   it.each([true, false])(

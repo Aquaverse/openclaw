@@ -425,6 +425,7 @@ type AuthProfileUpsertParams = {
   validateCurrentCredential?: (credential: AuthProfileCredential | undefined) => void;
   assertCurrent?: () => void;
   preserveApiKeyMetadata?: boolean;
+  skipIdenticalApiKey?: boolean;
   resetFailureState?: boolean;
   credential: AuthProfileCredential;
   agentDir?: string;
@@ -477,6 +478,21 @@ export async function upsertAuthProfileWithLock(
           return false;
         }
         const existing = store.profiles[params.profileId];
+        // Reconciliation of an unchanged inline key is not a new sign-in.
+        // Check under the writer lock so scheduled work keeps its authorization.
+        if (
+          params.skipIdenticalApiKey &&
+          existing?.type === "api_key" &&
+          !existing.setup &&
+          !existing.keyRef &&
+          credential.type === "api_key" &&
+          credential.key &&
+          !credential.keyRef &&
+          existing.provider === credential.provider &&
+          existing.key === credential.key
+        ) {
+          return false;
+        }
         if (
           params.preserveApiKeyMetadata &&
           existing?.type === "api_key" &&

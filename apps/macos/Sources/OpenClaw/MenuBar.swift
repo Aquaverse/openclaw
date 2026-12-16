@@ -624,9 +624,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // "Setting up OpenClaw..." panel. AutoOnboardBootstrap has its own faster path
             // to install/start a Gateway, and scheduleFirstRunOnboardingIfNeeded() returns
             // immediately when the launch is already genuinely ready.
+            var deferredFallback = false
             if launchPlan.allowsAutomaticPresentation, shouldWaitForConnection {
                 traceLog("applicationDidFinishLaunching: shouldWaitForConnection path calling scheduleFirstRunOnboardingIfNeeded() (before ConnectionModeCoordinator.apply())")
-                await self.scheduleFirstRunOnboardingIfNeeded(openAfterProvisioning: false)
+                deferredFallback = await self.scheduleFirstRunOnboardingIfNeeded(openAfterProvisioning: false)
             }
             traceLog("applicationDidFinishLaunching: awaiting ConnectionModeCoordinator.apply()")
             await ConnectionModeCoordinator.shared.apply(
@@ -650,6 +651,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 traceLog("applicationDidFinishLaunching: connection Task opening dashboard after ConnectionModeCoordinator.apply() completed")
                 AppNavigationActions.openDashboard(userGesture: false)
             }
+            if deferredFallback { AutoOnboardBootstrap.launchLlamaFallbackSetupInBackground() }
             // Attachment must settle before deciding whether this app needs to install a CLI.
             let postUpdateStarted = PostUpdateController.shared.startIfNeeded()
             // Only when this launch was already configured (shouldWaitForConnection):
@@ -785,7 +787,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sender.reply(toApplicationShouldTerminate: true)
     }
 
-    private func scheduleFirstRunOnboardingIfNeeded(openAfterProvisioning: Bool = true) async {
+    /// Returns true when the connection task owns the remaining background setup.
+    @discardableResult
+    private func scheduleFirstRunOnboardingIfNeeded(openAfterProvisioning: Bool = true) async -> Bool {
         let connectionMode = AppStateStore.shared.connectionMode
         let onboardingSeen = AppStateStore.shared.onboardingSeen
         let gateDiagnostics = await CLIInstaller.launchGateDiagnostics()
@@ -803,13 +807,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            !CLIInstaller.bundledCLIPackageNeedsInstall(installedVersion: installedVersion)
         {
             OnboardingController.markComplete()
-            // Ordinary configured launches never reach AutoOnboardBootstrap, so
-            // start the (idempotent, backgrounded) llama.cpp fallback setup here
-            // too: it finishes an interrupted model download, (re)starts the
-            // local server after an app update or reboot-time failure, and
-            // returns within moments when everything is already in place.
+            // Account startup already prepared Nexus. Keep the optional mail and
+            // local model CLI processes out of the local Gateway plugin load.
+            if !openAfterProvisioning, connectionMode == .local, DesktopAccount.enabled {
+                return true
+            }
             AutoOnboardBootstrap.launchLlamaFallbackSetupInBackground()
-            return
+            return false
         }
         // Onboarding hasn't completed, or the flags saying it did no longer
         // match reality (see above): try the silent bootstrap first -- same
@@ -822,9 +826,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // normal wizard below is exactly what would have happened without
         // this existing.
         if await AutoOnboardBootstrap.shared.runIfEligible(openAfterProvisioning: openAfterProvisioning) {
-            return
+            return false
         }
         self.scheduleFirstRunOnboardingPresentation()
+        return false
     }
 
     private func scheduleFirstRunOnboardingPresentation() {

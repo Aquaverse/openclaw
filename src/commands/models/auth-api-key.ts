@@ -176,6 +176,10 @@ export async function saveModelProviderApiKey(params: {
       credential: { type: "api_key", provider, key },
       agentDir,
       preserveApiKeyMetadata: true,
+      skipIdenticalApiKey:
+        connectionId !== undefined &&
+        !params.assertCurrent &&
+        process.env.ASKPEPIO_SYNC_ACCOUNT_PROVIDER === connectionId,
       resetFailureState: true,
       validateCurrentCredential: validateReplacement,
       assertCurrent: params.assertCurrent,

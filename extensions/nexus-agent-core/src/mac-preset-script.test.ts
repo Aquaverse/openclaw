@@ -39,7 +39,17 @@ S="$FAKE_STATE"
 echo "$*" >>"$S/calls.log"
 case "$1 $2" in
   "config get") f="$S/cfg/$3"; if [[ -f "$f" ]]; then cat "$f"; else exit 1; fi ;;
-  "config set") printf '%s' "$4" >"$S/cfg/$3" ;;
+  "config set")
+    if [[ "$3" == "--batch-json" ]]; then
+      "${process.execPath}" -e '
+        const fs = require("node:fs");
+        for (const {path, value} of JSON.parse(process.argv[1])) {
+          fs.writeFileSync(process.env.FAKE_STATE + "/cfg/" + path, String(value));
+        }
+      ' "$4" || exit 1
+    else
+      printf '%s' "$4" >"$S/cfg/$3"
+    fi ;;
   "plugins enable")
     printf true >"$S/cfg/plugins.entries.$3.enabled"
     printf '{"nexus-agent-core":{}}' >"$S/cfg/plugins.entries"
