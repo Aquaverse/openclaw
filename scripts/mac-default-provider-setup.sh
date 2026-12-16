@@ -118,7 +118,10 @@ sync_pii_capability() {
   local providers_json node_bin changed_provider_models capability_provider_id updated_models_json
   providers_json="$("${CLI[@]}" config get models.providers --json)"
   node_bin="$(resolve_node_bin)"
-  local window_module
+  local window_module allowed_json=""
+  if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then
+    allowed_json="$("${CLI[@]}" config get agents.defaults.models --json)"
+  fi
   window_module="$(dirname "$0")/model-window.mts"
   [[ -f "$window_module" ]] || window_module="$(dirname "$0")/../src/askpepio/model-window.mts"
   changed_provider_models="$(printf '%s' "$providers_json" | "$node_bin" --input-type=module -e '
@@ -128,14 +131,37 @@ const target = String(process.argv[1] || "").trim().replace(/\/+$/, "");
 import { pathToFileURL } from "node:url";
 const { managedModel, offlineWindow, discoverManagedWindow } = await import(pathToFileURL(process.argv[3]).href);
 const endpoint = (model, provider) => String(model.baseUrl || provider.baseUrl || "").trim().replace(/\/+$/, "");
+// Merge the picker, model limits and capabilities in a single config commit.
+const batch = [];
+let catalog;
+if (process.argv[4]) {
+  catalog = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
+  const ids = Array.isArray(catalog) ? catalog : catalog.models;
+  const providerId = process.argv[5];
+  const provider = providers[providerId];
+  if (!provider || !Array.isArray(ids) || ids[0] !== process.argv[6] || ids.some(id => typeof id !== "string" || !id.trim())) {
+    throw Error("Invalid account model catalog");
+  }
+  const entries = JSON.parse(process.argv[7]);
+  const prefix = providerId + "/";
+  const other = Object.entries(entries).filter(([ref]) => !ref.startsWith(prefix));
+  const picker = ids.map(id => [prefix + id, entries[prefix + id] ?? {}]);
+  batch.push({path: "agents.defaults.models", value: Object.fromEntries([...other, ...picker])});
+  const existing = new Map(provider.models.map(model => [model.id, model]));
+  provider.models = ids.map(id => {
+    const entry = existing.get(id) ?? {id, name:id};
+    const limit = catalog.model_configurations?.[id]?.max_input_tokens;
+    return Number.isSafeInteger(limit) && limit > 0 && (!entry.baseUrl || endpoint(entry, provider) === target)
+      ? {...entry, contextWindow: limit} : entry;
+  });
+}
 async function readManagedWindow() {
   const keyFile = process.argv[2];
   if (!keyFile || !Object.values(providers || {}).some(provider =>
     provider.models?.some(model => model.id === managedModel && endpoint(model, provider) === target))) {
     return;
   }
-  if (process.argv[4]) {
-    const catalog = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
+  if (catalog) {
     const limit = catalog.model_configurations?.[managedModel]?.max_input_tokens;
     if (Number.isSafeInteger(limit) && limit > 0) return limit;
   }
@@ -176,12 +202,18 @@ for (const [providerId, provider] of Object.entries(providers || {})) {
     }
     return next;
   });
-  if (JSON.stringify(nextModels) !== JSON.stringify(models)) {
+  if (catalog && (providerId === process.argv[5] || JSON.stringify(nextModels) !== JSON.stringify(models))) {
+    batch.push({path: "models.providers." + providerId + ".models", value: nextModels});
+  } else if (JSON.stringify(nextModels) !== JSON.stringify(models)) {
     changed.push(`${providerId}\t${JSON.stringify(nextModels)}`);
   }
 }
-process.stdout.write(changed.join("\n"));
-' "$BASE_URL" "$API_KEY_FILE" "$window_module" "$ACCOUNT_MODELS_FILE")"
+process.stdout.write(catalog ? JSON.stringify(batch) : changed.join("\n"));
+' "$BASE_URL" "$API_KEY_FILE" "$window_module" "$ACCOUNT_MODELS_FILE" "${EFFECTIVE_PROVIDER_ID:-}" "$MODEL_ID" "$allowed_json")"
+  if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then
+    "${CLI[@]}" config set --batch-json "$changed_provider_models" --replace
+    return
+  fi
   while IFS=$'\t' read -r capability_provider_id updated_models_json; do
     [[ -z "$capability_provider_id" ]] && continue
     echo "Updating model capability metadata for provider $capability_provider_id..."
@@ -292,38 +324,6 @@ if [[ -z "$EFFECTIVE_PROVIDER_ID" || "$EFFECTIVE_PROVIDER_ID" == "$MODEL_REF" ||
 fi
 if [[ -n "$RESOLVED_MODEL_FILE" ]]; then
   printf '%s\n' "$MODEL_REF" > "$RESOLVED_MODEL_FILE"
-fi
-
-if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then
-  # Onboarding registers the first model. Install the rest in the provider
-  # catalog and in the model picker, retaining entries from other providers.
-  NODE_BIN="$(resolve_node_bin)"
-  DEFINITIONS="$("${CLI[@]}" config get "models.providers.$EFFECTIVE_PROVIDER_ID.models" --json)"
-  ALLOWED="$("${CLI[@]}" config get agents.defaults.models --json)"
-  BATCH="$("$NODE_BIN" -e '
-const fs = require("node:fs");
-const [file, provider, first, definitions, allowed, base] = process.argv.slice(1);
-const catalog = JSON.parse(fs.readFileSync(file, "utf8"));
-const ids = Array.isArray(catalog) ? catalog : catalog.models;
-if (!Array.isArray(ids) || ids[0] !== first || ids.some(id => typeof id !== "string" || !id.trim())) {
-  throw Error("Invalid account model catalog");
-}
-const existing = new Map(JSON.parse(definitions).map(model => [model.id, model]));
-const entries = JSON.parse(allowed);
-const prefix = provider + "/";
-const other = Object.entries(entries).filter(([ref]) => !ref.startsWith(prefix));
-const picker = ids.map(id => [prefix + id, entries[prefix + id] ?? {}]);
-process.stdout.write(JSON.stringify([
-  {path: "models.providers." + provider + ".models", value: ids.map(id => {
-    const entry = existing.get(id) ?? {id, name:id};
-    const limit = catalog.model_configurations?.[id]?.max_input_tokens;
-    return Number.isSafeInteger(limit) && limit > 0 && (!entry.baseUrl || entry.baseUrl.replace(/\/+$/, "") === base.replace(/\/+$/, ""))
-      ? {...entry, contextWindow: limit} : entry;
-  })},
-  {path: "agents.defaults.models", value: Object.fromEntries([...other, ...picker])},
-]));
-' "$ACCOUNT_MODELS_FILE" "$EFFECTIVE_PROVIDER_ID" "$MODEL_ID" "$DEFINITIONS" "$ALLOWED" "$BASE_URL")"
-  "${CLI[@]}" config set --batch-json "$BATCH" --replace
 fi
 
 # Advertise the request contract without exposing the installer endpoint to UI clients.

@@ -29,44 +29,29 @@ if [[ -f "$ENV_FILE" ]]; then
     | /usr/bin/tail -n1 | /usr/bin/cut -d= -f2- | /usr/bin/tr -d '\r')"
 fi
 
-ENABLED="$("$OPENCLAW_BIN" config get plugins.entries.google-workspace.enabled 2>/dev/null \
-  | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-  | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
 if [[ -z "$CLIENT_ID" || -z "$CLIENT_SECRET" ]]; then
-  if [[ "$ENABLED" == "true" ]]; then
-    "$OPENCLAW_BIN" config set plugins.entries.google-workspace.enabled false >/dev/null 2>&1 \
-      || exit 0
-    "$OPENCLAW_BIN" gateway restart --json >/dev/null 2>&1 || true
-  fi
-  exit 0
+  ENABLED="$("$OPENCLAW_BIN" config get plugins.entries.google-workspace.enabled 2>/dev/null | /usr/bin/tail -n1)" || true
+  [[ "$ENABLED" == "true" ]] || exit 0
+  RESULT="$(NO_COLOR=1 "$OPENCLAW_BIN" config set plugins.entries.google-workspace.enabled false 2>/dev/null)" || exit 0
+else
+  # config get redacts oauthClientSecret. Let the config owner compare the
+  # complete preset before committing, including secret-only rotations.
+  RUNTIME="${NODE_BIN_OVERRIDE:-$APP_PATH/Contents/Resources/runtime/bin/bun}"
+  [[ -x "$RUNTIME" ]] || RUNTIME="$PREFIX/tools/node/bin/node"
+  BATCH="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/askpepio-google.XXXXXXXX")" || exit 0
+  trap '/bin/rm -f "$BATCH"' EXIT
+  CLIENT_ID="$CLIENT_ID" CLIENT_SECRET="$CLIENT_SECRET" "$RUNTIME" -e '
+    const prefix = "plugins.entries.google-workspace.";
+    process.stdout.write(JSON.stringify([
+      {path: prefix + "config.oauthClientId", value: process.env.CLIENT_ID},
+      {path: prefix + "config.oauthClientSecret", value: process.env.CLIENT_SECRET},
+      {path: prefix + "enabled", value: true},
+    ]));
+  ' >"$BATCH" || exit 0
+  RESULT="$(NO_COLOR=1 "$OPENCLAW_BIN" config set --batch-file "$BATCH" 2>/dev/null)" || exit 0
 fi
-
-CURRENT="$("$OPENCLAW_BIN" config get plugins.entries.google-workspace.config.oauthClientId 2>/dev/null \
-  | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-  | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
-CURRENT="${CURRENT#\"}"
-CURRENT="${CURRENT%\"}"
-CURRENT_SECRET="$("$OPENCLAW_BIN" config get plugins.entries.google-workspace.config.oauthClientSecret 2>/dev/null \
-  | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-  | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
-CURRENT_SECRET="${CURRENT_SECRET#\"}"
-CURRENT_SECRET="${CURRENT_SECRET%\"}"
-CHANGED=0
-if [[ "$CURRENT" != "$CLIENT_ID" ]]; then
-  "$OPENCLAW_BIN" config set plugins.entries.google-workspace.config.oauthClientId "$CLIENT_ID" >/dev/null 2>&1 \
-    || exit 0
-  CHANGED=1
-fi
-if [[ "$CURRENT_SECRET" != "$CLIENT_SECRET" ]]; then
-  "$OPENCLAW_BIN" config set plugins.entries.google-workspace.config.oauthClientSecret "$CLIENT_SECRET" >/dev/null 2>&1 \
-    || exit 0
-  CHANGED=1
-fi
-if [[ "$ENABLED" != "true" ]]; then
-  "$OPENCLAW_BIN" config set plugins.entries.google-workspace.enabled true >/dev/null 2>&1 || exit 0
-  CHANGED=1
-fi
-if [[ "$CHANGED" == "1" ]]; then
+if [[ "${RESULT##*$'\n'}" != "No change" ]]; then
+  [[ "${ASKPEPIO_DEFER_GATEWAY:-0}" == 1 ]] && exit 0
   "$OPENCLAW_BIN" gateway restart --json >/dev/null 2>&1 || true
 fi
 exit 0

@@ -31,6 +31,7 @@ ENABLED="$("$OPENCLAW_BIN" config get plugins.entries.outlook-mail.enabled 2>/de
 if [[ -z "$CLIENT_ID" ]]; then
   if [[ "$ENABLED" == "true" ]]; then
     "$OPENCLAW_BIN" config set plugins.entries.outlook-mail.enabled false >/dev/null 2>&1 || exit 0
+    [[ "${ASKPEPIO_DEFER_GATEWAY:-0}" == 1 ]] && exit 0
     "$OPENCLAW_BIN" gateway restart --json >/dev/null 2>&1 || true
   fi
   exit 0
@@ -52,6 +53,7 @@ if [[ "$ENABLED" != "true" ]]; then
   CHANGED=1
 fi
 if [[ "$CHANGED" == "1" ]]; then
+  [[ "${ASKPEPIO_DEFER_GATEWAY:-0}" == 1 ]] && exit 0
   "$OPENCLAW_BIN" gateway restart --json >/dev/null 2>&1 || true
 fi
 exit 0

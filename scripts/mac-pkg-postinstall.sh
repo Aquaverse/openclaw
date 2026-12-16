@@ -1037,13 +1037,23 @@ else
   log "No default AI provider baked into this build -- setting up the Gateway/daemon only; the app will still ask for a model on first launch."
 fi
 
+# A locked workspace cannot run account jobs. Configure it offline so the login
+# CLI saves the personal key before the app starts the selected Gateway once.
+DEFER_ACCOUNT_GATEWAY=0
+if [[ -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" \
+  && -z "$AI_MODEL" && "$ONBOARDING_CONNECTION_MODE" != "remote" \
+  && -f "$PREFIX/desktop-account/sign-in-required" ]]; then
+  DEFER_ACCOUNT_GATEWAY=1
+  ONBOARD_ARGS=("${ONBOARD_ARGS[@]/--install-daemon/--skip-daemon}")
+  log "Waiting for account sign-in before starting the local Gateway."
+fi
 ONBOARD_OK=0
 ONBOARD_RAN=0
 if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" == "remote" ) \
   && ( "$APPLY_DEFAULT_PROVIDER" != "1" || -z "$AI_BASE_URL" || -z "$AI_MODEL" || "$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1" ) ]]; then
   ONBOARD_OK=1
   log "Onboarding already completed -- skipping non-interactive onboarding."
-  if [[ "$ONBOARDING_CONNECTION_MODE" != "remote" || "$HOSTS_LOCAL_GATEWAY_WITH_REMOTE_PRIMARY" == "1" ]]; then
+  if [[ "$DEFER_ACCOUNT_GATEWAY" == "0" && ( "$ONBOARDING_CONNECTION_MODE" != "remote" || "$HOSTS_LOCAL_GATEWAY_WITH_REMOTE_PRIMARY" == "1" ) ]]; then
     if [[ "$GATEWAY_WAS_LOADED" == "1" || -f "$GATEWAY_SERVICE_PLIST" ]]; then
       if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.openclaw" ]] \
         || gateway_service_identity_matches "$GATEWAY_SERVICE_PLIST" "$GATEWAY_SERVICE_LABEL" "$PREFIX"; then
@@ -1144,21 +1154,21 @@ fi
 NEXUS_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-nexus-preset.sh"
 if [[ -f "$NEXUS_PRESET_SCRIPT" ]]; then
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
-      /bin/bash "$NEXUS_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" --repair-missing >>"$LOG_FILE" 2>&1 \
+      ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$NEXUS_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" --repair-missing >>"$LOG_FILE" 2>&1 \
     || log "WARN: Nexus preset script failed (non-fatal)"
 fi
 
 GOOGLE_WORKSPACE_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-google-workspace-preset.sh"
 if [[ -f "$GOOGLE_WORKSPACE_PRESET_SCRIPT" ]]; then
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
-      /bin/bash "$GOOGLE_WORKSPACE_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
+      ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$GOOGLE_WORKSPACE_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
     || log "WARN: Google Workspace preset script failed (non-fatal)"
 fi
 
 OUTLOOK_MAIL_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-outlook-mail-preset.sh"
 if [[ -f "$OUTLOOK_MAIL_PRESET_SCRIPT" ]]; then
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
-      /bin/bash "$OUTLOOK_MAIL_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
+      ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$OUTLOOK_MAIL_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
     || log "WARN: Outlook Mail preset script failed (non-fatal)"
 fi
 

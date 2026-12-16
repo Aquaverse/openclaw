@@ -151,7 +151,7 @@ restart_gateway_if_changed() {
     log "Nothing to change; gateway left running"
     return 0
   fi
-  if [[ "$ACCOUNT_STARTUP" == 1 ]]; then
+  if [[ "$ACCOUNT_STARTUP" == 1 || "${ASKPEPIO_DEFER_GATEWAY:-0}" == 1 ]]; then
     return 0 # The app starts the selected Gateway after this script completes.
   fi
   if oc gateway restart; then

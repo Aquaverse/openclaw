@@ -30,27 +30,26 @@ describe("mac Google Workspace OAuth preset", () => {
 set -eu
 state_dir="$(dirname "$0")"
 if [[ "$1 $2" == "config get" ]]; then
-  key="$3"
-  case "$key" in
-    plugins.entries.google-workspace.config.oauthClientId)
-      [[ -f "$state_dir/client-id" ]] && cat "$state_dir/client-id" ;;
-    plugins.entries.google-workspace.config.oauthClientSecret)
-      [[ -f "$state_dir/client-secret" ]] && cat "$state_dir/client-secret" ;;
-    *)
-      [[ -f "$state_dir/enabled" ]] && cat "$state_dir/enabled" ;;
-  esac
+  [[ -f "$state_dir/enabled" ]] && cat "$state_dir/enabled"
 elif [[ "$1 $2" == "config set" ]]; then
-  key="$3"
-  value="$4"
-  case "$key" in
-    plugins.entries.google-workspace.config.oauthClientId)
-      printf '%s' "$value" > "$state_dir/client-id" ;;
-    plugins.entries.google-workspace.config.oauthClientSecret)
-      printf '%s' "$value" > "$state_dir/client-secret" ;;
-    *)
-      printf '%s' "$value" > "$state_dir/enabled" ;;
-  esac
-  printf 'set %s %s\\n' "$key" "$value" >> "$state_dir/calls.log"
+  if [[ "$3" == "--batch-file" ]]; then
+    "$NODE_BIN_OVERRIDE" -e '
+      const fs = require("node:fs");
+      const [root, batch] = process.argv.slice(1);
+      let changed = false;
+      for (const {path, value} of JSON.parse(fs.readFileSync(batch, "utf8"))) {
+        const target = root + "/" + path.split(".").pop();
+        if (fs.existsSync(target) && fs.readFileSync(target, "utf8") === String(value)) continue;
+        fs.writeFileSync(target, String(value));
+        fs.appendFileSync(root + "/calls.log", "set " + path + " " + value + "\\n");
+        changed = true;
+      }
+      console.log(changed ? "Updated" : "No change");
+    ' "$state_dir" "$4"
+  else
+    printf '%s' "$4" > "$state_dir/enabled"
+    printf 'set %s %s\\n' "$3" "$4" >> "$state_dir/calls.log"
+  fi
 elif [[ "$1 $2" == "gateway restart" ]]; then
   printf 'restart\\n' >> "$state_dir/calls.log"
 fi
@@ -60,7 +59,11 @@ fi
 
     const execute = () => {
       execFileSync("/bin/bash", [script, "--app-path", appPath, "--prefix", prefix], {
-        env: { ...process.env, OPENCLAW_BIN_OVERRIDE: fakeOpenClaw },
+        env: {
+          ...process.env,
+          OPENCLAW_BIN_OVERRIDE: fakeOpenClaw,
+          NODE_BIN_OVERRIDE: process.execPath,
+        },
       });
     };
     const run = (clientId: string, clientSecret: string) => {
@@ -74,6 +77,7 @@ fi
     run("first.apps.googleusercontent.com", "first-secret");
     run("first.apps.googleusercontent.com", "first-secret");
     run("upgraded.apps.googleusercontent.com", "upgraded-secret");
+    run("upgraded.apps.googleusercontent.com", "rotated-secret");
     rmSync(join(resources, "google-workspace.env"));
     execute();
     execute();
@@ -85,6 +89,8 @@ fi
       "restart",
       "set plugins.entries.google-workspace.config.oauthClientId upgraded.apps.googleusercontent.com",
       "set plugins.entries.google-workspace.config.oauthClientSecret upgraded-secret",
+      "restart",
+      "set plugins.entries.google-workspace.config.oauthClientSecret rotated-secret",
       "restart",
       "set plugins.entries.google-workspace.enabled false",
       "restart",
