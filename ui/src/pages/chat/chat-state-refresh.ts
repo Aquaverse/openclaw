@@ -575,16 +575,19 @@ export async function refreshPageChat(host: ChatPageHost, opts?: ChatRefreshOpti
     host.sessionKey === refreshedSessionKey &&
     resolveAgentIdForSession(host) === refreshedAgentId;
   const previousSessionsResult = host.sessionsResult;
+  const displayedMessages = host.chatMessages;
   const historyLoad =
     refreshOptions?.historyLoad ??
     loadChatHistory(host, {
       deferBranches: refreshOptions?.deferBranches === true,
       startup: refreshOptions?.startup === true,
     });
-  const historyRefresh = historyLoad.finally(() => {
-    if (refreshOptions?.scheduleScroll !== false) {
+  const historyRefresh = historyLoad.then((history) => {
+    const needsPosition = !host.chatHasAutoScrolled || host.chatMessages !== displayedMessages;
+    if (history && needsPosition && refreshOptions.scheduleScroll !== false && ownsRefresh()) {
       scheduleChatScroll(host);
     }
+    return history;
   });
   const sessionsRefresh = historyLoad.then((history) => {
     if (

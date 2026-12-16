@@ -8,6 +8,7 @@ import { chatRunPresentation } from "./chat-run-presentation.ts";
 import { handlePageGatewayEvent } from "./chat-state-events.test-support.ts";
 import { createComposerQuestions } from "./components/chat-composer-questions.ts";
 import { handleChatScrollTakeover } from "./scroll.ts";
+import { resetToolStream } from "./tool-stream-state.ts";
 
 const disposals: Array<() => void> = [];
 beforeEach(() => {
@@ -74,6 +75,23 @@ function setup() {
 }
 
 describe("transcript arrival scroll ownership", () => {
+  it("does not pull a reader near the end to the bottom during background history checks", () => {
+    const { state, scrollport, commit } = setup();
+    scrollport.scrollTop = 1460;
+    resetToolStream(state);
+    commit();
+    expect.soft(scrollport.scrollTop).toBe(1460);
+    state.chatLoading = true;
+    commit();
+    expect.soft(scrollport.scrollTop).toBe(1460);
+    state.chatLoading = false;
+    commit();
+    expect.soft(scrollport.scrollTop).toBe(1460);
+    state.chatMessages = [...state.chatMessages, { role: "assistant", content: "new reply" }];
+    commit();
+    expect(scrollport.scrollTop).toBe(1500);
+  });
+
   it("keeps tool activity out of an unchanged text projection while publishing output and receipts", () => {
     const { state, published } = setup();
     state.chatRunId = "tool-run";

@@ -44,11 +44,13 @@ import { cancelChatScroll, scheduleCommittedChatScroll } from "./scroll.ts";
 type ChatRenderLifecycleScope = Set<() => void>;
 
 function transcriptSources(state: ChatPageHost): readonly unknown[] {
+  // Reconnecting recreates empty queue and tool collections without changing any visible rows.
+  const pending = getChatPendingInputs(state)?.page;
   return [
-    getChatPendingInputs(state)?.page,
+    pending?.total ? pending : undefined,
     state.chatMessages,
-    state.chatToolMessages,
-    state.chatStreamSegments,
+    state.chatToolMessages.length ? state.chatToolMessages : undefined,
+    state.chatStreamSegments.length ? state.chatStreamSegments : undefined,
     state.chatReasoning,
     state.guardianNotices,
     state.realtimeTalk.snapshot.realtimeTalkConversationState.entries,
@@ -619,7 +621,8 @@ export function createChatState<TState extends ChatPageHost>(
     // This owner captures scrolling, not a dependency of the pane's rendering computation.
     const stream = chatRunPresentation<ChatPageHost>(state).values.chatStream ?? null;
     const streamChanged = previousChatStream !== stream;
-    const loadingChanged = previousChatLoading !== state.chatLoading;
+    // A background revalidation must not move a transcript already positioned by its reader.
+    const loadingChanged = !state.chatHasAutoScrolled && previousChatLoading !== state.chatLoading;
     const loadFinished = previousChatLoading && !state.chatLoading;
     const streamStarted = previousChatStream == null && typeof stream === "string";
     const streamEnded = previousChatStream !== null && stream === null;

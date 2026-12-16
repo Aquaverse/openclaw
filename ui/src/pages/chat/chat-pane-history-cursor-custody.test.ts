@@ -263,3 +263,36 @@ it("does not transfer an already-issued cursor's custody to a later consumer", a
     expectLive(state, live);
   }
 });
+
+it.each(["unchanged", "switched"])(
+  "keeps the viewport when a startup read returns %s",
+  async (mode) => {
+    const { state } = h;
+    const read = h.arm();
+    const scroll = vi.fn(() => true);
+    state.chatScrollElement = () => document.createElement("div");
+    state.chatScrollToEnd = scroll;
+    vi.spyOn(state.renderLifecycle, "afterCommit").mockImplementation((effect) => {
+      effect(() => {});
+      return () => {};
+    });
+    state.chatHasAutoScrolled = true;
+    state.chatUserNearBottom = true;
+    const refresh = refreshPageChat(state, { startup: true, awaitHistory: true });
+    const [, params] = await read.issued.promise;
+    expect(params).toHaveProperty("cursor", "cursor-custody-before");
+    if (mode === "switched") {
+      state.sessionKey = "agent:main:another";
+    }
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    scroll.mockClear();
+    read.response.resolve(delta(sampled()));
+    await refresh;
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    expect(scroll).not.toHaveBeenCalled();
+  },
+);
