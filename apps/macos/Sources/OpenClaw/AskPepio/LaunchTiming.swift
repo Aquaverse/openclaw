@@ -23,8 +23,14 @@ enum AskPepioLaunchTiming {
     }
 
     static func mark(_ phase: String, _ detail: String = "") {
-        guard let origin, let previous, self.recorded.insert(phase).inserted else { return }
+        guard let origin, let previous else { return }
         let now = ContinuousClock.now
+        guard self.recorded.insert(phase).inserted else {
+            if phase == "dashboard.commit" || phase == "dashboard.connected" {
+                traceLog("[startup] phase=\(phase).repeat totalMs=\(self.milliseconds(now - origin))")
+            }
+            return
+        }
         self.previous = now
         traceLog("[startup] phase=\(phase) deltaMs=\(self.milliseconds(now - previous)) totalMs=\(self.milliseconds(now - origin)) \(detail)")
     }

@@ -11,6 +11,15 @@ struct AskPepioSignInApp: App {
     }
 }
 
+enum AskPepioLoginCode {
+    static func normalize(_ input: String) -> String {
+        String(input.unicodeScalars.filter {
+            !$0.properties.isWhitespace && !$0.properties.isDefaultIgnorableCodePoint &&
+                $0.properties.generalCategory != .format && $0.properties.generalCategory != .control
+        })
+    }
+}
+
 private struct AskPepioSignInView: View {
     @State private var email = ""
     @State private var code = ""
@@ -26,7 +35,9 @@ private struct AskPepioSignInView: View {
                 .disabled(self.challenge != nil)
             if self.challenge != nil {
                 Text(AskPepioAccountText.string("We sent a code to your email."))
-                SecureField(AskPepioAccountText.string("Six-digit code"), text: self.$code)
+                SecureField(AskPepioAccountText.string("Six-digit code"), text: Binding(
+                    get: { self.code },
+                    set: { self.code = AskPepioLoginCode.normalize($0) }))
                 Button(AskPepioAccountText.string("Change email or request a new code")) {
                     self.challenge = nil
                     self.code = ""
@@ -41,7 +52,7 @@ private struct AskPepioSignInView: View {
                     self.submit()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(self.email.isEmpty || (self.challenge != nil && self.code.count != 6))
+                .disabled(self.email.isEmpty || (self.challenge != nil && self.code.wholeMatch(of: /[0-9]{6}/) == nil))
             }
         }
         .disabled(self.busy)

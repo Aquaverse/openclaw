@@ -1,4 +1,4 @@
-import { createMemo, onSettled, Show } from "solid-js";
+import { createMemo, For, onSettled, Show } from "solid-js";
 import { localEditorFilePath } from "../../../app/native-editor-locality.runtime.ts";
 import { createMarkdownRef } from "../../../components/markdown-dom-ref.ts";
 import { toSanitizedMarkdownHtml } from "../../../components/markdown.ts";
@@ -12,6 +12,7 @@ import { clearCompositionEnd, recordCompositionEnd } from "../../../lib/ime.ts";
 import { t } from "../../../lib/reactive/i18n.ts";
 import { createLayoutMeasurement } from "../../../lib/reactive/layout-measurement.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
+import { csvRows } from "./chat-csv-preview.ts";
 import { FileDownloadButton } from "./chat-file-download-button.tsx";
 import "../../../styles/session-panel-rail.css";
 
@@ -114,6 +115,11 @@ export function SidebarFile(props: {
 }) {
   const desktop = () => props.controls?.presentation !== "mobile";
   const mobile = () => props.controls?.presentation === "mobile";
+  const rows = createMemo(() =>
+    props.controls?.readingMode === "preview" && props.controls.csv
+      ? csvRows(props.controls.csv)
+      : null,
+  );
   const mobileSource = () =>
     props.controls?.htmlPreview?.source ?? props.controls?.readingMode !== "preview";
   const selectMarkdown = (event: Event) => {
@@ -295,6 +301,41 @@ export function SidebarFile(props: {
                 <FileCopyButton controls={props.controls} />
               </div>
             </Show>
+            <Show
+              when={
+                props.controls?.readingMode === "preview" &&
+                props.controls.csv !== undefined &&
+                !rows()
+              }
+            >
+              <pre class="sidebar-csv">{props.controls?.csv}</pre>
+            </Show>
+            <Show when={rows()}>
+              {(data) => (
+                <div class="sidebar-csv">
+                  <table aria-label={props.content.name}>
+                    <thead>
+                      <tr>
+                        <For each={data()[0]} keyed={false}>
+                          {(cell) => <th scope="col">{cell()}</th>}
+                        </For>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <For each={data().slice(1)} keyed={false}>
+                        {(row) => (
+                          <tr>
+                            <For each={row()} keyed={false}>
+                              {(cell) => <td>{cell()}</td>}
+                            </For>
+                          </tr>
+                        )}
+                      </For>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Show>
             <Show when={props.controls?.markdown && props.controls.readingMode === "preview"}>
               <FileMarkdown controls={props.controls!} onSelect={selectMarkdown} />
             </Show>
@@ -332,7 +373,7 @@ export function SidebarFile(props: {
                 active={controls().active !== false}
                 mode={
                   controls().htmlPreview ??
-                  (controls().markdown
+                  (controls().markdown || controls().csv !== undefined
                     ? {
                         source: mobileSource(),
                         onToggle: () =>

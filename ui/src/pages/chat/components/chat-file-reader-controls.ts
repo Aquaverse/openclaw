@@ -29,6 +29,7 @@ export type FileViewControls = {
   onCloseSearch?: (reason: MobileFileFindCloseReason) => void;
   readingMode?: FileReadingMode;
   imagePreview?: { content: string };
+  csv?: string;
   markdown?: { content: string; options: MarkdownRenderOptions };
   onReadingModeChange?: (mode: FileReadingMode) => void;
   onSelectContent?: () => void;

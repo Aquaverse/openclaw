@@ -1754,3 +1754,37 @@ openclaw-session-diff:has(> .session-diff--desktop) {
 .sidebar-file-mobile__fallback-download {
   padding: 0 16px 16px;
 }
+
+.sidebar-csv {
+  overflow: auto;
+  padding: 12px;
+}
+
+.sidebar-csv table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-csv :is(th, td) {
+  min-width: 7em;
+  max-width: 26em;
+  padding: 9px 12px;
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-csv th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-muted);
+}
+
+.sidebar-csv tbody tr:hover {
+  background: var(--bg-hover);
+}

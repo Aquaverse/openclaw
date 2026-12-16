@@ -3,6 +3,11 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioAccountRestartTests {
+    @Test func pastedLoginCodeKeepsLeadingZeroAndVisibleCharacters() {
+        #expect(AskPepioLoginCode.normalize(" 01\t2\u{200B}3\u{A0}45\r\n") == "012345")
+        #expect(AskPepioLoginCode.normalize("12-34a5") == "12-34a5")
+    }
+
     @Test func signOutDoesNotExposeRawDaemonErrors() {
         let failure = DesktopAccount.Failure.gateway("This OpenClaw build cannot open your existing data.")
         let chinese = failure.message(language: "zh-CN")

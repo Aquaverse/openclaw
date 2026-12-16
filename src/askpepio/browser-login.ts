@@ -269,8 +269,13 @@ function escape(value: string) {
 }
 
 // Keep Gateway URL fragments in the browser through both form submissions.
-const preserveFragment =
-  "if(location.hash&&document.forms[0]){document.forms[0].action+=location.hash}";
+const invisibleCodeCharacters = /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu;
+const preserveFragment = `if(location.hash&&document.forms[0]){document.forms[0].action+=location.hash}
+const code=document.querySelector('input[name="code"]');
+code?.addEventListener("input",()=>{
+  const cleaned=code.value.replace(${invisibleCodeCharacters},"");
+  if(cleaned!==code.value) code.value=cleaned;
+});`;
 // On development startup the account gate hands the same port to the selected Gateway.
 const waitForGateway = `const workspace = document.querySelector('[data-workspace]');
 async function ready() {
@@ -633,7 +638,7 @@ export async function handleAskPepioBrowser(
           challenge
             ? {
                 challenge_id: challenge,
-                code: fields.get("code"),
+                code: fields.get("code")?.replace(invisibleCodeCharacters, ""),
                 ...(startup ? { browser_session: true } : {}),
               }
             : { email: fields.get("email"), language: lang },

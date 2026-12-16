@@ -80,7 +80,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
           new URLSearchParams({
             next: "/settings",
             challenge: randomUUID(),
-            code: "123456",
+            code: " 01\t2\u200b3\u00a045\r\n",
           }).toString(),
         );
       });
@@ -120,6 +120,10 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     expect(denial).toContain("The email does not match");
     verified = owner;
     const admitted = await verify();
+    expect(globalThis.fetch).toHaveBeenLastCalledWith(
+      new URL("/v1/auth/browser/verify", "https://accounts.example.test"),
+      expect.objectContaining({ body: expect.stringContaining('"code":"012345"') }),
+    );
     expect(admitted.statusCode).toBe(303);
     const cookie = (admitted.headers["set-cookie"] ?? [])[0].split(";")[0];
     const headers = { origin, cookie };

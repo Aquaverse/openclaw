@@ -67,7 +67,7 @@ async function mountFile(
     .poll(
       () =>
         panel.querySelector(
-          ".cm-editor, .sidebar-markdown, .sidebar-svg-file__view:not([hidden]) img",
+          ".cm-editor, .sidebar-csv, .sidebar-markdown, .sidebar-svg-file__view:not([hidden]) img",
         ),
       { timeout: 5_000 },
     )
@@ -140,6 +140,43 @@ afterEach(() => {
 });
 
 describe.runIf(browserMode)("chat file editor", () => {
+  it("keeps malformed CSV readable without treating cells as HTML", async () => {
+    const raw = 'name,value\n"unfinished,<img>';
+    const panel = await mountFile(file(raw, { name: "demo.CSV", path: "demo.CSV" }));
+    expect(panel.querySelector("pre.sidebar-csv")?.textContent).toBe(raw);
+    expect(panel.querySelector(".sidebar-csv img")).toBeNull();
+  });
+
+  it("opens CSV as a table and preserves quoted values", async () => {
+    const panel = await mountFile(
+      file(
+        '\uFEFF"项目","编号","备注"\r\n"纸张, A4",001,"第一行\n第二行"\r\n钢笔,002,"""蓝色"""\r\n文件夹,003,',
+        {
+          name: "inventory.csv",
+          path: "inventory.csv",
+        },
+      ),
+      560,
+      "desktop",
+    );
+    expect(Array.from(panel.querySelectorAll("thead th"), (cell) => cell.textContent)).toEqual([
+      "项目",
+      "编号",
+      "备注",
+    ]);
+    expect(Array.from(panel.querySelectorAll("tbody td"), (cell) => cell.textContent)).toEqual([
+      "纸张, A4",
+      "001",
+      "第一行\n第二行",
+      "钢笔",
+      "002",
+      '"蓝色"',
+      "文件夹",
+      "003",
+      "",
+    ]);
+  });
+
   it.each(["desktop", "mobile"] as const)(
     "preserves generic-text SVG reading and editing in %s",
     async (presentation) => {

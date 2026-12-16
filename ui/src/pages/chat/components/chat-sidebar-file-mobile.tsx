@@ -188,7 +188,7 @@ export function mobileFileTextMenuActions(options: {
 export function SidebarFileMobileTextControls(props: {
   controls: FileViewControls;
   canEdit: boolean;
-  /** Omit for code/plain text/CSV. Markdown and HTML share this two-mode contract. */
+  /** Omit for code/plain text. CSV, Markdown and HTML share this two-mode contract. */
   mode?: MobileFileReadMode;
   /** False for retained tabs/routes that are not currently presented. */
   active: boolean;

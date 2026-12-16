@@ -4,6 +4,7 @@ import { type EditorId, openEditor } from "../../../lib/editor-links.ts";
 import { isComposingKeyboardEvent } from "../../../lib/ime.ts";
 import { isSvgImageMediaPath } from "../../../lib/media-file-extension.ts";
 import type { createAttachmentDownload } from "./chat-attachment-download.ts";
+import { isCsvFile } from "./chat-csv-preview.ts";
 import type { createFileCopy } from "./chat-file-copy.ts";
 import type { FileReadingMode, FileViewControls } from "./chat-file-reader-controls.ts";
 import type { createFileHtmlPreview } from "./chat-html-preview.ts";
@@ -274,6 +275,7 @@ export function createFilePresentationActions(context: {
       content.line == null &&
       (/\.(?:md|markdown|mkd)$/i.test(content.name) ||
         content.mimeType === "text/markdown" ||
+        isCsvFile(content) ||
         (context.props.filePresentation !== "mobile" &&
           isSvgImageMediaPath(content.name, content.mimeType)))
         ? "preview"
@@ -342,7 +344,8 @@ export function createFilePresentationActions(context: {
         context.htmlPreview.showPreview();
       } else if (
         /\.(?:md|markdown|mkd)$/i.test(request.file.name) ||
-        request.file.mimeType === "text/markdown"
+        request.file.mimeType === "text/markdown" ||
+        isCsvFile(request.file)
       ) {
         changeFileReadingMode("preview");
       }
@@ -456,6 +459,10 @@ export function renderFilePanelPresentation(context: {
         content?.kind === "file" &&
         isSvgImageMediaPath(content.name, content.mimeType)
           ? { content: state.fileSavedContent }
+          : undefined,
+      csv:
+        content?.kind === "file" && isCsvFile(content)
+          ? context.actions.currentFileText()
           : undefined,
       markdown:
         content?.kind === "file" &&
