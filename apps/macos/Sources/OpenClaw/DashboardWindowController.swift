@@ -671,17 +671,26 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
         return self.webView
     }
 
+    // Construct only AppKit chrome during verification. No URL, data store or bridge
+    // exists until the authenticated dashboard takes ownership of this window.
+    static var launchWindow: NSWindow?
+
+    static func emptyWindow() -> NSWindow {
+        DashboardWindow(
+            contentRect: NSRect(origin: .zero, size: DashboardWindowLayout.windowSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false)
+    }
+
     private static func makeWindow(
         contentView: NSView,
         title: String,
         frameAutosaveName: String,
         reusing existingWindow: NSWindow?) -> NSWindow
     {
-        let window = existingWindow ?? DashboardWindow(
-            contentRect: NSRect(origin: .zero, size: DashboardWindowLayout.windowSize),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false)
+        let window = existingWindow ?? self.launchWindow ?? self.emptyWindow()
+        if existingWindow == nil { self.launchWindow = nil }
         let existingFrame = existingWindow?.frame
         let container = DashboardWindowContentView(frame: NSRect(origin: .zero, size: DashboardWindowLayout.windowSize))
         contentView.translatesAutoresizingMaskIntoConstraints = false

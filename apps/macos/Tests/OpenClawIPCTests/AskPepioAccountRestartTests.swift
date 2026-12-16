@@ -31,6 +31,24 @@ struct AskPepioAccountRestartTests {
             "\(target) = {\n\(running)\n}\n", target: "gui/501/ai.pepio.ap-b") == nil)
     }
 
+    @Test func pendingVerificationCannotRestoreAnotherSession() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let a = DesktopAccount.Session(user: UUID(), email: "a@example.org", token: "first")
+        let b = DesktopAccount.Session(user: UUID(), email: "b@example.org", token: "second")
+        var renewed = a
+        renewed.token = "renewed"
+        let owner = directory.appendingPathComponent("browser-owner")
+        for current: DesktopAccount.Session? in [nil, b, renewed] {
+            #expect(throws: DesktopAccount.Failure.self) {
+                try DesktopAccount.restoreVerifiedWorkspace(in: directory, verified: a, current: current)
+            }
+            #expect(!FileManager.default.fileExists(atPath: owner.path))
+        }
+        try DesktopAccount.restoreVerifiedWorkspace(in: directory, verified: a, current: a)
+        #expect(try String(contentsOf: owner, encoding: .utf8).hasPrefix(a.user.uuidString.lowercased() + "\n"))
+    }
+
     @Test func browserLogoutRequiresFreshLoginBeforeRestoringTheWorkspace() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

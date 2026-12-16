@@ -12,7 +12,15 @@ extension DesktopAccount {
         return version == "NEXUS_PRESET_VERSION=\(number)"
     }
 
-    @MainActor static func prepareNexus(profile: AppProfile, user: UUID) async {
+    @MainActor static func nexusListener(profile: AppProfile) async -> Int32? {
+        guard let preset = Bundle.main.url(forResource: "nexus-preset", withExtension: "env"),
+              self.hasCurrentPreset(in: profile.stateDirectoryURL(), preset: preset) else { return nil }
+        let start = ContinuousClock.now
+        defer { AskPepioLaunchTiming.span("nexus.listener", from: start) }
+        return await AskPepioGatewayListener.runningPID(profile: profile)
+    }
+
+    @MainActor static func prepareNexus(profile: AppProfile, user: UUID, listener: Int32?) async {
         guard let script = Bundle.main.url(forResource: "mac-nexus-preset", withExtension: "sh"),
               let preset = Bundle.main.url(forResource: "nexus-preset", withExtension: "env") else { return }
         let root = profile.stateDirectoryURL()
@@ -30,8 +38,7 @@ extension DesktopAccount {
         }
         // Keep provisioning and upgrades ahead of a cold Gateway. Never infer readiness
         // from the marker alone: a missing plugin entry still needs the repair script.
-        if self.hasCurrentPreset(in: root, preset: preset),
-           let pid = await AskPepioGatewayListener.runningPID(profile: profile),
+        if let pid = listener, self.hasCurrentPreset(in: root, preset: preset),
            let port = UInt16(exactly: GatewayEnvironment.gatewayPort()),
            ProcessSocketListenerInspector.isListening(pid: pid, port: port)
         {

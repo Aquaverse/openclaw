@@ -486,21 +486,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             defer { self.credentialStartupTask = nil }
             do {
+                let migrationStart = ContinuousClock.now
                 guard await AutoOnboardBootstrap.migrateLegacyNexusProfileIfNeeded() else {
                     self.credentialLogger.error(
                         "Ask Pepio profile migration did not complete; preserving the prior profile for retry")
                     self.showNexusProfileMigrationFailure()
                     return
                 }
+                AskPepioLaunchTiming.span("native.migration", from: migrationStart)
                 let root = DeviceIdentityStore.stateDirectoryURL
                 let executionRoot = OpenClawPaths.stateDirURL
                 if BundledRuntime.isBundledApp {
                     let prepare = {
+                        let start = ContinuousClock.now
+                        defer { AskPepioLaunchTiming.span("native.credentials", from: start) }
                         try await ClientCredentialStartup.prepare(
                             executionRoot: executionRoot,
                             configURL: OpenClawPaths.configURL)
                     }
-                    if let replacement = await StaleGatewayServiceReplacement.detect() {
+                    let detectStart = ContinuousClock.now
+                    let replacement = await StaleGatewayServiceReplacement.detect()
+                    AskPepioLaunchTiming.span("native.serviceCheck", from: detectStart, "stale=\(replacement != nil)")
+                    if let replacement {
                         self.credentialLogger
                             .info("Replacing the previous build's Gateway service before credential preparation")
                         if let error = try await replacement.run(prepareCredentials: prepare) {
@@ -514,11 +521,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try Task.checkCancellation()
                 // Independent native identities retain their native import owner.
                 // The shared execution root is prepared by its matching CLI first.
+                let controlStart = ContinuousClock.now
                 try DeviceCredentialAccess.prepareAppRoots(identityRoot: root, executionRoot: executionRoot)
                 guard await MacControlServer.shared.startAndWait() else {
                     throw GatewayHostingError(message: "The local credential control server could not start.")
                 }
                 try Task.checkCancellation()
+                AskPepioLaunchTiming.span("native.controlServer", from: controlStart)
                 if startUpdater {
                     if OpenClawConfigFile.gatewayUpdateChannel() == nil {
                         self.updaterController.startAfterResolvingGatewayUpdateChannel()
@@ -588,22 +597,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Remote startup can spawn an SSH child. Admit tunnel work only after the
         // singleton check so a short-lived handoff process cannot orphan that child.
         GatewayEndpointStore.admitPrimaryAppLaunch()
-        ChromeExtensionSetup.shared.start(plan: launchPlan)
+        let nativeStart = ContinuousClock.now
         GatewayConnectivityCoordinator.shared.start()
         let state = AppStateStore.shared
         MacNodeModeCoordinator.prepareNodeIdentityProfile(
             isExistingInstallation: state.onboardingSeen || state.connectionMode != .unconfigured)
         DockIconManager.shared.updateDockVisibility()
         if launchPlan.allowsInteractiveServices {
-            BundledRuntime.refreshOwnedMacCLILink(
-                allowsPersistentIntegration: ApplicationRelocator.currentBundleAllowsPersistentIntegration())
             let controller = StatusMenuController(state: state, updater: updaterController)
             controller.start()
             self.statusMenuController = controller
         }
+        AskPepioLaunchTiming.span("native.menu", from: nativeStart)
         traceLog("applicationDidFinishLaunching: status menu started")
         AskPepioLaunchTiming.mark("app.menu")
         let shouldWaitForConnection = state.connectionMode != .unconfigured
+        // Keep initial setup and noninteractive hosts independent of dashboard presentation.
+        let deferExtras = DesktopAccount.enabled && launchPlan.allowsAutomaticPresentation &&
+            state.connectionMode == .local && state.onboardingSeen && !state.isPaused
+        let startExtras = { @MainActor in
+            let start = ContinuousClock.now
+            ChromeExtensionSetup.shared.start(plan: launchPlan)
+            if launchPlan.allowsInteractiveServices {
+                BundledRuntime.refreshOwnedMacCLILink(
+                    allowsPersistentIntegration: ApplicationRelocator.currentBundleAllowsPersistentIntegration())
+                CookieSyncManager.shared.start(state: state)
+                VoiceWakeGlobalSettingsSync.shared.start()
+                QuickChatController.shared.start()
+            }
+            PresenceReporter.shared.start()
+            Task { await HealthStore.shared.refresh(onDemand: true) }
+            AskPepioLaunchTiming.span("background.nativeServices", from: start, "deferred=\(deferExtras)")
+        }
         if !shouldWaitForConnection, launchPlan.allowsAutomaticPresentation {
             Self.logger.notice("applicationDidFinishLaunching: creating auto-onboard Task")
             traceLog("applicationDidFinishLaunching: creating auto-onboard Task")
@@ -647,7 +672,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 paused: state.isPaused)
             traceLog("applicationDidFinishLaunching: ConnectionModeCoordinator.apply() returned")
             AskPepioLaunchTiming.span("connection.apply", from: connectionStart)
-            defer { DesktopAccount.startDeferredNexusCheck() }
+            defer {
+                DesktopAccount.startDeferredNexusCheck()
+                if deferExtras {
+                    Task(priority: .utility) { @MainActor in
+                        guard self.terminationCleanupTask == nil, !self.terminationCleanupFinished else { return }
+                        startExtras()
+                    }
+                }
+            }
             guard launchPlan.allowsAutomaticPresentation else { return }
             // Bring the dashboard to the front on a normal, already-configured launch
             // (was: DashboardManager.shared.preloadIfConfigured(), which loads in the
@@ -690,6 +723,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // panel appear first.
         Task { @MainActor in
             traceLog("applicationDidFinishLaunching: deferred background-services Task started running")
+            if !deferExtras { startExtras() }
             MacNodeModeCoordinator.shared.start()
             guard launchPlan.allowsInteractiveServices else { return }
             GatewayBrowserSignInCoordinator.shared.start()
@@ -699,12 +733,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DevicePairingApprovalPrompter.shared.start()
             ExecApprovalsPromptServer.shared.start()
             ExecApprovalsGatewayPrompter.shared.start()
-            CookieSyncManager.shared.start(state: state)
-            VoiceWakeGlobalSettingsSync.shared.start()
-            QuickChatController.shared.start()
         }
-        Task { PresenceReporter.shared.start() }
-        Task { await HealthStore.shared.refresh(onDemand: true) }
         Task { await PortGuardian.shared.reapOrphanedTunnels() }
         AppStateStore.shared.applyComputerControlHostState()
 

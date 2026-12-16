@@ -101,20 +101,35 @@ enum DesktopAccount {
                     let client = try AskPepioAccounts()
                     let session = try await self.authorizedSession(client: client)
                     AskPepioLaunchTiming.mark("account.token")
-                    let owner = try await client.sessionOwner(session.token)
-                    guard owner == session.user else { throw Failure.identity }
+                    guard session.user == stored.user else { throw Failure.identity }
+                    async let owner = client.sessionOwner(session.token)
+                    async let listener = self.nexusListener(profile: profile)
+                    let windowStart = ContinuousClock.now
+                    let window: NSWindow?
+                    if AppLaunchRuntimePlan.current.allowsAutomaticPresentation {
+                        // This runs before SwiftUI enters App.main(). Initialize AppKit first.
+                        _ = NSApplication.shared
+                        window = DashboardWindowController.emptyWindow()
+                    } else {
+                        window = nil
+                    }
+                    AskPepioLaunchTiming.span("dashboard.shell", from: windowStart, "prepared=\(window != nil)")
+                    guard try await owner == stored.user else { throw Failure.identity }
                     AskPepioLaunchTiming.mark("account.verified")
+                    let pid = await listener
                     // Browser logout can arrive while the account server is checking this session.
                     if self.requiresSignIn(in: directory) {
                         try await self.endSession(session)
                         return self.signInDestination
                     }
-                    try self.unlockManagedModel(in: directory, user: session.user, email: session.email, freshLogin: false)
+                    try self.restoreVerifiedWorkspace(in: directory, verified: session, current: self.session())
                     AskPepioLaunchTiming.mark("account.binding")
-                    await self.prepareNexus(profile: profile, user: session.user)
+                    await self.prepareNexus(profile: profile, user: session.user, listener: pid)
+                    DashboardWindowController.launchWindow = window
                     return .workspace
                 } catch AskPepioAccounts.Failure.rejected(401) {
-                    try self.lockManagedModel(try self.profile(for: stored.user))
+                    guard try self.session()?.user == stored.user else { throw Failure.identity }
+                    try self.lockManagedModel(profile)
                     let status = SecItemDelete(self.query("session") as CFDictionary)
                     guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain(status) }
                 }
@@ -206,6 +221,14 @@ enum DesktopAccount {
         do { try FileManager.default.removeItem(at: owner) }
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
         try Data(endpoint.utf8).write(to: directory.appendingPathComponent("sign-in-required"), options: .atomic)
+    }
+
+    // A launch in progress must never restore a grant after sign-out or a session change.
+    static func restoreVerifiedWorkspace(in directory: URL, verified: Session, current: Session?) throws {
+        guard let current, current.user == verified.user, current.token == verified.token else {
+            throw Failure.identity
+        }
+        try self.unlockManagedModel(in: directory, user: verified.user, email: verified.email, freshLogin: false)
     }
 
     static func unlockManagedModel(in directory: URL, user: UUID, email: String, freshLogin: Bool = true) throws {
