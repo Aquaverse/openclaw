@@ -499,7 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if BundledRuntime.isBundledApp {
                     let prepare = {
                         let start = ContinuousClock.now
-                        defer { AskPepioLaunchTiming.span("native.credentials", from: start) }
+                        defer { AskPepioLaunchTiming.span("native.credentials", from: start, "path=cli") }
                         try await ClientCredentialStartup.prepare(
                             executionRoot: executionRoot,
                             configURL: OpenClawPaths.configURL)
@@ -515,7 +515,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 .error("Stale Gateway service replacement failed: \(error, privacy: .public)")
                         }
                     } else {
-                        try await prepare()
+                        let check = ContinuousClock.now
+                        if AskPepioStartupChecks.matches(.credentials),
+                           AskPepioStartupChecks.credentialsReady(root: executionRoot) {
+                            AskPepioLaunchTiming.span("native.credentials", from: check, "path=receipt")
+                        } else {
+                            try await prepare()
+                            AskPepioStartupChecks.completed(.credentials)
+                        }
                     }
                 }
                 try Task.checkCancellation()

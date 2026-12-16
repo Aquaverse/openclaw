@@ -244,21 +244,15 @@ export class ChatPaneRuntime extends ChatPaneLayoutRender {
         });
     const messages = catalog ? this.history.catalogMessages : state.chatMessages;
     const publicationScope = this.captureConnectionScope();
-    const readPublicationRow = () => {
-      const row = selectedChatSessionRow(state);
-      return (
-        row && {
-          ...row,
-          agentId: row.agentId ?? resolveChatAgentId(state) ?? undefined,
-          archived: this.isCurrentSessionArchived(state),
-        }
-      );
-    };
     synchronizeChatPanePublication({
       holder: this.publication,
       publications: this.context.sessions.githubPublication,
+      hasPullRequestContext: Boolean(
+        this.sessionPullRequestsBranch || this.sessionPullRequests.length,
+      ),
       gatewaySnapshot,
-      readRow: readPublicationRow,
+      state,
+      isArchived: () => this.isCurrentSessionArchived(state),
       isScopeCurrent: publicationScope
         ? () => this.isConnectionScopeCurrent(publicationScope)
         : undefined,

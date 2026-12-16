@@ -29,6 +29,28 @@ struct AskPepioAccounts {
 
     private struct Challenge: Decodable { let challengeId: UUID }
     private final class RedirectPolicy: NSObject, URLSessionTaskDelegate {
+        func urlSession(_: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+            guard task.originalRequest?.url?.lastPathComponent == "session" else { return }
+            func ms(_ start: Date?, _ end: Date?) -> String {
+                guard let start, let end else { return "na" }
+                return String(Int(max(0, end.timeIntervalSince(start) * 1000)))
+            }
+            for (index, t) in metrics.transactionMetrics.enumerated() {
+                // connectEnd includes TLS. Stop the transport timer at the start of the handshake.
+                let fields = [
+                    "attempt=\(index + 1)", "reused=\(t.isReusedConnection)",
+                    "dnsMs=\(ms(t.domainLookupStartDate, t.domainLookupEndDate))",
+                    "connectMs=\(ms(t.connectStartDate, t.secureConnectionStartDate ?? t.connectEndDate))",
+                    "tlsMs=\(ms(t.secureConnectionStartDate, t.secureConnectionEndDate))",
+                    "sendMs=\(ms(t.requestStartDate, t.requestEndDate))",
+                    "waitMs=\(ms(t.requestEndDate, t.responseStartDate))",
+                    "receiveMs=\(ms(t.responseStartDate, t.responseEndDate))",
+                    "status=\((t.response as? HTTPURLResponse)?.statusCode ?? 0)",
+                ].joined(separator: " ")
+                Task { @MainActor in traceLog("[startup] phase=account.http " + fields) }
+            }
+        }
+
         func urlSession(
             _: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
             newRequest _: URLRequest, completionHandler: @escaping (URLRequest?) -> Void)

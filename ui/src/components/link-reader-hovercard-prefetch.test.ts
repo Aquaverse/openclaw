@@ -4,12 +4,24 @@ import { createDeferred } from "../../../test/helpers/promise.js";
 import type { GatewayBrowserClient } from "../api/gateway.ts";
 import { TEST_LINK_READER, testLinkPreview } from "../test-helpers/link-reader.ts";
 import { LinkReaderHovercardProvider } from "./link-reader-hovercard.ts";
+import { resolveLinkReaderPreviewClaim } from "./link-reader-prefetch-request.ts";
 import { resolveLinkReaderTarget } from "./link-reader-target.ts";
 
 const TAG = `test-github-prefetch-${crypto.randomUUID()}`;
 customElements.define(TAG, class extends LinkReaderHovercardProvider {});
 const ISSUE_HREF = "https://github.com/openclaw/openclaw/issues/99815";
 const GITHUB_HOVERCARD_CLOSE_DELAY_MS = 120;
+
+it("resolves GitHub links for interaction without prefetching transcript previews", () => {
+  const github = {
+    ...TEST_LINK_READER,
+    pluginId: "github",
+    linkReader: { ...TEST_LINK_READER.linkReader, previewMethod: "github.preview" },
+  };
+  expect(resolveLinkReaderPreviewClaim(ISSUE_HREF, [github])).toBeNull();
+  expect(resolveLinkReaderTarget(ISSUE_HREF, [github])?.reader).toBe(github);
+  expect(resolveLinkReaderPreviewClaim(ISSUE_HREF, [TEST_LINK_READER])).not.toBeNull();
+});
 
 function issuePreviewResponse(overrides: Record<string, unknown> = {}) {
   return { ...testLinkPreview(), ...overrides };

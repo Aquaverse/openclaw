@@ -1,6 +1,21 @@
 import Foundation
 
 enum AskPepioGatewayListener {
+    @MainActor static func describe(port: Int) async -> PortGuardian.Descriptor? {
+        let start = ContinuousClock.now
+        if DesktopAccount.enabled, let tcpPort = UInt16(exactly: port),
+           let pid = await self.runningPID(profile: .current),
+           ProcessSocketListenerInspector.isListening(pid: pid, port: tcpPort),
+           let path = ProcessIdentity.executablePath(pid: pid)
+        {
+            AskPepioLaunchTiming.span("gateway.listener", from: start, "found=true via=socket")
+            return .init(pid: pid, command: URL(fileURLWithPath: path).lastPathComponent, executablePath: path)
+        }
+        let instance = await PortGuardian.shared.describe(port: port)
+        AskPepioLaunchTiming.span("gateway.listener", from: start, "found=\(instance != nil) via=lsof")
+        return instance
+    }
+
     /// Only attest the current profile's listener. Installation and repair still use the CLI audit.
     static func runningPID(profile: AppProfile) async -> Int32? {
         guard profile.distribution.identityPrefix == "ai.pepio" else { return nil }

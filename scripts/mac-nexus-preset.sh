@@ -200,7 +200,11 @@ process.stdin.on("end", () => {
   ENTRY_STATUS=$?
   case "$ENTRY_STATUS" in
     0)
-      [[ "$MARKER_VERSION" != "$PRESET_VERSION" ]] || exit 0
+      if [[ "$MARKER_VERSION" == "$PRESET_VERSION" ]]; then
+        # Distinguish a verified entry from the installer's best-effort soft exits.
+        [[ "$ACCOUNT_STARTUP" != 1 ]] || echo "nexus-current"
+        exit 0
+      fi
       printf '%s' "$PRESET_VERSION" >"$MARKER" 2>/dev/null \
         || log "WARN: could not write $MARKER (preset will inspect the entry again next launch)"
       log "Nexus entry already exists; preserved user configuration and advanced the preset marker to v$PRESET_VERSION"

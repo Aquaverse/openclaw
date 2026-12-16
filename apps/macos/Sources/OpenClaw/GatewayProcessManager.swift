@@ -162,7 +162,7 @@ final class GatewayProcessManager {
     private var launchAgentInstallGeneration: UInt64?
     private var launchAgentFreshInstallGeneration: UInt64?
     private var profilePortConflict: String?
-    private var lastObservedGatewayPID: Int32?
+    private(set) var lastObservedGatewayPID: Int32?
     /// Async readiness audits may outlive stop/restart. Only the current generation may publish
     /// their failure state or retain a PID for a later repair.
     var gatewayStartGeneration: UInt64 = 0 {
@@ -800,9 +800,7 @@ final class GatewayProcessManager {
         startGeneration: UInt64) async -> Bool
     {
         let port = requestedPort ?? GatewayEnvironment.gatewayPort()
-        let lookupStart = ContinuousClock.now
-        let instance = await PortGuardian.shared.describe(port: port)
-        AskPepioLaunchTiming.span("gateway.listener", from: lookupStart, "found=\(instance != nil)")
+        let instance = await AskPepioGatewayListener.describe(port: port)
         guard self.isCurrentGatewayStart(startGeneration) else { return true }
         let hasListener = instance != nil
         if hasListener,
@@ -1074,7 +1072,7 @@ extension GatewayProcessManager {
                 let remainingMs = max(1, Double(remaining.seconds) * 1000 + Double(remaining.attoseconds) / 1e15)
                 let data = try await self.probeGatewayHealth(timeoutMs: min(1500, remainingMs), clock: clock)
                 guard self.isCurrentGatewayReadiness(context) else { return .superseded }
-                let instance = await PortGuardian.shared.describe(port: context.port)
+                let instance = await AskPepioGatewayListener.describe(port: context.port)
                 guard self.isCurrentGatewayReadiness(context) else { return .superseded }
                 return .ready(
                     instance: instance,
@@ -1341,6 +1339,9 @@ extension GatewayProcessManager {
             // A replaced process can leave the old socket briefly marked connected. Routine audits
             // retain the connected channel; only replacement evidence forces refresh.
             self.refreshControlChannelIfNeeded(reason: refreshReason, force: replaced)
+            if case .audit = context.purpose, let pid = context.readinessCandidate?.failure.pid, instance?.pid == pid {
+                AskPepioStartupChecks.completed(.launchAgent, pid: pid)
+            }
             self.lastObservedGatewayPID = instance?.pid ?? self.lastObservedGatewayPID
             self.clearCompletedLaunchAgentInstall(generation: context.generation)
             self.refreshLog()

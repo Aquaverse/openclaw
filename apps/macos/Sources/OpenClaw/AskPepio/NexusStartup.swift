@@ -34,6 +34,9 @@ extension DesktopAccount {
             ], cwd: nil, env: ProcessInfo.processInfo.environment.merging([
                 "OPENCLAW_PRODUCT_LOG_DIR": AppDistribution.current.logDirectoryURL().path,
             ]) { _, new in new }, timeout: 180)
+            if result.ok, result.payload == Data("nexus-current\n".utf8) {
+                AskPepioStartupChecks.completed(.nexus)
+            }
             AskPepioLaunchTiming.span("nexus.check", from: started, "processOK=\(result.ok)")
         }
         // Keep provisioning and upgrades ahead of a cold Gateway. Never infer readiness
@@ -42,6 +45,11 @@ extension DesktopAccount {
            let port = UInt16(exactly: GatewayEnvironment.gatewayPort()),
            ProcessSocketListenerInspector.isListening(pid: pid, port: port)
         {
+            AskPepioStartupChecks.begin(profile: profile, pid: pid, port: port)
+            if AskPepioStartupChecks.matches(.nexus) {
+                AskPepioLaunchTiming.mark("nexus.plan", "mode=unchanged")
+                return
+            }
             AskPepioLaunchTiming.mark("nexus.plan", "mode=background")
             self.deferredNexusCheck = check
         } else {

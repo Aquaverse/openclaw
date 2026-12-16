@@ -209,6 +209,20 @@ function createPublicationPane(
   };
 }
 
+it("waits for repository context before reading GitHub options for an ordinary chat", async () => {
+  const { pane, state, request, settled } = createPublicationPane();
+  const row = state.sessionsResult!.sessions[0]!;
+  const worktree = row.worktree;
+  delete row.worktree;
+  pane.render();
+  pane.render();
+  const reads = () => request.mock.calls.filter(([method]) => method === "sessions.github.options");
+  expect(reads()).toHaveLength(0);
+  row.worktree = worktree;
+  await settled();
+  expect(reads()).toHaveLength(1);
+});
+
 it("keeps the pane quiet for unrelated PR snapshots while publishing its own changes", () => {
   const { pane, state, emitGatewayEvent } = createPullRequestPane();
   const store = sessionPullRequestsForGateway(pane.context.gateway);

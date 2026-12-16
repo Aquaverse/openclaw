@@ -112,6 +112,7 @@ export function createSessionGitHubPublication(host: Host) {
     attach(
       row: GatewaySessionRow,
       Owner: typeof GitHubPublicationOwner,
+      allowDiscovery = true,
     ): GitHubPublicationBinding | null {
       const connection = host.connection.capture();
       if (!connection) {
@@ -124,6 +125,10 @@ export function createSessionGitHubPublication(host: Host) {
       if (entry && (!entry.current() || authority(entry.row) !== authority(row))) {
         retire(key, entry);
         entry = undefined;
+      }
+      // Reattach retained writes even while the pane is still loading repository metadata.
+      if (!entry && !allowDiscovery) {
+        return null;
       }
       if (!entry) {
         const candidate: Entry = {

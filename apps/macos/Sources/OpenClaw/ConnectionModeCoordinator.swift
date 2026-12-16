@@ -195,7 +195,12 @@ final class ConnectionModeCoordinator {
                     _ = await GatewayProcessManager.shared.waitForGatewayReady(launchAgentInstalled: false)
                     guard self.transition.isCurrent(generation, mode: mode) else { return }
                 }
-                self.scheduleDeferredLaunchAgentAudit(mode: mode, generation: generation)
+                if checkingAttachment, let pid = GatewayProcessManager.shared.lastObservedGatewayPID,
+                   AskPepioStartupChecks.matches(.launchAgent, pid: pid) {
+                    AskPepioLaunchTiming.mark("gateway.audit", "mode=unchanged")
+                } else {
+                    self.scheduleDeferredLaunchAgentAudit(mode: mode, generation: generation)
+                }
                 return
             }
             var launchAgentInstalled = false

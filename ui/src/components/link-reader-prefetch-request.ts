@@ -7,6 +7,11 @@ import {
 
 export function resolveLinkReaderPreviewClaim(href: string, readers: HoverPreviewOwner["readers"]) {
   const target = resolveLinkReaderTarget(href, readers);
+  // Transcript visibility is not an intent to fetch GitHub metadata. Hover,
+  // focus and explicit opens resolve the reader independently.
+  if (target?.reader.pluginId === "github") {
+    return null;
+  }
   return target?.reader.linkReader.previewMethod ? target : null;
 }
 

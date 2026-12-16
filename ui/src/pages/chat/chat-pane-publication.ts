@@ -1,4 +1,3 @@
-import type { GatewaySessionRow } from "../../api/types.ts";
 import type { ApplicationGatewaySnapshot } from "../../app/gateway.ts";
 import { hasOperatorWriteAccess } from "../../app/operator-access.ts";
 import { isCloudWorkerPlacementState } from "../../components/session-row-badge-presentation.ts";
@@ -7,20 +6,34 @@ import { readSessionMethodAccess } from "../../lib/session-method-access.ts";
 import { GitHubPublicationOwner } from "../../lib/sessions/github-publication-owner.ts";
 import type { createSessionGitHubPublication } from "../../lib/sessions/session-github-publication.ts";
 import type { GitHubPublicationBinding } from "../../lib/sessions/session-types.ts";
+import type { ChatPageHost } from "./chat-state-host.ts";
+import { resolveChatAgentId, selectedChatSessionRow } from "./chat-state-route.ts";
 
 /** Attach the pane to session-owned publication state without taking custody of the operation. */
 export function synchronizeChatPanePublication(params: {
   holder: { binding: GitHubPublicationBinding | null };
   publications: Pick<ReturnType<typeof createSessionGitHubPublication>, "attach">;
   gatewaySnapshot: ApplicationGatewaySnapshot;
-  readRow: () => GatewaySessionRow | undefined;
+  state: ChatPageHost;
+  isArchived: () => boolean;
   isScopeCurrent: (() => boolean) | undefined;
   isPresented: () => boolean;
   participationBlocked: boolean;
   runActive: boolean;
   workspaceConflict: boolean;
+  hasPullRequestContext: boolean;
 }) {
-  const { holder, gatewaySnapshot, readRow, isScopeCurrent } = params;
+  const { holder, gatewaySnapshot, state, isScopeCurrent } = params;
+  const readRow = () => {
+    const row = selectedChatSessionRow(state);
+    return (
+      row && {
+        ...row,
+        agentId: row.agentId ?? resolveChatAgentId(state) ?? undefined,
+        archived: params.isArchived(),
+      }
+    );
+  };
   const row = readRow();
   if (
     !isScopeCurrent ||
@@ -34,7 +47,13 @@ export function synchronizeChatPanePublication(params: {
   }
   if (!holder.binding?.matches(row)) {
     holder.binding?.detach();
-    holder.binding = params.publications.attach(row, GitHubPublicationOwner);
+    holder.binding = params.publications.attach(
+      row,
+      GitHubPublicationOwner,
+      Boolean(
+        row.worktree || row.repositoryWorkspaceId || row.repository || params.hasPullRequestContext,
+      ),
+    );
   }
   const publication = holder.binding;
   const canMutate = !row.archived && !params.participationBlocked;
