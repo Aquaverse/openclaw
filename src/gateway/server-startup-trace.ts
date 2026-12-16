@@ -31,6 +31,7 @@ const TIMELINE_NAMES = new Map([
 const STARTUP_PROGRESS_PHASES = new Set([
   "process.bootstrap",
   "state.schema-preflight",
+  "askpepio.model-sync",
   "config.auth",
   "post-ready.startup-maintenance",
   "startup.maintenance.channels",

@@ -800,7 +800,9 @@ final class GatewayProcessManager {
         startGeneration: UInt64) async -> Bool
     {
         let port = requestedPort ?? GatewayEnvironment.gatewayPort()
+        let lookupStart = ContinuousClock.now
         let instance = await PortGuardian.shared.describe(port: port)
+        AskPepioLaunchTiming.span("gateway.listener", from: lookupStart, "found=\(instance != nil)")
         guard self.isCurrentGatewayStart(startGeneration) else { return true }
         let hasListener = instance != nil
         if hasListener,
@@ -812,6 +814,7 @@ final class GatewayProcessManager {
             return true
         }
 
+        let probeStart = ContinuousClock.now
         let context = self.gatewayReadinessContext(
             purpose: .attach,
             port: port,
@@ -821,6 +824,7 @@ final class GatewayProcessManager {
             context: context,
             deadlinePolicy: .fixed(timeout: hasListener ? 6.5 : 2),
             clock: self.readinessClock)
+        AskPepioLaunchTiming.span("gateway.probe", from: probeStart)
         if !hasListener, case .failed = terminal {
             guard self.isCurrentGatewayReadiness(context) else { return true }
             self.existingGatewayDetails = nil
@@ -853,7 +857,13 @@ final class GatewayProcessManager {
             return self.isCurrentGatewayStart(startGeneration)
         }
         guard AppProfile.current.isActive else { return true }
+        let ownershipStart = ContinuousClock.now
+        if let pid = instance?.pid, await AskPepioGatewayListener.runningPID(profile: .current) == pid {
+            AskPepioLaunchTiming.span("gateway.ownership", from: ownershipStart, "via=launchd")
+            return !Task.isCancelled && self.isCurrentGatewayStart(startGeneration)
+        }
         let initial = await GatewayLaunchAgentManager.inspectRunningGatewayPID()
+        AskPepioLaunchTiming.span("gateway.ownership", from: ownershipStart, "via=cli")
         guard !Task.isCancelled, self.isCurrentGatewayStart(startGeneration) else { return false }
         if Self.profileAllowsExistingGatewayAttachment(
             profile: .current,

@@ -147,6 +147,7 @@ final class ConnectionModeCoordinator {
         traceLog("applyLocalMode: awaiting ControlChannel.configure()")
         await ControlChannel.shared.configure()
         traceLog("applyLocalMode: ControlChannel.configure() returned")
+        AskPepioLaunchTiming.mark("control.configured")
     }
 
     private func applyLocalGateway(
@@ -157,10 +158,19 @@ final class ConnectionModeCoordinator {
     {
         if GatewayAutostartPolicy.shouldStartGateway(mode: mode, paused: paused, hostsLocalGateway: hostsLocalGateway) {
             traceLog("applyLocalGateway: setActive(true)")
+            AskPepioLaunchTiming.mark("gateway.request")
             GatewayProcessManager.shared.setActive(true)
+            let checkingAttachment = DesktopAccount.enabled && GatewayProcessManager.shared.gatewayStartTask != nil
             traceLog("applyLocalGateway: awaiting waitForStartupAttempt()")
             await GatewayProcessManager.shared.waitForStartupAttempt()
-            traceLog("applyLocalGateway: waitForStartupAttempt() returned")
+            let path: String = switch GatewayProcessManager.shared.status {
+            case .attachedExisting: "attached"
+            case .running: "running"
+            case .failed: "failed"
+            case .starting: "starting"
+            case .stopped: "stopped"
+            }
+            AskPepioLaunchTiming.mark("gateway.attempt", "path=\(path)")
             guard self.transition.isCurrent(generation, mode: mode) else { return }
             // Relaunch fast path: startup already attached to a Gateway that
             // passed its health probe (status .attachedExisting), so there is
@@ -179,10 +189,12 @@ final class ConnectionModeCoordinator {
                case .attachedExisting = GatewayProcessManager.shared.status
             {
                 traceLog("applyLocalGateway: attached to a healthy gateway; deferring LaunchAgent audit")
-                traceLog("applyLocalGateway: awaiting waitForGatewayReady()")
-                _ = await GatewayProcessManager.shared.waitForGatewayReady(launchAgentInstalled: false)
-                traceLog("applyLocalGateway: waitForGatewayReady() returned")
-                guard self.transition.isCurrent(generation, mode: mode) else { return }
+                // A fresh attach just checked the listener, account and coreReady. A prior
+                // attachment still needs a new probe when reapplying connection settings.
+                if !checkingAttachment {
+                    _ = await GatewayProcessManager.shared.waitForGatewayReady(launchAgentInstalled: false)
+                    guard self.transition.isCurrent(generation, mode: mode) else { return }
+                }
                 self.scheduleDeferredLaunchAgentAudit(mode: mode, generation: generation)
                 return
             }
@@ -192,13 +204,15 @@ final class ConnectionModeCoordinator {
             {
                 traceLog("applyLocalGateway: awaiting ensureLaunchAgentEnabledIfNeeded()")
                 launchAgentInstalled = await GatewayProcessManager.shared.ensureLaunchAgentEnabledIfNeeded()
+                AskPepioLaunchTiming.mark("gateway.installCheck")
                 traceLog("applyLocalGateway: ensureLaunchAgentEnabledIfNeeded() returned installed=\(launchAgentInstalled)")
             }
             guard self.transition.isCurrent(generation, mode: mode) else { return }
             // Finish persistence before readiness so a newer lifecycle cannot clear its repair marker.
             traceLog("applyLocalGateway: awaiting waitForGatewayReady()")
-            _ = await GatewayProcessManager.shared.waitForGatewayReady(
+            let ready = await GatewayProcessManager.shared.waitForGatewayReady(
                 launchAgentInstalled: launchAgentInstalled)
+            AskPepioLaunchTiming.mark("gateway.readiness", "ok=\(ready)")
             traceLog("applyLocalGateway: waitForGatewayReady() returned")
         } else {
             GatewayProcessManager.shared.stop()
@@ -214,7 +228,8 @@ final class ConnectionModeCoordinator {
         self.deferredLaunchAgentAuditTask?.cancel()
         self.deferredLaunchAgentAuditTask = Task { @MainActor [weak self] in
             guard let self, self.transition.isCurrent(generation, mode: mode) else { return }
-            traceLog("deferredLaunchAgentAudit: awaiting ensureLaunchAgentEnabledIfNeeded()")
+            let started = ContinuousClock.now
+            defer { AskPepioLaunchTiming.span("background.launchAgentAudit", from: started) }
             let installed = await GatewayProcessManager.shared.ensureLaunchAgentEnabledIfNeeded()
             traceLog("deferredLaunchAgentAudit: ensureLaunchAgentEnabledIfNeeded() returned installed=\(installed)")
             guard !Task.isCancelled, self.transition.isCurrent(generation, mode: mode) else { return }

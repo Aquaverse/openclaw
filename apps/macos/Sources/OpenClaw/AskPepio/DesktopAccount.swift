@@ -86,11 +86,13 @@ enum DesktopAccount {
     @MainActor private static func prepareLaunch() async -> LaunchDestination {
         do {
             if let stored = try self.session() {
+                AskPepioLaunchTiming.mark("account.keychain")
                 let profile = try self.profile(for: stored.user)
                 for (key, value) in self.environment(for: profile) {
                     setenv(key, value, 1)
                 }
                 let directory = self.loginDirectory(profile)
+                AskPepioLaunchTiming.mark("account.profile")
                 if self.requiresSignIn(in: directory) {
                     try await self.endSession(stored)
                     return self.signInDestination
@@ -98,24 +100,18 @@ enum DesktopAccount {
                 do {
                     let client = try AskPepioAccounts()
                     let session = try await self.authorizedSession(client: client)
+                    AskPepioLaunchTiming.mark("account.token")
                     let owner = try await client.sessionOwner(session.token)
                     guard owner == session.user else { throw Failure.identity }
+                    AskPepioLaunchTiming.mark("account.verified")
                     // Browser logout can arrive while the account server is checking this session.
                     if self.requiresSignIn(in: directory) {
                         try await self.endSession(session)
                         return self.signInDestination
                     }
                     try self.unlockManagedModel(in: directory, user: session.user, email: session.email, freshLogin: false)
-                    if let script = Bundle.main.url(forResource: "mac-nexus-preset", withExtension: "sh"),
-                       Bundle.main.url(forResource: "nexus-preset", withExtension: "env") != nil {
-                        // Both account switching and normal relaunch enter here, before the local Gateway starts.
-                        _ = await ShellExecutor.run(command: [
-                            "/bin/bash", script.path, "--app-path", Bundle.main.bundlePath,
-                            "--prefix", profile.stateDirectoryURL().path, "--account-startup",
-                        ], cwd: nil, env: ProcessInfo.processInfo.environment.merging([
-                            "OPENCLAW_PRODUCT_LOG_DIR": AppDistribution.current.logDirectoryURL().path,
-                        ]) { _, new in new }, timeout: 180)
-                    }
+                    AskPepioLaunchTiming.mark("account.binding")
+                    await self.prepareNexus(profile: profile, user: session.user)
                     return .workspace
                 } catch AskPepioAccounts.Failure.rejected(401) {
                     try self.lockManagedModel(try self.profile(for: stored.user))
@@ -129,6 +125,7 @@ enum DesktopAccount {
             }
             return self.signInDestination
         } catch {
+            AskPepioLaunchTiming.mark("account.failed")
             if AppLaunchRuntimePlan.current.allowsAutomaticPresentation && AppLaunchRuntimePlan.current.allowsActivation {
                 return .failure(error.localizedDescription)
             }

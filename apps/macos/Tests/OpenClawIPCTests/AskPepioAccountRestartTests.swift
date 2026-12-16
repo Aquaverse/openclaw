@@ -3,6 +3,34 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioAccountRestartTests {
+    @Test func onlyCompletedMatchingPresetsCanRunAfterDashboardLaunch() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let preset = root.appendingPathComponent("nexus-preset.env")
+        let marker = root.appendingPathComponent(".nexus-preset-applied")
+        try Data("NEXUS_PRESET_VERSION=7\n".utf8).write(to: preset)
+        #expect(!DesktopAccount.hasCurrentPreset(in: root, preset: preset))
+        for value in ["applying", "6", "7", "8"] {
+            try Data(value.utf8).write(to: marker)
+            #expect(DesktopAccount.hasCurrentPreset(in: root, preset: preset) == (value == "7"))
+        }
+    }
+
+    @Test func onlyTheRunningAccountServiceCanAttestItsListener() {
+        let target = "gui/501/ai.pepio.ap-a"
+        func inspect(_ fields: String) -> Int32? {
+            AskPepioGatewayListener.runningPID("\(target) = {\n\(fields)\n}\n", target: target)
+        }
+        let running = "\tstate = running\n\tpid = 4321"
+        #expect(inspect(running + "\n\t\tpid = 999") == 4321)
+        #expect(inspect("\tstate = running\n\t\tpid = 999") == nil)
+        #expect(inspect("\tstate = stopped\n\tpid = 4321") == nil)
+        #expect(inspect(running + "\n\tpid = 999") == nil)
+        #expect(AskPepioGatewayListener.runningPID(
+            "\(target) = {\n\(running)\n}\n", target: "gui/501/ai.pepio.ap-b") == nil)
+    }
+
     @Test func browserLogoutRequiresFreshLoginBeforeRestoringTheWorkspace() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

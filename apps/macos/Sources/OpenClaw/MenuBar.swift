@@ -40,19 +40,24 @@ func traceLog(_ message: String) {
 @main
 enum OpenClawProcessMain {
     @MainActor static func main() {
+        let launchStart = ContinuousClock.now
         if let status = OpenClawProcessEntrypoint.run(arguments: CommandLine.arguments, launchApplication: {}) {
             Darwin.exit(status)
         }
+        AskPepioLaunchTiming.begin(at: launchStart)
         guard GatewayKeychainAccess.configure(launchPlan: .current) == 0 else {
             fputs("OpenClaw could not disable Keychain interaction for --no-activate. Relaunch without the flag.\n", stderr)
             Darwin.exit(2)
         }
         AppActivation.shared.configureLaunch()
+        AskPepioLaunchTiming.mark("app.activation")
         switch DesktopAccount.launchDestination() {
         case .workspace:
+            AskPepioLaunchTiming.mark("account.workspace")
             if DesktopAccount.enabled { AskPepioLoginWindow.shared.observeRequests() }
             OpenClawApp.main()
         case .signIn:
+            AskPepioLaunchTiming.mark("account.loginRequired")
             // This interactive login scene runs before DockIconManager starts.
             NSApplication.shared.setActivationPolicy(.regular)
             AskPepioSignInApp.main()
@@ -463,6 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // that's confirmed.
         Self.logger.notice("applicationDidFinishLaunching: entered")
         traceLog("applicationDidFinishLaunching: entered")
+        AskPepioLaunchTiming.mark("app.delegate")
         let launchPlan = AppLaunchRuntimePlan.current
         let startUpdater: Bool
         if !AppProfile.current.isActive, !launchPlan.isElevationHost {
@@ -540,6 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         traceLog("applicationDidFinishLaunching: relocator/updater done")
+        AskPepioLaunchTiming.mark("app.updater")
     }
 
     private func showCredentialStartupFailure() {
@@ -595,6 +602,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.statusMenuController = controller
         }
         traceLog("applicationDidFinishLaunching: status menu started")
+        AskPepioLaunchTiming.mark("app.menu")
         let shouldWaitForConnection = state.connectionMode != .unconfigured
         if !shouldWaitForConnection, launchPlan.allowsAutomaticPresentation {
             Self.logger.notice("applicationDidFinishLaunching: creating auto-onboard Task")
@@ -614,6 +622,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             {
                 traceLog("applicationDidFinishLaunching: awaiting CLIInstaller.status()")
                 _ = await CLIInstaller.status()
+                AskPepioLaunchTiming.mark("cli.status")
                 traceLog("applicationDidFinishLaunching: CLIInstaller.status() returned")
             }
             // Decide onboarding/reprovisioning *before* asking ConnectionModeCoordinator
@@ -629,12 +638,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if launchPlan.allowsAutomaticPresentation, shouldWaitForConnection {
                 traceLog("applicationDidFinishLaunching: shouldWaitForConnection path calling scheduleFirstRunOnboardingIfNeeded() (before ConnectionModeCoordinator.apply())")
                 deferredFallback = await self.scheduleFirstRunOnboardingIfNeeded(openAfterProvisioning: false)
+                AskPepioLaunchTiming.mark("onboarding.check")
             }
+            let connectionStart = ContinuousClock.now
             traceLog("applicationDidFinishLaunching: awaiting ConnectionModeCoordinator.apply()")
             await ConnectionModeCoordinator.shared.apply(
                 mode: state.connectionMode,
                 paused: state.isPaused)
             traceLog("applicationDidFinishLaunching: ConnectionModeCoordinator.apply() returned")
+            AskPepioLaunchTiming.span("connection.apply", from: connectionStart)
+            defer { DesktopAccount.startDeferredNexusCheck() }
             guard launchPlan.allowsAutomaticPresentation else { return }
             // Bring the dashboard to the front on a normal, already-configured launch
             // (was: DashboardManager.shared.preloadIfConfigured(), which loads in the
@@ -650,6 +663,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                AppStateStore.shared.onboardingSeen
             {
                 traceLog("applicationDidFinishLaunching: connection Task opening dashboard after ConnectionModeCoordinator.apply() completed")
+                AskPepioLaunchTiming.mark("dashboard.request")
                 AppNavigationActions.openDashboard(userGesture: false)
             }
             if deferredFallback { AutoOnboardBootstrap.launchLlamaFallbackSetupInBackground() }

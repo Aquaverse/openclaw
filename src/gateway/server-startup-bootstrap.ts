@@ -250,14 +250,13 @@ async function prepareGatewayServerBootstrapSelected(input: {
   const syncedWorkspaceModel =
     !minimalTestGateway &&
     !opts.updateCanary &&
-    (await (
-      await import("../askpepio/workspace-model-sync.js")
-    )
-      .syncWorkspaceModelWindow(startupConfigLoad.snapshot, log)
-      .catch(() => {
+    (await startupTrace.measure("askpepio.model-sync", async () => {
+      const { syncWorkspaceModelWindow } = await import("../askpepio/workspace-model-sync.js");
+      return syncWorkspaceModelWindow(startupConfigLoad.snapshot, log).catch(() => {
         log.warn("AskPepio model configuration could not be synchronized at startup.");
         return false;
-      }));
+      });
+    }));
   const seededMemberRoles = await startupTrace.measure("openclaw-id.member-roles", () =>
     memberRolePresets.reconcile(
       isOpenClawIdEnabled(startupConfigLoad.snapshot.config.gateway?.openclawId),
