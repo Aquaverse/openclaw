@@ -45,7 +45,7 @@ const configured =
   (bundled && existsSync(originFile) ? readFileSync(originFile, "utf8").trim() : "");
 const directory = configured ? path.join(resolveStateDir(), "desktop-account") : "";
 let watcher: FSWatcher | undefined;
-let owner: { id: string; secret: string } | null | undefined;
+let owner: { id: string; secret: string; email: string } | null | undefined;
 
 function currentOwner() {
   if (owner !== undefined) {
@@ -62,10 +62,14 @@ function currentOwner() {
         owner = undefined;
       });
     }
-    const [id = "", secret = ""] = readFileSync(path.join(directory, "browser-owner"), "utf8")
+    const [id = "", secret = "", email = ""] = readFileSync(
+      path.join(directory, "browser-owner"),
+      "utf8",
+    )
       .trim()
       .split("\n");
-    owner = /^[0-9a-f-]{36}$/.test(id) && /^[0-9a-f]{64}$/.test(secret) ? { id, secret } : null;
+    owner =
+      /^[0-9a-f-]{36}$/.test(id) && /^[0-9a-f]{64}$/.test(secret) ? { id, secret, email } : null;
   } catch {
     owner = watcher ? null : undefined;
   }
@@ -385,6 +389,8 @@ export async function handleAskPepioBrowser(
       return true;
     }
     if (req.method === "HEAD") {
+      const email = currentOwner()?.email;
+      if (email) res.setHeader("X-AskPepio-Email", encodeURIComponent(email));
       res.writeHead(204, { "X-AskPepio-Logout": "available", "Cache-Control": "no-store" }).end();
       return true;
     }

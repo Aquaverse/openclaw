@@ -199,16 +199,24 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
   const controls = createMenuControls();
   const nativeLogout = webKitHostWindow()?.webkit?.messageHandlers?.askPepioSignOut;
   const [hasDevLogout, setHasDevLogout] = createSignal(false);
+  const [accountEmail, setAccountEmail] = createSignal("");
   const logoutPath = "/__askpepio/logout";
-  function checkDevLogout() {
-    if (nativeLogout || !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+  function checkAccountLogout() {
+    if (!["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
       return;
     }
     void fetch(logoutPath, { method: "HEAD", cache: "no-store", redirect: "error" })
-      .then((response) =>
-        setHasDevLogout(response.ok && response.headers.get("X-AskPepio-Logout") === "available"),
-      )
-      .catch(() => setHasDevLogout(false));
+      .then((response) => {
+        const available = response.ok && response.headers.get("X-AskPepio-Logout") === "available";
+        setAccountEmail(
+          available ? decodeURIComponent(response.headers.get("X-AskPepio-Email") ?? "") : "",
+        );
+        setHasDevLogout(available);
+      })
+      .catch(() => {
+        setAccountEmail("");
+        setHasDevLogout(false);
+      });
   }
 
   const reducedMotion = createMediaQuery("(prefers-reduced-motion: reduce)");
@@ -367,7 +375,13 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
     });
     const accountActions =
       nativeLogout || hasDevLogout()
-        ? [renderSidebarMenuAction("command:askpepio-logout", t("common.logout"), "signOut")]
+        ? [
+            renderSidebarMenuAction(
+              "command:askpepio-logout",
+              accountEmail() ? `${t("common.logout")} · ${accountEmail()}` : t("common.logout"),
+              "signOut",
+            ),
+          ]
         : [];
     if (productShellPolicy.identityMenu === "settings-only") {
       return [profile, settings, ...accountActions];
@@ -470,7 +484,7 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
       }}
       onAfterShow={() => {
         measureMenu();
-        checkDevLogout();
+        checkAccountLogout();
       }}
       controls={controls}
       class="sidebar-customize-menu sidebar-identity-menu"

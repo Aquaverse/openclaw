@@ -80,7 +80,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     expect(await locked.text()).not.toContain("Send code");
     expect((await verify()).statusCode).toBe(403);
     expect(globalThis.fetch).not.toHaveBeenCalled();
-    await writeFile(file, owner + "\n" + randomBytes(32).toString("hex"));
+    await writeFile(file, owner + "\n" + randomBytes(32).toString("hex") + "\nuser@example.org");
     expect(
       await (await request(origin + "/settings", { headers: { Accept: "text/html" } })).text(),
     ).toContain("Send code");
@@ -135,6 +135,12 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     expect(
       (await request(browserLogout, { headers, method: "HEAD" })).headers.get("X-AskPepio-Logout"),
     ).toBe("available");
+    expect(
+      (await request(browserLogout, { headers, method: "HEAD" })).headers.get("X-AskPepio-Email"),
+    ).toBe("user%40example.org");
+    expect((await request(browserLogout, { method: "HEAD" })).headers.has("X-AskPepio-Email")).toBe(
+      false,
+    );
     const ownerBeforeLogout = await readFile(file, "utf8");
     const browserSignedOut = await request(browserLogout, {
       method: "POST",

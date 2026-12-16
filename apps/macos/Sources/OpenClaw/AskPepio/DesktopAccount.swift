@@ -92,7 +92,7 @@ enum DesktopAccount {
                     let owner = try await client.sessionOwner(session.token)
                     guard owner == session.user else { throw Failure.identity }
                     let profile = try self.profile(for: owner)
-                    try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user)
+                    try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user, email: session.email)
                     for (key, value) in self.environment(for: profile) {
                         setenv(key, value, 1)
                     }
@@ -195,23 +195,24 @@ enum DesktopAccount {
         try Data(endpoint.utf8).write(to: directory.appendingPathComponent("sign-in-required"), options: .atomic)
     }
 
-    static func unlockManagedModel(in directory: URL, user: UUID) throws {
+    static func unlockManagedModel(in directory: URL, user: UUID, email: String) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let owner = directory.appendingPathComponent("browser-owner")
         let userID = user.uuidString.lowercased()
-        var matchesOwner = false
-        do {
-            let data = try Data(contentsOf: owner)
-            let fields = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
-            matchesOwner = fields.count == 2 && fields[0] == userID &&
-                fields[1].utf8.count == 64 && fields[1].utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {}
-        // A normal launch restores this session. Explicit sign-out removes its signing key.
-        if !matchesOwner {
-            let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
-            try Data((userID + "\n" + secret).utf8).write(to: owner, options: .atomic)
+        var previous: String?
+        do { previous = try String(contentsOf: owner, encoding: .utf8) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile {}
+        let fields = previous?.components(separatedBy: "\n") ?? []
+        let secret: String
+        if fields.count >= 2, fields[0] == userID, fields[1].utf8.count == 64,
+           fields[1].utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) {
+            secret = fields[1]
+        } else {
+            secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
         }
+        let updated = [userID, secret, email].joined(separator: "\n")
+        if updated != previous { try Data(updated.utf8).write(to: owner, options: .atomic) }
         let marker = directory.appendingPathComponent("sign-in-required")
         do { try FileManager.default.removeItem(at: marker) }
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
@@ -224,7 +225,7 @@ enum DesktopAccount {
               let port = url.port, port == GatewayEnvironment.gatewayPort(),
               let record = try? String(contentsOf: self.loginDirectory(.current).appendingPathComponent("browser-owner"),
                                        encoding: .utf8),
-              let secret = record.split(separator: "\n").last else { return request }
+              let secret = record.split(separator: "\n").dropFirst().first else { return request }
         let instant = String(Int(Date().timeIntervalSince1970))
         let data = Data("\(scheme)://\(host):\(port)\ndesktop:\(instant)".utf8)
         let mac = HMAC<SHA256>.authenticationCode(for: data, using: SymmetricKey(data: Data(secret.utf8)))
@@ -294,7 +295,7 @@ enum DesktopAccount {
         guard result.success else { throw Failure.setup }
         try self.insert("session", JSONEncoder().encode(session))
         guard try self.session()?.token == session.token else { throw Failure.identity }
-        try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user)
+        try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user, email: session.email)
     }
 
     @MainActor static func signOutAndReturnToLogin() async throws {

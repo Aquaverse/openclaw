@@ -14,7 +14,7 @@ suite.define(() => {
         : "opens the development logout confirmation from the avatar menu",
       async () =>
         suite.withPage({ viewport: { width: 1000, height: 720 } }, async ({ page }) => {
-          let offered = false;
+          let offered = native;
           if (native) {
             await page.addInitScript(() => {
               Object.assign(window, {
@@ -32,7 +32,9 @@ suite.define(() => {
             route.request().method() === "HEAD"
               ? route.fulfill({
                   status: offered ? 204 : 404,
-                  headers: offered ? { "X-AskPepio-Logout": "available" } : {},
+                  headers: offered
+                    ? { "X-AskPepio-Logout": "available", "X-AskPepio-Email": "user%40example.org" }
+                    : {},
                 })
               : route.fulfill({ contentType: "text/html", body: "<h1>退出 AskPepio</h1>" }),
           );
@@ -76,6 +78,7 @@ suite.define(() => {
             await trigger.click();
           }
           await action.waitFor();
+          await expect.poll(() => action.textContent()).toContain("user@example.org");
           expect(
             await menu
               .locator("[data-value]")

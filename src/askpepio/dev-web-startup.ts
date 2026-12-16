@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -73,6 +73,11 @@ async function activateWorkspace(
     );
   } finally {
     await rm(temp, { recursive: true, force: true });
+  }
+  if (typeof login.email === "string" && login.email) {
+    const owner = path.join(next.OPENCLAW_STATE_DIR!, "desktop-account", "browser-owner");
+    await writeFile(owner + ".pending", [user, secret, login.email].join("\n"), { mode: 0o600 });
+    await rename(owner + ".pending", owner);
   }
   return { env: next, secret, user };
 }
