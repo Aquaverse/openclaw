@@ -139,6 +139,10 @@ export async function ensureConfigReady(params: {
     const runStartupConfigPreflight = async () =>
       (await import("../../commands/startup-config-preflight.js")).runStartupConfigPreflight({
         gateway: prepareGatewayState,
+        // The installed Gateway already prunes retired captures in its idle maintenance task.
+        ...((commandName === "gateway" || commandName === "daemon") && subcommandName === "install"
+          ? { deferCaptureCleanup: true }
+          : {}),
         ...(params.measure ? { measure: params.measure } : {}),
         ...(commandName === "status" ? { observe: false } : {}),
         ...(prepareGatewayState

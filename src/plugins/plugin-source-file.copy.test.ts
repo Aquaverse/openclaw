@@ -27,7 +27,12 @@ function fixture(bytes = Buffer.from("captured")) {
 it("copies small files through owned descriptors with the same bytes, identity and mode", () => {
   const { source, target, bytes, copy } = fixture();
   const admitted = fs.statSync(source, { bigint: true });
+  const create = vi.spyOn(fsSafe, "createFileSync");
+  const reads = vi.spyOn(fs, "readSync");
   const copied = copy();
+  const destination = create.mock.results[0]?.value.fd;
+  expect(destination).toBeDefined();
+  expect(reads.mock.calls.filter(([fd]) => fd === destination)).toHaveLength(0);
   expect(copied).toEqual({
     contentHash: createHash("sha256").update(bytes).digest("hex"),
     sizeBytes: bytes.length,

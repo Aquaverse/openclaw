@@ -221,19 +221,29 @@ export function copyPluginSourceFile(
           !isPluginNativeDescriptor(fd) &&
           fs.realpathSync.native(path.dirname(target)) === path.dirname(target)
         ) {
-          const hashCopiedContent = options.hashCopiedContent;
+          // Hash the bounded transfer. The final generation receipt independently reopens
+          // the destination and rejects any mismatch before publication.
+          const digest = options.hashCopiedContent ? createHash("sha256") : undefined;
           using copied = createFileSync(target, { mode: 0o600 });
           const identity = fs.fstatSync(copied.fd, { bigint: true });
           // The pinned source and exclusive output own this synchronous transfer.
           // Source edits after opening are best effort; validate the completed destination once.
           const bytes = copyFileDescriptorSync(fd, copied.fd, {
             maxBytes: Number(admitted.size),
+            onChunk: digest
+              ? (chunk) => {
+                  digest.update(chunk);
+                }
+              : undefined,
           });
           if (bytes !== Number(admitted.size)) {
             throw new FsSafeError("path-mismatch", "Plugin source changed while copying");
           }
           if (metrics) {
             metrics.copiedBytes += bytes;
+            if (digest) {
+              metrics.hashReadBytes += bytes;
+            }
           }
           fs.fchmodSync(copied.fd, mode);
           const named = fs.lstatSync(target, { bigint: true });
@@ -253,9 +263,10 @@ export function copyPluginSourceFile(
               "Plugin capture destination changed during copying",
             );
           }
-          return hashCopiedContent
+          return digest
             ? {
-                ...hashPluginSourceDescriptor(copied.fd),
+                contentHash: digest.digest("hex"),
+                sizeBytes: bytes,
                 sourceIdentity: pluginSourceStatIdentity(admitted),
               }
             : undefined;

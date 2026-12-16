@@ -34,6 +34,7 @@ import { cleanupStartupPluginSourceCaptures } from "./startup-plugin-source-capt
 const STARTUP_LEASE_ATTEMPTS = 3;
 export type StartupConfigPreflightOptions = {
   gateway: boolean;
+  deferCaptureCleanup?: boolean;
   observe?: boolean;
   measure?: ConfigSnapshotReadMeasure;
   validateStartupConfig?: (snapshot: ConfigFileSnapshot) => void | Promise<void>;
@@ -114,7 +115,7 @@ async function prepareStartupConfig(
   if (!options.gateway) {
     const read = await readSnapshot();
     await beforeStatePreparation(read.snapshot);
-    if (read.snapshot.valid && options.observe !== false) {
+    if (read.snapshot.valid && options.observe !== false && !options.deferCaptureCleanup) {
       await cleanupStartupPluginSourceCaptures(env);
     }
     recordStartupMigrationWarnings(readStartupStateWarnings(env));

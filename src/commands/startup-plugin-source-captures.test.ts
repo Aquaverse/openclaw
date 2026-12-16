@@ -89,12 +89,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it.each(["gateway", "observe", "artifact-preserving"])(
+it.each(["gateway", "install", "observe", "artifact-preserving"])(
   "leaves captures untouched for %s",
   async (kind) => {
     mocks.preserving = kind === "artifact-preserving";
     const result = await runStartupConfigPreflight({
       gateway: kind === "gateway",
+      deferCaptureCleanup: kind === "install",
       observe: kind === "observe" ? false : undefined,
     });
     if (kind === "gateway") {

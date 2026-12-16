@@ -257,6 +257,14 @@ describe("ensureConfigReady", () => {
     expect(getProcessPluginCache()).toBe(processCache);
   });
 
+  it.each(["gateway install", "daemon install"])(
+    "leaves capture pruning to the service for %s",
+    async (command) => {
+      await runGuard(command);
+      expect(preflightMock).toHaveBeenCalledWith({ gateway: false, deferCaptureCleanup: true });
+    },
+  );
+
   it("retains accepted startup facts with stdout suppressed", async () => {
     const retired = getPluginCacheRetirementSignal(cache);
     await runGuard("gateway run", true);

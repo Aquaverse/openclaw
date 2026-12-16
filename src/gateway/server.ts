@@ -89,16 +89,19 @@ async function startGatewayServerLive(
   );
   const { initializeSqliteRuntime } = await import("../infra/sqlite-runtime-initialize.js");
   await initializeSqliteRuntime();
-  const { acquireGatewayLock } = await import("../infra/gateway-lock.js");
   const ownedLock = opts.gatewayStateOwner
     ? null
-    : await acquireGatewayLock({ port, listenerMode: "foreground" });
+    : await (
+        await import("../infra/gateway-lock.js")
+      ).acquireGatewayLock({ port, listenerMode: "foreground" });
   const gatewayStateOwner = opts.gatewayStateOwner ?? ownedLock ?? undefined;
   let close: GatewayServer["close"] | undefined;
   let detachOwner: (() => void) | undefined;
   try {
-    const { captureGatewayStateOwner } = await import("../infra/gateway-state-owner.js");
-    const { createSubsystemLogger } = await import("../logging/subsystem.js");
+    const [{ captureGatewayStateOwner }, { createSubsystemLogger }] = await Promise.all([
+      import("../infra/gateway-state-owner.js"),
+      import("../logging/subsystem.js"),
+    ]);
     const log = createSubsystemLogger("gateway");
     const databasePath = resolveOpenClawStateSqlitePath();
     gatewayStateOwner?.assertDatabaseAccess(databasePath);
@@ -164,13 +167,19 @@ async function startGatewayServerWithRuntime(
   }
   let stopDatabaseAdmission: (() => Promise<void>) | undefined;
   const start = async () => {
-    const { createSqliteReadOnlyWorkerScope } = await import("../infra/sqlite-readonly-worker.js");
+    const [
+      { createSqliteReadOnlyWorkerScope },
+      { withAgentDatabaseStartupAdmission },
+      { bindAuthProfileFileObservationReaders },
+    ] = await measureGatewayBootstrapStep("gateway.admission-imports", () =>
+      Promise.all([
+        import("../infra/sqlite-readonly-worker.js"),
+        import("../state/agent-database-startup.js"),
+        import("../agents/auth-profiles/file-state.js"),
+      ]),
+    );
     const readOnlyWorkers = createSqliteReadOnlyWorkerScope();
-    const { withAgentDatabaseStartupAdmission } =
-      await import("../state/agent-database-startup.js");
     try {
-      const { bindAuthProfileFileObservationReaders } =
-        await import("../agents/auth-profiles/file-state.js");
       const server = await readOnlyWorkers.run(() => {
         bindAuthProfileFileObservationReaders();
         return withAgentDatabaseStartupAdmission(
