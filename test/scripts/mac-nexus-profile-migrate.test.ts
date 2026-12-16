@@ -440,6 +440,7 @@ describe("scripts/mac-nexus-profile-migrate.mjs", () => {
 
     using stateDatabase = new DatabaseSync(stateDatabasePath);
     stateDatabase.exec(`
+      CREATE TABLE skill_usage (skill_file TEXT PRIMARY KEY, use_count INTEGER NOT NULL);
       CREATE TABLE config_machine_state (
         state_key TEXT PRIMARY KEY,
         value_json TEXT NOT NULL,
@@ -494,6 +495,11 @@ describe("scripts/mac-nexus-profile-migrate.mjs", () => {
       .prepare("INSERT INTO config_health_entries VALUES (?, ?, NULL)")
       .run(`${source}/openclaw.json`, JSON.stringify({ owner: "legacy" }));
 
+    const addSkill = stateDatabase.prepare("INSERT INTO skill_usage VALUES (?, ?)");
+    addSkill.run(`${source}/skills/example`, 1);
+    addSkill.run(`${target}/skills/example`, 8);
+    addSkill.run(`${source}/skills/other`, 3);
+
     using agentDatabase = new DatabaseSync(agentDatabasePath);
     agentDatabase.exec(`
       CREATE TABLE session_nodes (
@@ -535,8 +541,12 @@ describe("scripts/mac-nexus-profile-migrate.mjs", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       status: "target_repaired",
-      rewrittenDatabaseValues: 4,
+      rewrittenDatabaseValues: 5,
     });
+    expect(stateDatabase.prepare("SELECT * FROM skill_usage ORDER BY skill_file").all()).toEqual([
+      { skill_file: `${target}/skills/example`, use_count: 8 },
+      { skill_file: `${target}/skills/other`, use_count: 3 },
+    ]);
     expect(
       stateDatabase
         .prepare("SELECT value_json FROM config_machine_state WHERE state_key = ?")

@@ -90,6 +90,29 @@ describe("Gateway service readiness", () => {
     vi.unstubAllEnvs();
   });
 
+  it.each([true, false])(
+    "accepts channel-only failures only for PKG start (installer=%s)",
+    async (installer) => {
+      mockProcessPlatform("darwin");
+      vi.stubEnv("OPENCLAW_MAC_PKG_POSTINSTALL", installer ? "1" : undefined);
+      const fail = vi.fn();
+      runServiceStart.mockImplementation(async ({ postStartCheck }) => {
+        await postStartCheck({ warnings: [], fail });
+      });
+      waitForGatewayHttpReadiness.mockResolvedValue({
+        healthz: 200,
+        readyz: 503,
+        coreReady: true,
+        failingChannels: ["slack"],
+      });
+      await runDaemonStart({ json: true });
+      expect(fail).toHaveBeenCalledTimes(installer ? 0 : 1);
+      for (const wait of [waitForGatewayHealthyRestart, waitForGatewayHttpReadiness]) {
+        expect(wait.mock.calls[0]?.[0].requireChannelHealth ?? true).toBe(!installer);
+      }
+    },
+  );
+
   it("gives Windows start and restart the same cold-boot readiness allowance", async () => {
     mockProcessPlatform("win32");
     runServiceStart.mockImplementation(async ({ postStartCheck }) => {

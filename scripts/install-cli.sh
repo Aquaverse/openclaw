@@ -943,6 +943,12 @@ install_node() {
     return
   fi
 
+  # A CLI-only rollback depends on this runtime. Never replace it if the
+  # second check fails between PackageKit staging and installation.
+  if [[ "${OPENCLAW_PKG_KEEP_NODE:-0}" == 1 && "$RUNTIME_ONLY" == 1 ]]; then
+    fail "Staged Node runtime is no longer usable; restoring the previous CLI."
+  fi
+
   emit_json step name node status start version "$NODE_VERSION"
   log "Installing Node ${NODE_VERSION} (user-space)..."
 

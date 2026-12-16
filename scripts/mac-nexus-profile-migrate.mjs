@@ -228,7 +228,8 @@ async function rewriteDatabasePathColumns(databasePath, columnsByTable, sourceRo
         // this repair repeatable without replacing current data.
         if (
           (table === "config_health_entries" && column === "config_path") ||
-          (table === "config_machine_state" && column === "state_key")
+          (table === "config_machine_state" && column === "state_key") ||
+          (table === "skill_usage" && column === "skill_file")
         ) {
           database.run(
             `DELETE FROM ${sqlIdentifier(table)} WHERE instr(${sqlIdentifier(column)}, ${sqlString(sourceRoot)}) > 0 AND EXISTS (SELECT 1 FROM ${sqlIdentifier(table)} AS canonical WHERE canonical.${sqlIdentifier(column)} = replace(${sqlIdentifier(table)}.${sqlIdentifier(column)}, ${sqlString(sourceRoot)}, ${sqlString(targetRoot)}))`,

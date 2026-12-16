@@ -84,15 +84,10 @@ if [[ -z "$CONSOLE_HOME" || ! -d "$CONSOLE_HOME" ]]; then
 fi
 log "Provisioning for console user: $CONSOLE_USER (uid $CONSOLE_UID, home $CONSOLE_HOME)"
 
-# Installer.app writes the payload as root:wheel, so a pkg-installed app
-# needs a password to move to the Trash until this is fixed -- chown it to
-# the console user (their own primary group) right away, same ownership it
-# would already have if they'd dragged it out of a dmg instead. Done
-# unconditionally, before anything below that could fail, so this always
-# lands even if the CLI/Gateway provisioning further down doesn't.
+# Finder moves the bundle as one directory. Leave signed contents under PackageKit ownership.
 CONSOLE_GROUP="$(/usr/bin/id -gn "$CONSOLE_USER" 2>/dev/null || echo staff)"
 log "Fixing ownership of $APP_PATH to $CONSOLE_USER:$CONSOLE_GROUP"
-/usr/sbin/chown -R "$CONSOLE_USER:$CONSOLE_GROUP" "$APP_PATH" >>"$LOG_FILE" 2>&1 ||
+/usr/sbin/chown -h "$CONSOLE_USER:$CONSOLE_GROUP" "$APP_PATH" >>"$LOG_FILE" 2>&1 ||
   log "WARN: chown of $APP_PATH failed -- it may need a password to move to the Trash."
 
 # launchctl asuser gives a root-run command the target user's GUI/Mach
@@ -444,6 +439,7 @@ GATEWAY_WAS_LOADED=0
 GATEWAY_STOPPED_FOR_RUNTIME=0
 RUNTIME_ROLLBACK_DIR=""
 PREVIOUS_RUNTIME_TARGET=""
+KEEP_NODE=0
 
 gateway_service_identity_matches() {
   local plist="$1"
@@ -486,7 +482,7 @@ fi
 
 restore_previous_runtime() {
   [[ -n "$RUNTIME_ROLLBACK_DIR" && -n "$PREVIOUS_RUNTIME_TARGET" ]] || return 1
-  [[ -d "$RUNTIME_ROLLBACK_DIR/node-runtime" ]] || return 1
+  [[ -d "$RUNTIME_ROLLBACK_DIR/node-runtime" || -d "$RUNTIME_ROLLBACK_DIR/cli-package" ]] || return 1
   case "$PREVIOUS_RUNTIME_TARGET" in
     "$PREFIX/tools"/node-v*) ;;
     *)
@@ -495,11 +491,15 @@ restore_previous_runtime() {
       ;;
   esac
 
-  # The failed install may have recreated the same versioned directory or
-  # repointed the active alias to another version. Remove only the validated
-  # installer-owned target, then put the previous runtime and wrapper back.
-  /bin/rm -rf "$PREVIOUS_RUNTIME_TARGET"
-  /bin/mv "$RUNTIME_ROLLBACK_DIR/node-runtime" "$PREVIOUS_RUNTIME_TARGET" || return 1
+  if [[ -d "$RUNTIME_ROLLBACK_DIR/cli-package" ]]; then
+    local package="$PREVIOUS_RUNTIME_TARGET/lib/node_modules/openclaw"
+    [[ "$(cd "${package%/*}" && /bin/pwd -P)" == "${package%/*}" ]] || return 1
+    /bin/rm -rf "$package" || return 1
+    /bin/mv "$RUNTIME_ROLLBACK_DIR/cli-package" "$package" || return 1
+  else
+    /bin/rm -rf "$PREVIOUS_RUNTIME_TARGET"
+    /bin/mv "$RUNTIME_ROLLBACK_DIR/node-runtime" "$PREVIOUS_RUNTIME_TARGET" || return 1
+  fi
   /bin/ln -sfn "$PREVIOUS_RUNTIME_TARGET" "$PREFIX/tools/node" || return 1
 
   /bin/rm -f "$OPENCLAW_BIN"
@@ -522,7 +522,7 @@ restart_previous_gateway() {
   [[ "$GATEWAY_WAS_LOADED" == "1" && -x "$OPENCLAW_BIN" ]] || return 0
   log "Restarting the Gateway on the restored CLI runtime."
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
-      "$OPENCLAW_BIN" gateway start --json >>"$LOG_FILE" 2>&1 \
+      OPENCLAW_MAC_PKG_POSTINSTALL=1 "$OPENCLAW_BIN" gateway start --json >>"$LOG_FILE" 2>&1 \
     || log "WARN: Gateway recovery start failed; open $(basename "$APP_PATH") to retry recovery."
 }
 
@@ -549,7 +549,24 @@ stage_previous_runtime() {
     [[ ! -f "$PREFIX/$marker" ]] || /bin/cp -a "$PREFIX/$marker" "$RUNTIME_ROLLBACK_DIR/$marker" || return 1
   done
   printf '%s\n' "$PREVIOUS_RUNTIME_TARGET" >"$RUNTIME_ROLLBACK_DIR/runtime-target" || return 1
-  /bin/mv "$PREVIOUS_RUNTIME_TARGET" "$RUNTIME_ROLLBACK_DIR/node-runtime" || return 1
+  local package="$PREVIOUS_RUNTIME_TARGET/lib/node_modules/openclaw"
+  # Run the installer's own npm and SQLite checks as the console user, never root.
+  if [[ -n "${NODE_TARBALL:-}" && -d "$package" && ! -L "$package" \
+    && ! -L "$PREVIOUS_RUNTIME_TARGET/bin/node" \
+    && "$(cd "$package" && /bin/pwd -P)" == "$package" \
+    && "${NODE_TARBALL##*/}" == "${PREVIOUS_RUNTIME_TARGET##*/}-darwin-$ARCH.tar.gz" ]] \
+    && run_as_console_user /usr/bin/env OPENCLAW_INSTALL_CLI_SH_NO_RUN=1 OPENCLAW_PREFIX="$PREFIX" \
+      /bin/bash -c '
+        source "$1"
+        [[ "$(node_dir)" == "$2" && "$("$2/bin/node" -p "process.version + process.arch")" == "v${NODE_VERSION}${3/x86_64/x64}" ]] &&
+          linked_node_is_usable
+      ' pkg "$INSTALL_CLI" "$PREVIOUS_RUNTIME_TARGET" "$ARCH" >>"$LOG_FILE" 2>&1; then
+    /bin/mv "$package" "$RUNTIME_ROLLBACK_DIR/cli-package" || return 1
+    KEEP_NODE=1
+    log "Reusing verified Node runtime in place; staged CLI package only."
+  else
+    /bin/mv "$PREVIOUS_RUNTIME_TARGET" "$RUNTIME_ROLLBACK_DIR/node-runtime" || return 1
+  fi
   log "Previous CLI runtime staged for rollback in $RUNTIME_ROLLBACK_DIR"
   return 0
 }
@@ -562,7 +579,7 @@ commit_runtime_upgrade() {
 }
 
 rollback_uncommitted_runtime_on_exit() {
-  [[ -n "$RUNTIME_ROLLBACK_DIR" && -d "$RUNTIME_ROLLBACK_DIR/node-runtime" ]] || return 0
+  [[ -n "$RUNTIME_ROLLBACK_DIR" && ( -d "$RUNTIME_ROLLBACK_DIR/node-runtime" || -d "$RUNTIME_ROLLBACK_DIR/cli-package" ) ]] || return 0
   log "Package installation ended before the runtime upgrade committed; restoring the previous CLI runtime."
   if restore_previous_runtime; then
     restart_previous_gateway
@@ -630,7 +647,7 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "
 fi
 
 if [[ "$REUSE_INSTALLED_RUNTIME" != "1" ]] && ! stage_previous_runtime; then
-  if [[ -n "$RUNTIME_ROLLBACK_DIR" && ! -d "$RUNTIME_ROLLBACK_DIR/node-runtime" ]]; then
+  if [[ -n "$RUNTIME_ROLLBACK_DIR" && ! -d "$RUNTIME_ROLLBACK_DIR/node-runtime" && ! -d "$RUNTIME_ROLLBACK_DIR/cli-package" ]]; then
     /bin/rm -rf "$RUNTIME_ROLLBACK_DIR"
     RUNTIME_ROLLBACK_DIR=""
     PREVIOUS_RUNTIME_TARGET=""
@@ -651,6 +668,7 @@ else
   if ! run_as_console_user /usr/bin/env \
       HOME="$CONSOLE_HOME" \
       OPENCLAW_PREFIX="$PREFIX" \
+      OPENCLAW_PKG_KEEP_NODE="$KEEP_NODE" \
       OPENCLAW_NODE_TARBALL="$NODE_TARBALL" \
       OPENCLAW_NODE_TARBALL_SHA256="$NODE_TARBALL_SHA256" \
       OPENCLAW_POSTINSTALL_SCRIPT_OVERRIDE="$POSTINSTALL_SCRIPT_OVERRIDE" \
@@ -1060,9 +1078,13 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
         # `gateway start` preserves a matching service definition and repairs it
         # only when the new runtime or Gateway target actually changed.
         log "==> Starting the Gateway on the newly installed CLI (repairing its service definition only if needed)..."
-        run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
-            "$OPENCLAW_BIN" gateway start --json >>"$LOG_FILE" 2>&1 \
-          || log "WARN: Gateway service start failed (see $LOG_FILE above); onboarding remains completed and the app can retry service recovery."
+        GATEWAY_START_SECONDS=$SECONDS
+        if run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
+            OPENCLAW_MAC_PKG_POSTINSTALL=1 "$OPENCLAW_BIN" gateway start --json >>"$LOG_FILE" 2>&1; then
+          log "Gateway core ready (start command took $((SECONDS - GATEWAY_START_SECONDS))s; channel health not required)."
+        else
+          log "WARN: Gateway service start failed (see $LOG_FILE above); onboarding remains completed and the app can retry service recovery."
+        fi
       else
         log "==> The branded Gateway service identity is stale; replacing its LaunchAgent definition..."
         run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
@@ -1153,22 +1175,31 @@ fi
 # the first launch already has it. The app runs the same script on every launch (once per preset version).
 NEXUS_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-nexus-preset.sh"
 if [[ -f "$NEXUS_PRESET_SCRIPT" ]]; then
+  # The desktop account owner checks the selected workspace after authentication.
+  # Only a matching preset version can skip the CLI. Fresh and changed presets still apply.
+  NEXUS_REPAIR=--repair-missing
+  if [[ -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" \
+    && "$ONBOARD_OK" == 1 && "$ONBOARDING_ALREADY_COMPLETED" == 1 \
+    && "$ONBOARDING_CONNECTION_MODE" != remote && -s "$PREFIX/.nexus-preset-applied" ]]; then
+    NEXUS_REPAIR=""
+    log "Deferring unchanged Nexus preset verification to account startup."
+  fi
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
-      ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$NEXUS_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" --repair-missing >>"$LOG_FILE" 2>&1 \
+      OPENCLAW_MAC_PKG_POSTINSTALL=1 ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$NEXUS_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" ${NEXUS_REPAIR:+"$NEXUS_REPAIR"} >>"$LOG_FILE" 2>&1 \
     || log "WARN: Nexus preset script failed (non-fatal)"
 fi
 
 GOOGLE_WORKSPACE_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-google-workspace-preset.sh"
 if [[ -f "$GOOGLE_WORKSPACE_PRESET_SCRIPT" ]]; then
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
-      ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$GOOGLE_WORKSPACE_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
+      OPENCLAW_MAC_PKG_POSTINSTALL=1 ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$GOOGLE_WORKSPACE_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
     || log "WARN: Google Workspace preset script failed (non-fatal)"
 fi
 
 OUTLOOK_MAIL_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-outlook-mail-preset.sh"
 if [[ -f "$OUTLOOK_MAIL_PRESET_SCRIPT" ]]; then
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
-      ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$OUTLOOK_MAIL_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
+      OPENCLAW_MAC_PKG_POSTINSTALL=1 ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$OUTLOOK_MAIL_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
     || log "WARN: Outlook Mail preset script failed (non-fatal)"
 fi
 

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -406,7 +407,8 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     expect(functionsStart).toBeGreaterThanOrEqual(0);
     expect(functionsEnd).toBeGreaterThan(functionsStart);
 
-    const root = mkdtempSync(join(tmpdir(), "openclaw-pkg-runtime-rollback-"));
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "openclaw-pkg-runtime-rollback-")));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const prefix = join(root, "prefix");
     const runtime = join(prefix, "tools", "node-v24.22.1");
     const wrapper = join(prefix, "bin", "openclaw");
@@ -424,7 +426,7 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
       harness,
       [
         "#!/bin/bash",
-        "set -uo pipefail",
+        "set -euo pipefail",
         `PREFIX=${JSON.stringify(prefix)}`,
         `OPENCLAW_BIN=${JSON.stringify(wrapper)}`,
         `RUNTIME_MARKER=${JSON.stringify(join(prefix, ".installer-runtime-applied"))}`,
@@ -454,6 +456,25 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
         `grep -q old-package ${JSON.stringify(join(prefix, ".bundled-cli-package.sha256"))}`,
         `grep -q old-runtime-id ${JSON.stringify(join(prefix, ".installer-runtime-applied"))}`,
         `test "$(readlink ${JSON.stringify(nodeAlias)})" = ${JSON.stringify(runtime)}`,
+        // A matching Node keeps its inode while an interrupted CLI replacement rolls back.
+        `INSTALL_CLI=${JSON.stringify(join(process.cwd(), "scripts/install-cli.sh"))}`,
+        "ARCH=arm64 NODE_TARBALL=node-v24.22.1-darwin-arm64.tar.gz",
+        'runtime="$PREFIX/tools/node-v24.22.1"',
+        'package="$runtime/lib/node_modules/openclaw"',
+        'mkdir -p "$package"',
+        'echo old > "$package/entry"',
+        `printf "%s\\n" "#!/bin/bash" 'case "$1" in -p) echo v24.22.1arm64;; -v) echo v24.22.1;; esac' > "$runtime/bin/node"`,
+        'printf "#!/bin/bash\\nexit 0\\n" > "$runtime/bin/npm"',
+        'chmod +x "$runtime/bin/node" "$runtime/bin/npm"',
+        'ln "$runtime/bin/node" "$PREFIX/saved-node"',
+        "stage_previous_runtime",
+        'test "$runtime/bin/node" -ef "$PREFIX/saved-node"',
+        'test ! -e "$package"',
+        'mkdir "$package"',
+        'echo partial > "$package/entry"',
+        "restore_previous_runtime",
+        'grep -qx old "$package/entry"',
+        'test "$runtime/bin/node" -ef "$PREFIX/saved-node"',
       ].join("\n"),
     );
     const result = spawnSync("/bin/bash", [harness], { encoding: "utf8" });
@@ -486,6 +507,49 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
 
     expect(block).toContain("! -name '*.pre-startup-migration-*.bak'");
     expect(block).not.toContain('/bin/cp -a "$PREFIX/state"');
+  });
+
+  it("defers only an unchanged desktop account preset to the authenticated app", () => {
+    const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
+    const root = mkdtempSync(join(tmpdir(), "pkg-nexus-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const resources = join(root, "Contents/Resources");
+    mkdirSync(resources, { recursive: true });
+    writeFileSync(
+      join(resources, "mac-nexus-preset.sh"),
+      readFileSync("scripts/mac-nexus-preset.sh"),
+    );
+    writeFileSync(join(resources, "nexus-preset.env"), "NEXUS_PRESET=1\nNEXUS_PRESET_VERSION=7\n");
+    writeFileSync(join(resources, "askpepio-accounts.url"), "https://accounts.example.invalid");
+    const cli = join(root, "openclaw");
+    writeFileSync(cli, '#!/bin/bash\necho called >> "$HOME/calls"\nexit 1\n', { mode: 0o755 });
+    const run = () =>
+      spawnSync(
+        "/bin/bash",
+        [
+          "-c",
+          `
+      set -eu
+      APP_PATH="$HOME" PREFIX="$HOME" CONSOLE_HOME="$HOME" LOG_FILE="$HOME/log"
+      ONBOARDING_ALREADY_COMPLETED=1 ONBOARD_OK=1 ONBOARDING_CONNECTION_MODE=local
+      AI_BASE_URL=https://example.invalid DEFER_ACCOUNT_GATEWAY=0
+      log() { echo "$*"; }
+      run_as_console_user() { "$@"; }
+      ${script.slice(script.indexOf("NEXUS_PRESET_SCRIPT="), script.indexOf("GOOGLE_WORKSPACE_PRESET_SCRIPT="))}
+    `,
+        ],
+        {
+          env: { HOME: root, OPENCLAW_BIN_OVERRIDE: cli, NODE_BIN_OVERRIDE: process.execPath },
+          encoding: "utf8",
+        },
+      );
+    for (const version of ["7", "6", ""]) {
+      writeFileSync(join(root, ".nexus-preset-applied"), version);
+      writeFileSync(join(root, "calls"), "");
+      const result = run();
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(join(root, "calls"), "utf8").includes("called")).toBe(version !== "7");
+    }
   });
 
   it("still applies the Nexus preset when default-provider onboarding fails", () => {
@@ -601,7 +665,7 @@ ${script.slice(script.indexOf("DEFER_ACCOUNT_GATEWAY=0"))}
         `#!/bin/bash
 set -eu
 case "$1 $2" in
-  "gateway start") touch "$OPENCLAW_PREFIX/starting" ;;
+  "gateway start") test "$OPENCLAW_MAC_PKG_POSTINSTALL" = 1 && touch "$OPENCLAW_PREFIX/starting" ;;
   "models set") printf '%s' "$3" > "$OPENCLAW_PREFIX/primary" ;;
   "config get") cat "$OPENCLAW_PREFIX/providers.json" ;;
   "config set")

@@ -48,7 +48,7 @@ type ServiceTarget = {
   service: GatewayService;
 };
 
-type StartPostCheckContext = Pick<
+export type StartPostCheckContext = Pick<
   ReturnType<typeof createDaemonActionContext>,
   "stdout" | "warnings" | "fail"
 > & {

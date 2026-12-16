@@ -38,7 +38,6 @@ import {
   hasCommandProcessCleanupError,
   ignoreNonCleanupCommandError,
 } from "../../process/exec-result.js";
-import { withCommandProcessScope } from "../../process/exec-spawn.js";
 import { defaultRuntime } from "../../runtime.js";
 import { getAsyncWorkSignal } from "../../shared/async-work-scope.js";
 import { createNullWriter } from "../../shared/null-writer.js";
@@ -65,9 +64,9 @@ import {
   runSafeGatewayRestart,
   resolveGatewayRestartIntentOptions,
 } from "./lifecycle-safe-restart.js";
+import { checkGatewayStart, requireChannelHealth } from "./lifecycle-start-health.js";
 import { signalGatewayRestart } from "./lifecycle-unmanaged.js";
 import { createDaemonActionContext } from "./response.js";
-import { createGatewayRestartDeadline } from "./restart-health-deadline.js";
 import {
   DEFAULT_RESTART_HEALTH_ATTEMPTS,
   DEFAULT_RESTART_HEALTH_DELAY_MS,
@@ -75,7 +74,6 @@ import {
   renderGatewayPortHealthDiagnostics,
   renderRestartDiagnostics,
   terminateStaleGatewayPids,
-  waitForGatewayHttpReadiness,
   waitForGatewayHealthyListener,
   waitForGatewayHealthyRestart,
 } from "./restart-health.js";
@@ -338,76 +336,7 @@ export async function runDaemonStart(opts: DaemonLifecycleOptions = {}) {
         state,
         issues,
       }),
-    postStartCheck: async ({ fail, warnings }) => {
-      const { deadlineMs } = resolveGatewayStartupTiming();
-      const context = await resolveGatewayLifecycleContext(service);
-      const port = expectedPort ?? context.port;
-      const deadlineAt = performance.now() + deadlineMs;
-      const attempts = Math.ceil(deadlineMs / DEFAULT_RESTART_HEALTH_DELAY_MS);
-      const healthDeadline = createGatewayRestartDeadline({
-        timeoutMs: deadlineMs,
-        signal: getAsyncWorkSignal(),
-      });
-      const [health, readiness] = await Promise.all([
-        withCommandProcessScope(
-          () =>
-            waitForGatewayHealthyRestart({
-              service,
-              port,
-              attempts,
-              delayMs: DEFAULT_RESTART_HEALTH_DELAY_MS,
-              timeoutMs: deadlineMs,
-              deadline: healthDeadline,
-              deadlineOutcome: "snapshot",
-              env: context.env,
-              supervisorKeepsAlive: process.platform === "darwin",
-              signal: getAsyncWorkSignal(),
-            }),
-          healthDeadline.signal,
-        ).finally(() => healthDeadline.dispose()),
-        waitForGatewayHttpReadiness({
-          config: context.config,
-          port,
-          attempts,
-          deadlineAt,
-          delayMs: DEFAULT_RESTART_HEALTH_DELAY_MS,
-          signal: getAsyncWorkSignal(),
-        }),
-      ]);
-      if (health.healthy && readiness.healthz === 200 && readiness.readyz === 200) {
-        return;
-      }
-      warnings.push(...renderRestartDiagnostics(health));
-      warnings.push(
-        `Gateway HTTP readiness: /healthz=${readiness.healthz ?? "unreachable"}; ` +
-          `/readyz=${readiness.readyz ?? "unreachable"}.`,
-      );
-      if (health.waitOutcome === "still-starting") {
-        fail(
-          formatGatewayRestartFailure({
-            health,
-            port,
-            defaultTimeoutSeconds: Math.round(deadlineMs / 1000),
-          }).failMessage,
-          [formatCliCommand("openclaw gateway status --deep")],
-          "still-starting",
-        );
-        return;
-      }
-      // Health can fail well before the deadline; only a spent deadline is a timeout.
-      const timedOut = health.healthy || health.waitOutcome === "timeout";
-      fail(
-        timedOut
-          ? `Gateway start timed out after ${Math.round(deadlineMs / 1000)}s waiting for /healthz and /readyz.`
-          : formatGatewayRestartFailure({
-              health,
-              port,
-              defaultTimeoutSeconds: Math.round(deadlineMs / 1000),
-              action: "start",
-            }).failMessage,
-        [formatCliCommand("openclaw gateway status --deep"), formatCliCommand("openclaw doctor")],
-      );
-    },
+    postStartCheck: (context) => checkGatewayStart(service, expectedPort, context),
     expectedPort,
     opts,
   });
@@ -670,6 +599,7 @@ export async function runDaemonRestart(opts: DaemonLifecycleOptions = {}): Promi
         await waitForGatewayHealthyRestart({
           service,
           port: managedRestartPort,
+          requireChannelHealth: requireChannelHealth(),
           attempts: restartHealthAttempts,
           delayMs: DEFAULT_RESTART_HEALTH_DELAY_MS,
           ...(process.platform === "win32" ? { timeoutMs: restartWaitMs } : {}),
