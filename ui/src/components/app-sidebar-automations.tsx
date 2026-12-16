@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, latest, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, latest, Loading, onSettled, Show } from "solid-js";
 import type { CronCompactJob } from "../api/types.ts";
 import { pathForRoute } from "../app-route-paths.ts";
 import { registerCronEnglish } from "../i18n/locales/en-cron.ts";
@@ -179,24 +179,6 @@ export function SidebarAutomations(props: {
   };
   return (
     <nav class="sidebar-automations" aria-label={t("tabs.cron")}>
-      <Show when={inventory().error}>
-        {(error) => (
-          <InlineAlert
-            tone="danger"
-            action={
-              <button
-                type="button"
-                class="btn btn--sm"
-                onClick={() => setRevision((value) => value + 1)}
-              >
-                {t("common.retry")}
-              </button>
-            }
-          >
-            {error()}
-          </InlineAlert>
-        )}
-      </Show>
       <a
         class="nav-item sidebar-automations__new"
         href={`${cronPath()}?new`}
@@ -224,25 +206,45 @@ export function SidebarAutomations(props: {
         </span>
         <span class="nav-item__text">{t("cron.list.runHistory")}</span>
       </a>
-      <Show when={activeJobs().length > 0}>
-        <SidebarListGroup
-          label={t("cron.tabs.active")}
-          open={activeOpen()}
-          onToggle={() => setActiveOpen(!activeOpen())}
-        >
-          <For each={activeJobs()}>{(job) => <Row job={job} />}</For>
-        </SidebarListGroup>
-      </Show>
-      <Show when={pausedJobs().length > 0}>
-        <SidebarListGroup
-          label={t("cron.tabs.paused")}
-          // Paused is the one group shown when the filter asks for it.
-          open={pausedOpen() || automationsFilter().status === "paused"}
-          onToggle={() => setPausedOpen(!pausedOpen())}
-        >
-          <For each={pausedJobs()}>{(job) => <Row job={job} />}</For>
-        </SidebarListGroup>
-      </Show>
+      <Loading fallback={<span role="status">{t("common.loading")}</span>}>
+        <Show when={inventory().error}>
+          {(error) => (
+            <InlineAlert
+              tone="danger"
+              action={
+                <button
+                  type="button"
+                  class="btn btn--sm"
+                  onClick={() => setRevision((value) => value + 1)}
+                >
+                  {t("common.retry")}
+                </button>
+              }
+            >
+              {error()}
+            </InlineAlert>
+          )}
+        </Show>
+        <Show when={activeJobs().length > 0}>
+          <SidebarListGroup
+            label={t("cron.tabs.active")}
+            open={activeOpen()}
+            onToggle={() => setActiveOpen(!activeOpen())}
+          >
+            <For each={activeJobs()}>{(job) => <Row job={job} />}</For>
+          </SidebarListGroup>
+        </Show>
+        <Show when={pausedJobs().length > 0}>
+          <SidebarListGroup
+            label={t("cron.tabs.paused")}
+            // Paused is the one group shown when the filter asks for it.
+            open={pausedOpen() || automationsFilter().status === "paused"}
+            onToggle={() => setPausedOpen(!pausedOpen())}
+          >
+            <For each={pausedJobs()}>{(job) => <Row job={job} />}</For>
+          </SidebarListGroup>
+        </Show>
+      </Loading>
     </nav>
   );
 }

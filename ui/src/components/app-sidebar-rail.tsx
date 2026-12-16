@@ -18,7 +18,6 @@ import {
 } from "../app-navigation.ts";
 import { isMobileNavLayout } from "../app/mobile-nav-layout.ts";
 import { beginNativeWindowDragFromTopInset } from "../app/native-window-drag.ts";
-import { observePersonalJobs } from "../lib/cron/observe-personal-jobs.ts";
 import { handleContextMenuEvent } from "../lib/keyboard-shortcuts.ts";
 import { handleNavigationClick } from "../lib/navigation-click.ts";
 import { projectOnlinePresenceViewers, presenceViewerLabel } from "../lib/presence-users.ts";
@@ -185,16 +184,12 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
     ),
   );
   const app = useApplication();
-  const [hasPersonalJobs, setHasPersonalJobs] = createSignal(false);
-  if (productShellPolicy.userAutomationsOnly && app?.gateway) {
-    onSettled(() => observePersonalJobs(app.gateway, setHasPersonalJobs));
-  }
-  // Saved order is kept; the rail shows native sections first, then everything else.
+  // Keep the saved position on upgrade, including for accounts with no automations yet.
   const sectionPins = createMemo(() => {
     const entries = pins().filter(isRailSectionPin);
-    if (!productShellPolicy.userAutomationsOnly) return entries;
-    if (!hasPersonalJobs()) return entries.filter((key) => key !== "route:cron");
-    return entries.includes("route:cron") ? entries : [...entries, "route:cron"];
+    return productShellPolicy.alwaysShowAutomations && !entries.includes("route:cron")
+      ? [...entries, "route:cron"]
+      : entries;
   });
   const otherPins = createMemo(() => pins().filter((entry) => !isRailSectionPin(entry)));
   // The agent avatar above is the Sessions item; "more" below the sections opens a page menu.

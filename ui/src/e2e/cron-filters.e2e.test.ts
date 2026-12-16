@@ -145,20 +145,13 @@ async function dismissDropdownToNextTrigger(page: Page, trigger: Locator, nextTr
 }
 
 suite.define(() => {
-  it("shows the rail clock only while a personal automation exists", async () => {
+  it("keeps one rail clock with or without personal automations", async () => {
     await suite.withPage(contextOptions, async ({ page }) => {
       const gateway = await installCronGateway(page);
       await page.goto(suite.server.baseUrl);
       const clock = page.locator('[data-sidebar-entry="route:cron"]');
-      await expect
-        .poll(async () =>
-          (await gateway.getRequests("cron.list")).some((r) => {
-            const params = requestParams(r);
-            return params.userJobsOnly === true && params.includeDisabled === true;
-          }),
-        )
-        .toBe(true);
-      await expect.poll(() => clock.count()).toBe(0);
+      await clock.waitFor({ state: "visible" });
+      expect(await clock.count()).toBe(1);
       const artifacts = createControlUiE2eArtifactDir("personal-automation-clock");
       await page.screenshot({ path: path.join(artifacts, "empty.png") });
       const job = {
@@ -166,12 +159,41 @@ suite.define(() => {
         enabled: false,
       };
       await gateway.setMethodResponse("cron.list", cronListResponse([job]));
-      await gateway.emitGatewayEvent("cron.inventory.changed", undefined);
+      await gateway.setMethodResponse("cron.get", job);
+      await gateway.emitGatewayEvent("sessions.changed", { reason: "cron-bindings-loaded" });
       await clock.waitFor({ state: "visible" });
+      await page
+        .locator("openclaw-app-sidebar")
+        .getByRole("button", { name: "Collapse sidebar", exact: true })
+        .click();
+      await clock.hover();
+      await page.locator("openclaw-app-sidebar[data-peek]").waitFor();
+      await clock.locator("a").click();
+      await openAutomation(page, job.id);
       await page.screenshot({ path: path.join(artifacts, "paused.png") });
+      expect(
+        (await gateway.getRequests("cron.list")).some((request) => {
+          const params = requestParams(request);
+          return params.userJobsOnly === true && params.includeDisabled === true;
+        }),
+      ).toBe(true);
+      await openAutomationActivity(page);
       await gateway.setMethodResponse("cron.list", cronListResponse([]));
       await gateway.emitGatewayEvent("cron.inventory.changed", undefined);
-      await clock.waitFor({ state: "detached" });
+      await expect.poll(() => clock.count()).toBe(1);
+    });
+  });
+
+  it("can open run history while the automation list is still loading", async () => {
+    await suite.withPage(contextOptions, async ({ page }) => {
+      const job = cronJob("weekly", "Weekly report", { kind: "every", everyMs: 60000 });
+      const gateway = await installCronGateway(page, { "cron.list": cronListResponse([job]) });
+      await page.goto(suite.server.baseUrl);
+      const clock = page.locator('[data-sidebar-entry="route:cron"] a');
+      await clock.waitFor();
+      await gateway.setMethodDelay("cron.list", "forever");
+      await clock.click();
+      await openAutomationActivity(page);
     });
   });
 
@@ -539,14 +561,14 @@ suite.define(() => {
     });
   });
 
-  it("shows only the rail beside Automations without an automation", async () => {
+  it("opens the empty Automations page with its navigation available", async () => {
     await suite.withPage(contextOptions, async ({ page }) => {
       await installCronGateway(page, {});
 
       await page.goto(`${suite.server.baseUrl}cron`);
       await page.locator(".cron-overview-empty").getByText("No automations yet").waitFor();
-      await page.locator(".shell--nav-page-hidden").waitFor({ state: "attached" });
-      expect(await page.locator(".sidebar-automations").isVisible()).toBe(false);
+      expect(await page.locator('[data-sidebar-entry="route:cron"]').count()).toBe(1);
+      await openAutomationActivity(page);
     });
   });
 });
