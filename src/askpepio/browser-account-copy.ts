@@ -15,7 +15,8 @@ export const browserAccountCopy = {
     resend: "Resend code",
     logoutInfo:
       "Signing out stops this account’s development service. Your conversations and tasks will be kept.",
-    browserLogoutInfo: "Sign out of this browser? The desktop app will stay signed in.",
+    browserLogoutInfo:
+      "Sign out of the desktop app and browsers on this Mac? Scheduled tasks will stop. Your conversations and tasks will be kept.",
     logoutAction: "Sign out and return to sign-in",
     workspace: "Back to workspace",
     logoutTitle: "Sign out of AskPepio",
@@ -54,7 +55,7 @@ export const browserAccountCopy = {
     send: "发送验证码",
     resend: "重新发送验证码",
     logoutInfo: "退出后会停止当前账号的开发服务，对话和任务会保留。",
-    browserLogoutInfo: "退出当前浏览器？桌面应用会保持登录。",
+    browserLogoutInfo: "退出本机桌面应用和浏览器？定时任务将停止，对话和任务会保留。",
     logoutAction: "退出并返回邮箱登录",
     workspace: "返回工作区",
     logoutTitle: "退出 AskPepio",

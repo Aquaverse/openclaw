@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +14,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
   await mkdir(directory);
   vi.stubEnv("OPENCLAW_STATE_DIR", state);
   vi.stubEnv("ASK_PEPIO_ACCOUNTS_BASE_URL", "https://accounts.example.test");
+  vi.stubEnv("OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL", "https://models.invalid/v1");
   const request = globalThis.fetch;
   let verified = randomUUID();
   vi.stubGlobal(
@@ -32,15 +33,20 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       ),
     ),
   );
-  const { handleAskPepioBrowser, acceptsAskPepioBrowserUpgrade } =
+  const { handleAskPepioBrowser, acceptsAskPepioBrowserUpgrade, onWorkspaceLogout } =
     await import("./browser-login.js");
+  const { serveControlUiIndexHtml } = await import("../gateway/control-ui-index.js");
   const server = createServer(async (req, res) => {
     if (req.url === "/check-upgrade") {
       res.writeHead(acceptsAskPepioBrowserUpgrade(req, true) ? 200 : 401).end();
     } else if (
       !(await handleAskPepioBrowser(req, res, new URL(req.url ?? "/", "http://localhost").pathname))
     ) {
-      res.end("account data");
+      if (req.url === "/chat/old-session") {
+        await serveControlUiIndexHtml(req, res, "<html><body>account data</body></html>", req.url);
+      } else {
+        res.end("account data");
+      }
     }
   });
   try {
@@ -113,6 +119,9 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     expect(admitted.statusCode).toBe(303);
     const cookie = (admitted.headers["set-cookie"] ?? [])[0].split(";")[0];
     const headers = { origin, cookie };
+    const originalTab = await request(origin + "/chat/old-session", { headers });
+    expect(originalTab.headers.get("cache-control")).toContain("no-store");
+    expect(await originalTab.text()).toContain('data-askpepio-account="true"');
     expect(await (await request(origin + "/settings", { headers })).text()).toBe("account data");
     expect((await request(origin + "/check-upgrade", { headers })).status).toBe(200);
     const now = Date.now();
@@ -141,28 +150,48 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     expect((await request(browserLogout, { method: "HEAD" })).headers.has("X-AskPepio-Email")).toBe(
       false,
     );
-    const ownerBeforeLogout = await readFile(file, "utf8");
+    const confirmation = await request(browserLogout + "?lang=zh-CN", { headers });
+    expect(await confirmation.text()).toContain("桌面应用和浏览器");
+    const stopCron = vi.fn();
+    const unsubscribe = onWorkspaceLogout(stopCron);
     const browserSignedOut = await request(browserLogout, {
       method: "POST",
       headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },
       redirect: "manual",
     });
-    expect(browserSignedOut.status).toBe(303);
-    expect(browserSignedOut.headers.get("location")).toBe("/__askpepio/login");
+    expect(browserSignedOut.status).toBe(200);
+    expect(stopCron).toHaveBeenCalledOnce();
+    unsubscribe();
+    stopCron.mockClear();
+
     expect(browserSignedOut.headers.get("set-cookie")).toContain("Max-Age=0");
     expect(globalThis.fetch).toHaveBeenLastCalledWith(
       new URL("/v1/auth/browser/logout", "https://accounts.example.test"),
       expect.objectContaining({ body: JSON.stringify({ refresh_token: "fixture" }) }),
     );
-    expect(await readFile(file, "utf8")).toBe(ownerBeforeLogout);
-    expect((await request(origin + "/settings")).status).toBe(401);
+    const marker = path.join(directory, "sign-in-required");
+    expect(await readFile(marker, "utf8")).toBe("https://models.invalid/v1");
+    await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await request(origin + "/check-upgrade", { headers })).status).toBe(401);
+    await unlink(marker);
     const switchedOwner = randomUUID();
     const desktopSecret = randomBytes(32).toString("hex");
     await writeFile(file, switchedOwner + "\n" + desktopSecret);
     await vi.waitFor(async () =>
-      expect((await request(origin + "/check-upgrade", { headers })).status).toBe(401),
+      expect((await request(origin + "/settings", { headers })).status).toBe(401),
     );
-    expect((await request(origin + "/settings", { headers })).status).toBe(401);
+    expect((await request(origin + "/check-upgrade", { headers })).status).toBe(401);
+    // Reload an old A tab after B signs in, including an old pending logout form.
+    const oldTab = await request(origin + "/chat/old-session", {
+      headers: { cookie, accept: "text/html", "accept-language": "en" },
+    });
+    expect(oldTab.headers.get("cache-control")).toBe("no-store");
+    expect(await oldTab.text()).toContain("Send code");
+    const staleLogout = await request(browserLogout, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },
+    });
+    expect(staleLogout.status).toBe(403);
     // The relaunched Mac app signs its first document request with B's current key.
     const instant = String(Math.floor(Date.now() / 1000));
     const mac = createHmac("sha256", desktopSecret)
@@ -184,6 +213,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     const sessionCookie = newSession.headers["set-cookie"]![0].split(";")[0];
     const logoutUrl = origin + "/__askpepio/logout";
     const stop = vi.spyOn(process, "kill").mockReturnValue(true);
+    const release = onWorkspaceLogout(stopCron);
     try {
       const capability = await request(logoutUrl, {
         method: "HEAD",
@@ -221,11 +251,13 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       expect((await post(sessionCookie, "https://other.example")).status).toBe(403);
       expect((await post("", origin)).status).toBe(403);
       expect(stop).not.toHaveBeenCalled();
+      expect(stopCron).not.toHaveBeenCalled();
       const before = await readFile(file, "utf8");
       const signedOut = await post(sessionCookie, origin);
       expect(signedOut.headers.get("set-cookie")).toContain("Max-Age=0");
       expect(await signedOut.text()).toContain("Signing out of AskPepio");
       expect(stop).toHaveBeenCalledWith(process.pid, "SIGTERM");
+      expect(stopCron).toHaveBeenCalledBefore(stop);
       const after = await readFile(file, "utf8");
       expect(after.split("\n")[0]).toBe(verified);
       expect(after).not.toBe(before);
@@ -235,6 +267,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       ).toBe(401);
     } finally {
       stop.mockRestore();
+      release();
     }
   } finally {
     server.closeAllConnections();

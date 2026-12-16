@@ -72,6 +72,9 @@ export async function startControlUi(
   if (isProd && ownsServiceWorker && "serviceWorker" in navigator) {
     const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
     swUrl.searchParams.set("v", currentControlUiBuildId);
+    if (document.documentElement.dataset.askpepioAccount === "true") {
+      swUrl.searchParams.set("askpepio-account", "1");
+    }
     if (document.documentElement.dataset.openclawProxySessionEntry === "true") {
       swUrl.searchParams.set("session-entry", "1");
     }

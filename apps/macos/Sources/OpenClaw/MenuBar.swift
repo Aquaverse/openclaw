@@ -50,6 +50,7 @@ enum OpenClawProcessMain {
         AppActivation.shared.configureLaunch()
         switch DesktopAccount.launchDestination() {
         case .workspace:
+            if DesktopAccount.enabled { AskPepioLoginWindow.shared.observeRequests() }
             OpenClawApp.main()
         case .signIn:
             // This interactive login scene runs before DockIconManager starts.

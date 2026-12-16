@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   existsSync,
@@ -6,6 +7,7 @@ import {
   watch,
   type FSWatcher,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -46,6 +48,30 @@ const configured =
 const directory = configured ? path.join(resolveStateDir(), "desktop-account") : "";
 let watcher: FSWatcher | undefined;
 let owner: { id: string; secret: string; email: string } | null | undefined;
+const workspaceListeners = new Set<() => void>();
+
+export function onWorkspaceLogout(stop: () => void) {
+  const id = currentOwner()?.id;
+  const check = () => {
+    if (
+      signingOut ||
+      !id ||
+      currentOwner()?.id !== id ||
+      existsSync(path.join(directory, "sign-in-required"))
+    ) {
+      stop();
+    }
+  };
+  workspaceListeners.add(check);
+  return () => workspaceListeners.delete(check);
+}
+
+function invalidateOwner() {
+  owner = undefined;
+  for (const check of workspaceListeners) {
+    check();
+  }
+}
 
 function currentOwner() {
   if (owner !== undefined) {
@@ -53,14 +79,16 @@ function currentOwner() {
   }
   try {
     if (!watcher) {
-      watcher = watch(directory, { persistent: false }, () => {
-        owner = undefined;
-      });
+      watcher = watch(directory, { persistent: false }, invalidateOwner);
       watcher.on("error", () => {
         watcher?.close();
         watcher = undefined;
         owner = undefined;
       });
+    }
+    if (existsSync(path.join(directory, "sign-in-required"))) {
+      owner = null;
+      return owner;
     }
     const [id = "", secret = "", email = ""] = readFileSync(
       path.join(directory, "browser-owner"),
@@ -76,7 +104,7 @@ function currentOwner() {
   return owner;
 }
 
-export function requiresAskPepioCronLogin(): boolean {
+export function requiresAskPepioLogin(): boolean {
   return Boolean(configured);
 }
 
@@ -87,10 +115,16 @@ export function hasActiveAskPepioWorkspace(): boolean {
 // Standalone AskPepio installers have a default provider but no email login.
 // A configured account service always requires the selected workspace owner.
 export function hasAskPepioCronWorkspace(cfg: OpenClawConfig): boolean {
-  if (configured) return hasActiveAskPepioWorkspace();
-  if (!bundled || path.basename(path.resolve(resources, "../..")) !== "AskPepio.app") return false;
+  if (configured) {
+    return hasActiveAskPepioWorkspace();
+  }
+  if (!bundled || path.basename(path.resolve(resources, "../..")) !== "AskPepio.app") {
+    return false;
+  }
   const file = path.join(resources, "default-ai-provider.env");
-  if (!existsSync(file)) return false;
+  if (!existsSync(file)) {
+    return false;
+  }
   const settings = parseEnv(readFileSync(file, "utf8"));
   const id = settings.DEFAULT_AI_PROVIDER;
   const provider = id && cfg.models?.providers?.[id];
@@ -102,21 +136,24 @@ export function hasAskPepioCronWorkspace(cfg: OpenClawConfig): boolean {
 }
 
 export function activeWorkspaceModelEndpoint(): string | undefined {
-  if (
-    !hasActiveAskPepioWorkspace() ||
-    signingOut ||
-    existsSync(path.join(directory, "sign-in-required"))
-  )
+  // Startup may immediately follow unlock, before the directory watcher fires.
+  owner = undefined;
+  if (signingOut || !hasActiveAskPepioWorkspace()) {
     return;
+  }
+  return bundled || process.env.ASKPEPIO_DEV_WEB_MANAGED === "1"
+    ? workspaceModelEndpoint()
+    : undefined;
+}
+
+function workspaceModelEndpoint() {
   if (bundled) {
     const settings = path.join(resources, "default-ai-provider.env");
     return existsSync(settings)
       ? parseEnv(readFileSync(settings, "utf8")).DEFAULT_AI_BASE_URL
       : undefined;
   }
-  return process.env.ASKPEPIO_DEV_WEB_MANAGED === "1"
-    ? process.env.OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL
-    : undefined;
+  return process.env.OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL;
 }
 
 function localOrigin(req: IncomingMessage) {
@@ -160,8 +197,9 @@ function browserGrant(req: IncomingMessage): BrowserSession | boolean {
     ?.slice(prefix.length);
   if (value?.startsWith("v2.")) {
     const [, payload, mac] = value.split(".");
-    if (!payload || !matches(mac ?? "", signature(active.secret, origin, "v2." + payload)))
+    if (!payload || !matches(mac ?? "", signature(active.secret, origin, "v2." + payload))) {
       return false;
+    }
     try {
       const grant = readBrowserSession(JSON.parse(Buffer.from(payload, "base64url").toString()));
       return grant?.ap_user_id === active.id ? grant : false;
@@ -327,6 +365,7 @@ export async function handleAskPepioBrowser(
   // an account switch even if the filesystem notification is still queued.
   if (
     login ||
+    pathname === logoutPath ||
     req.headers["sec-fetch-mode"] === "navigate" ||
     req.headers.accept?.includes("text/html")
   ) {
@@ -358,18 +397,19 @@ export async function handleAskPepioBrowser(
     if (active) {
       try {
         const next = await renewBrowserSession(configured, grant);
-        authenticated = !!next && currentOwner()?.secret === active.secret;
+        authenticated = Boolean(next) && currentOwner()?.secret === active.secret;
         if (next && authenticated) {
           grant = next;
           writeBrowserSession(req, res, origin, next, (value) =>
             signature(active.secret, origin, value),
           );
         }
-        if (!next)
+        if (!next) {
           res.setHeader(
             "Set-Cookie",
             cookieName(req) + "=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/",
           );
+        }
       } catch {
         if (!authenticated) {
           res.writeHead(503, { "Cache-Control": "no-store", "Retry-After": "5" }).end(copy.offline);
@@ -390,7 +430,9 @@ export async function handleAskPepioBrowser(
     }
     if (req.method === "HEAD") {
       const email = currentOwner()?.email;
-      if (email) res.setHeader("X-AskPepio-Email", encodeURIComponent(email));
+      if (email) {
+        res.setHeader("X-AskPepio-Email", encodeURIComponent(email));
+      }
       res.writeHead(204, { "X-AskPepio-Logout": "available", "Cache-Control": "no-store" }).end();
       return true;
     }
@@ -428,24 +470,52 @@ export async function handleAskPepioBrowser(
         mode: 0o600,
       });
       renameSync(pending, record);
-      owner = undefined;
       signingOut = true;
+    } else {
+      // The native account owner consumes this same lock on launch and while running.
+      const marker = path.join(directory, "sign-in-required");
+      const pending = marker + "." + randomBytes(12).toString("hex");
+      writeFileSync(pending, workspaceModelEndpoint() ?? "", { flag: "wx", mode: 0o600 });
+      renameSync(pending, marker);
+      rmSync(path.join(directory, "browser-owner"), { force: true });
     }
+    invalidateOwner();
     if (typeof grant !== "boolean") {
-      await fetch(new URL("/v1/auth/browser/logout", configured), {
+      const revocation = fetch(new URL("/v1/auth/browser/logout", configured), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         redirect: "error",
         signal: AbortSignal.timeout(3000),
         body: JSON.stringify({ refresh_token: grant.browser_refresh_token }),
       }).catch(() => undefined);
+      // The desktop can stop this Gateway as soon as it sees the lock. Flush the
+      // browser response immediately; only the dev server controls its own exit.
+      if (managedDev) {
+        await revocation;
+      }
     }
     res.setHeader(
       "Set-Cookie",
       cookieName(req) + "=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/",
     );
     if (!managedDev) {
-      res.writeHead(303, { Location: loginPath, "Cache-Control": "no-store" }).end();
+      loginPage(
+        lang,
+        res,
+        200,
+        `<p>${copy.desktopLogin}</p><p>${copy.desktopHelp}</p>`,
+        "",
+        copy.closingTitle,
+      );
+      // The user may have quit the native UI while leaving the LaunchAgent running.
+      const app = path.resolve(resources, "../..");
+      if (bundled && process.platform === "darwin" && path.basename(app) === "AskPepio.app") {
+        execFile("/usr/bin/open", [app], (error) => {
+          if (error) {
+            console.warn("[AskPepio] Could not reopen the desktop sign-in window.");
+          }
+        });
+      }
       return true;
     }
     res.once("close", () => process.kill(process.pid, "SIGTERM"));
@@ -579,12 +649,13 @@ export async function handleAskPepioBrowser(
       return true;
     }
     const session = readBrowserSession(data);
-    if (!session || !unexpired(session.access_expires_at))
+    if (!session || !unexpired(session.access_expires_at)) {
       throw new Error("Missing browser session from account service");
+    }
     if (startup && challenge) {
-      let grant: Awaited<ReturnType<typeof startup.activate>>;
+      let activation: Awaited<ReturnType<typeof startup.activate>>;
       try {
-        grant = await startup.activate(data, origin);
+        activation = await startup.activate(data, origin);
       } catch {
         form(lang, res, next, "", copy.setup, 503, true);
         return true;
@@ -594,14 +665,14 @@ export async function handleAskPepioBrowser(
         return true;
       }
       writeBrowserSession(req, res, origin, session, (value) =>
-        signature(grant.secret, origin, value),
+        signature(activation.secret, origin, value),
       );
       res.once("close", startup.ready);
       loginPage(
         lang,
         res,
         200,
-        `<p data-workspace="${escape(next + grant.fragment)}">${copy.opening}</p><p hidden data-login-recovery>${copy.sessionUnavailable} <a href="${loginPath}">${copy.back}</a></p>`,
+        `<p data-workspace="${escape(next + activation.fragment)}">${copy.opening}</p><p hidden data-login-recovery>${copy.sessionUnavailable} <a href="${loginPath}">${copy.back}</a></p>`,
         waitForGateway,
       );
       return true;

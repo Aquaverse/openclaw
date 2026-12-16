@@ -151,6 +151,16 @@ final class AskPepioLoginWindow {
         guard descriptor >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .write, queue: .main)
         let receive = { @MainActor [weak self] in
+            if DesktopAccount.requiresSignIn(in: directory) {
+                Task { @MainActor in
+                    do {
+                        try await DesktopAccount.signOutAndReturnToLogin()
+                    } catch {
+                        NSAlert(error: error).runModal()
+                    }
+                }
+                return
+            }
             let request = directory.appendingPathComponent("request-login")
             if (try? FileManager.default.removeItem(at: request)) != nil,
                (try? DesktopAccount.session()) == nil {

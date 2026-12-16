@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { requiresAskPepioLogin } from "../askpepio/browser-login.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { escapeHtml } from "../shared/html-escape.js";
 import { isOpenClawIdEnabled } from "../shared/openclaw-id-policy.js";
@@ -115,13 +116,15 @@ export async function serveControlUiIndexHtml(
   const buildAttribute = buildId
     ? ` ${CONTROL_UI_BUILD_ID_ATTRIBUTE}="${escapeHtml(buildId)}"`
     : "";
+  const managed = requiresAskPepioLogin();
+  const accountAttribute = managed ? ' data-askpepio-account="true"' : "";
   const prepared = withBasePath.replace(/<html\b[^>]*>/i, (tag) =>
     tag
       .replace(new RegExp(`\\s${CONTROL_UI_BUILD_ID_ATTRIBUTE}="[^"]*"`, "g"), "")
       .replace(
         /<html\b/i,
         () =>
-          `<html${basePathAttribute}${ingress ? ' data-openclaw-remote-ingress="true"' : ""}${proxySessionEntry ? ' data-openclaw-proxy-session-entry="true"' : ""} ${CONTROL_UI_TERMINAL_ENABLED_ATTRIBUTE}="${allowWasm === true}"${environmentAttributes}${buildAttribute}${bootstrapAttribute}${idAttribute}`,
+          `<html${basePathAttribute}${accountAttribute}${ingress ? ' data-openclaw-remote-ingress="true"' : ""}${proxySessionEntry ? ' data-openclaw-proxy-session-entry="true"' : ""} ${CONTROL_UI_TERMINAL_ENABLED_ATTRIBUTE}="${allowWasm === true}"${environmentAttributes}${buildAttribute}${bootstrapAttribute}${idAttribute}`,
       ),
   );
   const document = sessionEntryPath
@@ -149,7 +152,7 @@ export async function serveControlUiIndexHtml(
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader(
     "Cache-Control",
-    bootstrapConfig ? "private, no-store" : sessionEntryPath ? "no-store" : "no-cache",
+    managed || bootstrapConfig ? "private, no-store" : sessionEntryPath ? "no-store" : "no-cache",
   );
   const links = controlUiPreloadLinks(withBasePath);
   if (links.length && (!isSessionEntryCurrent || isSessionEntryCurrent())) {

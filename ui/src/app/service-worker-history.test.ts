@@ -7,6 +7,13 @@ import {
 } from "./service-worker-cache.test-support.ts";
 
 describe("Control UI offline app shell", () => {
+  it("requires the signed-in Gateway on refresh even when a previous workspace cached a shell", async () => {
+    const worker = createFetchServiceWorker(undefined, { scriptUrl: "sw.js?askpepio-account=1" });
+    worker.priorCache.set(worker.scope + "__offline_shell__", new Response("previous shell"));
+    worker.fetch.mockRejectedValue(new TypeError("stopped Gateway"));
+    // Leave navigation to the browser instead of serving an offline workspace.
+    expect(await worker.dispatch({ mode: "navigate", url: worker.scope })).toBeUndefined();
+  });
   it("bounds initial downloads before foreground loading can interrupt them", async () => {
     vi.useFakeTimers();
     try {

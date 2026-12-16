@@ -75,6 +75,7 @@ export function stallDownloads(worker: ReturnType<typeof createFetchServiceWorke
 export function createFetchServiceWorker(
   scope = "https://control.example/openclaw/",
   options: {
+    scriptUrl?: string;
     clientUrl?: string;
     clientType?: string;
     online?: boolean;
@@ -152,7 +153,7 @@ export function createFetchServiceWorker(
     self: {
       addEventListener: (type: string, listener: (event: ServiceWorkerFetchEventStub) => void) =>
         listeners.set(type, listener),
-      location: new URL("sw.js", scope),
+      location: new URL(options.scriptUrl ?? "sw.js", scope),
       registration: { scope },
       navigator,
       skipWaiting,

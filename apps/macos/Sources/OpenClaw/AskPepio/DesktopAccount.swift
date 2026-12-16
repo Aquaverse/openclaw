@@ -86,16 +86,26 @@ enum DesktopAccount {
     @MainActor private static func prepareLaunch() async -> LaunchDestination {
         do {
             if let stored = try self.session() {
+                let profile = try self.profile(for: stored.user)
+                for (key, value) in self.environment(for: profile) {
+                    setenv(key, value, 1)
+                }
+                let directory = self.loginDirectory(profile)
+                if self.requiresSignIn(in: directory) {
+                    try await self.endSession(stored)
+                    return self.signInDestination
+                }
                 do {
                     let client = try AskPepioAccounts()
                     let session = try await self.authorizedSession(client: client)
                     let owner = try await client.sessionOwner(session.token)
                     guard owner == session.user else { throw Failure.identity }
-                    let profile = try self.profile(for: owner)
-                    try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user, email: session.email)
-                    for (key, value) in self.environment(for: profile) {
-                        setenv(key, value, 1)
+                    // Browser logout can arrive while the account server is checking this session.
+                    if self.requiresSignIn(in: directory) {
+                        try await self.endSession(session)
+                        return self.signInDestination
                     }
+                    try self.unlockManagedModel(in: directory, user: session.user, email: session.email, freshLogin: false)
                     if let script = Bundle.main.url(forResource: "mac-nexus-preset", withExtension: "sh"),
                        Bundle.main.url(forResource: "nexus-preset", withExtension: "env") != nil {
                         // Both account switching and normal relaunch enter here, before the local Gateway starts.
@@ -117,16 +127,22 @@ enum DesktopAccount {
                     Bundle.main.object(forInfoDictionaryKey: "OpenClawDefaultProfile") as? String)
                 try self.lockManagedModel(profile)
             }
-            if AppLaunchRuntimePlan.current.allowsAutomaticPresentation && AppLaunchRuntimePlan.current.allowsActivation {
-                return .signIn
-            }
-            return .exit
+            return self.signInDestination
         } catch {
             if AppLaunchRuntimePlan.current.allowsAutomaticPresentation && AppLaunchRuntimePlan.current.allowsActivation {
                 return .failure(error.localizedDescription)
             }
             return .exit
         }
+    }
+
+    @MainActor private static var signInDestination: LaunchDestination {
+        let plan = AppLaunchRuntimePlan.current
+        return plan.allowsAutomaticPresentation && plan.allowsActivation ? .signIn : .exit
+    }
+
+    static func requiresSignIn(in directory: URL) -> Bool {
+        FileManager.default.fileExists(atPath: directory.appendingPathComponent("sign-in-required").path)
     }
 
     private static func query(_ name: String) -> [String: Any] {
@@ -195,7 +211,8 @@ enum DesktopAccount {
         try Data(endpoint.utf8).write(to: directory.appendingPathComponent("sign-in-required"), options: .atomic)
     }
 
-    static func unlockManagedModel(in directory: URL, user: UUID, email: String) throws {
+    static func unlockManagedModel(in directory: URL, user: UUID, email: String, freshLogin: Bool = true) throws {
+        guard freshLogin || !self.requiresSignIn(in: directory) else { throw Failure.identity }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let owner = directory.appendingPathComponent("browser-owner")
@@ -213,6 +230,7 @@ enum DesktopAccount {
         }
         let updated = [userID, secret, email].joined(separator: "\n")
         if updated != previous { try Data(updated.utf8).write(to: owner, options: .atomic) }
+        guard freshLogin else { return }
         let marker = directory.appendingPathComponent("sign-in-required")
         do { try FileManager.default.removeItem(at: marker) }
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
@@ -298,8 +316,23 @@ enum DesktopAccount {
         try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user, email: session.email)
     }
 
+    @MainActor private static var signingOut = false
+
     @MainActor static func signOutAndReturnToLogin() async throws {
+        guard !self.signingOut else { return }
         guard let session = try self.session() else { throw Failure.identity }
+        self.signingOut = true
+        do {
+            try await self.endSession(session)
+            try self.reopenAfterExit()
+            AppDelegate.requestTermination()
+        } catch {
+            self.signingOut = false
+            throw error
+        }
+    }
+
+    @MainActor private static func endSession(_ session: Session) async throws {
         try self.lockManagedModel(try self.profile(for: session.user))
         let manager = GatewayProcessManager.shared
         manager.stop()
@@ -309,8 +342,6 @@ enum DesktopAccount {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain(status) }
         // Local logout must work offline. Remote revocation is best effort when disconnected.
         if let client = try? AskPepioAccounts() { try? await client.logout(session: session) }
-        try self.reopenAfterExit()
-        AppDelegate.requestTermination()
     }
 
     @MainActor static func reopenAfterExit() throws {

@@ -548,7 +548,11 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (event.request.mode === "navigate") {
-    if (url.searchParams.has(NATIVE_AUTH_PARAM)) {
+    // A stopped account Gateway must not revive a signed-out workspace from offline history.
+    if (
+      url.searchParams.has(NATIVE_AUTH_PARAM) ||
+      new URL(self.location.href).searchParams.get("askpepio-account") === "1"
+    ) {
       return;
     }
     const navigationKeys = url.searchParams.getAll("__openclawSessionKey");
