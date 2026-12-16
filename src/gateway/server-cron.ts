@@ -1,7 +1,7 @@
 import { prepareAgentRunTerminalReply } from "../agents/agent-run-terminal-reply.js";
 import { listAgentIds, tryResolveAmbientOwnerAgentId } from "../agents/agent-scope-config.js";
 import { loadPreparedInboundPluginRegistry } from "../agents/prepared-model-runtime.inbound-registry.js";
-import { prepareWorkspaceCronStart } from "../askpepio/cron-login-pending.js";
+import { createWorkspaceCronLifecycle } from "../askpepio/cron-login-pending.js";
 import { captureSessionEventTargetForHost } from "../auto-reply/reply/session-event-handoff.js";
 import type { CliDeps } from "../cli/deps.types.js";
 import { DEFAULT_CRON_ENABLED } from "../config/cron-limits.js";
@@ -14,7 +14,6 @@ import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { resolveCronJobEffectiveAgentId } from "../cron/agent-id.js";
 import { redactCronCommandSummaryForExternalDelivery } from "../cron/command-output-summary.js";
 import { isCronExecutionIdle } from "../cron/execution-idle.js";
-import { isManagedMaintenanceJob } from "../cron/maintenance-job.js";
 import { cronScriptFailureMetadata } from "../cron/script-failure.js";
 import { CronService } from "../cron/service.js";
 import { resolveCronSessionTargetSessionKey } from "../cron/session-target.js";
@@ -324,11 +323,9 @@ export function buildGatewayCronService(params: {
       cronLogger.warn({ error }, "Legacy heartbeat diagnostics could not read automation state");
     }
   };
-  let proactiveJobId: string | undefined;
-  const logOnlyFailure = (job: CronJob) =>
-    job.id === proactiveJobId || isManagedMaintenanceJob(job);
+  const workspace = createWorkspaceCronLifecycle(params.cfg, storePath);
   const cron = new CronService({
-    logOnlyFailure,
+    logOnlyFailure: workspace.logOnlyFailure,
     env,
     onProvisionedJobsReloaded: async () => {
       await Promise.all([
@@ -390,7 +387,7 @@ export function buildGatewayCronService(params: {
         request,
         resolveCronTarget,
         storePath,
-        logOnlyFailure(request.job),
+        workspace.logOnlyFailure(request.job),
       ),
     resolveOriginDeliveryContext: (opts) =>
       resolveGatewayCronOriginDeliveryContext(opts, resolveCronTarget),
@@ -798,6 +795,7 @@ export function buildGatewayCronService(params: {
   let schedulingResume: Deferred | undefined;
   const stopCronLifecycle = (handover = false) => {
     stopped = true;
+    workspace.stop();
     heartbeatSummary.clear();
     started = false;
     legacyProjectionClosed = true;
@@ -872,8 +870,10 @@ export function buildGatewayCronService(params: {
       return;
     }
     if (cronEnabled) {
-      proactiveJobId = await prepareWorkspaceCronStart(params.cfg, cron, storePath);
-      if (stopped) return;
+      await workspace.prepare(cron, () => stopped);
+      if (stopped) {
+        return;
+      }
     }
     await startCron();
     if (stopped) {

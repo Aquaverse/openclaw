@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { unlink } from "node:fs/promises";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createDefaultDeps } from "../cli/deps.js";
 import { setRuntimeConfigSnapshot } from "../config/runtime-snapshot.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
@@ -66,6 +66,25 @@ it("starts the managed scheduler only after the workspace is unlocked and its ke
         await unlink(marker);
         await service.cron.start();
         expect((await service.cron.status()).enabled).toBe(true);
+        const job = await service.cron.add({
+          name: "Morning report",
+          enabled: true,
+          schedule: { kind: "every", everyMs: 3600000 },
+          sessionTarget: "main",
+          wakeMode: "now",
+          payload: { kind: "systemEvent", text: "Synthetic report" },
+        });
+        const stop = vi.spyOn(service.cron, "stop");
+        await state.writeText("desktop-account/sign-in-required", baseUrl!);
+        await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+        await expect(service.cron.start()).rejects.toThrow("Waiting for the AskPepio account");
+        await unlink(marker);
+        await service.cron.start();
+        expect((await service.cron.status()).enabled).toBe(true);
+        expect(await service.cron.readJob(job.id)).toMatchObject({
+          enabled: true,
+          state: { nextRunAtMs: expect.any(Number) },
+        });
       } finally {
         await service.cron.stopAndDrain?.();
       }

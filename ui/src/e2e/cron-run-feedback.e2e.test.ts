@@ -70,7 +70,10 @@ suite.define(() => {
           "cron.run": { ok: true, enqueued: true, runId: "current" },
         },
       });
-      await page.goto(suite.server.baseUrl + "cron");
+      await page.goto(suite.server.baseUrl + "new");
+      const clock = page.locator('.sidebar-rail__pin[data-sidebar-entry="route:cron"] .nav-item');
+      await expect.poll(() => clock.count()).toBe(1);
+      await clock.click();
       await openAutomation(page, alpha.id);
       const status = page.locator(".cron-detail-meta .cron-detail-sub");
       await expect.poll(() => status.textContent()).toContain("Running");
