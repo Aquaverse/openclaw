@@ -163,6 +163,12 @@ final class GatewayProcessManager {
     private var launchAgentFreshInstallGeneration: UInt64?
     private var profilePortConflict: String?
     private(set) var lastObservedGatewayPID: Int32?
+    @ObservationIgnored private var verifiedLaunchAgent: (generation: UInt64, port: Int)?
+
+    func hasVerifiedLaunchAgent(generation: UInt64, port: Int) -> Bool {
+        guard case .running = self.status, self.isCurrentGatewayStart(generation) else { return false }
+        return self.verifiedLaunchAgent?.generation == generation && self.verifiedLaunchAgent?.port == port
+    }
     /// Async readiness audits may outlive stop/restart. Only the current generation may publish
     /// their failure state or retain a PID for a later repair.
     var gatewayStartGeneration: UInt64 = 0 {
@@ -807,6 +813,12 @@ final class GatewayProcessManager {
         let instance = await AskPepioGatewayListener.describe(port: port)
         guard self.isCurrentGatewayStart(startGeneration) else { return true }
         let hasListener = instance != nil
+        if !hasListener, AskPepioGatewayListener.canSkipEmptyPortProbe(manager: self) {
+            self.existingGatewayDetails = nil
+            self.gatewayOwnership = nil
+            AskPepioLaunchTiming.mark("gateway.probe", "mode=absent")
+            return false
+        }
         if hasListener,
            await !(self.profileOwnsGateway(
                instance,
@@ -1009,9 +1021,11 @@ extension GatewayProcessManager {
 
         let port = GatewayEnvironment.gatewayPort()
         self.logger.info("gateway ensuring launchd port=\(port)")
+        let enableStarted = ContinuousClock.now
         let enableResult = await self.enableLaunchAgentIfNeeded(
             port: port,
             generation: startGeneration)
+        AskPepioLaunchTiming.span("gateway.enable", from: enableStarted, "installed=\(enableResult.installed)")
         guard self.isCurrentGatewayStart(startGeneration) else { return nil }
         if let err = enableResult.error {
             self.fail(err)
@@ -1019,9 +1033,11 @@ extension GatewayProcessManager {
             return nil
         }
 
+        let inspectionStarted = ContinuousClock.now
         let readinessPID = await GatewayLaunchAgentManager.reusableLoadedGatewayPID(
             port: port,
             allowUnconfigured: self.hostsLocalGatewayWithRemotePrimary)
+        AskPepioLaunchTiming.span("gateway.servicePID", from: inspectionStarted, "found=\(readinessPID != nil)")
         guard self.isCurrentGatewayStart(startGeneration) else { return nil }
         return self.gatewayReadinessContext(
             purpose: .launchd,
@@ -1036,7 +1052,9 @@ extension GatewayProcessManager {
         guard let context = await self.prepareLaunchdGatewayStart(startGeneration: startGeneration) else {
             return
         }
+        let started = ContinuousClock.now
         await self.observeLaunchdGatewayReadiness(context: context)
+        AskPepioLaunchTiming.span("gateway.coreReady", from: started)
     }
 
     private func observeLaunchdGatewayReadiness(
@@ -1345,6 +1363,14 @@ extension GatewayProcessManager {
             self.refreshControlChannelIfNeeded(reason: refreshReason, force: replaced)
             if case .audit = context.purpose, let pid = context.readinessCandidate?.failure.pid, instance?.pid == pid {
                 AskPepioStartupChecks.completed(.launchAgent, pid: pid)
+            }
+            // Only the same CLI-audited LaunchAgent PID passing the health and profile checks
+            // above can satisfy the coordinator's persistence check for this start.
+            if case .launchd = context.purpose, let pid = context.readinessPID, pid == instance?.pid,
+               context.inspectionFailure == nil {
+                self.verifiedLaunchAgent = (context.generation, context.port)
+            } else {
+                self.verifiedLaunchAgent = nil
             }
             self.lastObservedGatewayPID = instance?.pid ?? self.lastObservedGatewayPID
             self.clearCompletedLaunchAgentInstall(generation: context.generation)

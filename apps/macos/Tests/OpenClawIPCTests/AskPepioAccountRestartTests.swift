@@ -98,3 +98,25 @@ struct AskPepioAccountRestartTests {
         #expect(other.hasSuffix("\nb@example.org"))
     }
 }
+
+extension GatewayProcessManagerTests {
+    @Test(arguments: [Int32(4242), Int32(4343), nil])
+    func accountStartupReusesOnlyTheAuditedHealthyService(auditedPID: Int32?) async throws {
+        try await self.withLaunchAgentEnvironment(port: 29871) {
+            let manager = GatewayProcessManager()
+            manager._testBeginGatewayStartGeneration()
+            let generation = manager.gatewayStartGeneration
+            let context = manager.gatewayReadinessContext(
+                purpose: .launchd, port: 29871, generation: generation, readinessPID: auditedPID)
+            let listener = PortGuardian.Descriptor(pid: 4242, command: "test", executablePath: "/tmp/test")
+            let ready = await manager.publishGatewayReadinessTerminal(
+                .ready(instance: listener, startingPID: auditedPID, snapshot: nil), context: context)
+            #expect(ready)
+            #expect(manager.hasVerifiedLaunchAgent(generation: generation, port: 29871) == (auditedPID == 4242))
+            #expect(!manager.hasVerifiedLaunchAgent(generation: generation, port: 29872))
+            manager._testBeginGatewayStartGeneration()
+            #expect(!manager.hasVerifiedLaunchAgent(generation: generation, port: 29871))
+            #expect(!manager.hasVerifiedLaunchAgent(generation: manager.gatewayStartGeneration, port: 29871))
+        }
+    }
+}

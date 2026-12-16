@@ -1,11 +1,12 @@
+import type { StreamFn } from "openclaw/plugin-sdk/agent-core";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import { createLazyRuntimeModule } from "openclaw/plugin-sdk/lazy-runtime";
 import { parseDateStringTimestampMs } from "openclaw/plugin-sdk/number-runtime";
 import type {
   OpenClawPluginToolContext,
   ProviderFailoverErrorContext,
+  ProviderWrapStreamFnContext,
 } from "openclaw/plugin-sdk/plugin-entry";
-import { isProviderApiKeyConfiguredAsync } from "openclaw/plugin-sdk/provider-auth";
 import { runLiveProviderCatalog } from "openclaw/plugin-sdk/provider-catalog-live-runtime";
 import { defineSingleProviderPluginEntry } from "openclaw/plugin-sdk/provider-entry";
 import { readProviderJsonResponse } from "openclaw/plugin-sdk/provider-http";
@@ -36,6 +37,7 @@ import {
   createLazyXaiVideoGenerationProvider,
 } from "./lazy-capability-provider-factories.js";
 import { normalizeNativeXaiModelId } from "./model-compat.js";
+import { XAI_GROK_OAUTH_CLIENT_VERSION } from "./model-definitions.js";
 import { applyXaiConfig, XAI_DEFAULT_MODEL_REF } from "./onboard.js";
 import {
   buildLiveXaiOAuthProvider,
@@ -59,11 +61,6 @@ import {
   type XaiToolAuthContext,
 } from "./src/tool-auth-shared.js";
 import { resolveEffectiveXSearchConfig } from "./src/x-search-config.js";
-import {
-  wrapXaiProviderStream,
-  wrapXaiSimpleCompletionStream,
-  XAI_GROK_OAUTH_CLIENT_VERSION,
-} from "./stream.js";
 import { createXaiWebSearchProvider } from "./web-search.js";
 import {
   buildMissingXSearchApiKeyPayload,
@@ -210,6 +207,24 @@ const XAI_CREDIT_OR_SPENDING_LIMIT_RE =
   /\b(?:used all available credits|run out of credits|monthly spending limit|purchase more credits|raise your spending limit|need a Grok subscription)\b/i;
 const XAI_RATE_LIMIT_RE = /\b(?:rate limit exceeded|too many requests)\b/i;
 const XAI_PROVIDER_INTERNAL_ERROR_RE = /\binternal error during token generation\b/i;
+
+// Search auto-selection registers xAI even when the account never uses a Grok model.
+const loadStreamModule = createLazyRuntimeModule(() => import("./stream.js"));
+
+function lazyStreamWrapper(
+  ctx: ProviderWrapStreamFnContext,
+  method: "wrapXaiProviderStream" | "wrapXaiSimpleCompletionStream",
+): StreamFn {
+  let wrapped: StreamFn | undefined;
+  return async (...args) => {
+    const runtime = await loadStreamModule();
+    wrapped ??= runtime[method](ctx);
+    if (!wrapped) {
+      throw new Error("xAI stream wrapper unavailable");
+    }
+    return wrapped(...args);
+  };
+}
 
 const loadCodeExecutionModule = createLazyRuntimeModule(() => import("./code-execution.js"));
 
@@ -442,8 +457,8 @@ export default defineSingleProviderPluginEntry({
     },
     ...buildProviderReplayFamilyHooks({ family: "openai-compatible" }),
     prepareExtraParams: (ctx) => defaultToolStreamExtraParams(ctx.extraParams),
-    wrapStreamFn: (ctx) => wrapXaiProviderStream(ctx),
-    wrapSimpleCompletionStreamFn: (ctx) => wrapXaiSimpleCompletionStream(ctx),
+    wrapStreamFn: (ctx) => lazyStreamWrapper(ctx, "wrapXaiProviderStream"),
+    wrapSimpleCompletionStreamFn: (ctx) => lazyStreamWrapper(ctx, "wrapXaiSimpleCompletionStream"),
     // Provider-specific fallback auth stays owned by the xAI plugin so core
     // auth/discovery code can consume it generically without parsing xAI's
     // private config layout. Callers may receive a real key from the active
@@ -551,7 +566,10 @@ export default defineSingleProviderPluginEntry({
     api.registerWebSearchProvider(createXaiWebSearchProvider());
     api.registerMediaUnderstandingProvider(createLazyXaiMediaUnderstandingProvider());
     api.registerVideoGenerationProvider(
-      createLazyXaiVideoGenerationProvider({ isProviderApiKeyConfiguredAsync }),
+      createLazyXaiVideoGenerationProvider({
+        isProviderApiKeyConfiguredAsync: (params) =>
+          api.runtime.modelAuth.isProviderApiKeyConfiguredAsync(params),
+      }),
     );
     api.registerImageGenerationProvider(createLazyXaiImageGenerationProvider());
     api.registerSpeechProvider(createLazyXaiSpeechProvider);

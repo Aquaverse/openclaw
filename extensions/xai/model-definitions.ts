@@ -6,6 +6,12 @@ import {
 import { isXaiFrontierModelId, normalizeXaiModelId } from "./model-id.js";
 import manifest from "./openclaw.plugin.json" with { type: "json" };
 
+/**
+ * Floor advertised by the Grok OAuth proxy. A missing `x-grok-client-version`
+ * is reported as `(none)`; an OpenClaw version is rejected the same way.
+ */
+export const XAI_GROK_OAUTH_CLIENT_VERSION = "1.0.13";
+
 export const XAI_BASE_URL = manifest.modelCatalog.providers.xai.baseUrl;
 export const XAI_DEFAULT_IMAGE_MODEL = "grok-imagine-image";
 export const XAI_IMAGE_MODELS = [

@@ -1,6 +1,16 @@
 import Foundation
 
 enum AskPepioGatewayListener {
+    // A missing plist after sign-out or first install means there is no service to wait for.
+    // Unknown custody, attach-only and externally owned services retain the normal probe.
+    @MainActor static func canSkipEmptyPortProbe(manager: GatewayProcessManager) -> Bool {
+        guard DesktopAccount.enabled, !CommandResolver.connectionModeIsRemote(),
+              manager.gatewayHosting == .service, !GatewayLaunchAgentManager.isLaunchAgentWriteDisabled(),
+              let authority = try? GatewayLaunchAgentManager.gatewayServiceAuthority()
+        else { return false }
+        return authority.definition.plist == nil
+    }
+
     @MainActor static func describe(port: Int) async -> PortGuardian.Descriptor? {
         let start = ContinuousClock.now
         if DesktopAccount.enabled, let tcpPort = UInt16(exactly: port),

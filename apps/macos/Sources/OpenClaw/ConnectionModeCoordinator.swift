@@ -160,7 +160,9 @@ final class ConnectionModeCoordinator {
             traceLog("applyLocalGateway: setActive(true)")
             AskPepioLaunchTiming.mark("gateway.request")
             GatewayProcessManager.shared.setActive(true)
-            let checkingAttachment = DesktopAccount.enabled && GatewayProcessManager.shared.gatewayStartTask != nil
+            let manager = GatewayProcessManager.shared
+            let checkingAttachment = DesktopAccount.enabled && manager.gatewayStartTask != nil
+            let startGeneration = manager.gatewayStartGeneration
             traceLog("applyLocalGateway: awaiting waitForStartupAttempt()")
             await GatewayProcessManager.shared.waitForStartupAttempt()
             let path: String = switch GatewayProcessManager.shared.status {
@@ -172,6 +174,13 @@ final class ConnectionModeCoordinator {
             }
             AskPepioLaunchTiming.mark("gateway.attempt", "path=\(path)")
             guard self.transition.isCurrent(generation, mode: mode) else { return }
+            if mode == .local, checkingAttachment,
+               manager.hasVerifiedLaunchAgent(generation: startGeneration, port: GatewayEnvironment.gatewayPort())
+            {
+                AskPepioLaunchTiming.mark("gateway.installCheck", "mode=verifiedDuringStart")
+                AskPepioLaunchTiming.mark("gateway.readiness", "ok=true mode=verifiedDuringStart")
+                return
+            }
             // Relaunch fast path: startup already attached to a Gateway that
             // passed its health probe (status .attachedExisting), so there is
             // nothing to wait for before presenting the dashboard. The

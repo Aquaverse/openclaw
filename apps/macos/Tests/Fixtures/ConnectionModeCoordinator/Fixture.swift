@@ -110,8 +110,31 @@ final class StartupGate {
     }
 }
 
+func traceLog(_: String) {}
+enum DesktopAccount { static let enabled = true }
+enum GatewayEnvironment { static func gatewayPort() -> Int { 18789 } }
+enum AskPepioLaunchTiming {
+    static func mark(_: String, _: String = "") {}
+    static func span(_: String, from _: ContinuousClock.Instant) {}
+}
+enum AskPepioStartupChecks {
+    enum Check { case launchAgent }
+    static func matches(_: Check, pid _: Int32) -> Bool { false }
+}
+
 @MainActor
 final class GatewayProcessManager {
+    enum Status { case running, attachedExisting, failed, starting, stopped }
+    var status = Status.running
+    var gatewayStartTask: Task<Void, Never>?
+    var gatewayStartGeneration: UInt64 = 0
+    var lastObservedGatewayPID: Int32?
+    var checks = 0
+
+    func hasVerifiedLaunchAgent(generation: UInt64, port: Int) -> Bool {
+        generation == self.gatewayStartGeneration && port == GatewayEnvironment.gatewayPort()
+    }
+
     static let shared = GatewayProcessManager()
     var nextStartupGate: StartupGate?
 
@@ -122,7 +145,8 @@ final class GatewayProcessManager {
     }
 
     func ensureLaunchAgentEnabledIfNeeded() async -> Bool {
-        true
+        self.checks += 1
+        return true
     }
 
     func waitForGatewayReady(launchAgentInstalled _: Bool) async -> Bool {
@@ -143,7 +167,14 @@ enum ConnectionModeFixture {
 
     static func main() async {
         await self.launchChatSurvivesRemoteSetup()
+        let manager = GatewayProcessManager.shared
+        let initial = manager.checks
         await self.localChatSurvivesInitialization()
+        self.expect(manager.checks == initial + 1, "missing startup verification must retain the audit")
+        manager.gatewayStartTask = Task {}
+        await self.localChatSurvivesInitialization()
+        self.expect(manager.checks == initial + 1, "verified startup repeated the audit")
+        manager.gatewayStartTask = nil
         await self.supersededSetupCannotConfigure()
         await self.hostedStartupWaitsForStaleTunnelRetirement()
         if self.failures > 0 { exit(1) }

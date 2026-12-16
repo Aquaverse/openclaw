@@ -361,9 +361,10 @@ describe("xai provider plugin", () => {
     } as never);
     assert(normalizedComposer, "expected normalized OAuth Composer model");
     assert(provider.wrapStreamFn, "expected xAI stream wrapper");
-    const { payload } = captureXaiRequest(normalizedComposer as never, {
+    const { payload, completion } = captureXaiRequest(normalizedComposer as never, {
       wrap: provider.wrapStreamFn,
     });
+    await completion;
     expect(payload).not.toHaveProperty("reasoning");
     expect(payload.include).toEqual(["reasoning.encrypted_content"]);
     expect(payload.tool_stream).toBe(true);

@@ -512,7 +512,8 @@ struct GatewayProcessManagerTests {
         await connection.shutdown()
         await PortGuardian.shared.setTestingDescriptor(nil, forPort: port)
 
-        #expect(attached)
+        // A failed health probe must allow launchd recovery while retaining the diagnostic.
+        #expect(!attached)
         guard case let .failed(reason) = manager.status else {
             Issue.record("expected attach failure")
             return ""
@@ -1849,22 +1850,26 @@ struct GatewayProcessManagerTests {
         let home = try makeTempDirForTests()
         defer { try? FileManager.default.removeItem(at: home) }
         let plist = GatewayLaunchAgentManager.plistURL(homeDirectory: home, profile: .current)
+        let uninstallStarted = AsyncTestGate()
+        let finishUninstall = AsyncTestGate()
+        defer { finishUninstall.open() }
         try await self.withLaunchAgentEnvironment(
             homeDirectory: home,
             statusPayload: #"{"ok":true,"service":{"loaded":false,"runtimeIntent":{"status":"known","stored":false,"revision":"absent"}}}"#,
-            commandDelayNanoseconds: 100_000_000,
             commandHook: { arguments in
-                if arguments.first == "uninstall" { try? FileManager.default.removeItem(at: plist) }
+                guard arguments.first == "uninstall" else { return }
+                uninstallStarted.open()
+                await finishUninstall.wait()
+                try? FileManager.default.removeItem(at: plist)
             }, {
                 let manager = self.manager
                 try self.writeManagedLaunchAgent(port: port)
                 defer { manager.retainedServiceCLI = nil }
                 manager.desiredActive = true
                 manager.stop()
-                await self.waitForCondition {
-                    GatewayLaunchAgentManager.testingDaemonCommandCallsSnapshot()
-                        .contains(where: { $0.first == "uninstall" })
-                }
+                await uninstallStarted.wait()
+                manager._testSetLaunchAgentDisableWaitHook { finishUninstall.open() }
+                defer { manager._testSetLaunchAgentDisableWaitHook(nil) }
                 #expect(GatewayLaunchAgentManager.testingDaemonCommandCallsSnapshot()
                     .contains(where: { $0.first == "uninstall" }))
 

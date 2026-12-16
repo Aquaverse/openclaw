@@ -62,6 +62,6 @@ export function captureXaiRequest(
   if (!wrapped) {
     throw new Error("expected xAI stream wrapper");
   }
-  void wrapped(model, { messages: [] }, { headers, onPayload });
-  return { modelId, headers: capturedHeaders, payload, payloadResult };
+  const completion = wrapped(model, { messages: [] }, { headers, onPayload });
+  return { modelId, headers: capturedHeaders, payload, payloadResult, completion };
 }

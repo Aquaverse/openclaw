@@ -13,15 +13,9 @@ import {
 } from "openclaw/plugin-sdk/provider-stream-shared";
 import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { resolveXaiFastModelId } from "./fast-mode.js";
-import { XAI_BASE_URL } from "./model-definitions.js";
+import { XAI_BASE_URL, XAI_GROK_OAUTH_CLIENT_VERSION } from "./model-definitions.js";
 import { isXaiGrokProxyBaseUrl } from "./provider-catalog.js";
 import { isXaiProviderId } from "./provider-id.js";
-
-/**
- * Floor advertised by the Grok OAuth proxy. A missing `x-grok-client-version`
- * is reported as `(none)`; an OpenClaw version is rejected the same way.
- */
-export const XAI_GROK_OAUTH_CLIENT_VERSION = "1.0.13";
 
 function isXaiEndpoint(model: Parameters<StreamFn>[0], endpoint: string): boolean {
   return isXaiProviderId(model.provider) && model.baseUrl?.trim().replace(/\/+$/u, "") === endpoint;
