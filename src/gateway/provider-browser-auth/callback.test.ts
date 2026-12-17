@@ -81,7 +81,8 @@ it("does not consume a pending login for malformed or unrelated responses", asyn
   expect(callback("state=login-state&code=valid", "POST").res.statusCode).toBe(400);
   const response = callback("state=login-state&code=valid");
   expect(response.res.statusCode).toBe(200);
-  expect(response.getBody()).not.toMatch(/valid|login-state/);
+  expect(response.getBody()).toContain("Return to AskPepio");
+  expect(response.getBody()).not.toMatch(/valid|login-state|OpenClaw|lobster-gradient/);
   expect(response.setHeader).toHaveBeenCalledWith("Referrer-Policy", "no-referrer");
   await expect(login.result).resolves.toEqual({ code: "valid", state: "login-state" });
   const retained = login.session.authorize;

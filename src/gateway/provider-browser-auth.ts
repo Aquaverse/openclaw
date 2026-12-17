@@ -39,7 +39,7 @@ const pendingAuthorizations = resolveGlobalMap<string, PendingAuthorization>(
 export class ProviderBrowserSignInUnavailableError extends Error {
   constructor() {
     super(
-      "Browser sign-in needs a secure Gateway address reachable from your browser. Open OpenClaw on this Gateway's HTTPS address or its local loopback address, then retry; or use the CLI sign-in flow.",
+      "Browser sign-in needs a secure Gateway address reachable from your browser. Open AskPepio on this Gateway's HTTPS address or its local loopback address, then retry; or use the CLI sign-in flow.",
     );
   }
 }
@@ -247,9 +247,9 @@ function respond(res: ServerResponse, status: number, message: string): void {
   res.setHeader("Content-Security-Policy", OAUTH_PAGE_CSP);
   res.end(
     renderOAuthPage({
-      title: "Provider sign-in",
+      title: "AskPepio · Provider sign-in",
       heading: message,
-      message: "Return to OpenClaw for the sign-in result.",
+      message: "Return to AskPepio to check the sign-in result. You can close this tab.",
     }),
   );
 }

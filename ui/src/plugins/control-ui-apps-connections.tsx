@@ -39,7 +39,7 @@ import {
   emptyAppsConnectionsCopy,
 } from "./control-ui-apps-connections-copy.ts";
 import { AppsConnectionsDialog } from "./control-ui-apps-connections-dialog.tsx";
-import { syncPersonalGitHub } from "./control-ui-apps-connections-github.ts";
+import { openGitHubDevicePage, syncPersonalGitHub } from "./control-ui-apps-connections-github.ts";
 import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
 import { createGmailConnectionsController } from "./control-ui-gmail-connections.tsx";
 import {
@@ -98,6 +98,11 @@ function AppsConnectionsSurface(
   const runtimeConfig = projectRuntimeConfig(context.runtimeConfig);
   const [dialog, setDialog] = createSignal<ConnectionDialog>(null);
   const github = createGitHubIdentityView({
+    authorizationStarted: (uri) => {
+      if (props.presented && dialog() === "github") {
+        openGitHubDevicePage(uri);
+      }
+    },
     authorizationSucceeded: () => setDialog((open) => (open === "github" ? null : open)),
   });
   const [disconnecting, setDisconnecting] = createSignal<string | null>(null);

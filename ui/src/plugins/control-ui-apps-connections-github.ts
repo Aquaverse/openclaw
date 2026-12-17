@@ -1,5 +1,6 @@
 import type { ApplicationGatewaySnapshot } from "../app/context.ts";
 import { hasOperatorReadAccess } from "../app/operator-access.ts";
+import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import type { createGitHubIdentityView } from "../lib/reactive/domain-github-identity.ts";
 
 export function syncPersonalGitHub(
@@ -28,4 +29,23 @@ export function syncPersonalGitHub(
     clientRevision,
   });
   identity.ensureVerified();
+}
+
+// Route through the same delegated link handler as the manual button, including
+// the Mac browser panel and the user's preference to open links externally.
+export function openGitHubDevicePage(uri: string) {
+  if (uri !== "https://github.com/login/device") {
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = uri;
+  link.target = EXTERNAL_LINK_TARGET;
+  link.rel = buildExternalLinkRel();
+  link.hidden = true;
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+  }
 }

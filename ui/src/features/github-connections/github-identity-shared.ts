@@ -54,6 +54,7 @@ export type AuthorizationOperation = {
 };
 
 export type GitHubIdentityDependencies = {
+  authorizationStarted?: (uri: ToolsGitHubAuthorizeStartResult["verificationUri"]) => void;
   authorizationSucceeded?: () => void;
   runExternalMutation?: RuntimeConfigCapability["runExternalMutation"];
 };

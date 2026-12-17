@@ -110,6 +110,8 @@ export function createGitHubDeviceAuthorization(deps: AuthorizationDependencies)
       }
       present(operation, "code");
       schedule(operation, result.pollAfterMs);
+      // Only a fresh, still-owned start may open a page. Restoring a pending code just polls.
+      deps.authorizationStarted?.(result.verificationUri);
     } catch (error) {
       if (!isCurrent(operation)) {
         return;
