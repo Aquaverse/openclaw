@@ -104,6 +104,12 @@ log "Nexus preset v$PRESET_VERSION starting (switches: $SWITCHES)"
 
 oc() { "${CLI[@]}" "$@" >>"$LOG_FILE" 2>&1; }
 
+if [[ "$MARKER_VERSION" == "$PRESET_VERSION" ]] &&
+    "$NODE_BIN" "$APP_PATH/Contents/Resources/mac-preset-current.mjs" "$PREFIX" nexus-agent-core 2>/dev/null; then
+  [[ "$ACCOUNT_STARTUP" != 1 ]] || echo "nexus-current"
+  exit 0
+fi
+
 CHANGED=0
 P="plugins.entries.nexus-agent-core"
 

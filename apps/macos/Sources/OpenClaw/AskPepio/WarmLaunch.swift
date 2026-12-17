@@ -25,7 +25,13 @@ extension DesktopAccount {
               ProcessSocketListenerInspector.isListening(pid: pid, port: port),
               let url = URL(string: "http://127.0.0.1:\(port)/readyz") else { return false }
         AskPepioStartupChecks.begin(profile: profile, pid: pid, port: port)
-        guard AskPepioStartupChecks.matches(.launchAgent, pid: pid) else { return false }
+        // A PKG upgrade replaces the executable and service PID. Re-attest the
+        // live service without marking the new build's maintenance audit complete.
+        let audited = AskPepioStartupChecks.matches(.launchAgent, pid: pid)
+        if !audited {
+            guard await AskPepioGatewayListener.matchesInstalledWorkspace(profile: profile, pid: pid, port: port)
+            else { return false }
+        }
         let start = ContinuousClock.now
         defer { AskPepioLaunchTiming.span("gateway.resumeProbe", from: start) }
         struct Readiness: Decodable { let coreReady: Bool }
@@ -36,7 +42,10 @@ extension DesktopAccount {
               (try? JSONDecoder().decode(Readiness.self, from: data))?.coreReady == true,
               ProcessSocketListenerInspector.isListening(pid: pid, port: port)
         else { return false }
-        return AskPepioStartupChecks.matches(.launchAgent, pid: pid)
+        if audited { return AskPepioStartupChecks.matches(.launchAgent, pid: pid) }
+        guard AskPepioStartupChecks.canReuseCredentials(root: profile.stateDirectoryURL()) else { return false }
+        AskPepioLaunchTiming.mark("gateway.resumeService", "mode=live")
+        return true
     }
 
     @MainActor static func finishVerification(_ owner: Task<UUID, Error>, session: Session) async {

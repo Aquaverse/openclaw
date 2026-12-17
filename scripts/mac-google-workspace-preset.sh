@@ -29,6 +29,13 @@ if [[ -f "$ENV_FILE" ]]; then
     | /usr/bin/tail -n1 | /usr/bin/cut -d= -f2- | /usr/bin/tr -d '\r')"
 fi
 
+RUNTIME="${NODE_BIN_OVERRIDE:-$APP_PATH/Contents/Resources/runtime/bin/bun}"
+[[ -x "$RUNTIME" ]] || RUNTIME="$PREFIX/tools/node/bin/node"
+if CLIENT_ID="$CLIENT_ID" CLIENT_SECRET="${CLIENT_SECRET:-}" "$RUNTIME" \
+    "$APP_PATH/Contents/Resources/mac-preset-current.mjs" "$PREFIX" google-workspace 2>/dev/null; then
+  exit 0
+fi
+
 if [[ -z "$CLIENT_ID" || -z "$CLIENT_SECRET" ]]; then
   ENABLED="$("$OPENCLAW_BIN" config get plugins.entries.google-workspace.enabled 2>/dev/null | /usr/bin/tail -n1)" || true
   [[ "$ENABLED" == "true" ]] || exit 0
@@ -36,8 +43,6 @@ if [[ -z "$CLIENT_ID" || -z "$CLIENT_SECRET" ]]; then
 else
   # config get redacts oauthClientSecret. Let the config owner compare the
   # complete preset before committing, including secret-only rotations.
-  RUNTIME="${NODE_BIN_OVERRIDE:-$APP_PATH/Contents/Resources/runtime/bin/bun}"
-  [[ -x "$RUNTIME" ]] || RUNTIME="$PREFIX/tools/node/bin/node"
   BATCH="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/askpepio-google.XXXXXXXX")" || exit 0
   trap '/bin/rm -f "$BATCH"' EXIT
   CLIENT_ID="$CLIENT_ID" CLIENT_SECRET="$CLIENT_SECRET" "$RUNTIME" -e '

@@ -646,6 +646,7 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "
   fi
 fi
 
+RUNTIME_START=$SECONDS
 if [[ "$REUSE_INSTALLED_RUNTIME" != "1" ]] && ! stage_previous_runtime; then
   if [[ -n "$RUNTIME_ROLLBACK_DIR" && ! -d "$RUNTIME_ROLLBACK_DIR/node-runtime" && ! -d "$RUNTIME_ROLLBACK_DIR/cli-package" ]]; then
     /bin/rm -rf "$RUNTIME_ROLLBACK_DIR"
@@ -687,6 +688,7 @@ else
   fi
   log "CLI install finished."
 fi
+log "[install] phase=runtime durationSec=$((SECONDS - RUNTIME_START)) reuse=$REUSE_INSTALLED_RUNTIME"
 
 if [[ ! -x "$OPENCLAW_BIN" ]]; then
   log "WARN: $OPENCLAW_BIN not found after install-cli.sh reported success."
@@ -712,6 +714,7 @@ if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio" \
   && -f "$PREFIX/.nexus-profile-migration.json" \
   && -f "$MIGRATION_SCRIPT" \
   && -x "$APP_PATH/Contents/Resources/runtime/bin/bun" ]]; then
+  PATH_REPAIR_START=$SECONDS
   ASKPEPIO_PATH_REPAIR_OUTPUT="$(run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
     "$APP_PATH/Contents/Resources/runtime/bin/bun" "$MIGRATION_SCRIPT" \
     --source "$CONSOLE_HOME/.openclaw-nexus" --target "$PREFIX" \
@@ -721,9 +724,13 @@ if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio" \
   if [[ "$ASKPEPIO_PATH_REPAIR_STATUS" != "0" ]]; then
     log "WARN: Ask Pepio legacy-path repair failed; preserved the existing state for a later retry."
   elif [[ "$ASKPEPIO_PATH_REPAIR_OUTPUT" == *'"status":"target_repaired"'* ]]; then
-    ASKPEPIO_PLUGIN_REPAIR_REQUIRED=1
+    # A prior profile import still wins. Older helpers without a decision need full repair.
+    if [[ "$ASKPEPIO_PATH_REPAIR_OUTPUT" != *'"requiresPluginRepair":false'* ]]; then
+      ASKPEPIO_PLUGIN_REPAIR_REQUIRED=1
+    fi
     log "Ask Pepio legacy-path repair finished."
   fi
+  log "[install] phase=paths durationSec=$((SECONDS - PATH_REPAIR_START)) pluginRepair=$ASKPEPIO_PLUGIN_REPAIR_REQUIRED"
 fi
 
 # ---------------------------------------------------------------------
@@ -786,9 +793,10 @@ rollback_failed_upgrade() {
   fi
 }
 
-if [[ "$REUSE_INSTALLED_RUNTIME" != "1" && ( -d "$PREFIX/agents" || -e "$PREFIX/state/openclaw.sqlite" ) ]]; then
+if [[ ( "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PLUGIN_REPAIR_REQUIRED" == "1" ) && ( -d "$PREFIX/agents" || -e "$PREFIX/state/openclaw.sqlite" ) ]]; then
   DOCTOR_REQUIRED="$ASKPEPIO_PLUGIN_REPAIR_REQUIRED"
   log "==> Checking whether existing OpenClaw data needs Doctor migration..."
+  PREFLIGHT_START=$SECONDS
   DOCTOR_PREFLIGHT_FILE="$(run_as_console_user /usr/bin/mktemp /tmp/openclaw-doctor-preflight.XXXXXX 2>/dev/null || true)"
   if [[ -z "$DOCTOR_PREFLIGHT_FILE" ]]; then
     log "WARN: Doctor preflight could not create its result file -- skipping automatic Doctor; Gateway startup will perform supported database upgrades."
@@ -814,7 +822,9 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" && ( -d "$PREFIX/agents" || -e "$PREFIX/
     /bin/rm -f "$DOCTOR_PREFLIGHT_FILE"
   fi
 
+  log "[install] phase=preflight durationSec=$((SECONDS - PREFLIGHT_START)) doctor=$DOCTOR_REQUIRED"
   if [[ "$DOCTOR_REQUIRED" == "1" ]]; then
+    BACKUP_START=$SECONDS
     log "==> Existing OpenClaw data found in $PREFIX -- migrating databases before the Gateway starts..."
     if /bin/launchctl print "$GATEWAY_SERVICE_TARGET" >/dev/null 2>&1; then
       run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
@@ -852,7 +862,9 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" && ( -d "$PREFIX/agents" || -e "$PREFIX/
       done < <(/usr/bin/find "$PREFIX/agents" \( -name '*.sqlite' -o -name '*.sqlite-wal' -o -name '*.sqlite-shm' \) -type f 2>/dev/null)
     fi
 
+    log "[install] phase=backup durationSec=$((SECONDS - BACKUP_START)) ok=$BACKUP_OK"
     if [[ "$BACKUP_OK" == "1" ]]; then
+      DOCTOR_START=$SECONDS
       log "Pre-upgrade backup written to $BACKUP_DIR"
       # This script, not Doctor, owns the stopped Gateway until onboarding below
       # installs/restarts it. Keep Doctor out of native service reconciliation so
@@ -861,14 +873,21 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" && ( -d "$PREFIX/agents" || -e "$PREFIX/
       # needs the installed manifests and migration contracts to converge configured
       # plugins. Disabling discovery here records those plugins as missing and the
       # next Gateway then suppresses their tools.
+      # Prefer cached npm artifacts. Keep network fallback and the same number of
+      # attempts, but don't spend PackageKit's budget on minute-long retry sleeps.
       if run_as_console_user /usr/bin/env \
           HOME="$CONSOLE_HOME" \
           OPENCLAW_PREFIX="$PREFIX" \
+          npm_config_fetch_retry_mintimeout="${npm_config_fetch_retry_mintimeout:-${NPM_CONFIG_FETCH_RETRY_MINTIMEOUT:-2000}}" \
+          npm_config_fetch_retry_maxtimeout="${npm_config_fetch_retry_maxtimeout:-${NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT:-10000}}" \
+          npm_config_prefer_offline="${npm_config_prefer_offline:-${NPM_CONFIG_PREFER_OFFLINE:-true}}" \
           OPENCLAW_SERVICE_REPAIR_POLICY=external \
           "$OPENCLAW_BIN" doctor --fix --non-interactive --no-workspace-suggestions >>"$LOG_FILE" 2>&1; then
+        log "[install] phase=doctor durationSec=$((SECONDS - DOCTOR_START)) ok=1"
         log "Database migration (doctor --fix --non-interactive) finished."
       else
         MIGRATION_OK=0
+        log "[install] phase=doctor durationSec=$((SECONDS - DOCTOR_START)) ok=0"
         log "WARN: doctor --fix --non-interactive failed (see $LOG_FILE above). Backup is in $BACKUP_DIR. The Gateway may not start until 'openclaw doctor --fix' succeeds."
         rollback_failed_upgrade "Doctor migration failed"
         exit 0
@@ -1058,6 +1077,7 @@ fi
 # A locked workspace cannot run account jobs. Configure it offline so the login
 # CLI saves the personal key before the app starts the selected Gateway once.
 DEFER_ACCOUNT_GATEWAY=0
+PROVISION_START=$SECONDS
 if [[ -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" \
   && -z "$AI_MODEL" && "$ONBOARDING_CONNECTION_MODE" != "remote" \
   && -f "$PREFIX/desktop-account/sign-in-required" ]]; then
@@ -1171,9 +1191,12 @@ else
   log "WARN: onboarding or subsequent provider setup did not finish. See the failing step above in $LOG_FILE. First launch can retry setup."
 fi
 
+log "[install] phase=provision durationSec=$((SECONDS - PROVISION_START))"
+PRESETS_START=$SECONDS
 # Nexus preset (best-effort, no-op unless this build baked nexus-preset.env): enable the bundled Nexus plugin so
 # the first launch already has it. The app runs the same script on every launch (once per preset version).
 NEXUS_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-nexus-preset.sh"
+PRESET_START=$SECONDS
 if [[ -f "$NEXUS_PRESET_SCRIPT" ]]; then
   # The desktop account owner checks the selected workspace after authentication.
   # Only a matching preset version can skip the CLI. Fresh and changed presets still apply.
@@ -1187,21 +1210,27 @@ if [[ -f "$NEXUS_PRESET_SCRIPT" ]]; then
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
       OPENCLAW_MAC_PKG_POSTINSTALL=1 ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$NEXUS_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" ${NEXUS_REPAIR:+"$NEXUS_REPAIR"} >>"$LOG_FILE" 2>&1 \
     || log "WARN: Nexus preset script failed (non-fatal)"
+  log "[install] phase=preset.nexus durationSec=$((SECONDS - PRESET_START))"
 fi
 
 GOOGLE_WORKSPACE_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-google-workspace-preset.sh"
+PRESET_START=$SECONDS
 if [[ -f "$GOOGLE_WORKSPACE_PRESET_SCRIPT" ]]; then
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
       OPENCLAW_MAC_PKG_POSTINSTALL=1 ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$GOOGLE_WORKSPACE_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
     || log "WARN: Google Workspace preset script failed (non-fatal)"
+  log "[install] phase=preset.googleWorkspace durationSec=$((SECONDS - PRESET_START))"
 fi
 
 OUTLOOK_MAIL_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-outlook-mail-preset.sh"
+PRESET_START=$SECONDS
 if [[ -f "$OUTLOOK_MAIL_PRESET_SCRIPT" ]]; then
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
       OPENCLAW_MAC_PKG_POSTINSTALL=1 ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$OUTLOOK_MAIL_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
     || log "WARN: Outlook Mail preset script failed (non-fatal)"
+  log "[install] phase=preset.outlookMail durationSec=$((SECONDS - PRESET_START))"
 fi
+log "[install] phase=presets durationSec=$((SECONDS - PRESETS_START))"
 
 # ---------------------------------------------------------------------
 # Prime the app's own saved state so it skips straight to chat on first
@@ -1242,5 +1271,6 @@ if [[ "$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1" && "$DEFAULT_PROVIDER_CAP
   log "Bundled model capabilities are still pending. The app will retry when it connects to the local Gateway."
 fi
 
+log "[install] phase=postinstall durationSec=$SECONDS"
 log "Postinstall finished for $(basename "$APP_PATH")."
 exit 0

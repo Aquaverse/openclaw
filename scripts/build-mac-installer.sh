@@ -406,6 +406,7 @@ chmod 0755 "$APP/Contents/Resources/mac-default-provider-setup.sh"
 # Nexus Agent Core preset (enables the bundled Nexus plugin; a no-op unless step 4 below bakes nexus-preset.env).
 cp "$ROOT_DIR/scripts/mac-nexus-preset.sh" "$APP/Contents/Resources/mac-nexus-preset.sh"
 chmod 0644 "$APP/Contents/Resources/mac-nexus-preset.sh"
+cp "$ROOT_DIR/scripts/mac-preset-current.mjs" "$APP/Contents/Resources/mac-preset-current.mjs"
 cp "$ROOT_DIR/scripts/mac-google-workspace-preset.sh" "$APP/Contents/Resources/mac-google-workspace-preset.sh"
 chmod 0644 "$APP/Contents/Resources/mac-google-workspace-preset.sh"
 cp "$ROOT_DIR/scripts/mac-outlook-mail-preset.sh" "$APP/Contents/Resources/mac-outlook-mail-preset.sh"

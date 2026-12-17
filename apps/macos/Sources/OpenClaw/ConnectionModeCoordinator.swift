@@ -241,7 +241,8 @@ final class ConnectionModeCoordinator {
     private func scheduleDeferredLaunchAgentAudit(mode: AppState.ConnectionMode, generation: UInt64) {
         self.deferredLaunchAgentAuditTask?.cancel()
         self.deferredLaunchAgentAuditTask = Task { @MainActor [weak self] in
-            guard let self, self.transition.isCurrent(generation, mode: mode) else { return }
+            await AskPepioStartupChecks.waitForPresentation()
+            guard !Task.isCancelled, let self, self.transition.isCurrent(generation, mode: mode) else { return }
             let started = ContinuousClock.now
             defer { AskPepioLaunchTiming.span("background.launchAgentAudit", from: started) }
             let installed = await GatewayProcessManager.shared.ensureLaunchAgentEnabledIfNeeded()

@@ -516,12 +516,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         }
                     } else {
                         let check = ContinuousClock.now
-                        if AskPepioStartupChecks.matches(.credentials),
-                           AskPepioStartupChecks.credentialsReady(root: executionRoot) {
+                        if AskPepioStartupChecks.canReuseCredentials(root: executionRoot) {
                             AskPepioLaunchTiming.span("native.credentials", from: check, "path=receipt")
                         } else {
                             try await prepare()
-                            AskPepioStartupChecks.completed(.credentials)
                         }
                     }
                 }
@@ -676,10 +674,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             traceLog("applicationDidFinishLaunching: awaiting ConnectionModeCoordinator.apply()")
             let manager = GatewayProcessManager.shared
             var openedDuringStartup = false
+            var preparation: Task<Void, Never>?
             if DesktopAccount.enabled, launchPlan.allowsAutomaticPresentation, shouldWaitForConnection,
                state.connectionMode == .local, !state.isPaused, state.onboardingSeen,
                !AutoOnboardBootstrap.shared.isProvisioning {
+                AskPepioStartupChecks.preparingDashboard()
+                // Prepare only the native shell while the local connection is attaching.
+                // Navigation and presentation still belong to authenticated startup.
+                preparation = Task { @MainActor in
+                    guard !Task.isCancelled, state.connectionMode == .local, !state.isPaused,
+                          !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(.current)),
+                          self.terminationCleanupTask == nil, !self.terminationCleanupFinished else { return }
+                    _ = DashboardManager.shared.preloadIfConfigured(prepareOnly: true)
+                }
                 manager.onAuthenticatedStartup = {
+                    preparation?.cancel()
                     guard state.connectionMode == .local, !state.isPaused,
                           !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(.current)),
                           self.terminationCleanupTask == nil, !self.terminationCleanupFinished else { return }
@@ -691,6 +700,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await ConnectionModeCoordinator.shared.apply(
                 mode: state.connectionMode,
                 paused: state.isPaused)
+            preparation?.cancel()
             manager.onAuthenticatedStartup = nil
             traceLog("applicationDidFinishLaunching: ConnectionModeCoordinator.apply() returned")
             AskPepioLaunchTiming.span("connection.apply", from: connectionStart)

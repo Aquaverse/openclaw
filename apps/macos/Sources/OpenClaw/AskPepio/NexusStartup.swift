@@ -65,6 +65,9 @@ extension DesktopAccount {
     @MainActor static func startDeferredNexusCheck() {
         guard let check = self.deferredNexusCheck else { return }
         self.deferredNexusCheck = nil
-        Task(priority: .utility) { await check() }
+        Task(priority: .utility) {
+            await AskPepioStartupChecks.waitForPresentation()
+            if !Task.isCancelled { await check() }
+        }
     }
 }

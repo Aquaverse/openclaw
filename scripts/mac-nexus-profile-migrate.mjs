@@ -433,6 +433,14 @@ async function repairMigratedTarget(options) {
     fs.writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 });
   }
   return {
+    // State rows contain owned paths, not plugin installation records. A chained
+    // profile import still needs convergence even if it had no artifacts to remove.
+    requiresPluginRepair:
+      continuesExplicitMigration ||
+      removedInstallerArtifacts ||
+      removedLegacyCaches ||
+      rewrittenOwnedSymlinks > 0 ||
+      rewrittenConfig,
     removedBrowserSingletonArtifacts,
     removedInstallerArtifacts,
     removedLegacyCaches,

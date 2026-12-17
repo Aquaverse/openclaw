@@ -81,6 +81,40 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     expect(repair).toContain('"status":"target_repaired"');
   });
 
+  it.each([
+    ["false", "0", "0"],
+    ["false", "1", "1"],
+    ["true", "0", "1"],
+    ["legacy", "0", "1"],
+  ])("handles plugin decision %s after import flag %s", (decision, imported, expected) => {
+    const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
+    const start = script.indexOf('  if [[ "$ASKPEPIO_PATH_REPAIR_STATUS"');
+    const end = script.indexOf('  log "[install] phase=paths', start);
+    const result = spawnSync(
+      "/bin/bash",
+      [
+        "-eu",
+        "-c",
+        ["log() { :; }", script.slice(start, end), 'echo "$ASKPEPIO_PLUGIN_REPAIR_REQUIRED"'].join(
+          "\n",
+        ),
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ASKPEPIO_PATH_REPAIR_STATUS: "0",
+          ASKPEPIO_PLUGIN_REPAIR_REQUIRED: imported,
+          ASKPEPIO_PATH_REPAIR_OUTPUT: JSON.stringify({
+            status: "target_repaired",
+            requiresPluginRepair: decision === "legacy" ? undefined : decision === "true",
+          }),
+        },
+      },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe(expected);
+  });
+
   it("uses the complete app runtime for first installs and runtime replacements", () => {
     const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
     expect(script).toContain(
@@ -368,7 +402,7 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     const freshOnboarding = script.slice(freshStart, freshEnd);
 
     expect(migration).toContain(
-      'if [[ "$REUSE_INSTALLED_RUNTIME" != "1" && ( -d "$PREFIX/agents" || -e "$PREFIX/state/openclaw.sqlite" ) ]]; then',
+      'if [[ ( "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PLUGIN_REPAIR_REQUIRED" == "1" ) && ( -d "$PREFIX/agents" || -e "$PREFIX/state/openclaw.sqlite" ) ]]; then',
     );
     expect(migration).not.toContain('-d "$PREFIX/bin"');
     expect(migration).not.toContain('-d "$PREFIX/tools"');
@@ -486,7 +520,7 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     const markerCheck = script.indexOf('APPLIED_RUNTIME_ID="$(/usr/bin/head -n1');
     const install = script.indexOf('"$INSTALL_CLI" --json --runtime-only');
     const migration = script.indexOf(
-      'if [[ "$REUSE_INSTALLED_RUNTIME" != "1" && ( -d "$PREFIX/agents"',
+      'if [[ ( "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PLUGIN_REPAIR_REQUIRED" == "1" ) && ( -d "$PREFIX/agents"',
     );
     const markerWrite = script.indexOf('"$RUNTIME_ID" "$RUNTIME_MARKER"', migration);
 

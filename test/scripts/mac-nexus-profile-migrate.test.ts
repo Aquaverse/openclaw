@@ -377,6 +377,7 @@ describe("scripts/mac-nexus-profile-migrate.mjs", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       status: "target_repaired",
+      requiresPluginRepair: true,
       removedInstallerArtifacts: true,
       removedLegacyCaches: true,
       rewrittenConfig: true,
@@ -541,6 +542,7 @@ describe("scripts/mac-nexus-profile-migrate.mjs", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       status: "target_repaired",
+      requiresPluginRepair: false,
       rewrittenDatabaseValues: 5,
     });
     expect(stateDatabase.prepare("SELECT * FROM skill_usage ORDER BY skill_file").all()).toEqual([

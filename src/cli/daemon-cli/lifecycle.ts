@@ -308,7 +308,9 @@ export async function runDaemonUninstall(opts: DaemonLifecycleOptions = {}) {
 export async function runDaemonStart(opts: DaemonLifecycleOptions = {}) {
   assertGatewayServiceActionAllowed("start", "start the gateway");
   const service = resolveGatewayService();
-  const expectedPort = (await resolveGatewayConfigPorts()).explicit;
+  const { explicit: expectedPort } = await resolveGatewayConfigPorts({
+    portOnly: !requireChannelHealth(),
+  });
   return await runServiceStart({
     serviceNoun: "Gateway",
     service,

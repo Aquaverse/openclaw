@@ -86,6 +86,7 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
   private connectionId: string | null = null;
   private recoveryScope: string | undefined;
   private refreshGeneration = 0;
+  private pendingCatalog?: Promise<PluginsControlUiCatalog>;
   private disposed = false;
   private readonly settingsLifetimes = new Set<AbortController>();
   private firstConnection = true;
@@ -178,6 +179,7 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
     if (this.disposed || this.client !== client || this.connectionId !== connectionId) {
       throw new Error("The connection changed while reloading plugin UI. Reconnect and retry.");
     }
+    this.pendingCatalog = undefined;
     await this.refresh();
   }
 
@@ -205,6 +207,7 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
       context.gateway.subscribe(() => this.syncConnection()),
       context.gateway.subscribeEvents((event) => {
         if (event.event === "plugins.controlUi.changed" || event.event === "plugins.changed") {
+          this.pendingCatalog = undefined;
           void this.refresh();
         }
       }),
@@ -265,8 +268,20 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
       !this.disposed && this.client === client && this.refreshGeneration === generation;
     try {
       const sameOrigin = hasSameOriginGatewayTransport(client.gatewayUrl);
+      // Connection/scope changes retire owners. A plugin change can also supersede
+      // an outstanding request without disconnecting from the Gateway.
+      if (!this.pendingCatalog) {
+        const request = client
+          .request<PluginsControlUiCatalog>("plugins.controlUi.list", {})
+          .finally(() => {
+            if (this.pendingCatalog === request) {
+              this.pendingCatalog = undefined;
+            }
+          });
+        this.pendingCatalog = request;
+      }
       const [catalog, bootstrap] = await Promise.all([
-        client.request<PluginsControlUiCatalog>("plugins.controlUi.list", {}),
+        this.pendingCatalog,
         sameOrigin
           ? context.config.refresh({
               ifNeeded: reuseBootstrap,
@@ -664,6 +679,7 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
   }
 
   private retireOwners(): void {
+    this.pendingCatalog = undefined;
     this.refreshGeneration += 1;
     this.catalogStatus = "pending";
     this.loadingCatalog = null;

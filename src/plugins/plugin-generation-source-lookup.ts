@@ -182,7 +182,7 @@ export function createPluginSourceFacts(
       );
       for (const file of [...files.keys(), ...directories, ...relativeLinks.keys()]) {
         let parent = path.dirname(file);
-        while (parent !== ".") {
+        while (parent !== "." && !directories.has(parent)) {
           directories.add(parent);
           parent = path.dirname(parent);
         }

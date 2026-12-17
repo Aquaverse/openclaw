@@ -451,11 +451,12 @@ final class DashboardManager {
     /// `showFailure`. Remote preload follows endpoint changes, whose failures use
     /// `present: false`. The failure page is only seen on a later explicit show.
     @discardableResult
-    func preloadIfConfigured() -> Task<Void, Never>? {
+    func preloadIfConfigured(prepareOnly: Bool = false) -> Task<Void, Never>? {
         guard self.mainTarget == .primary, self.controller == nil,
               AppStateStore.shared.onboardingSeen
         else { return nil }
         guard let (configuration, _) = immediateWindowConfiguration() else {
+            if prepareOnly { return nil }
             // Remote dashboards learn their sign-in route from hello, so their
             // preload waits for the authenticated control channel instead.
             self.remotePreloadPending = AppStateStore.shared.connectionMode == .remote
@@ -467,7 +468,7 @@ final class DashboardManager {
             windowAutosaveName: self.mainWindowAutosaveName,
             auxiliary: false)
         self.installMainController(controller)
-        controller.update(url: configuration.url, auth: configuration.auth)
+        if !prepareOnly { controller.update(url: configuration.url, auth: configuration.auth) }
         return nil
     }
 

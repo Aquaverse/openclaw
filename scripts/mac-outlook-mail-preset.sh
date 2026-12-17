@@ -25,6 +25,13 @@ if [[ -f "$ENV_FILE" ]]; then
     | /usr/bin/tail -n1 | /usr/bin/cut -d= -f2- | /usr/bin/tr -d '\r')"
 fi
 
+RUNTIME="${NODE_BIN_OVERRIDE:-$APP_PATH/Contents/Resources/runtime/bin/bun}"
+[[ -x "$RUNTIME" ]] || RUNTIME="$PREFIX/tools/node/bin/node"
+if CLIENT_ID="$CLIENT_ID" "$RUNTIME" \
+    "$APP_PATH/Contents/Resources/mac-preset-current.mjs" "$PREFIX" outlook-mail 2>/dev/null; then
+  exit 0
+fi
+
 ENABLED="$("$OPENCLAW_BIN" config get plugins.entries.outlook-mail.enabled 2>/dev/null \
   | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
   | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true

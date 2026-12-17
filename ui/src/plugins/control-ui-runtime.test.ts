@@ -126,6 +126,44 @@ function initializeWith(
   );
 }
 
+it("shares the pending startup catalog and reads again after it settles", async () => {
+  let calls = 0;
+  const runtime = runtimeForRequest(async (method) => {
+    if (method === "plugins.controlUi.list") {
+      calls++;
+    }
+    return catalog([]);
+  });
+  runtime.start();
+  await Promise.all([runtime.refresh(), runtime.refresh()]);
+  expect(calls).toBe(1);
+  await runtime.refresh();
+  expect(calls).toBe(2);
+});
+
+it("does not reuse a previous connection's catalog or let its completion clear a newer request", async () => {
+  const first = createDeferred<PluginsControlUiCatalog>();
+  const second = createDeferred<PluginsControlUiCatalog>();
+  const request = vi.fn().mockReturnValueOnce(first.promise).mockReturnValue(second.promise);
+  const context = connectedContext(clientFor(request));
+  let sync: Parameters<ApplicationContext["gateway"]["subscribe"]>[0] = () => {};
+  context.gateway.subscribe = (listener) => {
+    sync = listener;
+    return () => {};
+  };
+  const runtime = runtimeFor(context);
+  runtime.start();
+  const previous = runtime.refresh();
+  Object.assign(context.gateway.snapshot, { client: clientFor(request) });
+  sync(context.gateway.snapshot);
+  first.resolve(catalog([]));
+  await previous;
+  const current = runtime.refresh();
+  second.resolve(catalog([]));
+  await current;
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 it("completes an unavailable catalog without requests or diagnostics for a limited connection", async () => {
   const request = vi.fn();
   const context = connectedContext(clientFor(request));

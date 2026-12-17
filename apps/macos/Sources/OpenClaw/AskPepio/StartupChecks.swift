@@ -5,7 +5,28 @@ import OpenClawNativeState
 /// Hints about completed maintenance only. Never used to admit a session or a Gateway.
 @MainActor
 enum AskPepioStartupChecks {
-    enum Step: String { case credentials, nexus, launchAgent }
+    // Give WebKit and the first history subscription priority over background
+    // CLI readers. A hidden or failed document must never strand maintenance.
+    private static var presentationDeadline: ContinuousClock.Instant?
+    static func preparingDashboard() {
+        self.presentationDeadline = .now + .seconds(6)
+    }
+
+    static func dashboardReady() {
+        self.presentationDeadline = nil
+    }
+
+    static func waitForPresentation() async {
+        guard let deadline = self.presentationDeadline else { return }
+        while self.presentationDeadline != nil, ContinuousClock.now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        if !Task.isCancelled, self.presentationDeadline == nil {
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    enum Step: String { case nexus, launchAgent }
     private static var launch: (profile: AppProfile, pid: Int32, port: UInt16, stamp: String)?
 
     // Cold checks precede creation of the plist and PID. Carry only successful checks
@@ -89,6 +110,17 @@ enum AskPepioStartupChecks {
         guard let launch, pid == nil || pid == launch.pid else { return }
         // Record the inputs we checked. A concurrent edit won't match on next launch.
         AppDefaults.standard.set(launch.stamp, forKey: "askpepio.startup.\(step.rawValue)")
+    }
+
+    // The canonical store validates its own format across App upgrades. Only reuse
+    // it for the current live profile, never for a cold install or a stale service.
+    static func canReuseCredentials(root: URL) -> Bool {
+        guard let launch, launch.profile.stateDirectoryURL().standardizedFileURL == root.standardizedFileURL,
+              !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(launch.profile)),
+              ProcessSocketListenerInspector.isListening(pid: launch.pid, port: launch.port),
+              self.fingerprint(profile: launch.profile, pid: launch.pid, port: launch.port) == launch.stamp
+        else { return false }
+        return self.credentialsReady(root: root)
     }
 
     static func credentialsReady(root: URL) -> Bool {

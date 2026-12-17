@@ -35,8 +35,11 @@ export async function resolveGatewayLifecycleContext(
   return { port, env, config, command };
 }
 
-export async function resolveGatewayConfigPorts() {
-  const config = await readBestEffortConfig({ observe: false }).catch(() => undefined);
+export async function resolveGatewayConfigPorts(options: { portOnly?: boolean } = {}) {
+  const config = await readBestEffortConfig({
+    observe: false,
+    ...(options.portOnly ? { pluginValidation: "skip" as const } : {}),
+  }).catch(() => undefined);
   return {
     config,
     explicit: config?.gateway?.port,

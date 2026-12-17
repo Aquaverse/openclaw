@@ -165,6 +165,7 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
         let deviceSettingsMessageHandler = DashboardDeviceSettingsMessageHandler()
         self.deviceSettingsMessageHandler = deviceSettingsMessageHandler
         let browserMessageHandler = DashboardBrowserMessageHandler()
+        let webStart = ContinuousClock.now
         let documentHost = ControlUIDocumentHost(
             url: url,
             auth: auth,
@@ -198,6 +199,7 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
             Self.installNativeAppLinkScript(into: controller, url: url)
             Self.installNativeGatewaysScript(into: controller, url: url, snapshot: gatewaySnapshot)
         }
+        AskPepioLaunchTiming.span("dashboard.webView", from: webStart)
         self.documentHost = documentHost
         self.webView = documentHost.webView
 
@@ -252,6 +254,7 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
             self.browserProfileImportOfferIsArmed = true
             self.requestBrowserProfileImportOfferIfNeeded()
         }
+        AskPepioLaunchTiming.span("dashboard.window", from: webStart)
         self.window?.delegate = self
         self.updateToolbarVisibility(isFullScreen: window.styleMask.contains(.fullScreen))
         self.installHistoryStateBridge()
@@ -1110,6 +1113,7 @@ extension DashboardWindowController {
         guard self.window?.isVisible == true else { return }
         AskPepioLaunchTiming.mark("dashboard.visible")
         if self.nativeCommandsReady, self.gatewayHealth == .ok, !self.isShowingFailurePage {
+            AskPepioStartupChecks.dashboardReady()
             AskPepioLaunchTiming.mark("dashboard.ready")
         }
     }
@@ -1471,6 +1475,7 @@ extension DashboardWindowController {
         if self.nativeBrowser.owns(webView) {
             self.nativeBrowser.navigationDidStart(navigation, in: webView)
         } else if webView === self.webView {
+            AskPepioLaunchTiming.mark("dashboard.navigation")
             self.nativeCommandsReady = false
         }
     }
