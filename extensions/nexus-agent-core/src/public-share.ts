@@ -2,8 +2,31 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
+import { sha256Hex } from "./canonical.js";
 import type { Principal } from "./store/types.js";
+import type { VaultFileRecord } from "./store/vault-types.js";
 import type { VaultService } from "./vault/vault-service.js";
+
+export type ShareVault = {
+  service: Pick<VaultService, "read">;
+  principal: Principal;
+  getFile: (
+    fileId: string,
+  ) => Promise<
+    | Pick<
+        VaultFileRecord,
+        | "displayName"
+        | "updatedAt"
+        | "state"
+        | "sensitivity"
+        | "contentHash"
+        | "sourceRef"
+        | "source"
+      >
+    | undefined
+  >;
+};
+export const chatSharePrefix = (sessionKey: string) => "chat:" + sha256Hex(sessionKey) + ":";
 
 export function shareSession() {
   const dir = path.join(resolveStateDir(), "desktop-account");
@@ -52,7 +75,7 @@ export async function shareRequest(
   id?: string,
   upload?: { name: string; source: string; bytes: Uint8Array; job?: string; grant?: string },
   permission?: string,
-) {
+): Promise<{ items: Array<Omit<Item, "path"> & { url: string }>; limit: number | null }> {
   if (id !== undefined && !/^[a-f0-9-]{36}$/.test(id)) {
     throw new Error("Invalid share ID");
   }
@@ -86,6 +109,14 @@ export async function shareRequest(
       : {}),
   });
   if (!response.ok) {
+    // Another publisher can win between list and create, including at the quota boundary.
+    if (method === "POST" && upload && (response.status === 409 || response.status === 413)) {
+      const listing = await shareRequest(session, "GET");
+      const existing = listing.items.find((row) => row.source === upload.source);
+      if (existing) {
+        return { items: [existing], limit: listing.limit };
+      }
+    }
     throw new Error("AskPepio share failed (" + response.status + ")");
   }
   if (method === "DELETE") {
@@ -108,14 +139,17 @@ export async function shareVaultFile(
   principal: Principal,
   fileId: string,
   params: Record<string, unknown>,
+  session = shareSession(),
 ) {
-  const session = shareSession();
   if (!session) {
     return { available: false };
   }
   const source = "vault:" + fileId;
   const item = (await shareRequest(session, "GET")).items.find((entry) => entry.source === source);
-  if (params.action === "status") {
+  if (
+    params.action === "status" ||
+    (params.action === "publish" && params.shareId === null && item)
+  ) {
     return { available: true, item };
   }
   if (params.shareId !== (item?.id ?? null)) {
@@ -163,4 +197,26 @@ export async function shareVaultFile(
     });
     return { available: true, item: saved };
   }
+}
+
+export async function sessionShares(session: Session, sessionKey: string, vault?: ShareVault) {
+  const { items } = await shareRequest(session, "GET");
+  const prefix = chatSharePrefix(sessionKey);
+  const matches = await Promise.all(
+    items.map(async (item) => {
+      if (item.source.startsWith(prefix)) {
+        return true;
+      }
+      if (!vault || !item.source.startsWith("vault:")) {
+        return false;
+      }
+      const file = await vault.getFile(item.source.slice(6));
+      return (
+        file?.sensitivity === "normal" &&
+        (file.source === "chat" || file.source === "task_output") &&
+        file.sourceRef?.startsWith(sessionKey + "#")
+      );
+    }),
+  );
+  return { items: items.filter((_, index) => matches[index]) };
 }

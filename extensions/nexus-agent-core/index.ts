@@ -5,7 +5,7 @@ import path from "node:path";
 import { definePluginEntry } from "./api.js";
 import { NEXUS_CLI_DESCRIPTOR, registerNexusDataCli } from "./src/data-cli.js";
 import { registerPublicShare } from "./src/public-share-tool.js";
-import { shareRequest, shareSession } from "./src/public-share.js";
+import { sessionShares, shareRequest, shareSession } from "./src/public-share.js";
 import { createCrashWindowHook } from "./src/spikes/crash-window.js";
 import { getSharedSpikeRecorder, readObservationFile } from "./src/spikes/recorder.js";
 import { runSpike, type SpikeRunParams } from "./src/spikes/runner.js";
@@ -104,36 +104,12 @@ export default definePluginEntry({
         "nexus-agent-core: claimsEnabled needs decisionsEnabled; the claim ledger stays off",
       );
     }
-    // Chat publication needs a signed-in account, even when the local vault is off.
-    registerPublicShare(api);
-    api.registerGatewayMethod(
-      "nexus.shares.manage",
-      async ({ params, respond }) => {
-        const session = shareSession();
-        if (!session) {
-          respond(false, undefined, { code: "UNAVAILABLE", message: "Sign in to manage shares" });
-          return;
-        }
-        try {
-          if (params.action === "list") {
-            respond(true, await shareRequest(session, "GET"));
-          } else if (params.action === "revoke" && typeof params.id === "string") {
-            await shareRequest(session, "DELETE", params.id);
-            respond(true, { revoked: true });
-          } else {
-            respond(false, undefined, { code: "INVALID_REQUEST", message: "Invalid share action" });
-          }
-        } catch {
-          respond(false, undefined, { code: "UNAVAILABLE", message: "Share request failed" });
-        }
-      },
-      { scope: "operator.write" },
-    );
+    let shareVault: ReturnType<typeof registerTaskModule>;
     if (config.worksEnabled === true) {
       // The crash-probe kill window is a spike seam: it exists only when the spikes are switched on.
       const crashWindow =
         config.spikesEnabled === true ? createCrashWindowHook(process.env) : undefined;
-      registerTaskModule(
+      shareVault = registerTaskModule(
         api,
         {
           ownerId: config.ownerId,
@@ -170,6 +146,38 @@ export default definePluginEntry({
         crashWindow ? { evidenceAfterA2: crashWindow } : {},
       );
     }
+    // Chat publication needs a signed-in account, even when the local vault is off.
+    registerPublicShare(api, shareVault);
+    api.registerGatewayMethod(
+      "nexus.shares.manage",
+      async ({ params, respond }) => {
+        const session = shareSession();
+        if (!session) {
+          respond(false, undefined, { code: "UNAVAILABLE", message: "Sign in to manage shares" });
+          return;
+        }
+        try {
+          if (params.action === "list") {
+            respond(true, await shareRequest(session, "GET"));
+          } else if (
+            params.action === "session" &&
+            typeof params.sessionKey === "string" &&
+            params.sessionKey
+          ) {
+            respond(true, await sessionShares(session, params.sessionKey, shareVault));
+          } else if (params.action === "revoke" && typeof params.id === "string") {
+            await shareRequest(session, "DELETE", params.id);
+            respond(true, { revoked: true });
+          } else {
+            respond(false, undefined, { code: "INVALID_REQUEST", message: "Invalid share action" });
+          }
+        } catch {
+          respond(false, undefined, { code: "UNAVAILABLE", message: "Share request failed" });
+        }
+      },
+      { scope: "operator.write" },
+    );
+
     if (config.spikesEnabled !== true) {
       return;
     }

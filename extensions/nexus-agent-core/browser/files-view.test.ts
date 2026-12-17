@@ -944,3 +944,30 @@ describe("toBase64", () => {
     expect(atob(toBase64(bytes))).toBe("A".repeat(bytes.length));
   });
 });
+
+it("marks only the shared file among namesakes and clears its status on revoke", async () => {
+  const shared = ["vault:F1ABC"];
+  const f = fixture(
+    {
+      files: [file(), file({ id: "F2ABC" })],
+      shared,
+      share: (action) => {
+        if (action === "revoke") {
+          shared.pop();
+          return { available: true };
+        }
+        return { available: true, item: { id: "one", url: "https://example.org/share/one" } };
+      },
+    },
+    props,
+  );
+  await flush();
+  expect(f.container.querySelector('[data-nx-id="F1ABC"]')?.textContent).toContain("已分享");
+  expect(f.container.querySelector('[data-nx-id="F2ABC"]')?.textContent).not.toContain("已分享");
+  click(f.container, '[data-nx-id="F1ABC"]');
+  buttonByText(f.container, "管理分享")!.click();
+  await flush();
+  buttonByText(f.dialog(), "取消分享")!.click();
+  await flush();
+  expect(f.container.querySelector(".nx-wrow")?.textContent).not.toContain("已分享");
+});

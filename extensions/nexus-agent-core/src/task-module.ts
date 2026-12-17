@@ -186,7 +186,7 @@ export function registerTaskModule(
   api: OpenClawPluginApi,
   config: TaskModuleConfig,
   seams: TaskModuleSeams = {},
-): void {
+) {
   const workerUrl = resolveStoreWorkerUrl(api.runtimeSource);
   if (!workerUrl) {
     api.logger.error(
@@ -747,4 +747,16 @@ export function registerTaskModule(
     vaultEnabled,
     evidenceIncarnationGoneEnabled: config.evidenceIncarnationGoneEnabled === true,
   });
+  const principal = principalFor();
+  if (vault && principal) {
+    return {
+      service: vault,
+      principal,
+      async getFile(fileId: string) {
+        const got = await host.store.vaultGet({ principal, fileId });
+        return got.outcome === "ok" ? got.file : undefined;
+      },
+    };
+  }
+  return undefined;
 }

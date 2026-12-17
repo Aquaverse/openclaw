@@ -8,7 +8,7 @@ import { expect, it, vi } from "vitest";
 import type { OpenClawPluginApi } from "../api.js";
 import { sha256Hex } from "./canonical.js";
 import { registerPublicShare } from "./public-share-tool.js";
-import { shareSession, shareRequest, shareVaultFile } from "./public-share.js";
+import { sessionShares, shareSession, shareRequest, shareVaultFile } from "./public-share.js";
 
 it("requires one approval per publication and permits only the assigned live job to update", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "share-test-"));
@@ -38,13 +38,30 @@ it("requires one approval per publication and permits only the assigned live job
     const registerTool = vi.fn<OpenClawPluginApi["registerTool"]>();
     const api = createTestPluginApi({ registerTool });
     const on = vi.spyOn(api, "on");
-    registerPublicShare(api);
+    const vault = {
+      principal: { ownerId: "local" },
+      service: {
+        read: vi.fn(async () => {
+          throw new Error("duplicate publication read bytes");
+        }),
+      },
+      getFile: async () => ({
+        displayName: "file.txt",
+        updatedAt: 123,
+        state: "active" as const,
+        sensitivity: "normal" as const,
+        contentHash: sha256Hex("ok"),
+        source: "chat" as const,
+        sourceRef: "agent:main:main#upload",
+      }),
+    };
+    registerPublicShare(api, vault);
     const factory = registerTool.mock.calls[0]?.[0];
     assert(typeof factory === "function");
     const runId = "test-run",
       toolName = "nexus_public_share",
       toolCallId = "call";
-    const tool = factory({ runId });
+    const tool = factory({ runId, sessionKey: "agent:main:main" });
     assert(tool && !Array.isArray(tool));
     const params = { action: "publish", filename: "report.html", content: "hello", jobId };
     await expect(tool.execute(toolCallId, params)).rejects.toThrow("approval");
@@ -62,6 +79,14 @@ it("requires one approval per publication and permits only the assigned live job
     const answer = await tool.execute(toolCallId, params);
     expect(answer.details).toMatchObject({ share: { url: "https://example.org" + route } });
     await expect(tool.execute(toolCallId, params)).rejects.toThrow("approval");
+    row.source = new Headers(fetcher.mock.calls.at(-1)?.[1].headers).get("X-Share-Source") ?? "";
+    result.requireApproval.onResolution("allow-once");
+    await expect(tool.execute(toolCallId, params)).resolves.toMatchObject({
+      details: { share: { url: "https://example.org" + route } },
+    });
+    expect(fetcher.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
+    expect((await sessionShares(session, "agent:main:main", vault)).items).toHaveLength(1);
+    expect((await sessionShares(session, "agent:main:other", vault)).items).toEqual([]);
     const update = { action: "scheduled_update", shareId: id, content: "new" };
     await expect(tool.execute("fake", update)).rejects.toThrow("automation");
     const assertCurrent = vi.fn();
@@ -79,7 +104,11 @@ it("requires one approval per publication and permits only the assigned live job
       }
     }
     expect(fetcher.mock.calls.map(([, init]) => init.method)).toEqual([
+      "GET",
       "POST",
+      "GET",
+      "GET",
+      "GET",
       "GET",
       "GET",
       "PUT",
@@ -112,6 +141,24 @@ it("requires one approval per publication and permits only the assigned live job
         opts,
       ),
     ).rejects.toThrow("sensitive");
+    row.source = "vault:VF1";
+    const fileParams = {
+      action: "publish_file",
+      fileId: "VF1",
+      filename: "file.txt",
+      updatedAt: 123,
+    };
+    const approval = await Reflect.apply(hook, null, [
+      { toolName, toolCallId, params: fileParams },
+      { runId, toolName },
+    ]);
+    approval.requireApproval.onResolution("allow-once");
+    await expect(tool.execute(toolCallId, fileParams)).resolves.toMatchObject({
+      details: { share: { url: "https://example.org" + route } },
+    });
+    expect(vault.service.read).not.toHaveBeenCalled();
+    expect((await sessionShares(session, "agent:main:main", vault)).items).toHaveLength(1);
+    expect((await sessionShares(session, "agent:main:other", vault)).items).toEqual([]);
     writeFileSync(owner, binding.replace("b".repeat(64), "c".repeat(64)));
     await expect(shareRequest(session, "GET")).rejects.toThrow("Sign in");
   } finally {

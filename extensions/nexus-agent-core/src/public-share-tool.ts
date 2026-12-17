@@ -1,12 +1,17 @@
-import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import type { OpenClawPluginApi } from "../api.js";
 import { canonicalJson, sha256Hex } from "./canonical.js";
-import { shareRequest, shareSession } from "./public-share.js";
+import {
+  chatSharePrefix,
+  shareVaultFile,
+  type ShareVault,
+  shareRequest,
+  shareSession,
+} from "./public-share.js";
 import { jsonResult } from "./tools/task-tools.js";
 
 const name = "nexus_public_share";
-export function registerPublicShare(api: OpenClawPluginApi) {
+export function registerPublicShare(api: OpenClawPluginApi, vault?: ShareVault) {
   const approved = new Map<string, number>();
   const fingerprint = (run: string, call: string, binding: string, args: unknown) =>
     sha256Hex(canonicalJson([run, call, binding, args]));
@@ -29,6 +34,7 @@ export function registerPublicShare(api: OpenClawPluginApi) {
           session.origin,
           action,
           filename,
+          event.params.fileId,
           shareId,
           jobId ? "允许此定时任务持续更新 / Allow future updates by job " + jobId : "",
           "持链接者无需登录即可访问 / Anyone with the link can view.",
@@ -62,12 +68,13 @@ export function registerPublicShare(api: OpenClawPluginApi) {
         name,
         label: "AskPepio public share",
         description:
-          "Publish generated static HTML, Markdown or text as a public AskPepio link only on explicit request. Never start public tunnels. Use list to recover IDs, update with shareId to keep the URL, revoke to disable. Use authorize with shareId and jobId, or unassign with shareId, to manage automatic updates of an existing shared text snapshot (local files are unchanged). Optional jobId on publish/update authorizes this specific automation for future updates. In automation runs ONLY use scheduled_update with shareId and content, no jobId. No secrets or private data.",
+          "Publish generated static HTML, Markdown or text as a public AskPepio link only on explicit request. For existing files use publish_file with fileId, filename (name) and updatedAt from nexus_file_get. Supply shareId only to explicitly refresh a file. Duplicate publishes return the current link without changing content or job permissions. Never start public tunnels. Use list to recover IDs, update with shareId to keep the URL, revoke to disable. Use authorize with shareId and jobId, or unassign with shareId, to manage automatic updates of an existing shared text snapshot (local files are unchanged). Optional jobId on publish/update authorizes this specific automation for future updates. In automation runs ONLY use scheduled_update with shareId and content, no jobId. No secrets or private data.",
         parameters: Type.Object(
           {
             action: Type.Union(
               [
                 "publish",
+                "publish_file",
                 "list",
                 "authorize",
                 "unassign",
@@ -76,6 +83,8 @@ export function registerPublicShare(api: OpenClawPluginApi) {
                 "revoke",
               ].map((x) => Type.Literal(x)),
             ),
+            fileId: Type.Optional(Type.String()),
+            updatedAt: Type.Optional(Type.Number()),
             filename: Type.Optional(Type.String()),
             content: Type.Optional(Type.String()),
             shareId: Type.Optional(Type.String()),
@@ -134,6 +143,39 @@ export function registerPublicShare(api: OpenClawPluginApi) {
             await shareRequest(session, "DELETE", shareId);
             return jsonResult({ revoked: true });
           }
+          if (action === "publish_file") {
+            if (
+              !vault ||
+              typeof args.fileId !== "string" ||
+              content !== undefined ||
+              jobId !== undefined
+            ) {
+              throw new Error("Provide a vault file and authorize scheduled updates separately");
+            }
+            const file = await vault.getFile(args.fileId);
+            if (
+              !file ||
+              file.state !== "active" ||
+              file.sensitivity !== "normal" ||
+              file.displayName !== filename ||
+              file.updatedAt !== args.updatedAt
+            ) {
+              throw new Error("File unavailable or changed. Verify it again before sharing.");
+            }
+            const result = await shareVaultFile(
+              vault.service,
+              vault.principal,
+              args.fileId,
+              {
+                action: "publish",
+                name: filename,
+                contentHash: file.contentHash,
+                shareId: shareId ?? null,
+              },
+              session,
+            );
+            return jsonResult({ share: result.item });
+          }
           if (
             typeof content !== "string" ||
             !content.trim() ||
@@ -147,10 +189,19 @@ export function registerPublicShare(api: OpenClawPluginApi) {
             typeof filename === "string" &&
             /\.(?:html?|txt|md|csv)$/i.test(filename)
           ) {
+            const source =
+              chatSharePrefix(ctx.sessionKey || ctx.sessionId || ctx.runId || call) +
+              sha256Hex(canonicalJson([filename, content]));
+            const existing = (await shareRequest(session, "GET")).items.find(
+              (row) => row.source === source,
+            );
+            if (existing) {
+              return jsonResult({ share: existing, reused: true });
+            }
             const {
               items: [item],
             } = await shareRequest(session, "POST", undefined, {
-              source: "chat:" + randomUUID(),
+              source,
               name: filename,
               bytes: Buffer.from(content),
               grant,
