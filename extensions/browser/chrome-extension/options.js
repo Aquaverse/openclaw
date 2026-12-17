@@ -47,7 +47,10 @@ async function showResult(task, success) {
     }
     message.textContent = success;
   } catch (error) {
-    message.textContent = error instanceof Error ? error.message : String(error);
+    message.textContent = (error instanceof Error ? error.message : String(error)).replaceAll(
+      "OpenClaw",
+      "AskPepio",
+    );
   }
   await refresh();
 }
@@ -63,7 +66,7 @@ for (const [element, event, request, success] of [
     useLocal,
     "click",
     () => ({ type: "setNativeBootstrapEnabled", enabled: true }),
-    () => "Looking for local OpenClaw…",
+    () => "Looking for local AskPepio…",
   ],
   [
     accessMode,

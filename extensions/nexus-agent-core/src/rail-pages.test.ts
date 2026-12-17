@@ -177,7 +177,7 @@ describe("the Library page", () => {
   const query = DEFAULT_FILE_QUERY;
   const stats = { files: { "vault:active": 1 }, objectBytes: 48 * 1024, reservedBytes: 0 };
 
-  it("lists the files with their type tile and links each row to its detail", () => {
+  it("lists the files with their type tile and offers actions without navigating away", () => {
     const html = renderFilesPage(
       { files: [file({ id: "vf_1", displayName: "Q3 报告.xlsx" })], total: 1, query, stats },
       { actions: true, lang: "zh" },
@@ -185,33 +185,32 @@ describe("the Library page", () => {
     assert.match(html, /class="nx-works nx-files nx-auto"/);
     assert.match(html, /class="nx-wlist"/);
     assert.match(html, /class="nx-ftile nx-t-green">XLSX</);
-    assert.match(html, /href="nexus-nav:\/files\?file=vf_1"/);
+    assert.match(html, /data-nx-act="file-open" data-nx-id="vf_1"/);
     assert.match(html, /data-nx-act="file-new"/);
-    assert.match(html, /从左侧选一个文件/);
+    assert.doesNotMatch(html, /nx-detail|从左侧选一个文件/);
   });
 
-  it("shows the file's own details, the goals that point at it and the two actions it offers", () => {
+  it("keeps bookmarked files in the list without displaying internal identifiers", () => {
     const html = renderFilesPage(
       {
-        files: [file({ id: "vf_1", displayName: "Q3 报告.xlsx" })],
+        files: [
+          file({
+            id: "vf_1",
+            displayName: "Q3 报告.xlsx",
+            folder: "客户 A",
+            contentHash: "private-digest",
+          }),
+        ],
         total: 1,
         query: { ...query, file: "vf_1" },
         stats,
-        detail: {
-          file: file({ id: "vf_1", displayName: "Q3 报告.xlsx", folder: "客户 A" }),
-          goals: [{ id: "g1", title: "存够应急金", status: "active", category: "finance" }],
-        },
       },
       { actions: true, lang: "zh" },
     );
-    assert.match(html, /class="nx-works nx-files nx-picked"/);
-    assert.match(html, /class="nx-detail"/);
-    assert.match(html, /class="nx-back" href="nexus-nav:\/files"/);
+    assert.match(html, /nx-wrow on/);
     assert.match(html, /客户 A/);
-    assert.match(html, /href="nexus-nav:\/goals\/g1"/);
     assert.match(html, /data-nx-act="file-open" data-nx-id="vf_1"/);
-    // A 48 KB spreadsheet is small enough to download.
-    assert.match(html, /data-nx-act="file-download" data-nx-id="vf_1"/);
+    assert.doesNotMatch(html, /nx-detail|private-digest|>vf_1</);
   });
 
   it("keeps the inbox explanation in a stable slot below the filters", () => {

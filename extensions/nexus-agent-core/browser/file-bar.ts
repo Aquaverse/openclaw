@@ -76,13 +76,24 @@ export function createFileBar(handlers: {
     return label;
   };
 
+  const filters = document.createElement("div");
+  filters.className = "nx-file-filters";
+  filters.hidden = true;
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "nx-btn";
+  const expand = (visible: boolean) => {
+    filters.hidden = !visible;
+    toggle.setAttribute("aria-expanded", String(visible));
+  };
+  toggle.addEventListener("click", () => expand(Boolean(filters.hidden)));
   const build = () => {
     const t = (key: MsgKey) => tr(lang, key);
     name = document.createElement("input");
     name.type = "text";
     name.name = FILE_PARAMS.name;
     name.maxLength = MAX_NAME;
-    name.placeholder = t("files.f.name.ph");
+
     kind = select(FILE_PARAMS.kind, [
       ["", t("files.f.kind.all")],
       ...FILE_KINDS.map((value) => [value, t(`files.kind.${value}`)] as const),
@@ -109,14 +120,16 @@ export function createFileBar(handlers: {
     reset.className = "nx-btn";
     reset.textContent = t("f.reset");
     reset.addEventListener("click", () => handlers.reset());
-    form.replaceChildren(
-      labelled("f-name", t("files.f.name"), name),
+    toggle.textContent = lang === "zh" ? "筛选" : "Filters";
+    expand(!filters.hidden);
+    name.setAttribute("aria-label", t("files.f.name"));
+    name.placeholder = t("files.f.name.ph");
+    form.replaceChildren(name, submit, toggle, reset, filters);
+    filters.replaceChildren(
       labelled("f-kind", t("files.f.kind"), kind),
       labelled("f-fav", t("files.f.fav"), favorite),
       labelled("f-sens", t("files.f.sens"), sensitivity),
       labelled("f-size", t("f.size"), size),
-      submit,
-      reset,
     );
   };
 
@@ -127,6 +140,11 @@ export function createFileBar(handlers: {
   build();
 
   const show = (query: FileFilters) => {
+    expand(
+      Boolean(
+        query.kind || query.favorite || query.sensitivity || query.size !== DEFAULT_FILE_QUERY.size,
+      ),
+    );
     name.value = query.name;
     kind.value = query.kind;
     favorite.value = query.favorite ? "1" : "";

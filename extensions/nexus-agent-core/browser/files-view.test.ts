@@ -1,174 +1,7 @@
 import { webcrypto } from "node:crypto";
-import type { ControlUiHost, ControlUiViewContext } from "openclaw/plugin-sdk/control-ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { file, fixture, disposers } from "./files-view.test-support.ts";
 import { toBase64 } from "./files-view.ts";
-import { createNexusPage } from "./page.ts";
-
-const file = (overrides: Record<string, unknown> = {}) => ({
-  id: "F1ABC",
-  objectId: "O1",
-  displayName: "<b>notes</b>.txt",
-  folder: "Taxes",
-  collection: "vault",
-  state: "active",
-  source: "upload",
-  sourceRef: null,
-  sensitivity: "normal",
-  sensitivityBy: "user",
-  importedBy: "operator:console",
-  createdAt: 1_700_000_000_000,
-  updatedAt: 1_700_000_000_000,
-  trashedAt: null,
-  expiresAt: null,
-  size: 5,
-  mime: "text/plain",
-  contentHash: "sha256:abc",
-  versionCount: 1,
-  pinnedAt: null,
-  favorite: false,
-  lastOpenedAt: null,
-  ...overrides,
-});
-
-const STATS = { files: { "vault:active": 1 }, objectBytes: 5, reservedBytes: 0, objects: 1 };
-
-function fixture(
-  data: {
-    files?: unknown[];
-    fail?: Record<string, string>;
-    vault?: boolean;
-    extraction?: Record<string, unknown>;
-    search?: unknown;
-    text?: unknown;
-    /** The version list and the task links of the (single) file. */
-    versions?: unknown[];
-    /** Answers nexus.vault.read (the default serves "hello"). */
-    read?: (params: Record<string, unknown> | undefined) => unknown;
-    links?: { total?: number; links: unknown[] };
-    /** Answers nexus.vault.replace (the default reports a new version 2). */
-    replace?: unknown;
-    /** Answers nexus.vault.list itself (for paging); the default is one page holding `files`. */
-    list?: (params: Record<string, unknown> | undefined) => { items: unknown[]; total: number };
-  },
-  props: Record<string, string>,
-  canWrite = true,
-  locale?: string,
-) {
-  const opened: Array<{ id: string; params: Record<string, unknown> }> = [];
-  const calls: Array<{ method: string; params: Record<string, unknown> | undefined }> = [];
-  const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
-    calls.push({ method, params });
-    if (data.fail?.[method]) {
-      const error = new Error(data.fail[method]) as Error & { details?: unknown };
-      if (method === "nexus.vault.importPath") {
-        error.details = { reason: "outside_root" };
-      }
-      throw error;
-    }
-    if (data.vault === false && method.startsWith("nexus.vault.")) {
-      throw new Error(`unknown method ${method}`);
-    }
-    switch (method) {
-      case "nexus.task.list":
-        return { tasks: [] };
-      case "nexus.decision.list":
-        return { decisions: [] };
-      case "nexus.vault.stats":
-        return STATS;
-      case "nexus.vault.get": {
-        const chosen = (data.files ?? [file()])[0] as Record<string, unknown>;
-        return {
-          file: chosen,
-          extraction: (data.extraction?.[String(chosen.id)] as unknown) ?? null,
-        };
-      }
-      case "nexus.goal.forFile":
-        return { goals: [] };
-      case "nexus.vault.list":
-        return {
-          ...(data.list
-            ? data.list(params)
-            : { items: data.files ?? [file()], total: (data.files ?? [file()]).length }),
-          ...(data.extraction ? { extraction: data.extraction } : {}),
-        };
-      case "nexus.vault.search":
-        return (
-          data.search ?? {
-            items: [],
-            total: 0,
-            mode: "fts",
-            unindexed: { pending: 0, failed: 0, unsupported: 0 },
-          }
-        );
-      case "nexus.vault.text":
-        return data.text ?? { available: false, outcome: "no_text", state: "none" };
-      case "nexus.vault.read":
-        return data.read
-          ? data.read(params)
-          : { dataBase64: toBase64(new TextEncoder().encode("hello")), size: 5, eof: true };
-      case "nexus.vault.versions":
-        return { versions: data.versions ?? [] };
-      case "nexus.vault.links":
-        return data.links ?? { total: 0, links: [] };
-      case "nexus.vault.upload":
-        return { file: file(), deduplicated: false };
-      case "nexus.vault.importPath":
-        return { file: file({ displayName: "invoice.pdf" }) };
-      case "nexus.vault.replace":
-        return (
-          data.replace ?? {
-            file: file(),
-            deduplicated: false,
-            replaced: { seq: 2, unchanged: false },
-          }
-        );
-      case "nexus.vault.restoreVersion":
-        return { file: file(), unchanged: false, restoredFrom: 1, seq: 3 };
-      case "nexus.vault.purge":
-        return { outcome: "purged" };
-      default:
-        return { outcome: "ok" };
-    }
-  });
-  const host = {
-    request,
-    connection: { connected: true, canWrite } as ControlUiHost["connection"],
-    redact: (text: string) => text,
-    subscribe: () => () => {},
-    onEvent: () => () => {},
-    ...(locale ? { locale } : {}),
-    navigation: {
-      pageHref: () => "/p",
-      openPage: (target: { id: string; params: Record<string, unknown> }) => {
-        opened.push(target);
-      },
-    },
-  } as unknown as ControlUiHost;
-  const context: ControlUiViewContext = {
-    host,
-    signal: new AbortController().signal,
-    props,
-    presented: true,
-    mountDefault: () => () => {},
-  } as never;
-  const container = document.createElement("div");
-  document.body.append(container);
-  createNexusPage()(container, context);
-  return {
-    container,
-    calls,
-    opened,
-    dialog: () => container.querySelector(".nx-dialog") as HTMLElement,
-    writes: () =>
-      calls.filter(
-        (call) =>
-          !/\.(list|stats|read|get|search|text|versions|links|counts|forFile|due)$/.test(
-            call.method,
-          ),
-      ),
-  };
-}
-
 const flush = async () => {
   for (let index = 0; index < 12; index += 1) {
     await Promise.resolve();
@@ -191,6 +24,9 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 afterEach(() => {
+  for (const dispose of disposers.splice(0)) {
+    dispose();
+  }
   vi.useRealTimers();
   document.body.replaceChildren();
 });
@@ -257,29 +93,53 @@ describe("files tab", () => {
     expect(refused.dialog().textContent).toContain("导入被拒绝：outside_root");
   });
 
-  it("previews text, renames and moves in separate calls, and pins", async () => {
+  it("opens only the six actions, without reading details or file bytes", async () => {
     const f = fixture({}, props);
     await flush();
     click(f.container, 'button[data-nx-act="file-open"]');
+    expect(
+      [...f.container.querySelectorAll(".nx-file-menu button")].map((b) => b.textContent),
+    ).toEqual(["分享", "重命名", "下载", "添加到收藏夹", "移动", "删除"]);
+    expect(f.container.textContent).not.toMatch(/sha256|F1ABC|引用码|内容哈希/);
+    expect(
+      f.calls.filter((c) => /\.(get|read|versions|links|text|forFile)$/.test(c.method)),
+    ).toEqual([]);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(f.container.querySelector(".nx-file-menu")).toBeNull();
+  });
+  it.each([
+    ["重命名", "rename", "displayName", "report.txt"],
+    ["移动", "move", "folder", "Work"],
+  ])("saves only %s", async (label, method, key, value) => {
+    const f = fixture({}, props);
     await flush();
-    const dialog = f.dialog();
-    expect(dialog.querySelector("pre.nx-original")?.textContent).toBe("hello");
-    const [name, folder] = Array.from(dialog.querySelectorAll("input")) as HTMLInputElement[];
-    const save = buttonByText(dialog, "保存名称和文件夹") as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
-    (name as HTMLInputElement).value = "renamed.txt";
-    (name as HTMLInputElement).dispatchEvent(new Event("input", { bubbles: true }));
-    (folder as HTMLInputElement).value = "Taxes/2025";
-    (folder as HTMLInputElement).dispatchEvent(new Event("input", { bubbles: true }));
-    save.click();
+    click(f.container, 'button[data-nx-act="file-open"]');
+    buttonByText(f.container, label)!.click();
+    const input = f.dialog().querySelector("input")!;
+    expect(buttonByText(f.dialog(), label)!.disabled).toBe(true);
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    buttonByText(f.dialog(), label)!.click();
     await flush();
     expect(f.writes()).toEqual([
-      { method: "nexus.vault.rename", params: { fileId: "F1ABC", displayName: "renamed.txt" } },
-      { method: "nexus.vault.move", params: { fileId: "F1ABC", folder: "Taxes/2025" } },
+      { method: "nexus.vault." + method, params: { fileId: "F1ABC", [key]: value } },
     ]);
   });
+  it.each([
+    ["vault", "trash"],
+    ["inbox", "discard"],
+  ])("confirms soft deletion of %s files", async (collection, method) => {
+    const f = fixture({ files: [file({ collection })] }, props);
+    await flush();
+    click(f.container, 'button[data-nx-act="file-open"]');
+    buttonByText(f.container, "删除")!.click();
+    expect(f.writes()).toEqual([]);
+    buttonByText(f.dialog(), "删除")!.click();
+    await flush();
+    expect(f.writes()).toEqual([{ method: "nexus.vault." + method, params: { fileId: "F1ABC" } }]);
+  });
 
-  it("keeps an inbox file and pins it", async () => {
+  it("moves an inbox file to the library in one request", async () => {
     const f = fixture(
       { files: [file({ collection: "inbox" })] },
       { view: "files", tab: "inbox", file: "F1ABC" },
@@ -287,9 +147,12 @@ describe("files tab", () => {
     await flush();
     click(f.container, 'button[data-nx-act="file-open"]');
     await flush();
-    (buttonByText(f.dialog(), "保留") as HTMLButtonElement).click();
+    buttonByText(f.container, "移动")!.click();
+    buttonByText(f.dialog(), "移动")!.click();
     await flush();
-    expect(f.writes()).toEqual([{ method: "nexus.vault.keep", params: { fileId: "F1ABC" } }]);
+    expect(f.writes()).toEqual([
+      { method: "nexus.vault.keep", params: { fileId: "F1ABC", folder: "Taxes" } },
+    ]);
   });
 
   it("purges only after the acknowledgement and repeats the file id", async () => {
@@ -300,6 +163,7 @@ describe("files tab", () => {
     await flush();
     click(f.container, 'button[data-nx-act="file-open"]');
     await flush();
+    buttonByText(f.container, "永久清除")!.click();
     const dialog = f.dialog();
     const purge = buttonByText(dialog, "永久清除") as HTMLButtonElement;
     expect(purge.disabled).toBe(true);
@@ -314,31 +178,19 @@ describe("files tab", () => {
     ]);
   });
 
-  it("shows details but offers no change on a read-only connection", async () => {
-    const f = fixture({}, props, false);
+  it("offers only sharing and downloading to a read-only connection", async () => {
+    const f = fixture({}, props, false, "en");
     await flush();
     click(f.container, 'button[data-nx-act="file-open"]');
-    await flush();
-    const dialog = f.dialog();
-    expect(dialog.querySelector('input[type="checkbox"]')).toBeNull();
-    expect(buttonByText(dialog, "移入回收站")).toBeUndefined();
-    expect(dialog.textContent).toContain("sha256:abc");
+    expect(f.container.querySelector(".nx-file-menu")?.textContent).toBe("ShareDownload");
+    buttonByText(f.container, "Share")!.click();
+    expect(f.dialog().textContent).toContain("Download the file");
+    click(f.dialog(), ".nx-x");
+    expect(f.dialog()).toBeNull();
+    expect(f.writes()).toEqual([]);
   });
 
-  it("closes a detail dialog from the close button in its header", async () => {
-    const f = fixture({}, props, false);
-    await flush();
-    click(f.container, 'button[data-nx-act="file-open"]');
-    await flush();
-    const head = f.dialog().querySelector(".nx-head") as HTMLElement;
-    expect(head.querySelector(".nx-title")).not.toBeNull();
-    const closeButton = head.querySelector("button.nx-x") as HTMLButtonElement;
-    expect(closeButton.getAttribute("aria-label")).toBe("关闭");
-    closeButton.click();
-    expect(f.container.querySelector(".nx-dialog")).toBeNull();
-  });
-
-  it("shows the text state in the list and offers content search to a read-only connection too", async () => {
+  it("omits extraction metadata and offers content search to a read-only connection too", async () => {
     const ready = {
       state: "ready",
       failureCode: null,
@@ -351,7 +203,7 @@ describe("files tab", () => {
     };
     const f = fixture({ extraction: { F1ABC: ready } }, props, false);
     await flush();
-    expect(f.container.textContent).toContain("可搜索");
+    expect(f.container.textContent).not.toContain("可搜索");
     expect(f.container.querySelector('button[data-nx-act="file-search"]')).not.toBeNull();
   });
 
@@ -386,80 +238,49 @@ describe("files tab", () => {
     expect(f.writes()).toEqual([]);
   });
 
-  it("shows the extracted text for a ready file, falling back to the raw preview otherwise", async () => {
-    const ready = {
-      state: "ready",
-      failureCode: null,
-      failureMessage: null,
-      attempts: 1,
-      pages: 2,
-      chars: 9,
-      extractor: "text",
-      updatedAt: 1,
-    };
+  it("prepares the selected file and shares only after confirmation", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { share, canShare: () => true });
+    try {
+      const f = fixture({ files: [file({ displayName: "report.txt" })] }, props);
+      await flush();
+      click(f.container, 'button[data-nx-act="file-open"]');
+      buttonByText(f.container, "分享")!.click();
+      await flush();
+      expect(share).not.toHaveBeenCalled();
+      buttonByText(f.dialog(), "选择分享对象")!.click();
+      await flush();
+      expect(share).toHaveBeenCalledWith({
+        files: [expect.objectContaining({ name: "report.txt", size: 5 })],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("offers the menu on search results outside the current page", async () => {
     const f = fixture(
       {
-        extraction: { F1ABC: ready },
-        text: { available: true, page: 0, pageCount: 2, text: "decoded 发票" },
+        search: {
+          items: [file({ id: "F23", displayName: "other.md" })],
+          mode: "fts",
+          total: 1,
+          unindexed: { pending: 0, failed: 0, unsupported: 0 },
+        },
       },
       props,
     );
     await flush();
-    click(f.container, 'button[data-nx-act="file-open"]');
+    click(f.container, 'button[data-nx-act="file-search"]');
+    f.dialog().querySelector("input")!.value = "word";
+    buttonByText(f.dialog(), "搜索")!.click();
     await flush();
-    const dialog = f.dialog();
-    expect(dialog.querySelector("pre.nx-original")?.textContent).toBe("decoded 发票");
-    expect(dialog.textContent).toContain("第 1 / 2 页");
-    expect(f.calls.some((call) => call.method === "nexus.vault.read")).toBe(false);
-  });
-
-  it("explains a failed extraction and queues it again on request", async () => {
-    const failed = {
-      state: "failed",
-      failureCode: "extract_error",
-      failureMessage: "disk hiccup",
-      attempts: 3,
-      pages: 0,
-      chars: 0,
-      extractor: "text",
-      updatedAt: 1,
-    };
-    const f = fixture({ extraction: { F1ABC: failed } }, props);
-    await flush();
-    click(f.container, 'button[data-nx-act="file-open"]');
-    await flush();
-    const dialog = f.dialog();
-    expect(dialog.textContent).toContain("提取失败");
-    expect(dialog.textContent).toContain("extract_error");
-    (buttonByText(dialog, "重试提取") as HTMLButtonElement).click();
+    buttonByText(f.dialog(), "•••")!.click();
+    buttonByText(f.container, "添加到收藏夹")!.click();
     await flush();
     expect(f.writes()).toEqual([
-      { method: "nexus.vault.retryExtract", params: { fileId: "F1ABC" } },
+      { method: "nexus.vault.pin", params: { fileId: "F23", favorite: true } },
     ]);
-  });
-
-  it("gives the failure reason in English unless the console is in Chinese", async () => {
-    const failed = {
-      state: "failed",
-      failureCode: "too_large",
-      failureMessage: "file is larger than the extraction limit",
-      attempts: 1,
-      pages: 0,
-      chars: 0,
-      extractor: "text",
-      updatedAt: 1,
-    };
-    for (const [locale, expected] of [
-      ["en", "Reason: The file is larger than the extraction size limit"],
-      ["zh-CN", "原因：文件超过了提取大小上限"],
-    ] as const) {
-      const f = fixture({ extraction: { F1ABC: failed } }, props, true, locale);
-      await flush();
-      click(f.container, 'button[data-nx-act="file-open"]');
-      await flush();
-      expect(f.dialog().textContent).toContain(expected);
-      expect(f.dialog().textContent).toContain("too_large");
-    }
   });
 
   it("asks for the page, page size and name filter in the route and pages the list", async () => {
@@ -594,7 +415,7 @@ describe("files tab", () => {
     await flush();
     click(plain.container, 'button[data-nx-act="file-open"]');
     await flush();
-    (buttonByText(plain.dialog(), "收藏") as HTMLButtonElement).click();
+    (buttonByText(plain.container, "添加到收藏夹") as HTMLButtonElement).click();
     await flush();
     expect(plain.writes()).toEqual([
       { method: "nexus.vault.pin", params: { fileId: "F1ABC", favorite: true } },
@@ -603,8 +424,8 @@ describe("files tab", () => {
     await flush();
     click(marked.container, 'button[data-nx-act="file-open"]');
     await flush();
-    expect(buttonByText(marked.dialog(), "收藏")).toBeUndefined();
-    (buttonByText(marked.dialog(), "取消收藏") as HTMLButtonElement).click();
+    expect(buttonByText(marked.container, "添加到收藏夹")).toBeUndefined();
+    (buttonByText(marked.container, "取消收藏") as HTMLButtonElement).click();
     await flush();
     expect(marked.writes()).toEqual([
       { method: "nexus.vault.pin", params: { fileId: "F1ABC", favorite: false } },
@@ -616,7 +437,12 @@ describe("files tab", () => {
     await flush();
     click(trashed.container, 'button[data-nx-act="file-open"]');
     await flush();
-    expect(buttonByText(trashed.dialog(), "收藏")).toBeUndefined();
+    expect(buttonByText(trashed.container, "添加到收藏夹")).toBeUndefined();
+    buttonByText(trashed.container, "恢复")!.click();
+    await flush();
+    expect(trashed.writes()).toEqual([
+      { method: "nexus.vault.restore", params: { fileId: "F1ABC" } },
+    ]);
   });
 
   describe("downloads", () => {
@@ -647,7 +473,8 @@ describe("files tab", () => {
       await flush();
       const listCalls = () => f.calls.filter((call) => call.method === "nexus.vault.list").length;
       const before = listCalls();
-      click(f.container, 'button[data-nx-act="file-download"]');
+      click(f.container, 'button[data-nx-act="file-open"]');
+      buttonByText(f.container, "下载")!.click();
       await flush();
       await flush();
       expect(saved).toEqual([{ name: "_b_notes__b_.txt", size: 5 }]);
@@ -661,19 +488,20 @@ describe("files tab", () => {
       expect(listCalls()).toBe(before);
     });
 
-    it("downloads from the details and keeps the dialog open", async () => {
+    it("downloads from the menu and closes it", async () => {
       const f = fixture({}, props);
       await flush();
       click(f.container, 'button[data-nx-act="file-open"]');
       await flush();
-      const button = Array.from(f.dialog().querySelectorAll<HTMLButtonElement>("button")).find(
-        (b) => b.textContent === "下载",
-      ) as HTMLButtonElement;
+      const button = Array.from(
+        f.container.querySelectorAll<HTMLButtonElement>(".nx-file-menu button"),
+      ).find((b) => b.textContent === "下载") as HTMLButtonElement;
       button.click();
       await flush();
       await flush();
       expect(saved).toHaveLength(1);
-      expect(f.dialog().textContent).toContain("已下载");
+      expect(f.container.textContent).toContain("已下载");
+      expect(f.container.querySelector(".nx-file-menu")).toBeNull();
       expect(button.disabled).toBe(false);
     });
 
@@ -693,7 +521,8 @@ describe("files tab", () => {
         props,
       );
       await flush();
-      click(f.container, 'button[data-nx-act="file-download"]');
+      click(f.container, 'button[data-nx-act="file-open"]');
+      buttonByText(f.container, "下载")!.click();
       expect(saved).toEqual([]);
       // The verdict arrives when the platform's crypto finishes; wait for it instead of guessing the tick count.
       let notice = f.container.querySelector(".nx-notice") as HTMLElement | null;
@@ -704,7 +533,7 @@ describe("files tab", () => {
         notice = f.container.querySelector(".nx-notice") as HTMLElement | null;
       }
       expect(notice?.className).toContain("error");
-      expect(notice?.textContent).toContain("哈希不一致");
+      expect(notice?.textContent).toContain("完整性校验失败");
     });
 
     it("offers no download for a damaged file", async () => {
@@ -717,7 +546,9 @@ describe("files tab", () => {
       click(f.container, 'button[data-nx-act="file-open"]');
       await flush();
       expect(
-        Array.from(f.dialog().querySelectorAll("button")).some((b) => b.textContent === "下载"),
+        Array.from(f.container.querySelectorAll(".nx-file-menu button")).some(
+          (b) => b.textContent === "下载",
+        ),
       ).toBe(false);
     });
 
@@ -744,9 +575,9 @@ describe("files tab", () => {
       ];
       const f = fixture({ files: [file({ versionCount: 2 })], versions }, props);
       await flush();
-      click(f.container, 'button[data-nx-act="file-open"]');
+      await f.versions();
       await flush();
-      const detail = f.dialog();
+      const detail = f.section;
       expect(detail.textContent).toContain("版本 2");
       expect(detail.textContent).not.toContain("版本 1");
       (buttonByText(detail, "更多版本（2）") as HTMLButtonElement).click();
@@ -756,7 +587,7 @@ describe("files tab", () => {
       expect(history.querySelector(".nx-title")?.textContent).toBe("文件 F1ABC 的版本");
       expect(history.textContent).toContain("版本 2 (当前)");
       expect(history.textContent).toContain("版本 1");
-      // The hash lives in the version's collapsed details: the visible rows say nothing about it until "详情" is pressed.
+      // No digest even after expanding a version.
       const visible = Array.from(history.querySelectorAll<HTMLElement>(".nx-row"))
         .filter((row) => row.hidden !== true && row.closest("[hidden]") === null)
         .map((row) => row.textContent ?? "")
@@ -765,7 +596,7 @@ describe("files tab", () => {
       Array.from(history.querySelectorAll<HTMLButtonElement>("button"))
         .filter((b) => b.textContent === "详情")[1]!
         .click();
-      expect(history.textContent).toContain("a".repeat(64));
+      expect(history.textContent).not.toContain("a".repeat(64));
       // The older version downloads by its number and keeps it in the name.
       Array.from(history.querySelectorAll<HTMLButtonElement>("button"))
         .filter((b) => b.textContent === "下载")[1]!
@@ -785,7 +616,7 @@ describe("files tab", () => {
       await flush();
       vi.advanceTimersByTime(5);
       await flush();
-      expect(f.dialog().querySelector(".nx-title")?.textContent).toBe("文件 F1ABC");
+      expect(f.section.textContent).toContain("版本 2");
     });
 
     it("has no more-versions button for a file with a single version, or on an older gateway", async () => {
@@ -802,19 +633,19 @@ describe("files tab", () => {
       ];
       const single = fixture({ versions: one }, props);
       await flush();
-      click(single.container, 'button[data-nx-act="file-open"]');
+      await single.versions();
       await flush();
-      expect(single.dialog().textContent).toContain("版本 1");
+      expect(single.section.textContent).toContain("版本 1");
       expect(
-        Array.from(single.dialog().querySelectorAll("button")).some((b) =>
+        Array.from(single.section.querySelectorAll("button")).some((b) =>
           (b.textContent ?? "").startsWith("更多版本"),
         ),
       ).toBe(false);
       const old = fixture({ fail: { "nexus.vault.versions": "unknown method" } }, props);
       await flush();
-      click(old.container, 'button[data-nx-act="file-open"]');
+      await old.versions();
       await flush();
-      expect(old.dialog().textContent).toContain("版本数");
+      expect(old.section.textContent).toBe("");
     });
   });
 
@@ -841,9 +672,9 @@ describe("files tab", () => {
       props,
     );
     await flush();
-    click(f.container, 'button[data-nx-act="file-open"]');
+    await f.links();
     await flush();
-    const dialog = f.dialog();
+    const dialog = f.section;
     expect(dialog.querySelector("i")).toBeNull();
     expect(dialog.textContent).toContain("<i>Refund</i> the order");
     expect(dialog.textContent).toContain("任务 T1");
@@ -856,14 +687,14 @@ describe("files tab", () => {
   it("says so when no task uses the file, and hides the section on an older gateway", async () => {
     const none = fixture({}, props);
     await flush();
-    click(none.container, 'button[data-nx-act="file-open"]');
+    await none.links();
     await flush();
-    expect(none.dialog().textContent).toContain("还没有任务把这个文件作为证据使用。");
+    expect(none.section.textContent).toContain("还没有任务把这个文件作为证据使用。");
     const old = fixture({ fail: { "nexus.vault.links": "unknown method" } }, props);
     await flush();
-    click(old.container, 'button[data-nx-act="file-open"]');
+    await old.links();
     await flush();
-    expect(old.dialog().textContent).not.toContain("还没有任务把这个文件作为证据使用。");
+    expect(old.section.textContent).not.toContain("还没有任务把这个文件作为证据使用。");
   });
 
   describe("replace content and restore a version", () => {
@@ -897,12 +728,10 @@ describe("files tab", () => {
       picker.dispatchEvent(new Event("change"));
     };
 
-    it("replaces the content from the detail dialog and says which version it is now", async () => {
+    it("replaces the content through the replacement component and says which version it is now", async () => {
       const f = fixture({}, props);
       await flush();
-      click(f.container, 'button[data-nx-act="file-open"]');
-      await flush();
-      (buttonByText(f.dialog(), "替换内容") as HTMLButtonElement).click();
+      f.replace();
       await flush();
       vi.advanceTimersByTime(5);
       await flush();
@@ -932,9 +761,7 @@ describe("files tab", () => {
         props,
       );
       await flush();
-      click(f.container, 'button[data-nx-act="file-open"]');
-      await flush();
-      (buttonByText(f.dialog(), "替换内容") as HTMLButtonElement).click();
+      f.replace();
       await flush();
       vi.advanceTimersByTime(5);
       await flush();
@@ -953,12 +780,12 @@ describe("files tab", () => {
       await flush();
       click(trashed.container, 'button[data-nx-act="file-open"]');
       await flush();
-      expect(buttonByText(trashed.dialog(), "替换内容")).toBeUndefined();
+      expect(buttonByText(trashed.container, "替换内容")).toBeUndefined();
       const readonly = fixture({}, props, false);
       await flush();
       click(readonly.container, 'button[data-nx-act="file-open"]');
       await flush();
-      expect(buttonByText(readonly.dialog(), "替换内容")).toBeUndefined();
+      expect(buttonByText(readonly.container, "替换内容")).toBeUndefined();
     });
 
     it("keeps the dialog open and shows the refusal when the gateway says no", async () => {
@@ -967,9 +794,7 @@ describe("files tab", () => {
         props,
       );
       await flush();
-      click(f.container, 'button[data-nx-act="file-open"]');
-      await flush();
-      (buttonByText(f.dialog(), "替换内容") as HTMLButtonElement).click();
+      f.replace();
       await flush();
       vi.advanceTimersByTime(5);
       await flush();
@@ -983,9 +808,9 @@ describe("files tab", () => {
     it("restores an older version, but never offers it for the current one", async () => {
       const f = fixture({ files: [file({ versionCount: 2 })], versions: twoVersions }, props);
       await flush();
-      click(f.container, 'button[data-nx-act="file-open"]');
+      await f.versions();
       await flush();
-      (buttonByText(f.dialog(), "更多版本（2）") as HTMLButtonElement).click();
+      (buttonByText(f.section, "更多版本（2）") as HTMLButtonElement).click();
       await flush();
       const history = f.dialog();
       expect(history.textContent).toContain("最多保留 5 个版本");
@@ -1013,9 +838,9 @@ describe("files tab", () => {
         props,
       );
       await flush();
-      click(f.container, 'button[data-nx-act="file-open"]');
+      await f.versions();
       await flush();
-      (buttonByText(f.dialog(), "更多版本（2）") as HTMLButtonElement).click();
+      (buttonByText(f.section, "更多版本（2）") as HTMLButtonElement).click();
       await flush();
       (buttonByText(f.dialog(), "恢复为此版本") as HTMLButtonElement).click();
       await flush();
@@ -1031,9 +856,9 @@ describe("files tab", () => {
         false,
       );
       await flush();
-      click(f.container, 'button[data-nx-act="file-open"]');
+      await f.versions();
       await flush();
-      (buttonByText(f.dialog(), "更多版本（2）") as HTMLButtonElement).click();
+      (buttonByText(f.section, "更多版本（2）") as HTMLButtonElement).click();
       await flush();
       expect(buttonByText(f.dialog(), "恢复为此版本")).toBeUndefined();
       expect(f.dialog().textContent).not.toContain("最多保留");

@@ -12,13 +12,14 @@ function unpairedLabel(nativeBootstrap) {
   if (nativeBootstrap?.state === "manual_required") {
     return "Manual setup required";
   }
-  return "Waiting for local OpenClaw";
+  return "Waiting for local AskPepio";
 }
 
 async function refresh() {
   const status = await chrome.runtime.sendMessage({ type: "getStatus" });
   if (status?.ok === false) {
-    statusLine.textContent = status.error ?? "Could not read browser status.";
+    statusLine.textContent =
+      status.error?.replaceAll("OpenClaw", "AskPepio") ?? "Could not read browser status.";
     return;
   }
   pairedDetails.classList.toggle("hidden", !status.paired);
@@ -35,7 +36,7 @@ async function refresh() {
       ? "Connected"
       : status.state === "connecting"
         ? "Connecting…"
-        : "OpenClaw relay unavailable";
+        : "AskPepio relay unavailable";
   accessMode.textContent = status.accessMode === "selected" ? "Selected tabs" : "All tabs";
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (tab?.id === undefined) {
@@ -59,7 +60,8 @@ async function toggleActiveTabAccess() {
     grant: tabAction.dataset.grant === "true",
   });
   if (!result?.ok) {
-    errorLine.textContent = result?.error ?? "Could not update tab access.";
+    errorLine.textContent =
+      result?.error?.replaceAll("OpenClaw", "AskPepio") ?? "Could not update tab access.";
     errorLine.classList.remove("hidden");
   }
   await refresh();

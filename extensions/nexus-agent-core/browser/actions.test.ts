@@ -625,7 +625,7 @@ describe("dialogs in the host's language", () => {
       expect(f.dialog()?.querySelector("pre.nx-original")?.textContent).toBe(
         "你好 <img src=x onerror=alert(1)>",
       );
-      expect(f.dialog()?.textContent).toContain("sha256:abc");
+      expect(f.dialog()?.textContent).not.toContain("sha256:abc");
     });
 
     it("says how much is shown when the original is longer than the limit", async () => {

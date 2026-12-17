@@ -106,10 +106,10 @@ describe("file download", () => {
   it("describes each failure in the console's language", () => {
     const size = { size: 100 };
     expect(describeDownloadError("zh", new DownloadError("mismatch", "x"), size)).toContain(
-      "哈希不一致",
+      "完整性校验失败",
     );
     expect(describeDownloadError("en", new DownloadError("mismatch", "x"), size)).toContain(
-      "do not match",
+      "verification failed",
     );
     expect(
       describeDownloadError(

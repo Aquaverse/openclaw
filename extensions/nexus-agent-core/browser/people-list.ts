@@ -31,14 +31,14 @@ export function attachPeopleList(options: {
     return attachPendingList(options);
   }
   const { root, request, hrefOf, lang, init } = options;
-  const rows = root.querySelector<HTMLElement>(".nx-rows");
-  if (!rows) {
+  const list = root.querySelector<HTMLElement>(".nx-rows");
+  if (!list) {
     return undefined;
   }
+  const rows = list;
   let seg = root.querySelector<HTMLElement>(".nx-seg");
   let q = init.q;
   let items = [...init.items];
-  let counts = init.counts;
   let relationCounts = init.relationCounts;
   let total = init.total;
   let loaded = init.loaded;
@@ -104,7 +104,6 @@ export function attachPeopleList(options: {
       }
       const scrollTop = rows.scrollTop;
       items.push(...page.items);
-      counts = page.counts;
       relationCounts = page.relationCounts;
       loaded += page.items.length;
       // An empty page ends the list however many rows the server promised, so it can never loop.
@@ -114,7 +113,6 @@ export function attachPeopleList(options: {
           renderPeopleListRows(
             {
               items,
-              counts,
               relationCounts,
               pending: init.pending,
               ...(init.seg ? { seg: init.seg } : {}),
@@ -156,7 +154,6 @@ export function attachPeopleList(options: {
       }
       q = next;
       items = [...page.items];
-      counts = page.counts;
       relationCounts = page.relationCounts;
       loaded = page.items.length;
       total = page.total;
@@ -164,7 +161,6 @@ export function attachPeopleList(options: {
       const html = renderPeopleListRows(
         {
           items: people,
-          counts,
           relationCounts,
           pending: init.pending,
           ...(init.seg ? { seg: init.seg } : {}),

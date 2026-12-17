@@ -207,7 +207,7 @@ const ALLOWED_TAGS = new Set([
 const CLASS_TOKEN = /^[A-Za-z0-9_-]+$/;
 
 export type NavigateHandler = (route: NexusRoute) => void;
-export type ActionHandler = (action: NexusAction) => void;
+export type ActionHandler = (action: NexusAction, trigger?: HTMLButtonElement) => void;
 
 function clean(source: Node, target: Node, doc: Document, hrefOf: (route: NexusRoute) => string) {
   for (const child of Array.from(source.childNodes)) {
@@ -302,7 +302,7 @@ export function mountSanitized(
       return;
     }
     const target = event.target as Element | null;
-    const marker = target?.closest?.("button[data-nx-act]");
+    const marker = target?.closest?.<HTMLButtonElement>("button[data-nx-act]");
     if (marker) {
       const action = actionFromMarker(
         marker.getAttribute("data-nx-act"),
@@ -310,7 +310,11 @@ export function mountSanitized(
       );
       if (action && onAction) {
         event.preventDefault();
-        onAction(action);
+        if (action.kind === "file-open") {
+          onAction(action, marker);
+        } else {
+          onAction(action);
+        }
       }
       return;
     }

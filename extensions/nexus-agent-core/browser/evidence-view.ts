@@ -93,7 +93,6 @@ export function evidenceViewDialog(ctx: ActionContext, evidenceId: string): void
       };
       line(tr(ctx.lang, "ev.kind"), record.kind);
       line(tr(ctx.lang, "ev.size"), record.byteSize === null ? "-" : `${record.byteSize} B`);
-      line(tr(ctx.lang, "ev.hash"), record.contentHash);
       const status = document.createElement("p");
       status.className = "muted";
       status.textContent = tr(ctx.lang, "ev.loading");

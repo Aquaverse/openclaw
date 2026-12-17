@@ -596,8 +596,8 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
           sessions: context.host.sessions,
           goalPrefs: { read: readGoalPrefs, write: writeGoalPrefs },
         };
-        unbindClicks = mountSanitized(main, view.html, hrefOf, open, (action) =>
-          runAction(actionContext, action),
+        unbindClicks = mountSanitized(main, view.html, hrefOf, open, (action, trigger) =>
+          runAction(actionContext, action, trigger),
         );
         if (view.cleanup) {
           attachCleanup({

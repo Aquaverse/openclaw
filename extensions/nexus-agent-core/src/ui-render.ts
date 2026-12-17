@@ -792,7 +792,7 @@ export function renderFiles(
             td(tr(lang, FILE_STATE_LABEL[file.state]), stateClass(file.state)),
             textCell(file),
             td(fmtTime(file.updatedAt)),
-            `<td>${button("file-open", file.id, tr(lang, "btn.details"))}${
+            `<td>${button("file-open", file.id, "•••")}${
               fileDownloadable(file)
                 ? ` ${button("file-download", file.id, tr(lang, "btn.download"))}`
                 : ""

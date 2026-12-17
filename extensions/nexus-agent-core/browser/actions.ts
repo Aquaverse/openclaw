@@ -28,12 +28,8 @@ import type { NexusRequest } from "./data.ts";
 import { openDialog, type DialogAction } from "./dialog.ts";
 import { evidenceViewDialog } from "./evidence-view.ts";
 import { downloadFile } from "./file-download.ts";
-import {
-  fileDetailDialog,
-  fileImportDialog,
-  fileSearchDialog,
-  fileUploadDialog,
-} from "./files-view.ts";
+import { openFileMenu } from "./file-menu.ts";
+import { fileImportDialog, fileSearchDialog, fileUploadDialog } from "./files-view.ts";
 import { runFollowAction } from "./follow-dialogs.ts";
 import { runFollowPanel } from "./follow-panel.ts";
 import type { GoalPrefs } from "./goal-prefs.ts";
@@ -537,7 +533,11 @@ function preferenceFormDialog(ctx: ActionContext, existing: PreferenceRecord | u
   });
 }
 
-export function runAction(ctx: ActionContext, action: NexusAction): void {
+export function runAction(
+  ctx: ActionContext,
+  action: NexusAction,
+  trigger?: HTMLButtonElement,
+): void {
   switch (action.kind) {
     case "work-new":
     case "work-pause":
@@ -624,11 +624,16 @@ export function runAction(ctx: ActionContext, action: NexusAction): void {
     case "file-search":
       return fileSearchDialog(ctx);
     case "file-open":
-      return fileDetailDialog(ctx, action.id);
     case "file-download": {
       const file = ctx.model().files?.find((item) => item.id === action.id);
       if (!file) {
-        ctx.changed({ ok: false, text: tr(ctx.lang, "files.gone", { id: action.id }) });
+        ctx.changed({ ok: false, text: tr(ctx.lang, "files.gone") });
+        return;
+      }
+      if (action.kind === "file-open") {
+        if (trigger) {
+          openFileMenu(ctx, file, trigger);
+        }
         return;
       }
       void downloadFile(ctx, file);

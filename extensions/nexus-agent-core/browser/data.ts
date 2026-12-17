@@ -8,7 +8,7 @@ import type { ClaimRecord } from "../src/store/claim-types.js";
 // Reads for the Nexus Control UI module. Everything goes through the plugin's existing read-only gateway methods
 // (operator.read); the store is never reached directly, so the page sees exactly what any RPC client would.
 import type { DecisionRecord, ExecutionRecord } from "../src/store/decision-types.js";
-import type { GoalDetailRecord, GoalForFile, GoalSummaryRecord } from "../src/store/goal-types.js";
+import type { GoalDetailRecord, GoalSummaryRecord } from "../src/store/goal-types.js";
 import type { PreferenceReceiptRow, PreferenceRecord } from "../src/store/preference-types.js";
 import type { PurgeReceiptRow } from "../src/store/purge-types.js";
 import type { TaskDetail, TaskRecord } from "../src/store/types.js";
@@ -309,7 +309,7 @@ export async function loadView(
         page = pageInfo(route, list.total).pages;
         list = await listFiles({ ...route, page });
       }
-      const files: VaultFileRecord[] = list.items;
+      let files: VaultFileRecord[] = list.items;
       const query: FileQuery = {
         tab: route.tab,
         name: route.name,
@@ -320,23 +320,16 @@ export async function loadView(
         size: route.size,
         ...(route.file === undefined ? {} : { file: route.file }),
       };
-      // The file the detail pane shows, read on its own: it stays visible when the list beside it is filtered or paged.
-      const picked = route.file
-        ? await optional(() =>
-            request<{ file: VaultFileRecord; extraction: VaultExtractionStatus | null }>(
-              "nexus.vault.get",
-              { fileId: route.file },
-            ),
-          )
-        : undefined;
-      const goalRead =
-        picked !== undefined && features.goals === true
-          ? await optional(() =>
-              request<{ goals: GoalForFile[] }>("nexus.goal.forFile", {
-                fileId: picked.file.id,
-              }),
-            )
-          : undefined;
+      // A link from a goal may point outside the current page.
+      const linkedId = route.file;
+      if (linkedId && !files.some((file) => file.id === linkedId)) {
+        const linked = await optional(() =>
+          request<{ file: VaultFileRecord }>("nexus.vault.get", { fileId: linkedId }),
+        );
+        if (linked?.file.id === linkedId) {
+          files = [linked.file, ...files];
+        }
+      }
       return {
         title: tr(lang, "title.files"),
         html: renderFilesPage(
@@ -345,18 +338,6 @@ export async function loadView(
             total: list.total,
             query,
             stats,
-            ...(list.extraction ? { extraction: list.extraction } : {}),
-            ...(picked === undefined
-              ? {}
-              : {
-                  detail: {
-                    file: picked.file,
-                    ...(picked.extraction === null || picked.extraction === undefined
-                      ? {}
-                      : { extraction: picked.extraction }),
-                    ...(goalRead === undefined ? {} : { goals: goalRead.goals }),
-                  },
-                }),
           },
           { actions, lang, basePath: NAV_BASE },
         ),

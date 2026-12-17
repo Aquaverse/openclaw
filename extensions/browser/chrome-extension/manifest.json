@@ -1,13 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "OpenClaw",
+  "name": "AskPepio",
   "version": "2.3.0",
-  "description": "Securely relay eligible signed-in Chrome tabs to the local OpenClaw browser automation service.",
+  "description": "Securely relay eligible signed-in Chrome tabs to the local AskPepio browser automation service.",
   "icons": {
-    "16": "icons/icon16.png",
     "32": "icons/icon32.png",
-    "48": "icons/icon48.png",
-    "128": "icons/icon128.png"
+    "180": "icons/icon180.png"
   },
   "permissions": [
     "debugger",
@@ -17,15 +15,16 @@
     "alarms",
     "nativeMessaging"
   ],
-  "background": { "service_worker": "background.js", "type": "module" },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
   "action": {
-    "default_title": "OpenClaw",
+    "default_title": "AskPepio",
     "default_popup": "popup.html",
     "default_icon": {
-      "16": "icons/icon16.png",
       "32": "icons/icon32.png",
-      "48": "icons/icon48.png",
-      "128": "icons/icon128.png"
+      "180": "icons/icon180.png"
     }
   },
   "options_ui": {

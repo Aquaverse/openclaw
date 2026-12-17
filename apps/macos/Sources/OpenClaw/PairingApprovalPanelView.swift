@@ -16,7 +16,7 @@ struct PairingApprovalPanelView: View {
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("OpenClaw")
+                    Text(verbatim: AppDistribution.current.branded("OpenClaw"))
                         .font(.system(size: 13, weight: .semibold))
                     Text(verbatim: PairingCardPresentation.headerTitle(for: cards))
                         .font(.system(size: 23, weight: .semibold))
@@ -410,7 +410,7 @@ enum PairingCardPresentation {
 
     private static let scopeLabels = [
         "operator.admin": "Admin access",
-        "operator.read": "Read OpenClaw data",
+        "operator.read": AppDistribution.current.branded("Read OpenClaw data"),
         "operator.write": "Send messages and make changes",
         "operator.approvals": "Manage approvals",
         "operator.pairing": "Pair and repair devices",

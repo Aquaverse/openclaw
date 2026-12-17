@@ -143,7 +143,7 @@ describe("nexus page", () => {
     f.container
       .querySelector("a[data-nexus-route] code")
       ?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    expect(f.opened).toEqual([{ id: "nexus", params: { view: "task", task: "T1ABC" } }]);
+    expect(f.opened).toEqual([{ id: "nexus-rail", params: { view: "task", task: "T1ABC" } }]);
   });
 
   it("shows a time on every claim, evidence and step row", async () => {
@@ -233,7 +233,7 @@ describe("nexus page", () => {
   it("shows a readable error instead of an empty page", async () => {
     const f = fixture({ "nexus.task.list": new Error("store unavailable") });
     await flush();
-    expect(f.text()).toContain("Nexus 读取失败：store unavailable");
+    expect(f.text()).toContain("Ask Pepio 读取失败：store unavailable");
   });
 
   it("restores all files after a type filter returns no rows", async () => {
@@ -414,8 +414,8 @@ describe("nexus page", () => {
       const tab = [...f.container.querySelectorAll("nav a")].find((a) => a.textContent === "事项");
       tab?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       expect(f.opened).toEqual([
-        { id: "nexus", params: { status: "open", qkw: "invoice" } },
-        { id: "nexus", params: { status: "open", qkw: "invoice" } },
+        { id: "nexus-rail", params: { status: "open", qkw: "invoice" } },
+        { id: "nexus-rail", params: { status: "open", qkw: "invoice" } },
       ]);
     });
 
@@ -439,7 +439,7 @@ describe("nexus page", () => {
       expect(link("文件")?.getAttribute("href")).toContain("qname=tax");
       click(link("文件"));
       expect(f.opened.at(-1)).toEqual({
-        id: "nexus",
+        id: "nexus-rail",
         params: { view: "files", tab: "vault", qname: "tax", page: "2", size: "50" },
       });
       // From the Files tab itself the same link keeps the remembered query (the page is the address).
@@ -463,7 +463,7 @@ describe("nexus page", () => {
       await flush();
       fillAndSubmit(f, { qtitle: "发票", status: "planning", size: "50" });
       expect(f.opened).toEqual([
-        { id: "nexus", params: { qtitle: "发票", status: "planning", size: "50" } },
+        { id: "nexus-rail", params: { qtitle: "发票", status: "planning", size: "50" } },
       ]);
     });
 
@@ -474,7 +474,7 @@ describe("nexus page", () => {
       expect(f.opened).toEqual([]);
       expect((f.container.querySelector(".f-error") as HTMLElement).hidden).toBe(false);
       fillAndSubmit(f, { from: "", qid: "T9" });
-      expect(f.opened).toEqual([{ id: "nexus", params: { qid: "T9" } }]);
+      expect(f.opened).toEqual([{ id: "nexus-rail", params: { qid: "T9" } }]);
     });
 
     it("fills a date range from a preset", async () => {
@@ -486,7 +486,7 @@ describe("nexus page", () => {
       ) as HTMLButtonElement;
       preset.click();
       expect(f.opened).toEqual([
-        { id: "nexus", params: { from: "2026-10-09T00:00", to: "2026-10-15T23:59" } },
+        { id: "nexus-rail", params: { from: "2026-10-09T00:00", to: "2026-10-15T23:59" } },
       ]);
     });
 
@@ -506,7 +506,7 @@ describe("nexus page", () => {
           (b) => b.textContent === "重置",
         ) as HTMLButtonElement
       ).click();
-      expect(f.opened).toEqual([{ id: "nexus", params: {} }]);
+      expect(f.opened).toEqual([{ id: "nexus-rail", params: {} }]);
     });
 
     it("keeps what is being typed when a change event refreshes the list", async () => {
@@ -677,7 +677,7 @@ describe("nexus page", () => {
       box("to").value = "2026-10-15";
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       expect(f.opened).toEqual([
-        { id: "nexus", params: { from: "2026-10-01T08:30", to: "2026-10-15T23:59" } },
+        { id: "nexus-rail", params: { from: "2026-10-01T08:30", to: "2026-10-15T23:59" } },
       ]);
     });
 

@@ -1,5 +1,6 @@
 import { t } from "../../i18n/index.ts";
 import { buildChatMarkdown } from "../../pages/chat/export.ts";
+import { brandProductText } from "../../product-branding.ts";
 import { loadCompleteChatHistory } from "../chat/complete-history.ts";
 import { copyToClipboard } from "../clipboard.ts";
 import { readSessionMethodAccess } from "../session-method-access.ts";
@@ -42,7 +43,7 @@ export async function copySessionMarkdown<TRouteId extends string>(
   });
   const assistantName =
     context.agents.state.agentsList?.agents.find((agent) => agent.id === agentId)?.name ??
-    "OpenClaw";
+    brandProductText("OpenClaw");
   const markdown = buildChatMarkdown(messages, assistantName);
   if (!markdown) {
     throw new Error(t("chat.commandResults.emptyExport"));

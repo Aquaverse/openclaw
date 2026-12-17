@@ -346,9 +346,7 @@ function versionItem(
   details.hidden = true;
   line(details, tr(ctx.lang, "files.d.type"), version.mime);
   line(details, tr(ctx.lang, "files.d.size"), `${formatBytes(version.size)} (${version.size} B)`);
-  line(details, tr(ctx.lang, "files.d.hash"), version.contentHash);
   line(details, tr(ctx.lang, "files.d.created"), fmtTime(version.createdAt));
-  line(details, tr(ctx.lang, "files.v.object"), version.objectId);
   item.append(details);
   toggle.addEventListener("click", () => {
     details.hidden = !details.hidden;
