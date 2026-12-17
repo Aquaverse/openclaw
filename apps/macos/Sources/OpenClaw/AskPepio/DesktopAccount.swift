@@ -108,13 +108,21 @@ enum DesktopAccount {
                     try await self.endSession(stored)
                     return self.signInDestination
                 }
+                var verifying = stored
                 do {
                     let client = try AskPepioAccounts()
                     let session = try await self.authorizedSession(client: client)
                     AskPepioLaunchTiming.mark("account.token")
                     guard session.user == stored.user else { throw Failure.identity }
-                    async let owner = client.sessionOwner(session.token)
+                    verifying = session
+                    var answered = false
+                    let owner = Task { @MainActor in
+                        defer { answered = true }
+                        return try await client.sessionOwner(session.token)
+                    }
                     async let listener = self.nexusListener(profile: profile)
+                    // Let both requests start before synchronous AppKit initialization.
+                    await Task.yield()
                     let windowStart = ContinuousClock.now
                     let window: NSWindow?
                     if AppLaunchRuntimePlan.current.allowsAutomaticPresentation {
@@ -125,25 +133,41 @@ enum DesktopAccount {
                         window = nil
                     }
                     AskPepioLaunchTiming.span("dashboard.shell", from: windowStart, "prepared=\(window != nil)")
-                    guard try await owner == stored.user else { throw Failure.identity }
-                    AskPepioLaunchTiming.mark("account.verified")
                     let pid = await listener
+                    var resume = false
+                    if let pid, !answered, stored.token == session.token,
+                       await self.runningWorkspace(profile: profile, pid: pid), !answered {
+                        resume = session.canResume(in: directory, current: try self.session(),
+                                                   now: Date().timeIntervalSince1970)
+                    }
+                    AskPepioLaunchTiming.mark("account.validation", resume ? "mode=background" : "mode=foreground")
+                    if !resume {
+                        guard try await owner.value == stored.user else {
+                            throw AskPepioAccounts.Failure.rejected(403)
+                        }
+                        AskPepioLaunchTiming.mark("account.verified")
+                    }
                     // Browser logout can arrive while the account server is checking this session.
                     if self.requiresSignIn(in: directory) {
                         resumingSignOut = true
                         try await self.endSession(session)
                         return self.signInDestination
                     }
-                    try self.restoreVerifiedWorkspace(in: directory, verified: session, current: self.session())
+                    if !resume {
+                        try self.restoreVerifiedWorkspace(in: directory, verified: session, current: self.session())
+                    }
                     AskPepioLaunchTiming.mark("account.binding")
                     await self.prepareNexus(profile: profile, user: session.user, listener: pid)
+                    if resume {
+                        Task { @MainActor in await self.finishVerification(owner, session: session) }
+                    }
                     DashboardWindowController.launchWindow = window
                     return .workspace
-                } catch AskPepioAccounts.Failure.rejected(401) {
-                    guard try self.session()?.user == stored.user else { throw Failure.identity }
-                    try self.lockManagedModel(profile)
-                    let status = SecItemDelete(self.query("session") as CFDictionary)
-                    guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain(status) }
+                } catch AskPepioAccounts.Failure.rejected(401), AskPepioAccounts.Failure.rejected(403) {
+                    guard let current = try self.session(), current.user == verifying.user,
+                          current.token == verifying.token else { throw Failure.identity }
+                    resumingSignOut = true
+                    try await self.endSession(current)
                 }
             } else if try !self.hasClaimedData() {
                 let profile = AppProfile(environment: [:], bundledDefaultProfile:

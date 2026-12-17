@@ -3,6 +3,29 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioAccountRestartTests {
+    @Test func resumeRequiresCurrentUnexpiredAccountAndIntactBrowserBinding() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let now = Date().timeIntervalSince1970
+        var a = DesktopAccount.Session(user: UUID(), email: "a@example.org", token: "a",
+                                       accessExpiresAt: now + 86400, refreshToken: "r", accessRefreshLeftDays: 0)
+        #expect(!a.canResume(in: dir, current: a, now: now))
+        try DesktopAccount.unlockManagedModel(in: dir, user: a.user, email: a.email)
+        #expect(a.canResume(in: dir, current: a, now: now))
+        #expect(!a.canResume(in: dir, current: a, now: now + 86400))
+        var rotated = a
+        rotated.token = "new"
+        #expect(!a.canResume(in: dir, current: rotated, now: now))
+        a.accessRefreshLeftDays = 10
+        #expect(!a.canResume(in: dir, current: a, now: now))
+        a.accessExpiresAt = nil
+        #expect(a.canResume(in: dir, current: a, now: now))
+        try Data().write(to: dir.appendingPathComponent("sign-in-required"))
+        #expect(!a.canResume(in: dir, current: a, now: now))
+        try DesktopAccount.unlockManagedModel(in: dir, user: UUID(), email: "b@example.org")
+        #expect(!a.canResume(in: dir, current: a, now: now))
+    }
+
     @Test func pastedLoginCodeKeepsLeadingZeroAndVisibleCharacters() {
         #expect(AskPepioLoginCode.normalize(" 01\t2\u{200B}3\u{A0}45\r\n") == "012345")
         #expect(AskPepioLoginCode.normalize("12-34a5") == "12-34a5")

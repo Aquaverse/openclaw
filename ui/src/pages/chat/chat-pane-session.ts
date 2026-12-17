@@ -352,7 +352,7 @@ export abstract class ChatPaneSession extends ChatPaneTaskSuggestions {
           if (client) {
             void this.loadHeaderPlatform(client, connectionGeneration);
           }
-          void loadChatBranches(state);
+          void loadChatBranches(state, { reuseReady: true });
           void this.probeSessionDiscussion(sessionKey);
           this.hydrateSessionCompanion(sessionKey);
           void this.refreshSessionPullRequests();

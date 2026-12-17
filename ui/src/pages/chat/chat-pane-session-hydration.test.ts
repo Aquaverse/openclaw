@@ -7,6 +7,7 @@ import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { SessionCapability } from "../../lib/sessions/index.ts";
 import { createFrameClock } from "../../test-helpers/animation-frame-clock.ts";
 import { gatewayHelloForMethods } from "../../test-helpers/gateway-methods.ts";
+import { loadChatBranches } from "./chat-history-branches.ts";
 import { setChatHistoryLoad } from "./chat-history-state.ts";
 import { createTestChatPane } from "./chat-pane.test-support.ts";
 import type { AfterCommitEffect } from "./render-lifecycle.ts";
@@ -14,7 +15,7 @@ import type { AfterCommitEffect } from "./render-lifecycle.ts";
 function createSecondaryHydrationPane(scopes = ["operator.admin"]) {
   const secondaryResponse = new Promise<never>(() => {});
   const request = vi.fn((_method: string, _params?: unknown) => secondaryResponse);
-  const listBranches = vi.fn(() => secondaryResponse);
+  const listBranches = vi.fn<SessionCapability["listBranches"]>(() => secondaryResponse);
   const patch = vi.fn().mockResolvedValue({});
   const sessions = {
     capturePullRequestEpoch: vi.fn(() => ({})),
@@ -103,6 +104,18 @@ function createSecondaryHydrationPane(scopes = ["operator.admin"]) {
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+it("does not reload branches opened from the header before transcript paint", async () => {
+  const f = createSecondaryHydrationPane();
+  const finish = f.deferTranscript();
+  f.listBranches.mockResolvedValueOnce([]);
+  await loadChatBranches(f.state);
+  await finish();
+  f.commit();
+  await f.paintFrame();
+  await f.paintFrame();
+  expect(f.listBranches).toHaveBeenCalledOnce();
+});
 
 it("skips companion hydration for a session-only connection after transcript paint", async () => {
   const f = createSecondaryHydrationPane(["operator.sessions.write"]);

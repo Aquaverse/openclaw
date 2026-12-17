@@ -94,6 +94,8 @@ final class DashboardManager {
                     timeoutMs: 3000,
                     retryTransportFailures: false)
             case .presentation:
+                if DesktopAccount.enabled && GatewayConnection.shared.hasConnectedServer,
+                   await ControlChannel.shared.state == .connected { return }
                 _ = try? await ControlChannel.shared.health(timeout: 3)
             }
         },

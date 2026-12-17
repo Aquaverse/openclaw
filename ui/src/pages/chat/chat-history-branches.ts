@@ -49,7 +49,13 @@ export function canLoadChatBranches(state: ChatState): boolean {
   return Boolean(state.sessions?.listBranches && state.client && state.connected);
 }
 
-export async function loadChatBranches(state: ChatState): Promise<void> {
+export async function loadChatBranches(
+  state: ChatState,
+  options?: { reuseReady?: boolean },
+): Promise<void> {
+  if (options?.reuseReady && getChatBranchesQueryState(state).status === "ready") {
+    return;
+  }
   const { sessions, client, sessionKey, connectionEpoch } = state;
   const listBranches = sessions?.listBranches;
   if (!listBranches || !canLoadChatBranches(state)) {

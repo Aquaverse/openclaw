@@ -254,6 +254,7 @@ actor GatewayConnection: Observable {
     /// Unbound operations capture this before their first suspension. Shutdown
     /// advances it so delayed config and retry work cannot recreate a route.
     private var shutdownGeneration: UInt64 = 0
+    var healthReads: [HealthRead: Task<Data, Error>] = [:]
     /// Callback work keeps the physical socket epoch that decoded it. Retiring
     /// that epoch prevents delayed pushes from entering a replacement socket.
     private(set) var socketGenerationState = GatewaySocketGenerationState()
@@ -429,6 +430,10 @@ actor GatewayConnection: Observable {
             activationBindingKey: self.configuredConnection?.activationBindingKey)
 
         do {
+            if method == Method.health.rawValue, params == nil, let timeoutMs, timeoutMs > 0, preflightRoute == nil {
+                return try await self.readHealth(client: client, generation: self.routeGeneration,
+                    revision: endpoint.revision, timeoutMs: timeoutMs, retry: retryTransportFailures)
+            }
             return try await client.request(method: method, params: params, timeoutMs: timeoutMs)
         } catch {
             try Task.checkCancellation()
@@ -1602,13 +1607,6 @@ extension GatewayConnection {
         } catch {
             return (false, error.localizedDescription)
         }
-    }
-
-    // MARK: - Health
-
-    func healthOK(timeoutMs: Int = 8000) async throws -> Bool {
-        let data = try await requestRaw(method: .health, timeoutMs: Double(timeoutMs))
-        return (try? self.decoder.decode(OpenClawGatewayHealthOK.self, from: data))?.ok ?? true
     }
 
     // MARK: - Sessions
