@@ -29,7 +29,7 @@
 
 ## L2 · 管理令牌与最小权限
 
-**四类凭据独立。** AskPepio 会话只访问账号服务，LiteLLM 管理 Access Token 只调用白名单管理接口，个人 Virtual Key 只推理和查询本人模型，推理会话标记只与匹配的成员 Key 一起用于实例归属及撤销。禁止将管理令牌、Master Key 和供应商密钥返回浏览器或 App。
+**三类凭据独立。** 产品会话只访问账号服务，管理 Access Token 只调用白名单管理接口，设备 Virtual Key 只推理和查询本人模型。禁止将管理令牌、Master Key 和供应商密钥返回浏览器或 App。
 
 | 主体           | LiteLLM 映射与权限上限                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -56,7 +56,7 @@
 | Key 绑定         | 延用 service/keys.py 先加密保存候选 Key 和摘要，再 /key/generate 显式传 user_id、organization_id 和适用的 team_id。经 /key/info 回读所有者、组织链、模型和禁用状态后才交付。禁止按邮箱复用其他组织用户 |
 | 重登、调组、停用 | 重登核对并复用有效绑定。调组复核权限，旧绑定无权再用后才发新凭据。停用调用 /key/block 并使鉴权缓存失效。恢复仅解除本流程造成的禁用，保留风控封禁                                                       |
 
-Key 别名建议 `askpepio/<org短码>/<member短码>`，管理员在授权范围内查看关联邮箱。已核对 /user/new 对邮箱查重，新增受管用户仅传唯一 ID 并由控制台按授权映射展示邮箱。不能创建同名后用第一条搜索结果绑定。
+Key 别名建议 `askpepio/<org短码>/<member短码>/<instance短码>/<版本>`，管理员在授权范围内查看关联邮箱。已核对 /user/new 对邮箱查重，新增受管用户仅传唯一 ID 并由控制台按授权映射展示邮箱。不能创建同名后用第一条搜索结果绑定。
 
 各写入带稳定业务操作 ID。原生接口缺少幂等或外部 ID 查找时，在 LiteLLM 增加持久化映射与唯一约束，提供按操作 ID 查结果。账号作业按 pending → active 或 failed 重试，响应丢失先核对同一目标，发现冲突转人工，禁止按名字猜测或重复创建。远程调用不长时间占用账号库事务。
 
@@ -69,16 +69,17 @@ Andrew 已确认成功创建组织使用 PROXY_ADMIN 本人的 Token。此用例
 | 企业、Team、管理员和员工 | L1、L3 原生接口                                                                                                                               | 验证 ID 和角色映射，补个人令牌交换与动作授权。先验证可复用路由，只为缺口增加受限入口                              |
 | 企业按日 Token           | organization_endpoints.py 的 GET /organization/daily/activity 读取 litellm_dailyorganizationspend，按组织权限筛选，支持日期、模型、Key 和分页 | 用于日汇总对账。验证无 Team 且指定 organization_id 的 Key 是否进入该表，不假设日报等于滚动 24 小时                |
 | 成员及小时统计           | spend_tracking/spend_management_endpoints.py 的 /spend/logs/v2 和 schema.prisma 的 LiteLLM_SpendLogs 有请求明细及时间、组织、Key 等字段       | 在 LiteLLM 内部按时间窗与可信归属聚合，优先复用匹配粒度的已有统计能力。禁止将请求正文、响应或全量日志拉回账号服务 |
-| 实例归属                 | 已有 agent_id、billing_agent_id 等字段，未验证其语义为 AskPepio 安装实例                                                                      | 先追踪字段来源，不覆盖已有计费语义。用验证后的实例关联记录关联到请求。无证据标未归属，禁止直接采用客户端自报 ID   |
-| 强退                     | 已有整把 Key 的 block/unblock                                                                                                                 | 账号服务撤会话和客户端停机可先做。共享 Key 的单机阻断需要推理入口识别实例并检查撤销，不可用整把 Key 封禁替代      |
+| 实例归属                 | SpendLogs.api_key 与 DailyUserSpend.api_key                                                                                                   | 按已登记的 Key 摘要映射实例，保留历史版本，不采信自报设备 ID                                                      |
+| 强退                     | /key/block 和 /key/unblock                                                                                                                    | 封禁目标设备 Key 并核验缓存失效。只允许解除普通退出造成的暂停，强退后轮换                                         |
 | 心跳、在线和任务         | LiteLLM 请求不能代表机器在线或用户任务                                                                                                        | 由 OpenClaw 上报给账号服务，不要求 LiteLLM 增加设备管理逻辑                                                       |
 
-按[推理会话契约](summary.md#device-usage)新增登记和撤销。LiteLLM 只保存标记摘要与绑定，按摘要索引查询。开通主体仅能登记授权企业内的绑定，不能凭标记单独推理。每次请求开始时检查绑定，撤销时同步清除鉴权缓存。撤销只影响指定会话。
+按[设备 Key 契约](summary.md#device-usage)复用现有推理认证。受限管理接口持久化 (org_id, member_id, instance_id, key_id) 映射，无需新增推理请求头。
 
-- 受管入口统一处理 `X-AskPepio-Inference-Session`。转发前剥离，日志与链路追踪屏蔽原值。请求体、metadata 和自报 UUID 不得覆盖验出的 instance_id。跨成员、过期或撤销一律拒绝。兼容期缺标记归入未归属，强制后缺标记拒绝，所有推理路由一致。
+- 本分支 `litellm/proxy/schema.prisma` 的 SpendLogs.api_key 记录 Key 摘要，DailyUserSpend 按 user_id、日期、api_key 等维度聚合。用 /spend/logs/v2 验证明细和小时分桶，日报按 Key 聚合后对账。/spend/keys 仅供核对，不能代替时间窗统计或直接开放给企业管理员。
+- open-sol 的模型权限按设备应用。预算、RPM、TPM 需要按成员共享，逐项验证 user_id 限制是否覆盖当前路由和 Team 模式。未覆盖的项目需补共享限制再开放多设备，不能给每把 Key 各一份完整额度。
 - 每次上游尝试沿用已核验的组织、成员与实例，保留 request_id 和 attempt_id。以实际记账明细汇总 Token 和费用，逻辑请求按 request_id 去重。按日核对成员总量等于各实例加未归属量。不能按设备名、IP 或心跳时间猜测归属。
 
-**先做最小验证**。两台设备共享成员 Key，一台在两个小时桶调用，另一台强退。核对原生日报、真实明细与 [usage 契约](summary.md#api)，验证旧设备不能再直连，另一台仍可用。第一阶段保留现有 open-sol 直接权益与组织模型上限，不上线企业策略编辑。BYOK 与 Presidio 新开发见 [后续评审](litellm.md#gateway)。
+**先做最小验证**。同一成员两台设备使用不同 Key，一台在两个小时桶调用，另一台强退。核对原生日报、真实明细与 [usage 契约](summary.md#api)，验证旧设备不能再直连，另一台仍可用。第一阶段保留现有 open-sol 直接权益与组织模型上限，不上线企业策略编辑。BYOK 与 Presidio 新开发见 [后续评审](litellm.md#gateway)。
 
 ## L5 · 构建和交付
 
@@ -167,7 +168,7 @@ docker compose -f compose.yaml -f compose.auth.yaml exec -T litellm sh -ec \
 - askpepio-service 负责控制台及权限代理，使用管理员个人短期令牌。接口前缀 /v1/admin/organizations/{org}/gateway。GET、PUT /policy 管理策略和词库，POST /test 对合成文本和附件试跑，GET /requests 和 /requests/{id} 查询脱敏结果。仅提供必要掩码摘要，按时间、员工、设备、模型分页筛选。
 - GET /providers 和 /models 查询允许的供应商及模型。平台管理员审批供应商协议、地址和密钥引用，企业管理员选择模型、设置范围、默认及共享限额。写入请求携带期望版本和幂等键，越权拒绝，版本冲突返回 409 并重新读取。
 - LiteLLM 负责模型目录、策略执行及记录，优先复用 credential_endpoints/byok、spend_tracking/cost_attribution、local_presidio 和 custom_presidio.py。先实测现有 API 的组织粒度，再定新增接口。策略版本、命中规则、耗时和重试关联由真实执行路径生成。
-- OpenClaw 只传递受管推理会话标记、请求关联 ID、内容来源及可选脱敏意愿。模型策略更新后按现有凭据接口同步目录，强制策略在 LiteLLM 生效。历史邮件和工具结果缺失来源时不得降低强制保护。
+- OpenClaw 只传递当前设备 Key、请求关联 ID、内容来源及可选脱敏意愿。模型策略更新后按现有凭据接口同步目录，强制策略在 LiteLLM 生效。历史邮件和工具结果缺失来源时不得降低强制保护。
 
 ### L7.3 · 执行与计量
 

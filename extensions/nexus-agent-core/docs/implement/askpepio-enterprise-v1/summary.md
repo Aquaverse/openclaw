@@ -17,7 +17,7 @@
 ```text
 管理员浏览器 → accounts.pepio.ai/admin → 账号服务 → 个人管理令牌（仅超级管理员使用隔离 Master Key 通道） → LiteLLM 管理接口
 员工 App / 本机网页 → 账号服务 → 选择企业 → 邮箱验证码 → 工作空间会话和凭据
-本机 OpenClaw Gateway → 个人 Virtual Key + 受管推理会话标记 → LiteLLM → 模型
+本机 OpenClaw Gateway → 当前成员在本安装实例的 Virtual Key → LiteLLM → 模型
                            实例心跳和任务摘要 → 账号服务
 ```
 
@@ -74,14 +74,14 @@ askpepio-service ── HTTP ──► 192.168.1.100:4000（LiteLLM 内网监听
 
 ### 身份契约
 
-| 标识                                                    | 唯一含义                                                                                  |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| user_id                                                 | 账号服务内部全局邮箱主体。仅用于身份匹配，不作为跨企业资源查询条件                        |
-| org_id / litellm_org_id                                 | 本地企业及远端组织的不可变映射，企业改名不改变映射                                        |
-| member_id = 对外 ap_user_id = LiteLLM user_id           | 某邮箱在某企业下的稳定 UUID。每个成员至多一把有效个人 Key，换设备复用，轮换不改变历史归属 |
-| device_id                                               | 每个本机用户、每套安装环境一个随机 UUID。跨账号复用，不能用来登录                         |
-| instance_id / agent_id                                  | 服务端按企业、成员、安装分配实例，实例下默认一个 main Agent。管理端仅展示本企业实例 ID    |
-| session_id / audit_context_id / request_id / attempt_id | 分别用于撤销登录、关联业务上下文、标识一次逻辑推理及一次真实上游尝试，不能互作授权凭据    |
+| 标识                                                    | 唯一含义                                                                               |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| user_id                                                 | 账号服务内部全局邮箱主体。仅用于身份匹配，不作为跨企业资源查询条件                     |
+| org_id / litellm_org_id                                 | 本地企业及远端组织的不可变映射，企业改名不改变映射                                     |
+| member_id = 对外 ap_user_id = LiteLLM user_id           | 同一企业成员跨设备共用一个用户和总额度，按实例分别发 Key                               |
+| device_id                                               | 每个本机用户、每套安装环境一个随机 UUID。跨账号复用，不能用来登录                      |
+| instance_id / agent_id                                  | 服务端按企业、成员、安装分配实例，实例下默认一个 main Agent。管理端仅展示本企业实例 ID |
+| session_id / audit_context_id / request_id / attempt_id | 分别用于撤销登录、关联业务上下文、标识一次逻辑推理及一次真实上游尝试，不能互作授权凭据 |
 
 例：同一邮箱在甲、乙都有准入。第一次选甲得到 M1/K1，选乙得到 M2/K2，返回甲恢复 M1/K1 和甲的对话。旧企业未清退时仍可能允许进入甲，选择器只能明确归属，无法证明离职。必须由甲禁用成员或撤销准入。不同机构不得互查对方成员身份，不自动转移历史或合并账单。
 
@@ -257,19 +257,19 @@ client_assertion=<signed-revoke-assertion>
 
 以下路径统一加 `/management/v1/askpepio`。除换令牌、会话撤销和超级管理员隔离通道外均使用 Authorization Bearer 管理令牌。写入携带 Idempotency-Key 和 X-Request-ID，读写均限定调用主体。右列是 LiteLLM 内部复用的原生能力，不能将受限令牌直接用于通用后台。抽出原生接口共享的业务操作，由入口分别鉴权，禁止伪造 PROXY_ADMIN 角色或内部调用 Master Key。
 
-| 账号服务请求                                             | 权限与输出                                                             | LiteLLM 内部复用                                                                                 |
-| -------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| PUT /platform-admins/{admin_id}                          | root 独占，登记或停用平台操作主体                                      | 创建真实用户及独立管理身份映射，不签发个人 Key                                                   |
-| PUT /organizations/{org_id}                              | org.create 或 org.update，返回 organization_id、状态及版本             | /organization/new、/organization/update、/organization/info                                      |
-| PUT /organizations/{org_id}/teams/{team_id}              | team.manage，返回远端 team_id                                          | /team/new、/team/update，验证组织一致                                                            |
-| PUT /organizations/{org_id}/admins/{admin_id}            | org_admin.assign，加入或撤销管理授权                                   | /user/new 关闭自动发 Key，/organization/member_add、member_update、member_delete，角色 org_admin |
-| PUT /organizations/{org_id}/members/{member_id}          | member.provision，建立或核对普通成员                                   | /user/info、/user/new、/organization/member_add，角色 internal_user，有 Team 再 /team/member_add |
-| PUT /organizations/{org_id}/members/{member_id}/key      | key.provision，仅同组织受限开通主体，返回摘要和有效模型                | 读取指定模板、/key/generate、/key/info、模型目录                                                 |
-| PATCH /organizations/{org_id}/members/{member_id}/status | member.manage，禁用或恢复                                              | /key/block、/key/unblock 和缓存失效，恢复不得解除其他风控封禁                                    |
-| GET /organizations/{org_id}/members/{member_id}/key      | key.inspect，返回归属、启用状态和目录，不返回明文                      | 按持久绑定查 /key/info 和当前模型权益                                                            |
-| GET /organizations/{org_id}/usage                        | usage.read，仅当前企业个人管理令牌                                     | 调用现有按范围授权的用量聚合逻辑                                                                 |
-| POST /sessions/revoke                                    | 控制台专用撤销断言，仅可撤销本发行者的指定 sid，不要求原管理令牌仍有效 | 撤销对应令牌和阻止该 sid 后续交换                                                                |
-| GET /operations/{operation_id}                           | 仅原调用范围，返回 pending、succeeded 或 failed                        | 用于超时对账，响应不含秘密                                                                       |
+| 账号服务请求                                                                | 权限与输出                                                             | LiteLLM 内部复用                                                                                 |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| PUT /platform-admins/{admin_id}                                             | root 独占，登记或停用平台操作主体                                      | 创建真实用户及独立管理身份映射，不签发个人 Key                                                   |
+| PUT /organizations/{org_id}                                                 | org.create 或 org.update，返回 organization_id、状态及版本             | /organization/new、/organization/update、/organization/info                                      |
+| PUT /organizations/{org_id}/teams/{team_id}                                 | team.manage，返回远端 team_id                                          | /team/new、/team/update，验证组织一致                                                            |
+| PUT /organizations/{org_id}/admins/{admin_id}                               | org_admin.assign，加入或撤销管理授权                                   | /user/new 关闭自动发 Key，/organization/member_add、member_update、member_delete，角色 org_admin |
+| PUT /organizations/{org_id}/members/{member_id}                             | member.provision，建立或核对普通成员                                   | /user/info、/user/new、/organization/member_add，角色 internal_user，有 Team 再 /team/member_add |
+| PUT /organizations/{org_id}/members/{member_id}/instances/{instance_id}/key | key.provision，仅同组织受限开通主体，返回摘要和有效模型                | 读取指定模板、/key/generate、/key/info、模型目录                                                 |
+| PATCH /organizations/{org_id}/members/{member_id}/status                    | member.manage，禁用或恢复                                              | /key/block、/key/unblock 和缓存失效，恢复不得解除其他风控封禁                                    |
+| GET /organizations/{org_id}/members/{member_id}/instances/{instance_id}/key | key.inspect，返回归属、启用状态和目录，不返回明文                      | 按持久绑定查 /key/info 和当前模型权益                                                            |
+| GET /organizations/{org_id}/usage                                           | usage.read，仅当前企业个人管理令牌                                     | 调用现有按范围授权的用量聚合逻辑                                                                 |
+| POST /sessions/revoke                                                       | 控制台专用撤销断言，仅可撤销本发行者的指定 sid，不要求原管理令牌仍有效 | 撤销对应令牌和阻止该 sid 后续交换                                                                |
+| GET /operations/{operation_id}                                              | 仅原调用范围，返回 pending、succeeded 或 failed                        | 用于超时对账，响应不含秘密                                                                       |
 
 内部 /user/new 使用 `auto_create_key=false`，全局用户角色保持普通，组织管理员权限只在组织成员关系授予。若管理员本人也是员工，分别使用 admin/<id> 和 member_id。企业同步流程如下。
 
@@ -280,7 +280,7 @@ client_assertion=<signed-revoke-assertion>
 企业管理员   → 添加邮箱或后缀，仅保存准入规则，不发邮件、不预建 LiteLLM 用户
 存量迁移     → 按平台指定组织核对已有 LiteLLM 身份和 Key，禁止按新用户重复开通
 首次验证成功 → 企业开通主体 PUT .../members/{member_id}
-             → PUT .../members/{member_id}/key → 校验返回的绑定 → 交付个人 Key
+             → PUT .../members/{member_id}/instances/{instance_id}/key → 核验并交付设备 Key
 ```
 
 ### 4.1 两页所需的用量与撤销契约
@@ -308,15 +308,21 @@ client_assertion=<signed-revoke-assertion>
 
 **在线与任务。** 登录验证邮箱和企业后绑定安装 UUID，之后 Access Token 确认会话，UUID 校验安装。账号服务按已绑定的实例记录心跳和任务。设备名与 IP 可变，不能充当主键。管理员 Token Exchange 与员工上报互相独立。
 
-**推理与撤销。** 下列接口为拟新增的服务间契约，沿用本节管理前缀。员工产品令牌只交给账号服务。LiteLLM 直接收到同一成员的共享 Key，无法仅凭 Key 区分设备。
+**推荐方案。** 一个企业成员对应一个 LiteLLM user_id，每个安装实例独有一把有效 Virtual Key。普通推理只发标准 Authorization Bearer。原拟议的 `X-AskPepio-Inference-Session` 用于在共享 Key 下区分会话和单独撤销。改按实例发 Key 后取消该请求头及相应登记服务。产品 Access Token、UUID 和管理员令牌均不发给模型。
 
-1. 登录时账号服务生成随机 256 位不透明值 `inference_session`，用企业开通主体申请限定的 `instance.bind` 权限。调用 `PUT /organizations/{org_id}/instances/{instance_id}/sessions/{session_ref}`，传 member_id、key_id、SHA-256 摘要和 expires_at。LiteLLM 核对成员与 Key 的企业归属，按会话幂等登记。session_ref 为非秘密引用。禁止复活已撤销的会话。
-2. 登记成功后随登录响应一次交给本机 Gateway。有效期随登录会话，续期沿用产品刷新流程同步更新，永久会话显式使用 null。无需五分钟换票。标记是敏感 Bearer 值，禁止记录或交给模型。不新增设备签名密钥。
-3. 本机以 Virtual Key 鉴权，附 `X-AskPepio-Inference-Session`。LiteLLM 按摘要查绑定，核对有效期、撤销状态和 Key 所有者，由服务端写入实例归属。缺失历史记录归入“未归属”。例子中 A、B 分别消耗 100、60 Token，另有旧记录 20，则成员合计 180，不能把 20 分摊给 A、B。
-4. 拟新增 `POST /organizations/{org_id}/instances/{instance_id}/revoke` 用于受管员工推理会话撤销，与管理员 /sessions/revoke 分开。请求带 operation_id、member_id、session_ref 和原因类别，LiteLLM 校验管理员权限和实例归属，按会话撤销并清鉴权缓存。重复执行不影响新会话。仅当推理入口能拒绝旧凭据时返回 confirmed。若需异步补偿，使用仅能执行该已登记撤销的服务授权。
-5. 兼容阶段先核对全路径透传与计量，再按企业强制校验。强制后只有 Key 的请求也要拒绝。登记与撤销都不能由客户端指定其他成员。验证 A 被强退后旧请求失败，B 仍能运行定时任务。
+| 成员 | 安装  | LiteLLM 用户 | Key | 示例用量 |
+| ---- | ----- | ------------ | --- | -------: |
+| A    | Mac 1 | A            | K1  |      100 |
+| A    | Mac 2 | A            | K2  |       60 |
+| B    | Mac 1 | B            | K3  |       40 |
 
-**取舍。** 相比五分钟设备签名方案，减少周期换票和对在线续签的依赖。复制 Key 和标记仍可冒用该会话。远端撤销同步失败时旧授权可能持续到过期，永久会话可能持续至撤销成功。控制台必须显示待确认并重试。需要离线也能限定撤销窗口时，再引入短期授权。
+A 的两台设备共 160 Token。若另有旧共享 Key 消耗 20，则 A 合计 180，其中 20 单列未归属。轮换后保留新旧 Key 摘要与实例的历史映射。统计反映凭据归属，复制凭据到其他机器仍会记到原实例。
+
+1. 验证邮箱和企业后，账号服务按成员和安装 UUID 解析实例。登录可带 `cached_key_id`，仅用于减少明文交付。服务端从绑定读取期望摘要并核验 LiteLLM 的所有者、状态和权限。
+2. 命中时返回 `key_action=reuse`、key_id、实例、产品会话和模型目录。客户端核对安全缓存后安装。未命中或缓存丢失时返回 `key_action=install` 和服务端已绑定的 Key。只有新实例、明确轮换或已确认旧 Key 失效且允许重发时才创建。旧客户端始终下发其可用的完整响应，不能把未绑定设备的旧协议当成新实例。
+3. 普通退出停止 Gateway、撤销产品会话并封禁该实例 Key。仅在确认封禁后允许保留安全缓存。重新验证后仅解除由普通退出造成的封禁。强退时永久停用旧 Key，下次允许登录时轮换。风控或管理员禁用期间禁止换 Key 绕过。
+4. 拟新增 `PATCH /organizations/{org_id}/members/{member_id}/instances/{instance_id}/key/status`。按操作分别校验本企业管理权限或受限开通主体的 key.status 权限，传 operation_id、预期 key_id、绑定版本、目标状态和原因。执行前核对当前会话及绑定，拒绝迟到的旧退出作业。仅在 LiteLLM 确认状态和鉴权缓存失效后显示完成。
+5. 设备共用成员级预算、RPM 和 TPM。按 Key 单独复制整份额度会放大权益，必须先验证成员级限制在并发、多设备、轮换时均有效。详见[LiteLLM 验证](litellm.md)。
 
 <a id="examples"></a>
 
@@ -347,20 +353,20 @@ Idempotency-Key: op-member-a
 ```
 
 ```http
-PUT /management/v1/askpepio/organizations/org-a/members/member-a/key
+PUT /management/v1/askpepio/organizations/org-a/members/member-a/instances/instance-a/key
 Authorization: Bearer <org-a-key-token>
-Idempotency-Key: op-key-a
+Idempotency-Key: op-key-a-instance-a
 
 {"key":"<candidate-secret>","key_id":"<sha256>","template_ref":"open-sol"}
 
 200
-{"organization_id":"org-a","user_id":"member-a","team_id":null,"key_id":"<sha256>","active":true,"models":["model-a"],"model_configurations":{"model-a":{"max_input_tokens":256000}}}
+{"organization_id":"org-a","user_id":"member-a","instance_id":"instance-a","team_id":null,"key_id":"<sha256>","active":true,"models":["model-a"],"model_configurations":{"model-a":{"max_input_tokens":256000}}}
 ```
 
 - 继续由账号服务生成高熵随机候选 Key，先用 VIRTUAL_KEY_ENCRYPTION_KEY 加密落库并登记摘要，再经内网 HTTP 交 LiteLLM 注册，此段候选 Key 对链路监听者可见。仅开通时传一次候选明文，重试复用同一候选。禁记请求体、Authorization、候选 Key、断言及响应秘密。LiteLLM 不需提供明文取回接口。
 - LiteLLM 由服务端映射 open-sol 到批准的模板 ID，读取最新直接权益，与组织、可选 Team、成员限制取交集，不接受调用者任意指定可复制的 Key。禁用状态、已用额度和凭据不复制。交集为空拒绝。内部 /key/generate 显式设置 key、user_id、organization_id、可选 team_id、唯一别名和受限推理路由。验证 /v1/models 可访问及所有管理路由被拒。
-- 回读并校验摘要、成员、企业、Team、启用状态和模型。账号服务只在全部匹配后置 active，将解密后的个人 Key 和目录通过现有受控凭据交付路径送到本机 Gateway。控制台不提供员工 Key 查看按钮。已有绑定重登走 GET 核对，正常不重新注册。推理会话校验启用后，由管理侧读取有效目录，避免账号服务冒充设备。
-- 同一幂等键按调用方、组织和操作绑定请求摘要，相同请求返回同一结果，不同内容返回 409。网络超时先查 operation_id（取原 Idempotency-Key）再决定是否重放。数据库唯一约束保证同成员同一时刻只有一个有效绑定。401 token_expired 重新交换后仅重放一次，403 不提权，429 遵循 Retry-After，远端异常保持 pending 并告警。
+- 回读并校验摘要、成员、实例、企业、Team、启用状态和模型。账号服务只在全部匹配后置 active，按登录缓存协商结果交付设备 Key 和目录。控制台不提供 Key 查看按钮。
+- 同一幂等键按调用方、组织和操作绑定请求摘要，相同请求返回同一结果，不同内容返回 409。网络超时先查 operation_id（取原 Idempotency-Key）再决定是否重放。数据库唯一约束保证同成员同一实例同一时刻只有一个有效绑定。401 token_expired 重新交换后仅重放一次，403 不提权，429 遵循 Retry-After，远端异常保持 pending 并告警。
 
 ## 6. 两个工程的最小联调范围
 
