@@ -1,9 +1,9 @@
 import type { ControlUiView } from "openclaw/plugin-sdk/control-ui";
 import { resolveLang, tr } from "../src/i18n.js";
 import { openDialog } from "./dialog.ts";
+import { sharesChanged } from "./share-status.ts";
 import { NEXUS_CSS } from "./style.ts";
 
-export const SHARES_PAGE = "nexus-shares";
 type Share = {
   id: string;
   name: string;
@@ -12,7 +12,7 @@ type Share = {
   expiresAt: string | null;
   jobId: string | null;
 };
-type Listing = { items: Share[]; limit: number | null };
+export type Listing = { items: Share[]; limit: number | null };
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text = "") {
   const node = document.createElement(tag);
@@ -153,6 +153,7 @@ export const mountShares: ControlUiView = (container, initial) => {
                   if (signal.aborted) {
                     return;
                   }
+                  sharesChanged();
                   row.remove();
                   items.splice(items.indexOf(item), 1);
                   updateCount();

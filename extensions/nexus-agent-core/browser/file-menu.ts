@@ -267,8 +267,13 @@ export function openFileMenu(
     });
   };
   if (fileDownloadable(file)) {
-    item("share", zh ? "分享" : "Share", () =>
-      writable ? void openPublicShare(ctx, file, () => shareFile(ctx, file)) : shareFile(ctx, file),
+    item(
+      "share",
+      trigger.querySelector(".nx-shared") ? tr(ctx.lang, "shares.manage") : zh ? "分享" : "Share",
+      () =>
+        writable
+          ? void openPublicShare(ctx, file, () => shareFile(ctx, file))
+          : shareFile(ctx, file),
     );
   }
   if (edit) {

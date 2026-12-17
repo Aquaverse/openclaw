@@ -29,6 +29,7 @@ import {
 } from "./route.ts";
 import { mountSanitized } from "./sanitize.ts";
 import { listSignature, patchSelection } from "./select-patch.ts";
+import { markSharedFiles } from "./share-status.ts";
 import { NEXUS_CSS } from "./style.ts";
 import { createWorkBar } from "./work-bar.ts";
 import { WORK_PAGE_SIZE } from "./work-data.ts";
@@ -80,6 +81,14 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
     let goalsDue = 0;
     let sequence = 0;
     let unbindClicks: (() => void) | undefined;
+    initial.signal.addEventListener(
+      "abort",
+      () => {
+        unbindClicks?.();
+        unbindClicks = undefined;
+      },
+      { once: true },
+    );
     let model: NexusModel = EMPTY_MODEL;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastConnected = initial.host.connection.connected;
@@ -596,9 +605,15 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
           sessions: context.host.sessions,
           goalPrefs: { read: readGoalPrefs, write: writeGoalPrefs },
         };
-        unbindClicks = mountSanitized(main, view.html, hrefOf, open, (action, trigger) =>
+        const unbind = mountSanitized(main, view.html, hrefOf, open, (action, trigger) =>
           runAction(actionContext, action, trigger),
         );
+        const unmark =
+          route.view === "files" ? markSharedFiles(main, context.host, lang) : undefined;
+        unbindClicks = () => {
+          unbind();
+          unmark?.();
+        };
         if (view.cleanup) {
           attachCleanup({
             root: main,

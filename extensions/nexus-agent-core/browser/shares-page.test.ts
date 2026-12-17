@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { mountChatShares } from "./share-status.ts";
 import { mountShares } from "./shares-page.ts";
 it("lists chat and library links, localizes the limit and confirms a single revocation", async () => {
   const items = ["chat:one", "vault:two"].map((source, i) => ({
@@ -36,4 +37,41 @@ it("lists chat and library links, localizes the limit and confirms a single revo
   controller.abort();
   expect(root.textContent).toBe("");
   root.remove();
+});
+
+it("discards late results when changing chats and removes expired links", async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  try {
+    const root = document.createElement("div");
+    const pending = Promise.withResolvers<unknown>();
+    const host = {
+      request: vi
+        .fn()
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValue({
+          items: [{ name: "B.txt", expiresAt: new Date(Date.now() + 500).toISOString() }],
+        }),
+      connection: { connected: true, canWrite: true },
+      locale: "en",
+      subscribe: () => () => {},
+      onEvent: () => () => {},
+      navigation: { openPage: vi.fn() },
+    };
+    const context = (sessionKey: string) =>
+      ({ host, props: { sessionKey }, signal: controller.signal, presented: true }) as never;
+    const mounted = mountChatShares(root, context("A"));
+    mounted?.update?.(context("B"));
+    pending.resolve({ items: [{ name: "A.txt" }] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(root.textContent).toContain("Shared · 1 · B.txt");
+    expect(root.textContent).not.toContain("A.txt");
+    root.querySelector<HTMLButtonElement>("details > button")?.click();
+    expect(host.navigation.openPage).toHaveBeenCalledWith({ id: "nexus-shares" });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(root.textContent).toBe("");
+  } finally {
+    controller.abort();
+    vi.useRealTimers();
+  }
 });

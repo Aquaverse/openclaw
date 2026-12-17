@@ -286,6 +286,7 @@ describe("nexus page", () => {
         state: "active",
       },
     );
+    f.view.dispose?.();
   });
 
   it("waits for the gateway connection and loads once it is up", async () => {

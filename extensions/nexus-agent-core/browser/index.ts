@@ -5,7 +5,8 @@ import { defineControlUiPlugin } from "openclaw/plugin-sdk/control-ui";
 import { resolveLang, tr, type Lang } from "../src/i18n.js";
 import { createConnectionsPage, NEXUS_CONNECTIONS_PAGE_ID } from "./connections-page.ts";
 import { createNexusPage, NEXUS_RAIL_PAGE_ID } from "./page.ts";
-import { mountShares, SHARES_PAGE } from "./shares-page.ts";
+import { mountChatShares, SHARES_PAGE } from "./share-status.ts";
+import { mountShares } from "./shares-page.ts";
 
 type RailDestination = {
   id: string;
@@ -98,6 +99,11 @@ export default defineControlUiPlugin({
     registerRail();
 
     const pages = [
+      host.ui.registerAccessory({
+        id: "shared-links",
+        placement: "session-header",
+        mount: mountChatShares,
+      }),
       host.ui.registerPage({
         id: SHARES_PAGE,
         label: tr(lang, "nav.rail.shares"),

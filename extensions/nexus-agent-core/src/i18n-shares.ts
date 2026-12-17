@@ -1,5 +1,7 @@
 export const SHARE_MESSAGES = {
   "nav.rail.shares": ["分享管理", "Shared links"],
+  "shares.shared": ["已分享", "Shared"],
+  "shares.manage": ["管理分享", "Manage sharing"],
   "shares.quota": ["已分享 {count} 个，最多 {limit} 个", "{count} shared · Maximum {limit}"],
   "shares.default": ["已分享 {count} 个，默认上限 100 个", "{count} shared · Default limit 100"],
   "shares.full": [
