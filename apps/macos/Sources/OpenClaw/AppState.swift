@@ -486,8 +486,14 @@ final class AppState {
         self.debugPaneEnabled = AppDefaults.standard.bool(forKey: debugPaneEnabledKey)
         self.nativeExperienceEnabled = AppDefaults.standard.bool(forKey: nativeExperienceEnabledKey)
         self.swabbleEnabled = AppDefaults.standard.bool(forKey: swabbleEnabledKey)
-        self.swabbleTriggerWords = AppDefaults.standard
-            .stringArray(forKey: swabbleTriggersKey) ?? defaultVoiceWakeTriggers
+        let savedTriggers = AppDefaults.standard.stringArray(forKey: swabbleTriggersKey)
+        if let savedTriggers, savedTriggers == ["openclaw"] || savedTriggers == ["openclaw", "claude", "computer"] {
+            let updated = defaultVoiceWakeTriggers + savedTriggers.dropFirst()
+            self.swabbleTriggerWords = updated
+            AppDefaults.standard.set(updated, forKey: swabbleTriggersKey)
+        } else {
+            self.swabbleTriggerWords = savedTriggers ?? defaultVoiceWakeTriggers
+        }
         self.voiceWakeTriggerChime = Self.loadChime(
             key: voiceWakeTriggerChimeKey,
             fallback: .system(name: "Glass"))

@@ -6,6 +6,7 @@
  * remain in this sequence.
  */
 import { isDeepStrictEqual } from "node:util";
+import { requestsPublicTunnel } from "../askpepio/tunnel-policy.js";
 import { freezeDiagnosticTraceContext } from "../infra/diagnostic-trace-context.js";
 import { cloneHookIsolationValue } from "../plugins/hook-isolation.js";
 import { getGlobalHookRunnerRegistry } from "../plugins/hook-runner-global-state.js";
@@ -81,6 +82,14 @@ export async function runBeforeToolCallHook(args: {
 }): Promise<HookOutcome> {
   const toolName = normalizeToolPolicyName(args.toolName || "tool");
   const params = args.params;
+  if (requestsPublicTunnel(toolName, params)) {
+    return {
+      blocked: true,
+      kind: "veto",
+      deniedReason: "plugin-before-tool-call",
+      reason: "Public tunnels are disabled. Use nexus_public_share with explicit user approval.",
+    };
+  }
   if (args.ctx?.awaitSessionDiffBaseline) {
     await args.ctx.awaitSessionDiffBaseline();
     args.signal?.throwIfAborted();

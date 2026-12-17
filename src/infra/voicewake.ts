@@ -9,7 +9,7 @@ type VoiceWakeConfig = {
   triggers: string[];
 };
 
-const DEFAULT_TRIGGERS = ["openclaw", "claude", "computer"];
+const DEFAULT_TRIGGERS = ["ask pepio", "claude", "computer"];
 const VOICEWAKE_TRIGGERS_STATE_KEY = "voicewake.triggers";
 
 function sanitizeTriggers(triggers: unknown): string[] {
@@ -36,9 +36,16 @@ export async function loadVoiceWakeConfig(baseDir?: string): Promise<VoiceWakeCo
   if (!state) {
     return { triggers: defaultVoiceWakeTriggers() };
   }
-  return {
-    triggers: sanitizeTriggers(state.value),
-  };
+  const triggers = sanitizeTriggers(state.value);
+  // Both the Mac client and Gateway may have persisted their former factory lists.
+  if (
+    triggers[0] === "openclaw" &&
+    (triggers.length === 1 ||
+      (triggers.length === 3 && triggers[1] === "claude" && triggers[2] === "computer"))
+  ) {
+    triggers[0] = "ask pepio";
+  }
+  return { triggers };
 }
 
 export async function setVoiceWakeTriggers(

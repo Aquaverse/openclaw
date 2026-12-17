@@ -25,6 +25,14 @@ describe("voicewake config", () => {
     });
   });
 
+  it("upgrades saved factory words and preserves a customized list", async () => {
+    const dir = tempDirs.make("voicewake-upgrade-");
+    await setVoiceWakeTriggers(["openclaw", "claude", "computer"], dir);
+    expect((await loadVoiceWakeConfig(dir)).triggers).toEqual(["ask pepio", "claude", "computer"]);
+    await setVoiceWakeTriggers(["openclaw", "office"], dir);
+    expect((await loadVoiceWakeConfig(dir)).triggers).toEqual(["openclaw", "office"]);
+  });
+
   it("sanitizes and persists triggers", async () => {
     const baseDir = tempDirs.make("openclaw-voicewake-");
     const saved = await setVoiceWakeTriggers(["  hi  ", "", "  there "], baseDir);

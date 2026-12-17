@@ -22,6 +22,8 @@ export function DirectDictationView(props: {
     <>
       <ComposerVoiceButton
         {...presentation().voice}
+        openTranscriptionSettings={presentation().voice.microphonePicker.onOpenDictationSettings}
+        gatewayDictationReady={presentation().voice.microphonePicker.dictationStatus === "ready"}
         idleLabel={props.idleLabel}
         microphonePicker={microphonePicker}
       />

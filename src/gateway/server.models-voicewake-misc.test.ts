@@ -91,7 +91,7 @@ test("persists normalized voicewake triggers and broadcasts to operators and nod
         mode: GATEWAY_CLIENT_MODES.NODE,
       },
     });
-    const defaults = ["openclaw", "claude", "computer"];
+    const defaults = ["ask pepio", "claude", "computer"];
     expect((await firstEventP).payload?.triggers).toEqual(defaults);
     const updates = [ws, nodeWs].map(voicewakeChanged);
     const set = await rpcReq(ws, "voicewake.set", { triggers: ["  hi  ", "", "there"] });

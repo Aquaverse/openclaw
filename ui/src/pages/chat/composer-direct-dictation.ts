@@ -86,6 +86,7 @@ type DirectDictationOptions = {
   onMessage: (message: string) => void;
   onError: (message: string) => void;
   onSubmit: () => void;
+  onOpenDictationSettings?: () => void;
 };
 
 /**
@@ -195,6 +196,9 @@ export class DirectDictationControl extends EventTarget {
         disabled: !enabled,
         readDictation: () => dictation,
         microphonePicker: {
+          onOpenDictationSettings: this.devicePicker.canConfigure
+            ? this.options.onOpenDictationSettings
+            : undefined,
           devices: this.devicePicker.devices,
           loading: this.devicePicker.loading,
           open: this.devicePicker.open,

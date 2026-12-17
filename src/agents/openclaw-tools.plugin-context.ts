@@ -1,5 +1,7 @@
 import { normalizeConversationReadInvocationOrigin } from "../channels/plugins/conversation-read-origin.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { createAutomationRunGuard } from "../infra/agent-run-registry.automation.js";
+import { getAgentRunContext } from "../infra/agent-run-registry.js";
 import {
   assertMemoryAudienceCurrent,
   assertMemoryAudienceSession,
@@ -103,6 +105,9 @@ export function resolveOpenClawPluginToolInputs(params: {
     threadId: options?.agentThreadId,
   });
 
+  const runId = options?.runId;
+  const jobs = runId ? getAgentRunContext(runId)?.cronRunsByJobId : undefined;
+  const jobId = jobs?.size === 1 ? jobs.keys().next().value : undefined;
   const forkSource = readSessionForkSource(options?.inputProvenance);
   return {
     context: {
@@ -134,7 +139,13 @@ export function resolveOpenClawPluginToolInputs(params: {
         : options?.approvalReviewerDeviceId
           ? [options.approvalReviewerDeviceId]
           : undefined,
-      toolBindings: options?.toolBindings,
+      toolBindings:
+        runId && jobId
+          ? {
+              ...options?.toolBindings,
+              activeAutomation: { jobId, assertCurrent: createAutomationRunGuard(runId, jobId) },
+            }
+          : options?.toolBindings,
       activeProjectKeys: options?.activeProjectKeys,
       conversationRecall: options?.conversationRecall,
       activeModel,

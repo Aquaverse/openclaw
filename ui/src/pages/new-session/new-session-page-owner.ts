@@ -210,6 +210,7 @@ export class NewSessionPageOwner {
       this.changed,
     );
     this.dictation = new DirectDictationControl({
+      onOpenDictationSettings: () => this.context?.navigate("talk"),
       textarea: this.submission.composerTextarea,
       getClient: () => this.gateway.client,
       prepareSession: () => this.submission.sessionStartup.prepareDictationSession(),

@@ -488,6 +488,10 @@ either experience; **Settings → This Mac** controls this Mac's local capabilit
 from any embedded Dashboard window. **Connection…** remains native so you can
 repair connectivity without a working Dashboard.
 
+## Dictating a chat draft
+
+In the local AskPepio Mac dashboard, click the composer microphone to start macOS Dictation at the cursor. Enable Dictation under **System Settings → Keyboard**. Review the text in the draft before sending. To configure a Gateway transcription model, open **Settings → Talk → Transcription**. A ready Gateway transcription provider is also available from the microphone menu. System Dictation works in builds that omit the MLX text-to-speech helper.
+
 ## Quick Chat bar
 
 Press Option-Space (⌥Space) or choose **Quick Chat** from the menu bar menu to open a floating composer for the main session. Open **Dashboard → Settings → This Mac → App** to change the global shortcut in a native recorder panel, then choose **Done**.

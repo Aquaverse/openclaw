@@ -76,6 +76,7 @@ final class ControlUIDocumentHost {
             forKey: "drawsBackground")
         self.webView.underPageBackgroundColor = .windowBackgroundColor
         self.webView.allowsBackForwardNavigationGestures = true
+        AskPepioDictationHandler.install(on: self)
         AskPepioSignOutHandler.install(on: self)
         nativeAuthHandler.owner = self
         self.registerWindowChromeHandler()

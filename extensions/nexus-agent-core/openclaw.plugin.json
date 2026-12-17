@@ -157,7 +157,7 @@
       "vaultEnabled": {
         "type": "boolean",
         "default": false,
-        "description": "Enable the Stage 5 personal file vault (needs worksEnabled): nexus_file_search / nexus_file_get (and nexus_file_attach when evidence bytes are on) as optional tools (allow them via tools.alsoAllow), nexus.vault.* gateway methods, and a file store next to nexus.sqlite. Files are kept on this computer only. Off by default."
+        "description": "Enable the Stage 5 personal file vault (needs worksEnabled): nexus_file_search / nexus_file_get (and nexus_file_attach when evidence bytes are on) as optional tools (allow them via tools.alsoAllow), nexus.vault.* gateway methods, and a file store next to nexus.sqlite. Files stay local unless explicitly published through AskPepio. Off by default."
       },
       "vaultOwnerQuotaBytes": {
         "type": "integer",
@@ -288,6 +288,7 @@
       "nexus_file_search",
       "nexus_file_get",
       "nexus_file_attach",
+      "nexus_public_share",
       "nexus_goal_search",
       "nexus_goal_get",
       "nexus_goal_create",
@@ -379,6 +380,9 @@
     },
     "nexus_file_get": {
       "optional": true
+    },
+    "nexus_public_share": {
+      "optional": false
     },
     "nexus_file_attach": {
       "optional": true

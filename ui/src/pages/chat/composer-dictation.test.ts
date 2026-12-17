@@ -272,6 +272,23 @@ afterEach(() => {
 });
 
 describe("ComposerDictationOwner", () => {
+  it("focuses the current draft and invokes macOS Dictation without a provider", () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("webkit", { messageHandlers: { askPepioDictation: { postMessage } } });
+    const { target } = createButtonHarness();
+    const shell = target.closest("body > div")!;
+    shell.classList.add("agent-chat__composer-shell");
+    const input = document.createElement("textarea");
+    input.dataset.composerMentions = "[]";
+    input.value = "existing draft";
+    shell.prepend(input);
+    target.click();
+    expect(document.activeElement).toBe(input);
+    expect(postMessage).toHaveBeenCalledWith({ type: "start-dictation" });
+    expect(input.value).toBe("existing draft");
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
   it.each(["cancel", "restart", "draft switch"])(
     "does not revive a retired lazy capture after %s",
     async (transition) => {

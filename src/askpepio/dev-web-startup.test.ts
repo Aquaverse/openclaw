@@ -149,6 +149,7 @@ it("hands the verified browser off even with an unused browser preconnection", a
   vi.stubGlobal("fetch", async () =>
     Response.json({
       ap_user_id: user,
+      email: "dev@example.org",
       virtual_key: "fixture",
       models: ["fixture"],
       browser_refresh_token: "fixture",
@@ -184,7 +185,9 @@ it("hands the verified browser off even with an unused browser preconnection", a
     });
     const origin = await Promise.race([
       listening.promise,
-      handoff.then(() => Promise.reject(new Error("Expected login listener"))),
+      handoff.then(() => {
+        throw new Error("Expected login listener");
+      }),
     ]);
     idle = connect(Number(new URL(origin).port), "127.0.0.1");
     await once(idle, "connect");
@@ -198,6 +201,12 @@ it("hands the verified browser off even with an unused browser preconnection", a
     expect(await response.text()).toContain("data-workspace");
     expect(response.headers.has("Set-Cookie")).toBe(true);
     expect((await handoff).OPENCLAW_STATE_DIR).toBe(root);
+    const record = await readFile(path.join(root, "desktop-account", "browser-owner"), "utf8");
+    expect(record.split("\n").slice(3)).toEqual([
+      accounts,
+      expect.stringMatching(/^[a-f0-9]{64}$/),
+    ]);
+    expect(record).not.toContain("fixture");
   } finally {
     idle?.destroy();
     controller.abort();

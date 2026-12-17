@@ -4,6 +4,7 @@
 import path from "node:path";
 import { definePluginEntry } from "./api.js";
 import { NEXUS_CLI_DESCRIPTOR, registerNexusDataCli } from "./src/data-cli.js";
+import { registerPublicShare } from "./src/public-share-tool.js";
 import { createCrashWindowHook } from "./src/spikes/crash-window.js";
 import { getSharedSpikeRecorder, readObservationFile } from "./src/spikes/recorder.js";
 import { runSpike, type SpikeRunParams } from "./src/spikes/runner.js";
@@ -102,6 +103,8 @@ export default definePluginEntry({
         "nexus-agent-core: claimsEnabled needs decisionsEnabled; the claim ledger stays off",
       );
     }
+    // Chat publication needs a signed-in account, even when the local vault is off.
+    registerPublicShare(api);
     if (config.worksEnabled === true) {
       // The crash-probe kill window is a spike seam: it exists only when the spikes are switched on.
       const crashWindow =

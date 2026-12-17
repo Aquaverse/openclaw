@@ -9,6 +9,7 @@ import {
   fetchFileBytes,
   verifyBytes,
 } from "./file-download.ts";
+import { openPublicShare } from "./public-share.ts";
 
 const icons = {
   share: "M12 15V3m-5 5 5-5 5 5M4 13v6q0 2 2 2h12q2 0 2-2v-6",
@@ -264,7 +265,9 @@ export function openFileMenu(
     });
   };
   if (fileDownloadable(file)) {
-    item("share", zh ? "分享" : "Share", () => shareFile(ctx, file));
+    item("share", zh ? "分享" : "Share", () =>
+      writable ? void openPublicShare(ctx, file, () => shareFile(ctx, file)) : shareFile(ctx, file),
+    );
   }
   if (edit) {
     item("rename", rename, () => modify(false));

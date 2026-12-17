@@ -267,10 +267,10 @@ enum DesktopAccount {
         guard let current, current.user == verified.user, current.token == verified.token else {
             throw Failure.identity
         }
-        try self.unlockManagedModel(in: directory, user: verified.user, email: verified.email, freshLogin: false)
+        try self.unlockManagedModel(in: directory, user: verified.user, email: verified.email, freshLogin: false, refresh: verified.refreshToken)
     }
 
-    static func unlockManagedModel(in directory: URL, user: UUID, email: String, freshLogin: Bool = true) throws {
+    static func unlockManagedModel(in directory: URL, user: UUID, email: String, freshLogin: Bool = true, refresh: String? = nil) throws {
         guard freshLogin || !self.requiresSignIn(in: directory) else { throw Failure.identity }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -287,7 +287,13 @@ enum DesktopAccount {
         } else {
             secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
         }
-        let updated = [userID, secret, email].joined(separator: "\n")
+        var fieldsToWrite = [userID, secret, email]
+        if let refresh, let origin = try? AskPepioAccounts().origin {
+            var seed = Data("askpepio-share-v1:".utf8)
+            seed.append(contentsOf: SHA256.hash(data: Data(refresh.utf8)))
+            fieldsToWrite += [origin.absoluteString, SHA256.hash(data: seed).map { String(format: "%02x", $0) }.joined()]
+        }
+        let updated = fieldsToWrite.joined(separator: "\n")
         if updated != previous { try Data(updated.utf8).write(to: owner, options: .atomic) }
         guard freshLogin else { return }
         let marker = directory.appendingPathComponent("sign-in-required")
@@ -372,7 +378,7 @@ enum DesktopAccount {
         guard result.success else { throw Failure.setup }
         try self.insert("session", JSONEncoder().encode(session))
         guard try self.session()?.token == session.token else { throw Failure.identity }
-        try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user, email: session.email)
+        try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user, email: session.email, refresh: session.refreshToken)
     }
 
     @MainActor private static var signingOut = false

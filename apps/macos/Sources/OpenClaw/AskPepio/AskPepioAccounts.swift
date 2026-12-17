@@ -63,7 +63,7 @@ struct AskPepioAccounts {
         case configuration, transport, rejected(Int)
     }
 
-    private let origin: URL
+    let origin: URL
     init(bundle: Bundle = .main) throws {
         guard let file = bundle.url(forResource: "askpepio-accounts", withExtension: "url"),
               let value = try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
@@ -76,7 +77,19 @@ async function activateWorkspace(
   }
   if (typeof login.email === "string" && login.email) {
     const owner = path.join(next.OPENCLAW_STATE_DIR!, "desktop-account", "browser-owner");
-    await writeFile(owner + ".pending", [user, secret, login.email].join("\n"), { mode: 0o600 });
+    const fields = [user, secret, login.email];
+    if (typeof login.browser_refresh_token === "string" && env.ASK_PEPIO_ACCOUNTS_BASE_URL) {
+      const digest = createHash("sha256")
+        .update(Buffer.from([255]))
+        .update("browser\0")
+        .update(login.browser_refresh_token)
+        .digest();
+      fields.push(
+        env.ASK_PEPIO_ACCOUNTS_BASE_URL.trim(),
+        createHash("sha256").update("askpepio-share-v1:").update(digest).digest("hex"),
+      );
+    }
+    await writeFile(owner + ".pending", fields.join("\n"), { mode: 0o600 });
     await rename(owner + ".pending", owner);
   }
   return { env: next, secret, user };

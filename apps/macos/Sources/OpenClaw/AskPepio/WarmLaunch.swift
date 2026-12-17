@@ -11,7 +11,7 @@ extension DesktopAccount.Session {
               let owner = try? String(contentsOf: directory.appendingPathComponent("browser-owner"), encoding: .utf8)
         else { return false }
         let fields = owner.components(separatedBy: "\n")
-        return fields.count == 3 && fields[0] == self.user.uuidString.lowercased() &&
+        return (fields.count == 3 || fields.count == 5) && fields[0] == self.user.uuidString.lowercased() &&
             fields[1].utf8.count == 64 && fields[1].allSatisfy(\.isHexDigit) && fields[2] == self.email
     }
 }
@@ -51,6 +51,8 @@ extension DesktopAccount {
     @MainActor static func finishVerification(_ owner: Task<UUID, Error>, session: Session) async {
         do {
             if try await owner.value == session.user {
+                try self.restoreVerifiedWorkspace(in: self.loginDirectory(.current), verified: session,
+                                                  current: self.session())
                 AskPepioLaunchTiming.mark("account.verified", "mode=background")
                 return
             }

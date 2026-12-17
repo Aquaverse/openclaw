@@ -25,3 +25,5 @@
 "Could not sign out. Please try again." = "无法退出登录，请重试。";
 "The local service cannot read this newer data format. Install the latest AskPepio over this copy and reopen it to finish signing out. Keep your local data." = "本机服务无法读取较新版本的数据。请保留本地数据，覆盖安装最新版 AskPepio，再打开应用完成退出。";
 "AskPepio could not stop the local service. Reopen the app to retry signing out. If this continues, contact support." = "AskPepio 未能停止本机服务。请重新打开应用以继续退出。若仍无法退出，请联系技术支持。";
+
+"Enable Dictation in System Settings → Keyboard, then try again." = "请在系统设置 → 键盘中启用听写，然后重试。";
