@@ -17,7 +17,7 @@
 ```text
 管理员浏览器 → accounts.pepio.ai/admin → 账号服务 → 个人管理令牌（仅超级管理员使用隔离 Master Key 通道） → LiteLLM 管理接口
 员工 App / 本机网页 → 账号服务 → 选择企业 → 邮箱验证码 → 工作空间会话和凭据
-本机 OpenClaw Gateway → 个人 Virtual Key + 实例凭证 → LiteLLM → 模型
+本机 OpenClaw Gateway → 个人 Virtual Key + 受管推理会话标记 → LiteLLM → 模型
                            实例心跳和任务摘要 → 账号服务
 ```
 
@@ -45,14 +45,14 @@ askpepio-service ── HTTP ──► 192.168.1.100:4000（LiteLLM 内网监听
 - 账号服务固定目标地址，禁止跟随重定向、使用客户端传入的 URL 或根据 Host、X-Forwarded-Host 决定认证目标。不要抓取或记录明文流量。访问控制和短期令牌仅降低风险，不提供链路加密。
 - 管理员断言 iss 取 PUBLIC_BASE_URL，LiteLLM 与 ASKPEPIO_TRUSTED_ISSUER 做精确字符串比较，按预置公钥验签，不访问该域名。客户端断言的 iss 和 sub 均为 client_id。更换内网地址只调整 LITELLM_BASE_URL 和网络放行规则。
 
-| 材料                        | askpepio-service                                       | LiteLLM / Andrew                                                        |
-| --------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- |
-| HTTPS 证书及对应私钥        | 各自 HTTPS 入口独立管理，调用方校验证书                | 由 LiteLLM 的 HTTPS 入口管理，可用已有反向代理                          |
-| console-v1 密钥对           | 私钥签控制台服务断言、管理员身份断言及会话撤销断言     | 只装公钥，限定对应 client_id、用途及受众                                |
-| provision-v1 密钥对         | 私钥只用于员工自动开通                                 | 只装公钥，仅可走 client_credentials                                     |
-| 短期管理 Token              | 只存在后端内存，约 5 分钟                              | 生成高熵随机不透明令牌，保存摘要及授权上下文，无需另配令牌 JWT 签名私钥 |
-| Master Key                  | 只在隔离的超级管理员执行入口提供，常规进程切换后不持有 | 保留原值，普通平台管理员与企业管理员不得获得                            |
-| 员工 Key 加密密钥、设备密钥 | 原有 VIRTUAL_KEY_ENCRYPTION_KEY 不变。设备密钥留在设备 | 不得用于服务验签。LiteLLM 自身 SALT_KEY 不共享                          |
+| 材料                 | askpepio-service                                       | LiteLLM / Andrew                                                        |
+| -------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| HTTPS 证书及对应私钥 | 各自 HTTPS 入口独立管理，调用方校验证书                | 由 LiteLLM 的 HTTPS 入口管理，可用已有反向代理                          |
+| console-v1 密钥对    | 私钥签控制台服务断言、管理员身份断言及会话撤销断言     | 只装公钥，限定对应 client_id、用途及受众                                |
+| provision-v1 密钥对  | 私钥只用于员工自动开通                                 | 只装公钥，仅可走 client_credentials                                     |
+| 短期管理 Token       | 只存在后端内存，约 5 分钟                              | 生成高熵随机不透明令牌，保存摘要及授权上下文，无需另配令牌 JWT 签名私钥 |
+| Master Key           | 只在隔离的超级管理员执行入口提供，常规进程切换后不持有 | 保留原值，普通平台管理员与企业管理员不得获得                            |
+| 员工 Key 加密密钥    | 保持 VIRTUAL_KEY_ENCRYPTION_KEY。安装 UUID 仅作标识    | 不得用于服务验签。LiteLLM 自身 SALT_KEY 不共享                          |
 
 两套服务密钥按环境分别生成，无需给每位管理员、企业或设备申请证书。控制台两个 JWT 使用同一客户端私钥、不同 typ、iss、aud 和 jti，按用途独立验证。开通密钥不能签管理员断言。同一进程能读两把私钥时仅有逻辑隔离，独立 worker 部署时各自只挂载需要的私钥。
 
@@ -79,7 +79,8 @@ askpepio-service ── HTTP ──► 192.168.1.100:4000（LiteLLM 内网监听
 | user_id                                                 | 账号服务内部全局邮箱主体。仅用于身份匹配，不作为跨企业资源查询条件                        |
 | org_id / litellm_org_id                                 | 本地企业及远端组织的不可变映射，企业改名不改变映射                                        |
 | member_id = 对外 ap_user_id = LiteLLM user_id           | 某邮箱在某企业下的稳定 UUID。每个成员至多一把有效个人 Key，换设备复用，轮换不改变历史归属 |
-| instance_id / agent_id                                  | 某成员的一次客户端安装及其受管 Agent。原型一期默认 main，每台安装一个 main，预留多 Agent  |
+| device_id                                               | 每个本机用户、每套安装环境一个随机 UUID。跨账号复用，不能用来登录                         |
+| instance_id / agent_id                                  | 服务端按企业、成员、安装分配实例，实例下默认一个 main Agent。管理端仅展示本企业实例 ID    |
 | session_id / audit_context_id / request_id / attempt_id | 分别用于撤销登录、关联业务上下文、标识一次逻辑推理及一次真实上游尝试，不能互作授权凭据    |
 
 例：同一邮箱在甲、乙都有准入。第一次选甲得到 M1/K1，选乙得到 M2/K2，返回甲恢复 M1/K1 和甲的对话。旧企业未清退时仍可能允许进入甲，选择器只能明确归属，无法证明离职。必须由甲禁用成员或撤销准入。不同机构不得互查对方成员身份，不自动转移历史或合并账单。
@@ -301,8 +302,21 @@ client_assertion=<signed-revoke-assertion>
 }
 ```
 
-- 拟新增 `POST /organizations/{org_id}/instances/{instance_id}/revoke` 用于受管员工推理会话撤销，与管理员 /sessions/revoke 分开。请求带 operation_id、member_id、session_ref 和原因类别，LiteLLM 校验管理员权限和实例归属，按会话撤销并清鉴权缓存。重复执行不影响新会话。仅当推理入口能拒绝旧凭据时返回 confirmed。若需异步补偿，使用仅能执行该已登记撤销的服务授权。
-- 兼容旧客户端时先验证设备证明的透传、计量落点和所有受管调用路径，包括重试、定时任务、附件、模型目录。按企业切换强制校验后，缺少证明不能绕过。单设备强退验收必须同时重放旧设备请求和发起另一设备正常请求。
+<a id="device-usage"></a>
+
+### 同一成员两台设备如何分别计量
+
+**在线与任务。** 登录验证邮箱和企业后绑定安装 UUID，之后 Access Token 确认会话，UUID 校验安装。账号服务按已绑定的实例记录心跳和任务。设备名与 IP 可变，不能充当主键。管理员 Token Exchange 与员工上报互相独立。
+
+**推理与撤销。** 下列接口为拟新增的服务间契约，沿用本节管理前缀。员工产品令牌只交给账号服务。LiteLLM 直接收到同一成员的共享 Key，无法仅凭 Key 区分设备。
+
+1. 登录时账号服务生成随机 256 位不透明值 `inference_session`，用企业开通主体申请限定的 `instance.bind` 权限。调用 `PUT /organizations/{org_id}/instances/{instance_id}/sessions/{session_ref}`，传 member_id、key_id、SHA-256 摘要和 expires_at。LiteLLM 核对成员与 Key 的企业归属，按会话幂等登记。session_ref 为非秘密引用。禁止复活已撤销的会话。
+2. 登记成功后随登录响应一次交给本机 Gateway。有效期随登录会话，续期沿用产品刷新流程同步更新，永久会话显式使用 null。无需五分钟换票。标记是敏感 Bearer 值，禁止记录或交给模型。不新增设备签名密钥。
+3. 本机以 Virtual Key 鉴权，附 `X-AskPepio-Inference-Session`。LiteLLM 按摘要查绑定，核对有效期、撤销状态和 Key 所有者，由服务端写入实例归属。缺失历史记录归入“未归属”。例子中 A、B 分别消耗 100、60 Token，另有旧记录 20，则成员合计 180，不能把 20 分摊给 A、B。
+4. 拟新增 `POST /organizations/{org_id}/instances/{instance_id}/revoke` 用于受管员工推理会话撤销，与管理员 /sessions/revoke 分开。请求带 operation_id、member_id、session_ref 和原因类别，LiteLLM 校验管理员权限和实例归属，按会话撤销并清鉴权缓存。重复执行不影响新会话。仅当推理入口能拒绝旧凭据时返回 confirmed。若需异步补偿，使用仅能执行该已登记撤销的服务授权。
+5. 兼容阶段先核对全路径透传与计量，再按企业强制校验。强制后只有 Key 的请求也要拒绝。登记与撤销都不能由客户端指定其他成员。验证 A 被强退后旧请求失败，B 仍能运行定时任务。
+
+**取舍。** 相比五分钟设备签名方案，减少周期换票和对在线续签的依赖。复制 Key 和标记仍可冒用该会话。远端撤销同步失败时旧授权可能持续到过期，永久会话可能持续至撤销成功。控制台必须显示待确认并重试。需要离线也能限定撤销窗口时，再引入短期授权。
 
 <a id="examples"></a>
 
@@ -345,7 +359,7 @@ Idempotency-Key: op-key-a
 
 - 继续由账号服务生成高熵随机候选 Key，先用 VIRTUAL_KEY_ENCRYPTION_KEY 加密落库并登记摘要，再经内网 HTTP 交 LiteLLM 注册，此段候选 Key 对链路监听者可见。仅开通时传一次候选明文，重试复用同一候选。禁记请求体、Authorization、候选 Key、断言及响应秘密。LiteLLM 不需提供明文取回接口。
 - LiteLLM 由服务端映射 open-sol 到批准的模板 ID，读取最新直接权益，与组织、可选 Team、成员限制取交集，不接受调用者任意指定可复制的 Key。禁用状态、已用额度和凭据不复制。交集为空拒绝。内部 /key/generate 显式设置 key、user_id、organization_id、可选 team_id、唯一别名和受限推理路由。验证 /v1/models 可访问及所有管理路由被拒。
-- 回读并校验摘要、成员、企业、Team、启用状态和模型。账号服务只在全部匹配后置 active，将解密后的个人 Key 和目录通过现有受控凭据交付路径送到本机 Gateway。控制台不提供员工 Key 查看按钮。已有绑定重登走 GET 核对，正常不重新注册。实例凭证启用后，由管理侧读取有效目录，避免账号服务冒充设备。
+- 回读并校验摘要、成员、企业、Team、启用状态和模型。账号服务只在全部匹配后置 active，将解密后的个人 Key 和目录通过现有受控凭据交付路径送到本机 Gateway。控制台不提供员工 Key 查看按钮。已有绑定重登走 GET 核对，正常不重新注册。推理会话校验启用后，由管理侧读取有效目录，避免账号服务冒充设备。
 - 同一幂等键按调用方、组织和操作绑定请求摘要，相同请求返回同一结果，不同内容返回 409。网络超时先查 operation_id（取原 Idempotency-Key）再决定是否重放。数据库唯一约束保证同成员同一时刻只有一个有效绑定。401 token_expired 重新交换后仅重放一次，403 不提权，429 遵循 Retry-After，远端异常保持 pending 并告警。
 
 ## 6. 两个工程的最小联调范围
