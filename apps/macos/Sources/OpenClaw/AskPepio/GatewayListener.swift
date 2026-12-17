@@ -48,6 +48,21 @@ enum AskPepioGatewayListener {
         return result.success ? self.runningPID(result.stdout, target: target) : nil
     }
 
+    @MainActor static func matchesInstalledWorkspace(profile: AppProfile, pid: Int32, port: UInt16) async -> Bool {
+        let root = profile.stateDirectoryURL()
+        let target = "gui/\(geteuid())/\(profile.gatewayLaunchAgentLabel)"
+        let result = await ShellExecutor.runDetailed(
+            command: ["/bin/launchctl", "print", target], cwd: nil, env: nil, timeout: 1)
+        guard result.success, self.runningPID(result.stdout, target: target) == pid,
+              let env = try? GatewayLaunchAgentManager.retainedServiceEnvironment(stateDirectory: root, profile: profile),
+              env["OPENCLAW_GATEWAY_PORT"] == String(port),
+              DesktopAccount.environment(for: profile).allSatisfy({ env[$0.key] == $0.value })
+        else { return false }
+        let files = GatewayLaunchAgentManager.generatedEnvironmentArtifacts(
+            directory: root.appendingPathComponent("service-env"), profile: profile)
+        return result.stdout.contains("\n\targuments = {\n\t\t/bin/sh\n\t\t\(files.wrapper.path)\n\t\t\(files.environment.path)\n")
+    }
+
     // Match src/daemon/launchctl-job.ts: nested jobs and environment entries aren't the service.
     static func runningPID(_ output: String, target: String) -> Int32? {
         guard output.hasPrefix("\(target) = {\n"), output.hasSuffix("\n}\n") else { return nil }

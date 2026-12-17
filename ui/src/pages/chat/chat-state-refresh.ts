@@ -544,9 +544,6 @@ export async function refreshPageChat(host: ChatPageHost, opts?: ChatRefreshOpti
   const publication = binding
     ? beginChatMetadataPublication(binding.client, binding.scope)
     : undefined;
-  if (binding) {
-    void refreshChatMetadata(host, { startup: true });
-  }
   const refreshOptions = { ...opts };
   const onStartupMetadata = async (metadata: Partial<ChatMetadataResult> | undefined) => {
     // The publication belongs to the shared scope, not the pane that started history.
@@ -582,6 +579,10 @@ export async function refreshPageChat(host: ChatPageHost, opts?: ChatRefreshOpti
       deferBranches: refreshOptions?.deferBranches === true,
       startup: refreshOptions?.startup === true,
     });
+  // Dispatch history before optional catalog reads without waiting for its response.
+  if (binding) {
+    void refreshChatMetadata(host, { startup: true });
+  }
   const historyRefresh = historyLoad.then((history) => {
     const needsPosition = !host.chatHasAutoScrolled || host.chatMessages !== displayedMessages;
     if (history && needsPosition && refreshOptions.scheduleScroll !== false && ownsRefresh()) {
