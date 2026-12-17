@@ -1243,13 +1243,21 @@ else
 
     COMPONENT_PKG="$DIST_DIR/.${PRODUCT_FILE_NAME}-component.pkg"
     rm -f "$COMPONENT_PKG"
-    pkgbuild --root "$PKG_ROOT" \
+    # Use only codecs supported by the app's existing deployment target.
+    PKG_MIN_OS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+    PKG_COMPRESSION=()
+    if [[ "$PKG_MIN_OS" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+      PKG_COMPRESSION=(--compression latest --min-os-version "$PKG_MIN_OS")
+    fi
+    PKG_PAYLOAD_START=$SECONDS
+    pkgbuild --root "$PKG_ROOT" ${PKG_COMPRESSION[@]+"${PKG_COMPRESSION[@]}"} \
       --component-plist "$COMPONENT_PLIST" \
       --scripts "$PKG_SCRIPTS_DIR" \
       --identifier "${PKG_BUNDLE_ID}.installer" \
       --version "$APP_VERSION" \
       --install-location /Applications \
       "$COMPONENT_PKG"
+    echo "[build] phase=pkg.payload durationSec=$((SECONDS - PKG_PAYLOAD_START)) minOS=${PKG_MIN_OS:-default} bytes=$(stat -f %z "$COMPONENT_PKG")"
     rm -f "$COMPONENT_PLIST"
 
   # Wrap the component package in a product archive so Installer.app shows the

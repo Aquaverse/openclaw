@@ -30,10 +30,19 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 
 RUNTIME="${NODE_BIN_OVERRIDE:-$APP_PATH/Contents/Resources/runtime/bin/bun}"
+# The PKG already verified and started this Node binary. Avoid launching
+# another newly installed runtime just to compare three literal values.
+if [[ -z "${NODE_BIN_OVERRIDE:-}" && "${OPENCLAW_MAC_PKG_POSTINSTALL:-}" == 1 && -x "$PREFIX/tools/node/bin/node" ]]; then
+  RUNTIME="$PREFIX/tools/node/bin/node"
+fi
 [[ -x "$RUNTIME" ]] || RUNTIME="$PREFIX/tools/node/bin/node"
+CHECK_START=$SECONDS
 if CLIENT_ID="$CLIENT_ID" CLIENT_SECRET="${CLIENT_SECRET:-}" "$RUNTIME" \
     "$APP_PATH/Contents/Resources/mac-preset-current.mjs" "$PREFIX" google-workspace 2>/dev/null; then
+  echo "[install] phase=preset.googleCheck mode=current durationSec=$((SECONDS - CHECK_START))"
   exit 0
+else
+  echo "[install] phase=preset.googleCheck mode=cli status=$? durationSec=$((SECONDS - CHECK_START))"
 fi
 
 if [[ -z "$CLIENT_ID" || -z "$CLIENT_SECRET" ]]; then

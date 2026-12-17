@@ -5,9 +5,14 @@ import { fileURLToPath } from "node:url";
 // Audited npm artifacts: runtime exports use compiled JS. Mistral's optional
 // "source" condition is not enabled by the desktop runtime. Re-audit on upgrades.
 const developmentFiles = {
-  openai: { versions: ["7.30.1"], sources: ["src"], trees: [] },
-  zod: { versions: ["4.6.5"], sources: ["src"], trees: [] },
-  "@anthropic-ai/sdk": { versions: ["0.132.1"], sources: ["src"], trees: [] },
+  openai: { versions: ["7.30.1", "7.47.0"], omitDebugMaps: true, sources: ["src"], trees: [] },
+  zod: { versions: ["4.6.5", "4.6.7"], omitDebugMaps: true, sources: ["src"], trees: [] },
+  "@anthropic-ai/sdk": {
+    versions: ["0.132.1", "0.137.0"],
+    omitDebugMaps: true,
+    sources: ["src"],
+    trees: [],
+  },
   "@mistralai/mistralai": {
     versions: ["3.2.0"],
     sources: ["src"],
@@ -85,14 +90,18 @@ export function pruneDesktopRuntime(modules) {
         ) {
           continue;
         }
-        // Preserve executable maps for diagnostics/debuggers. Declaration maps
-        // have no runtime consumer; JS, native code and other assets stay intact.
+        // Keep first-party maps and unknown packages intact. The audited SDKs
+        // ship compiled entry points and use adjacent maps only for debugging.
+        const sdkMap =
+          rules?.omitDebugMaps &&
+          /\.[cm]?js\.map$/.test(entry.name) &&
+          fs.existsSync(file.slice(0, -4));
         const declaration = /\.d\.(?:ts|mts|cts)(?:\.map)?$/.test(entry.name);
         const development =
           rules &&
           (within(relative, rules.trees) ||
             (within(relative, rules.sources) && /\.(?:ts|mts|cts)$/.test(entry.name)));
-        if (declaration || development) {
+        if (declaration || development || sdkMap) {
           bytes += fs.statSync(file).size;
           fs.unlinkSync(file);
           files++;

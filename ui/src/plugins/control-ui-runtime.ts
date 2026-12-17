@@ -85,6 +85,7 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
   private client: GatewayBrowserClient | null = null;
   private connectionId: string | null = null;
   private recoveryScope: string | undefined;
+  private catalogScope: string | undefined;
   private refreshGeneration = 0;
   private pendingCatalog?: Promise<PluginsControlUiCatalog>;
   private disposed = false;
@@ -228,12 +229,23 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
       client,
       connected: snapshot.phase === "connected",
     });
-    const recoveryChanged = this.recoveryScope !== recoveryScope;
+    // The authenticated hello precedes local recovery storage migration. The
+    // catalog belongs to that connection, while plugin hosts need fresh storage.
+    const catalogScope = recoveryScope ?? snapshot.hello?.auth?.recoveryScope;
+    const sameConnection = this.client === client && this.connectionId === connectionId;
+    const preserveRequest =
+      sameConnection &&
+      !this.recoveryScope &&
+      Boolean(recoveryScope) &&
+      this.catalogScope === recoveryScope;
+    const recoveryChanged =
+      this.recoveryScope !== recoveryScope || this.catalogScope !== catalogScope;
+    this.catalogScope = catalogScope;
     this.recoveryScope = recoveryScope;
-    if (this.client === client && this.connectionId === connectionId && !recoveryChanged) {
+    if (sameConnection && !recoveryChanged) {
       return;
     }
-    this.retireOwners();
+    this.retireOwners(preserveRequest);
     this.inlineLabels.clear();
     this.client = client;
     this.connectionId = connectionId;
@@ -678,8 +690,10 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
     }
   }
 
-  private retireOwners(): void {
-    this.pendingCatalog = undefined;
+  private retireOwners(preserveRequest = false): void {
+    if (!preserveRequest) {
+      this.pendingCatalog = undefined;
+    }
     this.refreshGeneration += 1;
     this.catalogStatus = "pending";
     this.loadingCatalog = null;

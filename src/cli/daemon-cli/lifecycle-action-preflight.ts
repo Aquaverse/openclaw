@@ -9,6 +9,7 @@ import { formatPluginPackagingRuntimeOutputRecoveryHint } from "../config-recove
 /** Startup admission, or a diagnostic to report after recovery actions. */
 export async function getServiceActionPreflightFailure(
   action: "start" | "restart" | "stop" | "uninstall",
+  onValidated?: (config: ConfigFileSnapshot["runtimeConfig"]) => void,
 ): Promise<{
   message: string;
   hints?: string[];
@@ -61,5 +62,6 @@ export async function getServiceActionPreflightFailure(
       hints: futureBlock.hints,
     };
   }
+  onValidated?.(snapshot.runtimeConfig);
   return null;
 }

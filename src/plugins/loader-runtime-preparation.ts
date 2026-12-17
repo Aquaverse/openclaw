@@ -34,25 +34,26 @@ export function* finishPluginPreparations(
     return;
   }
   const batch = preparing.splice(0);
-  let outcomes: PromiseSettledResult<void>[] | undefined;
-  // Only acquisition overlaps. Consume every result through its original candidate
-  // so registration, diagnostics, and rollback retain manifest order.
-  yield async () => {
-    outcomes = await Promise.allSettled(
-      batch.map(({ prepare }) => Promise.resolve().then(() => runCandidate(prepare))),
-    );
-  };
+  // Start the bounded batch together, but only wait for the next registration
+  // in manifest order. The synchronous CLI skips yielded acquisition callbacks.
+  let pending: Promise<void | { reason: unknown }>[] | undefined;
   let completed = 0;
   try {
-    if (getPluginCache().retirement) {
-      throw new PluginInventoryRetiredError();
-    }
     for (const { steps } of batch) {
-      const outcome = outcomes?.[completed];
+      let outcome: void | { reason: unknown } = undefined;
+      yield async () => {
+        pending ??= batch.map(({ prepare }) =>
+          Promise.resolve()
+            .then(() => runCandidate(prepare))
+            .catch((reason: unknown) => ({ reason })),
+        );
+        outcome = await pending[completed];
+      };
+      if (getPluginCache().retirement) {
+        throw new PluginInventoryRetiredError();
+      }
       completed++;
-      const step = runCandidate(() =>
-        outcome?.status === "rejected" ? steps.throw(outcome.reason) : steps.next(),
-      );
+      const step = runCandidate(() => (outcome ? steps.throw(outcome.reason) : steps.next()));
       yield* finishPluginCandidate(steps, step, runCandidate);
       yield;
       if (getPluginCache().retirement) {
@@ -62,6 +63,12 @@ export function* finishPluginPreparations(
   } catch (error) {
     // Prepared instances are not in registry.plugins until their continuation runs.
     // On an aborted load, let each suspended candidate roll back its own capture.
+    const remaining = pending?.slice(completed);
+    if (remaining?.length) {
+      yield async () => {
+        await Promise.all(remaining);
+      };
+    }
     const failures: unknown[] = [error];
     for (const { steps } of batch.slice(completed)) {
       try {

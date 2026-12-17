@@ -251,6 +251,39 @@ it("reports the shared external preparation worker once in ordinary startup logs
     }
   }));
 
+it.skipIf(availableParallelism() < 2)(
+  "registers the first plugin while a later acquisition is stalled",
+  () =>
+    isolated(async ({ options, second }) => {
+      const release = createDeferredCore();
+      const prepare = preparation.preparePluginGenerationArtifact;
+      const detail = vi.fn();
+      vi.spyOn(preparation, "preparePluginGenerationArtifact").mockImplementation(
+        async (params) => {
+          if (params.rootDir === second.dir) {
+            await release.promise;
+          }
+          return await prepare(params);
+        },
+      );
+      const loading = loadOpenClawPluginsAsync({ ...options, startupTrace: { detail } });
+      try {
+        await vi.waitFor(
+          () =>
+            expect(
+              detail.mock.calls.some(
+                ([key]) => key === "plugins.gateway-load.plugin.first-external",
+              ),
+            ).toBe(true),
+          { timeout: 5000 },
+        );
+      } finally {
+        release.resolve();
+        await loading;
+      }
+    }),
+);
+
 it("bounds source acquisition and waits before publishing registrations in order", () =>
   isolated(async ({ options }) => {
     const more = Array.from({ length: 4 }, (_, index) =>

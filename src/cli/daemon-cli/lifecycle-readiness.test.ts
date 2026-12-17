@@ -106,9 +106,11 @@ describe("Gateway service readiness", () => {
         failingChannels: ["slack"],
       });
       await runDaemonStart({ json: true });
-      expect(readCliConfig).toHaveBeenCalledWith(
-        installer ? { observe: false, pluginValidation: "skip" } : { observe: false },
-      );
+      if (installer) {
+        expect(readCliConfig).not.toHaveBeenCalled();
+      } else {
+        expect(readCliConfig).toHaveBeenCalledWith({ observe: false });
+      }
       expect(fail).toHaveBeenCalledTimes(installer ? 0 : 1);
       for (const wait of [waitForGatewayHealthyRestart, waitForGatewayHttpReadiness]) {
         expect(wait.mock.calls[0]?.[0].requireChannelHealth ?? true).toBe(!installer);

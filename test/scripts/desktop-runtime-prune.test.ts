@@ -69,3 +69,25 @@ it("removes audited development files while preserving runtime data and every Ma
   expect(readFileSync(path.join(outside, "index.d.ts"), "utf8")).toBe("outside");
   expect(pruneDesktopRuntime(root)).toEqual({ files: 0, bytes: 0 });
 });
+
+it("trims audited SDK build inputs while retaining the compiled entry and unknown versions", () => {
+  const root = temps.make("desktop-sdk-prune-");
+  for (const [name, version] of [
+    ["openai", "7.47.0"],
+    ["zod", "4.6.7"],
+    ["@anthropic-ai/sdk", "0.137.0"],
+    ["other", "7.47.0"],
+  ] as const) {
+    const dir = path.join(root, name);
+    mkdirSync(path.join(dir, "src"), { recursive: true });
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name, version }));
+    for (const file of ["src/index.ts", "index.js", "index.js.map", "LICENSE"]) {
+      writeFileSync(path.join(dir, file), file);
+    }
+    pruneDesktopRuntime(root);
+    expect(existsSync(path.join(dir, "index.js"))).toBe(true);
+    expect(existsSync(path.join(dir, "LICENSE"))).toBe(true);
+    expect(existsSync(path.join(dir, "src/index.ts"))).toBe(name === "other");
+    expect(existsSync(path.join(dir, "index.js.map"))).toBe(name === "other");
+  }
+});

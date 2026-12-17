@@ -1,7 +1,6 @@
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveIsNixMode } from "../../config/paths.js";
 import { checkManagedServiceEnvDrift, checkTokenDrift } from "../../daemon/service-audit.js";
-import { readGatewayServiceLoadState } from "../../daemon/service-load-state.js";
 import {
   collectGatewayServiceStartRepairIssues,
   formatGatewayServiceStartRepairIssues,
@@ -17,12 +16,9 @@ import {
   readGatewayServiceState,
   startGatewayService,
 } from "../../daemon/service.js";
-import { renderSystemdUnavailableHints } from "../../daemon/systemd-hints.js";
-import { isSystemdUserServiceAvailable } from "../../daemon/systemd.js";
 import { isGatewaySecretRefUnavailableError } from "../../gateway/credentials.js";
 import { GatewayRestartPreparationError } from "../../infra/restart-intent-error.js";
 import type { GatewayRestartIntent } from "../../infra/restart-intent.js";
-import { isWSL } from "../../infra/wsl.js";
 import { defaultRuntime, ExitError } from "../../runtime.js";
 import { getAsyncWorkSignal } from "../../shared/async-work-scope.js";
 import { formatCliCommand } from "../command-format.js";
@@ -34,18 +30,14 @@ import {
   createServiceLifecycleMutationAudit,
 } from "./lifecycle-audit.js";
 import { createServiceRestartIntent } from "./lifecycle-restart-intent.js";
+import { failServiceNotLoaded, resolveServiceLoadedOrFail } from "./lifecycle-service-state.js";
 import { buildDaemonServiceSnapshot, createDaemonActionContext } from "./response.js";
 import type { GatewayRestartSnapshot } from "./restart-health.types.js";
-import { filterContainerGenericHints, resolveDaemonInstallBlockMessage } from "./shared.js";
+import { resolveDaemonInstallBlockMessage } from "./shared.js";
 import type { DaemonLifecycleOptions } from "./types.js";
 
 type ServiceLifecycleOptions = DaemonLifecycleOptions & {
   restartIntent?: GatewayRestartIntent;
-};
-
-type ServiceTarget = {
-  serviceNoun: string;
-  service: GatewayService;
 };
 
 export type StartPostCheckContext = Pick<
@@ -53,6 +45,7 @@ export type StartPostCheckContext = Pick<
   "stdout" | "warnings" | "fail"
 > & {
   json: boolean;
+  expectedPort?: number;
   warn?: (message: string) => void;
 };
 
@@ -81,46 +74,6 @@ function mergeWarnings(
 ): string[] | undefined {
   const combined = [...captured, ...(reported ?? [])];
   return combined.length > 0 ? combined : undefined;
-}
-
-async function failServiceNotLoaded(
-  params: ServiceTarget & { renderStartHints: () => string[] },
-  fail: ReturnType<typeof createDaemonActionContext>["fail"],
-) {
-  let hints = params.renderStartHints();
-  if (process.platform === "linux" && !(await isSystemdUserServiceAvailable().catch(() => false))) {
-    hints = [
-      ...hints,
-      ...renderSystemdUnavailableHints({ wsl: await isWSL(), kind: "generic_unavailable" }),
-    ];
-  }
-  fail(
-    `${params.serviceNoun} service ${params.service.notLoadedText}.`,
-    filterContainerGenericHints(hints),
-  );
-}
-
-async function resolveServiceLoadedOrFail(
-  params: ServiceTarget,
-  fail: ReturnType<typeof createDaemonActionContext>["fail"],
-  opts: { acceptInstalledDefinition?: boolean; inspectionFailureMessage?: string } = {},
-): Promise<boolean | null> {
-  // Keep native scope discovery in the adapter and failure emission in the action context.
-  const hasInstalledDefinition = async () =>
-    params.service.hasInstalledDefinition
-      ? await params.service.hasInstalledDefinition({ env: process.env }).catch(() => false)
-      : Boolean(await params.service.readCommand(process.env).catch(() => null));
-  const loadState = await readGatewayServiceLoadState(params.service, { env: process.env });
-  if (loadState.status === "unknown") {
-    fail(
-      `${opts.inspectionFailureMessage ?? `${params.serviceNoun} service check failed`}: ${loadState.detail}`,
-    );
-    return null;
-  }
-  return (
-    loadState.status === "loaded" ||
-    (Boolean(opts.acceptInstalledDefinition) && (await hasInstalledDefinition()))
-  );
 }
 
 /** Only observer cancellation belongs to the root; concurrent service failures still report. */
@@ -226,9 +179,11 @@ export async function runServiceStart(params: {
     json,
   });
   const warn = json ? (message: string) => warnings.push(message) : undefined;
+  let expectedPort = params.expectedPort;
   let postCheckFailed = false;
   const checkReadiness = async () => {
     await params.postStartCheck?.({
+      expectedPort,
       json,
       stdout,
       warnings,
@@ -262,7 +217,9 @@ export async function runServiceStart(params: {
     return;
   }
   // Validate before both loaded and not-loaded start paths (#35862).
-  const preflight = await getServiceActionPreflightFailure("start");
+  const preflight = await getServiceActionPreflightFailure("start", (config) => {
+    expectedPort ??= config.gateway?.port;
+  });
   if (preflight) {
     fail(
       !preflight.hints
@@ -306,7 +263,7 @@ export async function runServiceStart(params: {
           action: "start",
         }),
       },
-      params.expectedPort,
+      expectedPort,
     );
     if (startResult.outcome === "missing-install") {
       await failServiceNotLoaded(params, fail);

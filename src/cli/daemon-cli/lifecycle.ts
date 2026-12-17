@@ -308,9 +308,10 @@ export async function runDaemonUninstall(opts: DaemonLifecycleOptions = {}) {
 export async function runDaemonStart(opts: DaemonLifecycleOptions = {}) {
   assertGatewayServiceActionAllowed("start", "start the gateway");
   const service = resolveGatewayService();
-  const { explicit: expectedPort } = await resolveGatewayConfigPorts({
-    portOnly: !requireChannelHealth(),
-  });
+  // PackageKit uses the validated start snapshot for both repair and readiness.
+  const expectedPort = requireChannelHealth()
+    ? (await resolveGatewayConfigPorts()).explicit
+    : undefined;
   return await runServiceStart({
     serviceNoun: "Gateway",
     service,
@@ -338,7 +339,8 @@ export async function runDaemonStart(opts: DaemonLifecycleOptions = {}) {
         state,
         issues,
       }),
-    postStartCheck: (context) => checkGatewayStart(service, expectedPort, context),
+    postStartCheck: (context) =>
+      checkGatewayStart(service, context.expectedPort ?? expectedPort, context),
     expectedPort,
     opts,
   });

@@ -119,3 +119,14 @@ it.each(["start", "stop", "uninstall"] as const)(
     });
   },
 );
+
+it("carries the validated service port through start preflight", async () => {
+  await withState(async ({ configPath }) => {
+    await writeJson(configPath, { gateway: { port: 19432 } });
+    const validated = vi.fn();
+    expect(await preflight("start", validated)).toBeNull();
+    expect(validated).toHaveBeenCalledWith(
+      expect.objectContaining({ gateway: expect.objectContaining({ port: 19432 }) }),
+    );
+  });
+});
