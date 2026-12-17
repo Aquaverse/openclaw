@@ -154,6 +154,32 @@ describe("OAuth loopback callback server", () => {
     },
   );
 
+  it("localizes local callbacks without exposing the authorization code", async () => {
+    const started = await start("127.0.0.1");
+    const headers = { "accept-language": "zh-Hans, en;q=0.8" };
+    const invalid = await started.request("?state=wrong", { headers });
+    expect(await invalid.text()).toContain("授权状态无效");
+    const result = await started.request(validQuery, { headers });
+    const body = await result.text();
+    expect(body).toContain("已收到授权响应");
+    expect(body).toContain("AskPepio");
+    expect(body).not.toMatch(/OpenClaw|code=code/);
+  });
+
+  it.each([200, 400])(
+    "uses the original browser language for deferred account callbacks (%i)",
+    async (status) => {
+      const started = await start("127.0.0.1", { deferResponse: true });
+      const pending = started.request(validQuery, { headers: { "accept-language": "zh-CN" } });
+      await started.callback.waitForCallback();
+      await started.callback.complete({ status, service: "Gmail" });
+      const { body } = await expectResponse(pending, status);
+      expect(body).toContain(status === 200 ? "Gmail 已连接" : "Gmail 连接失败");
+      expect(body).toContain("返回 AskPepio");
+      expect(body).not.toContain("OpenClaw");
+    },
+  );
+
   it("rejects invalid requests without consuming the callback", async () => {
     const started = await start();
     const base = callbackUrl("127.0.0.1", started.port);

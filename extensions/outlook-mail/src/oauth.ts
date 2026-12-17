@@ -51,15 +51,6 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/gu,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ??
-      character,
-  );
-}
-
 function credentialStore(api: OpenClawPluginApi) {
   return api.runtime.state.openKeyedStoreV2<OutlookCredential>({
     namespace: CREDENTIAL_NAMESPACE,
@@ -453,8 +444,7 @@ export function createOutlookOAuthOwner(api: OpenClawPluginApi) {
         try {
           await server.complete({
             status: 200,
-            body: "<!doctype html><meta charset=utf-8><title>Ask Pepio</title><h1>Outlook Mail connected</h1><p>You can close this window and return to Ask Pepio.</p>",
-            contentType: "text/html; charset=utf-8",
+            service: "Outlook Mail",
           });
         } catch {
           // The credential is already authoritative if the browser closes early.
@@ -469,8 +459,7 @@ export function createOutlookOAuthOwner(api: OpenClawPluginApi) {
         try {
           await server.complete({
             status: 400,
-            body: `<!doctype html><meta charset=utf-8><title>Ask Pepio</title><h1>Outlook Mail connection failed</h1><p>${escapeHtml(message)}</p><p>Return to Ask Pepio and try again.</p>`,
-            contentType: "text/html; charset=utf-8",
+            service: "Outlook Mail",
           });
         } catch {
           // The callback listener may already be closed.

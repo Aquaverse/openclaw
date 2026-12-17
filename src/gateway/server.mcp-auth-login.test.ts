@@ -161,7 +161,7 @@ describe("registered mcp.authLogin", () => {
       expect(result).toMatchObject({
         status: "error",
         error:
-          "OpenClaw could not verify the sign-in provider. Close this dialog, review the connection settings, and try again.",
+          "AskPepio could not verify the sign-in provider. Close this dialog, review the connection settings, and try again.",
       });
       expect(JSON.stringify(result)).not.toMatch(
         /wrong\.example|private-callback-value|fixture-code/,

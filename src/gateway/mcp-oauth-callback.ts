@@ -14,35 +14,41 @@ import { OAUTH_PAGE_CSP } from "../infra/oauth-page-csp.js";
 import { loadEnabledBundleMcpConfig } from "../plugins/bundle-mcp.js";
 import { getGatewayPluginMetadataSnapshot } from "../plugins/current-plugin-metadata-state.js";
 import { resolveOperatorMcpOAuthConnection } from "../plugins/mcp-auth-status.js";
-import { renderOAuthPage } from "../shared/oauth-page.js";
+import { renderLocalizedOAuthPage, type OAuthPage } from "../shared/oauth-page.js";
 import { captureOpenClawStateWorkerContext } from "../state/openclaw-state-worker-context.js";
 
 const MCP_OAUTH_CALLBACK_PATH = MCP_OAUTH_LINK_CALLBACK_PATH;
 const MCP_OAUTH_CALLBACK_MAX_URL_BYTES = 8 * 1024;
-const CONNECTED_HTML = renderOAuthPage({
-  title: "Account connected",
-  heading: "You're connected.",
-  message: "Return to the chat.",
-});
-const RETRY_HTML = renderOAuthPage({
-  title: "Sign-in incomplete",
-  heading: "Sign-in wasn't completed.",
-  message: "Ask the bot to connect again.",
-});
-const EXPIRED_HTML = renderOAuthPage({
-  title: "Sign-in link expired",
-  heading: "This sign-in link expired or was already used.",
-  message: "Ask the bot to connect again.",
-});
+const retry = {
+  en: "Ask the bot to connect again.",
+  zh: "请返回 AskPepio，在对话中重新发起连接。",
+};
+const connectedPage = {
+  heading: { en: "You're connected.", zh: "账号已连接" },
+  message: { en: "Return to the chat.", zh: "请返回 AskPepio 继续对话。" },
+};
+const retryPage = {
+  heading: { en: "Sign-in wasn't completed.", zh: "授权未完成" },
+  message: retry,
+};
+const expiredPage = {
+  heading: { en: "This sign-in link expired or was already used.", zh: "授权链接已过期或已使用" },
+  message: retry,
+};
 
 type CallbackLog = Pick<Console, "warn">;
 
-function respondHtml(res: ServerResponse, status: number, body: string): void {
+function respondHtml(
+  req: IncomingMessage,
+  res: ServerResponse,
+  status: number,
+  page: OAuthPage,
+): void {
   res.statusCode = status;
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Security-Policy", OAUTH_PAGE_CSP);
-  res.end(body);
+  res.end(renderLocalizedOAuthPage(req.headers["accept-language"], page));
 }
 
 function isPerRequesterServer(server: Record<string, unknown>): boolean {
@@ -97,7 +103,7 @@ export async function handleMcpOAuthCallback(
     return false;
   }
   if (Buffer.byteLength(rawUrl, "utf8") > MCP_OAUTH_CALLBACK_MAX_URL_BYTES) {
-    respondHtml(res, 400, RETRY_HTML);
+    respondHtml(req, res, 400, retryPage);
     return true;
   }
 
@@ -112,7 +118,7 @@ export async function handleMcpOAuthCallback(
       ?.searchParams.get("state")
       ?.trim() || undefined) !== state
   ) {
-    respondHtml(res, 404, EXPIRED_HTML);
+    respondHtml(req, res, 404, expiredPage);
     return true;
   }
 
@@ -129,16 +135,16 @@ export async function handleMcpOAuthCallback(
       : undefined;
   const configuredServer = requesterServer ?? sharedServer;
   if (!configuredServer) {
-    respondHtml(res, 404, EXPIRED_HTML);
+    respondHtml(req, res, 404, expiredPage);
     return true;
   }
   if (url.searchParams.has("error")) {
-    respondHtml(res, 400, RETRY_HTML);
+    respondHtml(req, res, 400, retryPage);
     return true;
   }
   const code = url.searchParams.get("code")?.trim();
   if (!code || url.searchParams.getAll("iss").length > 1) {
-    respondHtml(res, 400, RETRY_HTML);
+    respondHtml(req, res, 400, retryPage);
     return true;
   }
 
@@ -157,15 +163,15 @@ export async function handleMcpOAuthCallback(
       context,
     );
     if (result === "expired") {
-      respondHtml(res, 404, EXPIRED_HTML);
+      respondHtml(req, res, 404, expiredPage);
       return true;
     }
-    respondHtml(res, 200, CONNECTED_HTML);
+    respondHtml(req, res, 200, connectedPage);
   } catch (error) {
     params.log.warn(
       `MCP OAuth callback failed for server "${configuredServer.serverName}": ${formatErrorMessage(error)}`,
     );
-    respondHtml(res, 400, RETRY_HTML);
+    respondHtml(req, res, 400, retryPage);
   }
   return true;
 }

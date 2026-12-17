@@ -13,7 +13,6 @@ import {
   type OAuthLoopbackCallbackServer,
 } from "../infra/oauth-loopback-callback.js";
 import { warnPluginSdkDeprecation } from "../plugins/sdk-deprecation.js";
-import { renderOAuthPage } from "../shared/oauth-page.js";
 
 export { resolveEnvApiKey } from "../agents/model-auth-env.js";
 export { withPersonalAuthProfileStore } from "../agents/auth-profiles/personal-store.js";
@@ -234,12 +233,13 @@ export async function waitForLocalOAuthCallback(params: {
           return value && isHttpOrigin(value) ? value : undefined;
         },
     renderSuccess: () => ({
-      body: renderOAuthPage({
-        title: params.successTitle,
-        heading: params.successTitle,
-        message: "You can close this window and return to AskPepio.",
-      }),
-      contentType: "text/html; charset=utf-8",
+      page: {
+        heading: { en: params.successTitle, zh: "已收到授权响应" },
+        message: {
+          en: "You can close this window and return to AskPepio.",
+          zh: "你可以关闭此页面，返回 AskPepio 查看授权结果。",
+        },
+      },
     }),
   });
   try {

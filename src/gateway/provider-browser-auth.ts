@@ -6,7 +6,7 @@ import type { ProviderAuthContext } from "../plugins/provider-authentication.typ
 import { getGatewayRestartDrainSignal } from "../process/gateway-work-admission.js";
 import { createDeferredCore } from "../shared/deferred.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
-import { renderOAuthPage } from "../shared/oauth-page.js";
+import { renderLocalizedOAuthPage, type OAuthPage } from "../shared/oauth-page.js";
 import { isGatewayAuthPolicyCurrent } from "./auth-policy.js";
 import type { GatewayAuthPolicy } from "./auth-policy.types.js";
 import { isLoopbackHost } from "./net.js";
@@ -239,17 +239,27 @@ export function createProviderBrowserAuthSession(params: {
   };
 }
 
-function respond(res: ServerResponse, status: number, message: string): void {
+function respond(
+  req: IncomingMessage,
+  res: ServerResponse,
+  status: number,
+  heading: OAuthPage["heading"],
+): void {
   res.statusCode = status;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Content-Security-Policy", OAUTH_PAGE_CSP);
   res.end(
-    renderOAuthPage({
-      title: "AskPepio · Provider sign-in",
-      heading: message,
-      message: "Return to AskPepio to check the sign-in result. You can close this tab.",
+    renderLocalizedOAuthPage(req.headers["accept-language"], {
+      heading,
+      message:
+        status === 200
+          ? {
+              en: "Return to AskPepio to check the sign-in result. You can close this tab.",
+              zh: "请返回 AskPepio 查看授权结果。你可以关闭此页面。",
+            }
+          : { en: "Return to AskPepio and try again.", zh: "请返回 AskPepio 重新授权。" },
     }),
   );
 }
@@ -261,7 +271,7 @@ export function handleProviderOAuthCallback(req: IncomingMessage, res: ServerRes
     return false;
   }
   if (req.method !== "GET" || Buffer.byteLength(rawUrl) > CALLBACK_MAX_URL_BYTES) {
-    respond(res, 400, "Invalid sign-in response.");
+    respond(req, res, 400, { en: "Invalid sign-in response.", zh: "授权响应无效" });
     return true;
   }
   const state = url.searchParams.get("state");
@@ -271,7 +281,10 @@ export function handleProviderOAuthCallback(req: IncomingMessage, res: ServerRes
       pendingAuthorizations.delete(state);
       pending.reject(new ProviderBrowserSignInError("expired"));
     }
-    respond(res, 410, "This sign-in link expired or was already used.");
+    respond(req, res, 410, {
+      en: "This sign-in link expired or was already used.",
+      zh: "授权链接已过期或已使用",
+    });
     return true;
   }
   if (pending.browserBinding) {
@@ -281,7 +294,10 @@ export function handleProviderOAuthCallback(req: IncomingMessage, res: ServerRes
       .map((part) => part.trim())
       .filter((part) => part.startsWith(cookieName + "="));
     if (values.length !== 1 || values[0] !== cookieName + "=" + cookieValue) {
-      respond(res, 403, "Return to the browser that started account linking.");
+      respond(req, res, 403, {
+        en: "Return to the browser that started account linking.",
+        zh: "请回到发起授权的浏览器继续操作",
+      });
       return true;
     }
   }
@@ -292,7 +308,7 @@ export function handleProviderOAuthCallback(req: IncomingMessage, res: ServerRes
     url.searchParams.getAll("iss").length > 1 ||
     (denied ? Boolean(code) : !code?.trim() || url.searchParams.getAll("code").length !== 1)
   ) {
-    respond(res, 400, "Invalid sign-in response.");
+    respond(req, res, 400, { en: "Invalid sign-in response.", zh: "授权响应无效" });
     return true;
   }
   if (pending.browserBinding) {
@@ -304,11 +320,11 @@ export function handleProviderOAuthCallback(req: IncomingMessage, res: ServerRes
   pendingAuthorizations.delete(state);
   if (denied) {
     pending.reject(new ProviderBrowserSignInError("declined"));
-    respond(res, 400, "Sign-in was not completed.");
+    respond(req, res, 400, { en: "Sign-in was not completed.", zh: "授权未完成" });
   } else {
     const iss = url.searchParams.get("iss");
     pending.accept({ code: code!, state, ...(iss === null ? {} : { iss }) });
-    respond(res, 200, "Sign-in response received.");
+    respond(req, res, 200, { en: "Sign-in response received.", zh: "已收到授权响应" });
   }
   return true;
 }

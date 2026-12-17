@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createDeferredCore } from "../shared/deferred.js";
-import { oauthErrorHtml, renderOAuthPage } from "../shared/oauth-page.js";
+import { renderLocalizedOAuthPage, type OAuthPage } from "../shared/oauth-page.js";
 import { racePromiseWithAbortSignal } from "./abort-signal.js";
 import { closeHttpServers } from "./http-server-lifecycle.js";
 import { OAUTH_PAGE_CSP } from "./oauth-page-csp.js";
@@ -13,11 +13,13 @@ export type OAuthLoopbackCallbackServer = {
   /** Bound redirect; differs from the requested one only when it asked for port 0. */
   redirectUrl: string;
   waitForCallback: () => Promise<OAuthLoopbackCallbackResult>;
-  complete: (response: RenderedResponse & { status: number }) => Promise<void>;
+  complete: (
+    response: (RenderedResponse | { service: string }) & { status: number },
+  ) => Promise<void>;
   close: () => Promise<void>;
 };
 
-type RenderedResponse = { body: string; contentType: string };
+type RenderedResponse = { body: string; contentType: string } | { page: OAuthPage };
 type CorsOriginResolver = (originHeader: string | string[] | undefined) => string | undefined;
 
 function unbracket(hostname: string): string {
@@ -215,24 +217,33 @@ export async function startOAuthLoopbackCallbackServer(params: {
   const renderSuccess =
     params.renderSuccess ??
     (() => ({
-      body: renderOAuthPage({
-        title: "Authorization received",
-        heading: "Authorization received",
-        message: "Return to the terminal while OpenClaw finishes.",
-      }),
-      contentType: "text/html; charset=utf-8",
+      page: {
+        heading: { en: "Authorization received", zh: "已收到授权响应" },
+        message: {
+          en: "Return to the terminal while AskPepio finishes.",
+          zh: "请返回终端，等待 AskPepio 完成授权。",
+        },
+      },
     }));
-  const renderError =
-    params.renderError ??
-    ((message: string) => ({
-      body: oauthErrorHtml(message),
-      contentType: "text/html; charset=utf-8",
-    }));
+  const renderError = (en: string, zh: string): RenderedResponse =>
+    params.renderError?.(en) ?? {
+      page: {
+        heading: { en: "Authentication failed", zh: "授权失败" },
+        message: { en, zh },
+      },
+    };
   const respond = (response: ServerResponse, status: number, rendered: RenderedResponse) => {
+    if ("page" in rendered) {
+      response.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
+      response.end(
+        renderLocalizedOAuthPage(response.req.headers["accept-language"], rendered.page),
+      );
+      return;
+    }
     response.writeHead(status, { "Content-Type": rendered.contentType });
     response.end(rendered.body);
   };
-  const complete = async (rendered: RenderedResponse & { status: number }) => {
+  const complete: OAuthLoopbackCallbackServer["complete"] = async (rendered) => {
     if (settled || !pendingResponse) {
       return;
     }
@@ -247,7 +258,29 @@ export async function startOAuthLoopbackCallbackServer(params: {
       response.once("finish", resolve);
       response.once("close", resolve);
     });
-    respond(response, rendered.status, rendered);
+    if ("service" in rendered) {
+      const { service, status } = rendered;
+      respond(response, status, {
+        page:
+          status === 200
+            ? {
+                heading: { en: `${service} connected`, zh: `${service} 已连接` },
+                message: {
+                  en: "You can close this window and return to AskPepio.",
+                  zh: "你可以关闭此页面，返回 AskPepio。",
+                },
+              }
+            : {
+                heading: { en: `${service} connection failed`, zh: `${service} 连接失败` },
+                message: {
+                  en: "Return to AskPepio for details and try again.",
+                  zh: "请返回 AskPepio 查看原因并重试。",
+                },
+              },
+      });
+    } else {
+      respond(response, rendered.status, rendered);
+    }
     await finished;
     settled = true;
     cleanup();
@@ -257,7 +290,11 @@ export async function startOAuthLoopbackCallbackServer(params: {
     try {
       prepareResponse(request, response, params.resolveCorsOrigin);
       if (received || settled) {
-        respond(response, 409, renderError("OAuth callback was already received."));
+        respond(
+          response,
+          409,
+          renderError("OAuth callback was already received.", "已收到授权响应，请勿重复提交。"),
+        );
       } else if (request.method === "OPTIONS") {
         response.writeHead(204).end();
       } else {
@@ -265,19 +302,23 @@ export async function startOAuthLoopbackCallbackServer(params: {
         try {
           url = new URL(request.url ?? "/", redirectUrl.origin);
         } catch {
-          respond(response, 400, renderError("Invalid OAuth callback."));
+          respond(
+            response,
+            400,
+            renderError("Invalid OAuth callback.", "授权响应无效，请重新授权。"),
+          );
           return;
         }
         if (url.pathname !== callbackPath) {
-          respond(response, 404, renderError("Callback route not found."));
+          respond(response, 404, renderError("Callback route not found.", "找不到授权回调地址。"));
         } else if (request.method !== "GET") {
           response.setHeader("Allow", "GET, OPTIONS");
-          respond(response, 405, renderError("Method not allowed."));
+          respond(response, 405, renderError("Method not allowed.", "不支持此请求方式。"));
         } else if (
           url.searchParams.getAll("state").length !== 1 ||
           url.searchParams.get("state") !== params.expectedState
         ) {
-          respond(response, 400, renderError("Invalid OAuth state."));
+          respond(response, 400, renderError("Invalid OAuth state.", "授权状态无效，请重新授权。"));
         } else if (url.searchParams.has("error")) {
           const error = url.searchParams.get("error")!;
           const errorDescription = url.searchParams.get("error_description") ?? undefined;
@@ -286,12 +327,20 @@ export async function startOAuthLoopbackCallbackServer(params: {
             response,
           );
           if (!params.deferResponse) {
-            respond(response, 400, renderError("Authorization was not completed."));
+            respond(
+              response,
+              400,
+              renderError("Authorization was not completed.", "授权未完成，请返回 AskPepio 重试。"),
+            );
           }
         } else {
           const code = url.searchParams.get("code")?.trim();
           if (!code || url.searchParams.getAll("code").length !== 1) {
-            respond(response, 400, renderError("Missing OAuth authorization code."));
+            respond(
+              response,
+              400,
+              renderError("Missing OAuth authorization code.", "缺少授权码，请重新授权。"),
+            );
           } else {
             settleResult(
               {
@@ -310,7 +359,11 @@ export async function startOAuthLoopbackCallbackServer(params: {
       }
     } catch (error) {
       if (!response.headersSent) {
-        respond(response, 500, renderError("OAuth callback failed."));
+        respond(
+          response,
+          500,
+          renderError("OAuth callback failed.", "处理授权响应失败，请返回 AskPepio 重试。"),
+        );
       }
       settleError(error);
     }

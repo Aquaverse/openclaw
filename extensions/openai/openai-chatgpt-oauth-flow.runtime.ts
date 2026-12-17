@@ -2,7 +2,6 @@ import { createLazyRuntimeModule } from "openclaw/plugin-sdk/lazy-runtime";
 import {
   createOAuthLoginCancelledError,
   createOAuthRefreshError,
-  oauthErrorHtml,
   parseOAuthAuthorizationInput,
   resolveOpenAICodexAuthIdentity,
   throwIfOAuthLoginAborted,
@@ -114,10 +113,6 @@ export async function loginOpenAICodex(options: {
       expectedState: state,
       bindOnlyHostname: CALLBACK_HOST,
       signal: options.signal,
-      renderError: (message) => ({
-        body: oauthErrorHtml(message),
-        contentType: "text/html; charset=utf-8",
-      }),
     });
   } catch {
     // An unavailable callback port still permits manual entry; retired owners do not.

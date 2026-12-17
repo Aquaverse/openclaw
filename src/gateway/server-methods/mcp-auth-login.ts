@@ -217,7 +217,7 @@ export const mcpAuthLoginHandlers: GatewayRequestHandlers = {
             ) {
               reason = "provider-mismatch";
               message =
-                "OpenClaw could not verify the sign-in provider. Close this dialog, review the connection settings, and try again.";
+                "AskPepio could not verify the sign-in provider. Close this dialog, review the connection settings, and try again.";
             } else if (error instanceof ProviderBrowserSignInError) {
               reason = error.reason;
               message =
@@ -239,7 +239,7 @@ export const mcpAuthLoginHandlers: GatewayRequestHandlers = {
             } else if (isTransientNetworkError(error)) {
               reason = "network";
               message =
-                "OpenClaw could not reach the sign-in service. Check this Gateway's network connection, then close this dialog and try again.";
+                "AskPepio could not reach the sign-in service. Check this Gateway's network connection, then close this dialog and try again.";
             }
             context.logGateway.warn(
               `MCP sign-in failed for server "${params.serverName}": ${reason}`,

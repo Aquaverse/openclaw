@@ -76,23 +76,6 @@ function googleApiFailureMessage(
   return `${auditContext} failed (${status})`;
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/gu, (character) => {
-    switch (character) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      default:
-        return "&#39;";
-    }
-  });
-}
-
 export function resolveGoogleWorkspaceClientId(api: OpenClawPluginApi): string {
   const configured = asRecord(api.pluginConfig).oauthClientId;
   const value =
@@ -547,8 +530,7 @@ export function createGmailOAuthOwner(api: OpenClawPluginApi) {
         try {
           await server.complete({
             status: 200,
-            body: "<!doctype html><meta charset=utf-8><title>Ask Pepio</title><h1>Gmail connected</h1><p>You can close this window and return to Ask Pepio.</p>",
-            contentType: "text/html; charset=utf-8",
+            service: "Gmail",
           });
         } catch {
           // The browser may close after redirect; the stored credential is already authoritative.
@@ -566,8 +548,7 @@ export function createGmailOAuthOwner(api: OpenClawPluginApi) {
         try {
           await server.complete({
             status: 400,
-            body: `<!doctype html><meta charset=utf-8><title>Ask Pepio</title><h1>Gmail connection failed</h1><p>${escapeHtml(message)}</p><p>Return to Ask Pepio and try again.</p>`,
-            contentType: "text/html; charset=utf-8",
+            service: "Gmail",
           });
         } catch {
           // The callback listener may already be closed after timeout or cancellation.

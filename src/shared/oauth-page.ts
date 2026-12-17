@@ -86,7 +86,34 @@ export const OAUTH_PAGE_STYLES = `
     }
 `;
 
+type Copy = { en: string; zh: string };
+export type OAuthPage = { heading: Copy; message: Copy };
+
+export function renderLocalizedOAuthPage(language: string | undefined, page: OAuthPage): string {
+  let locale: keyof Copy = "en";
+  let best = 0;
+  for (const range of language?.split(",") ?? []) {
+    const [tag = "", weight] = range
+      .trim()
+      .toLowerCase()
+      .split(/\s*;\s*q=/);
+    const base = tag.split("-")[0];
+    const q = weight === undefined ? 1 : Number(weight);
+    if ((base === "zh" || base === "en") && q > best && q <= 1) {
+      locale = base;
+      best = q;
+    }
+  }
+  return renderOAuthPage({
+    lang: locale === "zh" ? "zh-CN" : "en",
+    title: page.heading[locale],
+    heading: page.heading[locale],
+    message: page.message[locale],
+  });
+}
+
 export function renderOAuthPage(options: {
+  lang?: "zh-CN" | "en";
   title: string;
   heading: string;
   message: string;
@@ -98,12 +125,12 @@ export function renderOAuthPage(options: {
   const details = options.details ? escapeHtml(options.details) : undefined;
 
   return `<!doctype html>
-<html lang="en">
+<html lang="${options.lang ?? "en"}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <title>${title}</title>
+  <title>AskPepio · ${title}</title>
   <style>${OAUTH_PAGE_STYLES}</style>
 </head>
 <body>

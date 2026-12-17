@@ -117,24 +117,6 @@ export async function resolveWorkspaceCredential(
   return refreshed;
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/gu, (character) => {
-    if (character === "&") {
-      return "&amp;";
-    }
-    if (character === "<") {
-      return "&lt;";
-    }
-    if (character === ">") {
-      return "&gt;";
-    }
-    if (character === '"') {
-      return "&quot;";
-    }
-    return "&#39;";
-  });
-}
-
 export function createWorkspaceOAuthOwner(api: OpenClawPluginApi) {
   const flows = new Map<string, PendingFlow>();
   const finishFlow = (flow: PendingFlow) => {
@@ -229,8 +211,7 @@ export function createWorkspaceOAuthOwner(api: OpenClawPluginApi) {
         try {
           await server.complete({
             status: 200,
-            body: `<!doctype html><meta charset=utf-8><title>Ask Pepio</title><h1>${serviceLabel(service)} connected</h1><p>You can close this window and return to Ask Pepio.</p>`,
-            contentType: "text/html; charset=utf-8",
+            service: serviceLabel(service),
           });
         } catch {
           // The browser may close after redirect; the stored credential is already authoritative.
@@ -245,8 +226,7 @@ export function createWorkspaceOAuthOwner(api: OpenClawPluginApi) {
         try {
           await server.complete({
             status: 400,
-            body: `<!doctype html><meta charset=utf-8><title>Ask Pepio</title><h1>${serviceLabel(service)} connection failed</h1><p>${escapeHtml(message)}</p><p>Return to Ask Pepio and try again.</p>`,
-            contentType: "text/html; charset=utf-8",
+            service: serviceLabel(service),
           });
         } catch {
           // The callback listener may already be closed after timeout or cancellation.

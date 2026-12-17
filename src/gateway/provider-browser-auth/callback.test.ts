@@ -57,14 +57,30 @@ async function startLogin(timeoutMs = 60_000) {
   return { session, result, opened: await opened.promise };
 }
 
-function callback(query: string, method = "GET") {
+function callback(query: string, method = "GET", language = "en") {
   const response = createResponse();
   handleProviderOAuthCallback(
-    createRequest({ path: `${PROVIDER_OAUTH_CALLBACK_PATH}?${query}`, method }),
+    createRequest({
+      path: `${PROVIDER_OAUTH_CALLBACK_PATH}?${query}`,
+      method,
+      headers: { "accept-language": language },
+    }),
     response.res,
   );
   return response;
 }
+
+it("localizes each browser response independently without reporting a completed connection", async () => {
+  expect(callback("state=unknown", "GET", "zh-TW").getBody()).toContain("已过期");
+  expect(callback("state=unknown", "GET", "en-US,zh;q=0.5").getBody()).toContain("expired");
+  const login = await startLogin();
+  const html = callback("state=login-state&code=valid", "GET", "en;q=0.2,zh-CN;q=0.9").getBody();
+  expect(html).toContain('lang="zh-CN"');
+  expect(html).toContain("已收到授权响应");
+  expect(html).toContain("返回 AskPepio");
+  expect(html).not.toMatch(/已连接|valid|login-state|OpenClaw/);
+  await login.result;
+});
 
 it("does not consume a pending login for malformed or unrelated responses", async () => {
   const login = await startLogin();

@@ -752,7 +752,7 @@ describe("OpenAI Codex OAuth flow", () => {
       await vi.waitFor(() => expect(onPrompt).toHaveBeenCalledOnce());
       await expect(login).resolves.toMatchObject({ accountId: "busy-port-account" });
       expect(stop).toHaveBeenCalledWith(
-        "OpenClaw could not use localhost:1455, so the browser cannot finish sign-in here. Sign in there, then paste the redirect URL from its address bar below.",
+        "AskPepio could not use localhost:1455, so the browser cannot finish sign-in here. Sign in there, then paste the redirect URL from its address bar below.",
       );
       expect(stop.mock.calls.flat().join("\n")).not.toContain("Still waiting");
     } finally {

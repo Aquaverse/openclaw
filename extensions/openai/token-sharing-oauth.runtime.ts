@@ -9,8 +9,6 @@ import {
   createOAuthRefreshResponseError,
   generateOAuthState,
   generatePKCE,
-  oauthErrorHtml,
-  oauthSuccessHtml,
   resolveOAuthTokenExpiresAt,
   withOAuthLoginAbort,
 } from "openclaw/plugin-sdk/provider-oauth-runtime";
@@ -360,7 +358,7 @@ export async function loginTokenSharing(ctx: ProviderAuthContext): Promise<Provi
       code_challenge_method: "S256",
       state,
       nonce,
-      ...(registering ? { agent_name_hint: "OpenClaw" } : {}),
+      ...(registering ? { agent_name_hint: "AskPepio" } : {}),
     }).toString();
     owner.assertCurrent?.();
     // Gateway wizards attach the browser URL to the next note they publish.
@@ -371,7 +369,7 @@ export async function loginTokenSharing(ctx: ProviderAuthContext): Promise<Provi
     await withOAuthLoginAbort(
       ctx.prompter.note(
         [
-          "Choose whether OpenClaw can use your ChatGPT plan for eligible Responses API requests. Token sharing does not grant access to conversations, Codex history, or connected apps.",
+          "Choose whether AskPepio can use your ChatGPT plan for eligible Responses API requests. Token sharing does not grant access to conversations, Codex history, or connected apps.",
           ...(registering
             ? []
             : [
@@ -379,7 +377,7 @@ export async function loginTokenSharing(ctx: ProviderAuthContext): Promise<Provi
               ]),
           ...(ctx.isRemote
             ? [
-                `Open the sign-in link in your browser. Its localhost:${port} callback must reach this OpenClaw process, and the port changes on every sign-in. For an SSH host, forward it before opening the link: ssh -N -L ${port}:127.0.0.1:${port} user@gateway-host`,
+                `Open the sign-in link in your browser. Its localhost:${port} callback must reach this AskPepio process, and the port changes on every sign-in. For an SSH host, forward it before opening the link: ssh -N -L ${port}:127.0.0.1:${port} user@gateway-host`,
               ]
             : []),
           ...(ctx.prompter.openUrl ? [] : [`Sign-in URL: ${url.toString()}`]),
@@ -448,12 +446,18 @@ export async function loginTokenSharing(ctx: ProviderAuthContext): Promise<Provi
     const sharing = credential.authFlow === TOKEN_SHARING_AUTH_FLOW;
     await callback.complete({
       status: 200,
-      contentType: "text/html; charset=utf-8",
-      body: oauthSuccessHtml(
-        sharing
-          ? "ChatGPT token sharing is connected. You can return to OpenClaw."
-          : "ChatGPT sign-in succeeded. Token sharing is disabled; return to OpenClaw to choose inference access.",
-      ),
+      page: {
+        heading: { en: "Authentication successful", zh: "登录成功" },
+        message: sharing
+          ? {
+              en: "ChatGPT token sharing is connected. You can return to AskPepio.",
+              zh: "已启用 ChatGPT 令牌共享。你可以返回 AskPepio。",
+            }
+          : {
+              en: "ChatGPT sign-in succeeded. Token sharing is disabled; return to AskPepio to choose inference access.",
+              zh: "已登录 ChatGPT，尚未启用令牌共享。请返回 AskPepio 选择模型访问方式。",
+            },
+      },
     });
     owner.signal.throwIfAborted();
     owner.assertCurrent?.();
@@ -486,8 +490,13 @@ export async function loginTokenSharing(ctx: ProviderAuthContext): Promise<Provi
   } catch (error) {
     await callback.complete({
       status: 400,
-      contentType: "text/html; charset=utf-8",
-      body: oauthErrorHtml("Sign-in did not complete. Return to OpenClaw for details and retry."),
+      page: {
+        heading: { en: "Authentication failed", zh: "登录失败" },
+        message: {
+          en: "Sign-in did not complete. Return to AskPepio for details and retry.",
+          zh: "登录未完成，请返回 AskPepio 查看原因并重试。",
+        },
+      },
     });
     throw error;
   } finally {
