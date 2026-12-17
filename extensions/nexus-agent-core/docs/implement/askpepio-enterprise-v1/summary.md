@@ -78,7 +78,7 @@ askpepio-service ── HTTP ──► 192.168.1.100:4000（LiteLLM 内网监听
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | user_id                                                 | 账号服务内部全局邮箱主体。仅用于身份匹配，不作为跨企业资源查询条件                     |
 | org_id / litellm_org_id                                 | 本地企业及远端组织的不可变映射，企业改名不改变映射                                     |
-| member_id = 对外 ap_user_id = LiteLLM user_id           | 同一企业成员跨设备共用一个用户和总额度，按实例分别发 Key                               |
+| member_id = 对外 ap_user_id = LiteLLM user_id           | 同一企业成员跨设备共用一个用户和总额度，按实例分别发 Key（LiteLLM 侧置空 `user_email`，零表主键破坏实现全局 `LiteLLM_UserTable` 按企业隔离用户） |
 | device_id                                               | 每个本机用户、每套安装环境一个随机 UUID。跨账号复用，不能用来登录                      |
 | instance_id / agent_id                                  | 服务端按企业、成员、安装分配实例，实例下默认一个 main Agent。管理端仅展示本企业实例 ID |
 | session_id / audit_context_id / request_id / attempt_id | 分别用于撤销登录、关联业务上下文、标识一次逻辑推理及一次真实上游尝试，不能互作授权凭据 |
@@ -264,8 +264,9 @@ client_assertion=<signed-revoke-assertion>
 | PUT /organizations/{org_id}/teams/{team_id}                                 | team.manage，返回远端 team_id                                          | /team/new、/team/update，验证组织一致                                                            |
 | PUT /organizations/{org_id}/admins/{admin_id}                               | org_admin.assign，加入或撤销管理授权                                   | /user/new 关闭自动发 Key，/organization/member_add、member_update、member_delete，角色 org_admin |
 | PUT /organizations/{org_id}/members/{member_id}                             | member.provision，建立或核对普通成员                                   | /user/info、/user/new、/organization/member_add，角色 internal_user，有 Team 再 /team/member_add |
-| PUT /organizations/{org_id}/members/{member_id}/instances/{instance_id}/key | key.provision，仅同组织受限开通主体，返回摘要和有效模型                | 读取指定模板、/key/generate、/key/info、模型目录                                                 |
-| PATCH /organizations/{org_id}/members/{member_id}/status                    | member.manage，禁用或恢复                                              | /key/block、/key/unblock 和缓存失效，恢复不得解除其他风控封禁                                    |
+| PUT /organizations/{org_id}/members/{member_id}/instances/{instance_id}/key        | key.provision，仅同组织受限开通主体，返回摘要和有效模型                       | 读取指定模板、/key/generate、/key/info、模型目录                                                 |
+| PATCH /organizations/{org_id}/members/{member_id}/instances/{instance_id}/key/status | 本企业管理员或开通主体 key.status，暂停（普通退出）、恢复或永久停用（强退）实例 Key | 核对预期 key_id 与绑定版本，调 /key/block、/key/unblock 并确认鉴权缓存失效                       |
+| PATCH /organizations/{org_id}/members/{member_id}/status                           | member.manage，禁用或恢复成员                                                 | 批量 /key/block、/key/unblock（含旧 legacy 共享 Key）和缓存失效，恢复不得解除其他风控封禁        |
 | GET /organizations/{org_id}/members/{member_id}/instances/{instance_id}/key | key.inspect，返回归属、启用状态和目录，不返回明文                      | 按持久绑定查 /key/info 和当前模型权益                                                            |
 | GET /organizations/{org_id}/usage                                           | usage.read，仅当前企业个人管理令牌                                     | 调用现有按范围授权的用量聚合逻辑                                                                 |
 | POST /sessions/revoke                                                       | 控制台专用撤销断言，仅可撤销本发行者的指定 sid，不要求原管理令牌仍有效 | 撤销对应令牌和阻止该 sid 后续交换                                                                |
@@ -287,7 +288,7 @@ client_assertion=<signed-revoke-assertion>
 
 以下是一期双方需要对齐的逻辑接口。若原生接口的权限和返回粒度完全满足，直接适配，不强求新增同名路由。模型管理与脱敏写操作见 [Gateway 待评审方案](litellm.md#gateway)。
 
-- `GET /organizations/{org_id}/usage` 使用个人 usage.read 令牌，提交 from、to、bucket（2h、24h 或整个窗口）、group_by（member、instance 或组织）、cursor。上限 30 天，同一查询固定截止时间。LiteLLM 端按已授权组织过滤，按已记录的请求开始时间分桶，以计量记录唯一 request_id 去重、合计 total_tokens。按调用时的 Key 归属处理历史和轮换，不使用请求正文 user。关联不到组织的旧数据保留待核对，不能暴露给任意企业。
+- `GET /organizations/{org_id}/usage` 使用个人 usage.read 令牌，提交 from、to、bucket（2h、24h 或整个窗口）、group_by（member、instance 或组织）、cursor。上限 30 天，同一查询固定截止时间。LiteLLM 端按已授权组织过滤，按已记录的请求开始时间分桶，以计量记录唯一 request_id 去重、合计 total_tokens。按调用时 `LiteLLM_SpendLogs` 已固化的 `organization_id`、`user_id` 与持久化 `(org_id, member_id, instance_id, key_id)` 历史映射聚合（不使用请求正文 user，也不做 `INNER JOIN LiteLLM_VerificationToken` 活跃表过滤——LiteLLM `/key/delete` 仅移出活跃表并归档至 `LiteLLM_DeletedVerificationToken`，删除或轮换 Virtual Key 绝不减少历史 Token 用量）。关联不到组织的旧数据保留待核对，不能暴露给任意企业。
 - 结果只含聚合、数据覆盖、下一页及统计截止点。实例分组中无可靠映射返回 null，高层聚合不可重复加入下层数据。普通未分桶的活跃数按完整时段去重，避免把各桶相加。可用实例 ID 集合在账号服务与任务活动合并。访问旧快照时复查组织权限。
 
 ```json

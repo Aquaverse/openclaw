@@ -60,6 +60,18 @@ Key 别名建议 `askpepio/<org短码>/<member短码>/<instance短码>/<版本>`
 
 各写入带稳定业务操作 ID。原生接口缺少幂等或外部 ID 查找时，在 LiteLLM 增加持久化映射与唯一约束，提供按操作 ID 查结果。账号作业按 pending → active 或 failed 重试，响应丢失先核对同一目标，发现冲突转人工，禁止按名字猜测或重复创建。远程调用不长时间占用账号库事务。
 
+### 全局 `LiteLLM_UserTable` 按 Org 隔离与增量 Schema 范围（零原表破坏）
+
+- **不改 `LiteLLM_UserTable` 表主键实现按企业隔离用户**：`LiteLLM_UserTable` 为全局单主键表，且 `internal_user_endpoints.py:new_user` 对 `user_email` 做全局忽略大小写唯一查重。由 `askpepio-service` 为每个 `(org_id, 邮箱)` 生成独立 UUID `member_id` 作为 `LiteLLM_UserTable.user_id` 并置 `user_email = NULL`，使同一邮箱在不同企业对应完全独立的成员总额度、实例 Key 集合、封禁与计费主体；管理员使用 `admin/<uuid>`（`auto_create_key = false`, `user_email = NULL`）与员工推理身份分离。
+- **不直接套用现有 `auth/enterprise_iam`**：当前分支 `enterprise_iam` 仅支持对称 `HS256` 验签与进程内 `workspace_id` 内存锁状态，未对接 `LiteLLM_OrganizationTable` 与双 RS256 公钥文件，需独立建设 `/management/v1/askpepio/*` 模块。
+- **删/换 Key 不丢历史 Token 用量**：LiteLLM `/key/delete` 仅将活跃行归档至 `LiteLLM_DeletedVerificationToken`，不级联删除 `LiteLLM_SpendLogs` 或日报聚合表；用量聚合直接基于 `SpendLogs` 已固化的 `organization_id`、`user_id` 与持久化 `(org_id, member_id, instance_id, key_id)` 历史映射统计，严禁 `INNER JOIN LiteLLM_VerificationToken` 活跃表导致已删或轮换 Key 历史用量漏算。
+- **无损增量 Prisma 迁移（1 索引 + 4 张独立旁路小表，推理入口零改动）**：
+  1. `LiteLLM_SpendLogs` 新增复合索引 `@@index([organization_id, startTime])`（配合已有 `@@index([api_key, startTime])`）；
+  2. `AskPepio_AdminGrant`：管理员 `(issuer, subject) -> admin/<uuid>` 唯一映射、普通平台管理员受限 `scopes` 白名单与企业自动开通开关；
+  3. `AskPepio_MgmtSession`：300s 管理令牌 SHA-256 摘要与 `sid` 撤销状态（60s 一次性 `jti` 防重放走 Redis `SET NX EX 70`）；
+  4. `AskPepio_InstanceKeyBinding`：持久化 `(org_id, member_id, instance_id, key_id)` 历史与当前版本映射、绑定版本及封禁原因（区分普通退出暂停与强退永久停用）；
+  5. `AskPepio_Operation`：按 `(caller, org_id, action, operation_id)` 唯一的外部幂等操作状态与无密结果摘要表。
+
 ## L4 · 一期数据复用与缺口
 
 Andrew 已确认成功创建组织使用 PROXY_ADMIN 本人的 Token。此用例可作为原生接口正向基线。超级管理员专用 Master Key 通道不变，其他平台管理员通过个人 Token Exchange 获得 org.create 等受限能力。复用底层组织创建操作，不能把所有人映射成 PROXY_ADMIN。对原生接口与拟新增受限接口分别验收。
@@ -176,6 +188,7 @@ docker compose -f compose.yaml -f compose.auth.yaml exec -T litellm sh -ec \
 - 每个企业模型的共享日次数按北京时间日期、组织和模型原子预占，成功结算一次，未发出释放，流式已产生用量按实际结算。内部重试保留同一逻辑请求 ID，切换模型重查权限和预算，分别记录 attempt 和真实成本。按 Key 所有者计费，忽略正文 user 和伪造组织头。
 - 企业模型、规则、供应商引用在 LiteLLM 有唯一生效版本。控制台 PUT 带版本并原子发布，失败保留旧版本。供应商仅用批准的网络地址和凭据引用，测试连接禁止向非批准地址转发凭据。用户自选不得降低强制策略。正文、工具输入、历史邮件、附件、重试和备用模型都需覆盖。来源不明按更严格范围处理，未经验证的敏感格式、强制检测异常或必要脱敏失败时阻断并告警。
 - 请求记录关联 org、member、instance、agent、audit_context、generation、attempt、策略版本、实际模型、用量、耗时和脱敏计数。普通日志不写原文或替换映射。原件与实际发送内容的受控加密留存属于独立审计交付，未达相应验收的敏感路径保持关闭。发现漏脱敏外发立即暂停受影响路径并保全记录、上报。
+- 二期持久化前置注意：现有 `credential_endpoints/byok/state_machine.py` 与 `spend_tracking/cost_attribution/ledger.py` 为进程内内存状态，且 `guardrail_hooks/local_presidio/config.py` 读取进程环境变量/静态 YAML；开放二期企业级 BYOK 与多租户动态脱敏前，须先接入 PostgreSQL/Redis 持久化并按 `organization_id` 隔离不可变策略版本快照。
 
 ### L7.4 · 与 Andrew 确认后再拆单
 
