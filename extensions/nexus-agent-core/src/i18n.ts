@@ -11,6 +11,7 @@ import { PEOPLE_FIX_MESSAGES } from "./i18n-people-fix.js";
 import { PEOPLE_HINT_MESSAGES } from "./i18n-people-hints.js";
 import { PEOPLE_SPLIT_MESSAGES } from "./i18n-people-split.js";
 import { PEOPLE_MESSAGES } from "./i18n-people.js";
+import { SHARE_MESSAGES } from "./i18n-shares.js";
 import { WORK_MESSAGES } from "./i18n-work.js";
 
 export type Lang = "zh" | "en";
@@ -18,6 +19,7 @@ export const DEFAULT_LANG: Lang = "zh";
 
 /** `{name}` placeholders are filled from `vars`; the zh text is first, the en text second. */
 const CATALOG = {
+  ...SHARE_MESSAGES,
   // Navigation and page chrome
   "nav.tasks": ["事项", "Tasks"],
   "nav.preferences": ["偏好", "Preferences"],

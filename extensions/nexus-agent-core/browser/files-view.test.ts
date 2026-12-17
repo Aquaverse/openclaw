@@ -93,13 +93,60 @@ describe("files tab", () => {
     expect(refused.dialog().textContent).toContain("导入被拒绝：outside_root");
   });
 
-  it("opens only the six actions, without reading details or file bytes", async () => {
+  it("keeps the pressed action mounted when WebKit would focus the surrounding panel", async () => {
+    const f = fixture({}, props);
+    await flush();
+    f.container.tabIndex = -1;
+    click(f.container, 'button[data-nx-act="file-open"]');
+    const rename = buttonByText(f.container, "重命名")!;
+    rename.dispatchEvent(new Event("pointerdown", { bubbles: true, composed: true }));
+    if (rename.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))) {
+      f.container.focus();
+    }
+    expect(rename.isConnected).toBe(true);
+    rename.click();
+    expect(f.dialog().querySelector("input")).toBeTruthy();
+  });
+
+  it("shows progress, waits for approval and displays the published URL", async () => {
+    const url = "https://accounts.example.org/share/test";
+    const share = vi.fn((action: unknown) =>
+      action === "status" ? { available: true } : { available: true, item: { id: "s", url } },
+    );
+    const f = fixture({ share }, props);
+    await flush();
+    click(f.container, 'button[data-nx-act="file-open"]');
+    buttonByText(f.container, "分享")!.click();
+    expect(f.dialog()?.textContent).toContain("正在查询");
+    await flush();
+    expect(share.mock.calls).toEqual([["status"]]);
+    buttonByText(f.dialog(), "创建公开链接")!.click();
+    await flush();
+    expect(share.mock.calls).toEqual([["status"], ["publish"]]);
+    expect(f.dialog().querySelector("input")?.value).toBe(url);
+  });
+
+  it("does not reopen a dismissed share lookup on a pinned file", async () => {
+    const f = fixture(
+      { files: [file({ pinnedAt: 123 })], share: () => ({ available: true }) },
+      props,
+    );
+    await flush();
+    expect(f.container.querySelector(".nx-wrow")?.textContent).toContain("置顶");
+    click(f.container, 'button[data-nx-act="file-open"]');
+    buttonByText(f.container, "分享")!.click();
+    buttonByText(f.dialog(), "关闭")!.click();
+    await flush();
+    expect(f.dialog()).toBeNull();
+  });
+
+  it("opens supported file actions, without reading details or file bytes", async () => {
     const f = fixture({}, props);
     await flush();
     click(f.container, 'button[data-nx-act="file-open"]');
     expect(
       [...f.container.querySelectorAll(".nx-file-menu button")].map((b) => b.textContent),
-    ).toEqual(["分享", "重命名", "下载", "添加到收藏夹", "移动", "删除"]);
+    ).toEqual(["分享", "重命名", "下载", "移动", "置顶", "收藏", "标为敏感", "移入回收站"]);
     expect(f.container.textContent).not.toMatch(/sha256|F1ABC|引用码|内容哈希/);
     expect(
       f.calls.filter((c) => /\.(get|read|versions|links|text|forFile)$/.test(c.method)),
@@ -132,9 +179,9 @@ describe("files tab", () => {
     const f = fixture({ files: [file({ collection })] }, props);
     await flush();
     click(f.container, 'button[data-nx-act="file-open"]');
-    buttonByText(f.container, "删除")!.click();
+    buttonByText(f.container, "移入回收站")!.click();
     expect(f.writes()).toEqual([]);
-    buttonByText(f.dialog(), "删除")!.click();
+    buttonByText(f.dialog(), "移入回收站")!.click();
     await flush();
     expect(f.writes()).toEqual([{ method: "nexus.vault." + method, params: { fileId: "F1ABC" } }]);
   });
@@ -276,7 +323,7 @@ describe("files tab", () => {
     buttonByText(f.dialog(), "搜索")!.click();
     await flush();
     buttonByText(f.dialog(), "•••")!.click();
-    buttonByText(f.container, "添加到收藏夹")!.click();
+    buttonByText(f.container, "收藏")!.click();
     await flush();
     expect(f.writes()).toEqual([
       { method: "nexus.vault.pin", params: { fileId: "F23", favorite: true } },
@@ -410,12 +457,28 @@ describe("files tab", () => {
     });
   });
 
+  it.each([
+    ["置顶", {}, "pin", { pinned: true }],
+    ["取消置顶", { pinnedAt: 123 }, "pin", { pinned: false }],
+    ["标为敏感", {}, "setSensitivity", { sensitivity: "sensitive" }],
+    ["标为普通", { sensitivity: "sensitive" }, "setSensitivity", { sensitivity: "normal" }],
+  ] as const)("applies %s only to the selected file", async (label, state, method, change) => {
+    const f = fixture({ files: [file(state)] }, props);
+    await flush();
+    click(f.container, 'button[data-nx-act="file-open"]');
+    buttonByText(f.container, label)!.click();
+    await flush();
+    expect(f.writes()).toEqual([
+      { method: "nexus.vault." + method, params: { fileId: "F1ABC", ...change } },
+    ]);
+  });
+
   it("marks a file as favorite and takes the mark back, for active files only", async () => {
     const plain = fixture({}, props);
     await flush();
     click(plain.container, 'button[data-nx-act="file-open"]');
     await flush();
-    (buttonByText(plain.container, "添加到收藏夹") as HTMLButtonElement).click();
+    (buttonByText(plain.container, "收藏") as HTMLButtonElement).click();
     await flush();
     expect(plain.writes()).toEqual([
       { method: "nexus.vault.pin", params: { fileId: "F1ABC", favorite: true } },
@@ -424,7 +487,7 @@ describe("files tab", () => {
     await flush();
     click(marked.container, 'button[data-nx-act="file-open"]');
     await flush();
-    expect(buttonByText(marked.container, "添加到收藏夹")).toBeUndefined();
+    expect(buttonByText(marked.container, "收藏")).toBeUndefined();
     (buttonByText(marked.container, "取消收藏") as HTMLButtonElement).click();
     await flush();
     expect(marked.writes()).toEqual([
@@ -437,7 +500,7 @@ describe("files tab", () => {
     await flush();
     click(trashed.container, 'button[data-nx-act="file-open"]');
     await flush();
-    expect(buttonByText(trashed.container, "添加到收藏夹")).toBeUndefined();
+    expect(buttonByText(trashed.container, "收藏")).toBeUndefined();
     buttonByText(trashed.container, "恢复")!.click();
     await flush();
     expect(trashed.writes()).toEqual([

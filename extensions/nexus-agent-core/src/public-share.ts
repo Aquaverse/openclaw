@@ -89,16 +89,18 @@ export async function shareRequest(
     throw new Error("AskPepio share failed (" + response.status + ")");
   }
   if (method === "DELETE") {
-    return [];
+    return { items: [], limit: null };
   }
   const value: unknown = await response.json();
   const rows: Item[] = Array.isArray(value) ? value : [value];
-  return rows.map(({ id: shareId, source, name, path: route, jobId, expiresAt }) => {
+  const items = rows.map(({ id: shareId, source, name, path: route, jobId, expiresAt }) => {
     if (!/^\/share\/[a-zA-Z0-9_-]{43}$/.test(route)) {
       throw new Error("Invalid share URL");
     }
     return { id: shareId, source, name, url: session.origin + route, jobId, expiresAt };
   });
+  const limit = Number(response.headers.get("X-Share-Limit"));
+  return { items, limit: Number.isSafeInteger(limit) && limit > 0 ? limit : null };
 }
 
 export async function shareVaultFile(
@@ -112,7 +114,7 @@ export async function shareVaultFile(
     return { available: false };
   }
   const source = "vault:" + fileId;
-  const item = (await shareRequest(session, "GET")).find((entry) => entry.source === source);
+  const item = (await shareRequest(session, "GET")).items.find((entry) => entry.source === source);
   if (params.action === "status") {
     return { available: true, item };
   }
@@ -152,7 +154,9 @@ export async function shareVaultFile(
     ) {
       throw new Error("File changed");
     }
-    const [saved] = await shareRequest(session, item ? "PUT" : "POST", item?.id, {
+    const {
+      items: [saved],
+    } = await shareRequest(session, item ? "PUT" : "POST", item?.id, {
       name: out.displayName,
       source,
       bytes,

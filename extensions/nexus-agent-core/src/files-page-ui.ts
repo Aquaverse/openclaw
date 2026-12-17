@@ -90,7 +90,8 @@ function row(file: VaultFileRecord, query: FileQuery, lang: Lang): string {
   const meta = [file.folder || tr(lang, COLLECTION_LABEL[file.collection]), formatBytes(file.size)];
   const tags = [
     file.sensitivity === "sensitive" ? tr(lang, "files.tag.sensitive") : "",
-    file.favorite ? tr(lang, "files.act.favorite") : "",
+    file.pinnedAt != null ? tr(lang, "files.tag.pinned") : "",
+    file.favorite ? tr(lang, "files.tag.favorite") : "",
     file.state !== "active" ? tr(lang, STATE_LABEL[file.state]) : "",
   ].filter((tag) => tag !== "");
   return (

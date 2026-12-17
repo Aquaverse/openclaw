@@ -148,7 +148,15 @@ describe("Control UI browser module", () => {
     assert.match(index, /rail: "sessions"/);
     assert.doesNotMatch(index, /pinNavigation\(/);
     const ids = [...index.matchAll(/\{\s*id: "(\w+)",\s*label: "nav\.[\w.]+"/g)].map((m) => m[1]);
-    assert.deepEqual(ids, ["dashboard", "work", "people", "library", "goals", "connections"]);
+    assert.deepEqual(ids, [
+      "dashboard",
+      "work",
+      "people",
+      "library",
+      "shares",
+      "goals",
+      "connections",
+    ]);
     const railId = /NEXUS_RAIL_PAGE_ID = "([^"]+)"/.exec(page)?.[1];
     assert.ok(railId, "the rail page id must be findable");
     assert.match(index, /registerPage\(\{\s*id: NEXUS_RAIL_PAGE_ID/);

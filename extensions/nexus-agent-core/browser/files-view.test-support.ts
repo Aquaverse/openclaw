@@ -41,6 +41,7 @@ export function fixture(
     files?: unknown[];
     fail?: Record<string, string>;
     vault?: boolean;
+    share?: (action: unknown) => unknown;
     extraction?: Record<string, unknown>;
     search?: unknown;
     text?: unknown;
@@ -77,6 +78,8 @@ export function fixture(
         return { tasks: [] };
       case "nexus.decision.list":
         return { decisions: [] };
+      case "nexus.vault.share":
+        return data.share?.(params?.action) ?? { available: false };
       case "nexus.vault.stats":
         return STATS;
       case "nexus.vault.get": {

@@ -15,6 +15,8 @@ const icons = {
   share: "M12 15V3m-5 5 5-5 5 5M4 13v6q0 2 2 2h12q2 0 2-2v-6",
   rename: "m4 16 13-13 4 4-13 13-5 1zM14 6l4 4",
   download: "M12 3v13m-5-5 5 5 5-5M4 21h16",
+  pin: "M7 3h10l-2 7 4 4v1H5v-1l4-4-2-7M12 15v7",
+  sensitivity: "M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM12 8v5m0 3v.1",
   favorite: "M6 21V5q0-2 2-2h8q2 0 2 2v16l-6-4z",
   move: "M3 12h12m-5-5 5 5-5 5M14 3h4q3 0 3 3v12q0 3-3 3h-4",
   remove: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
@@ -275,27 +277,42 @@ export function openFileMenu(
   if (fileDownloadable(file)) {
     item("download", tr(ctx.lang, "btn.download"), () => void downloadFile(ctx, file));
   }
-  if (writable && offered.includes("favorite")) {
+  if (edit) {
+    item("move", move, () => modify(true));
+  }
+  if (writable && offered.includes("pin")) {
+    const pinned = file.pinnedAt != null;
     item(
-      "favorite",
-      file.favorite
-        ? tr(ctx.lang, "files.act.unfavorite")
-        : zh
-          ? "添加到收藏夹"
-          : "Add to favorites",
-      () => immediate("nexus.vault.pin", { favorite: !file.favorite }),
+      "pin",
+      tr(ctx.lang, pinned ? "files.act.unpin" : "files.act.pin"),
+      () => immediate("nexus.vault.pin", { pinned: !pinned }),
       true,
     );
   }
-  if (edit) {
-    item("move", move, () => modify(true));
+  if (writable && offered.includes("favorite")) {
+    item(
+      "favorite",
+      tr(ctx.lang, file.favorite ? "files.act.unfavorite" : "files.act.favorite"),
+      () => immediate("nexus.vault.pin", { favorite: !file.favorite }),
+    );
+  }
+  if (writable && offered.includes("sensitivity")) {
+    const sensitive = file.sensitivity === "sensitive";
+    item(
+      "sensitivity",
+      tr(ctx.lang, sensitive ? "files.act.markNormal" : "files.act.markSensitive"),
+      () =>
+        immediate("nexus.vault.setSensitivity", {
+          sensitivity: sensitive ? "normal" : "sensitive",
+        }),
+    );
   }
   if (writable && offered.includes("restore")) {
     item("restore", tr(ctx.lang, "files.act.restore"), () => immediate("nexus.vault.restore"));
   }
   const purge = file.state !== "active" && offered.includes("purge");
   if (writable && (purge || offered.includes("discard") || offered.includes("trash"))) {
-    const label = purge ? tr(ctx.lang, "files.act.purge") : zh ? "删除" : "Delete";
+    const label = tr(ctx.lang, purge ? "files.act.purge" : "files.act.trash");
     item(
       "remove",
       label,
@@ -361,6 +378,12 @@ export function openFileMenu(
   position();
   window.addEventListener("resize", position, listen);
   document.addEventListener("scroll", position, listen);
+  // WebKit can focus the surrounding panel on mouse down, removing the menu before click.
+  menu.addEventListener("mousedown", (event) => {
+    if (event.button === 0) {
+      event.preventDefault();
+    }
+  });
   menu.addEventListener("focusout", (event) => {
     if (event.relatedTarget instanceof Node && !menu.contains(event.relatedTarget)) {
       close();

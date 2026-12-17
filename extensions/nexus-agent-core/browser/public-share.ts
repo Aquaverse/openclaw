@@ -1,3 +1,4 @@
+import { tr } from "../src/i18n.js";
 import type { VaultFileRecord } from "../src/store/vault-types.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
@@ -16,39 +17,36 @@ export async function openPublicShare(
       ...(shareId === undefined ? {} : { shareId }),
       ...(action === "publish" ? { name: file.displayName, contentHash: file.contentHash } : {}),
     });
-  const failed = zh
-    ? "分享失败，请检查登录状态、文件大小和分享服务后重试。"
-    : "Sharing failed. Check sign-in, file size and service availability.";
+  const failed = tr(ctx.lang, "shares.failed");
   const show = ({ item }: Status) => {
     if (ctx.signal.aborted) {
       return;
     }
     openDialog({
       ...ctx,
-      title: zh ? "公开分享" : "Public share",
-      cancelLabel: zh ? "关闭" : "Close",
+      title: tr(ctx.lang, "shares.title"),
+      cancelLabel: tr(ctx.lang, "btn.close"),
       build(body) {
         const title = document.createElement("strong");
         title.style.overflowWrap = "anywhere";
         title.textContent = file.displayName;
         const notice = document.createElement("p");
-        notice.textContent = zh
-          ? "任何获得链接的人都可以查看，无需登录。只发布当前文件的副本。"
-          : "Anyone with the link can view this file without signing in. Only a snapshot of this file is published.";
+        notice.textContent =
+          tr(ctx.lang, "shares.access") + (zh ? "" : " ") + tr(ctx.lang, "shares.snapshot");
         body.append(title, notice);
         if (item) {
           const link = document.createElement("input");
           link.readOnly = true;
           link.style.width = "100%";
           link.value = item.url;
-          link.setAttribute("aria-label", zh ? "公开链接" : "Public link");
+          link.setAttribute("aria-label", tr(ctx.lang, "shares.link"));
           link.addEventListener("click", () => link.select());
           body.append(link);
           if (item.expiresAt) {
             const expiry = document.createElement("p");
-            expiry.textContent =
-              (zh ? "有效期至 " : "Expires ") +
-              new Date(item.expiresAt).toLocaleString(zh ? "zh-CN" : "en");
+            expiry.textContent = tr(ctx.lang, "shares.expiry", {
+              date: new Date(item.expiresAt).toLocaleString(zh ? "zh-CN" : "en"),
+            });
             body.append(expiry);
           }
         }
@@ -57,7 +55,7 @@ export async function openPublicShare(
         ...(item
           ? [
               {
-                label: zh ? "撤销分享" : "Revoke",
+                label: tr(ctx.lang, "shares.revoke"),
                 tone: "danger" as const,
                 run: async () => {
                   try {
@@ -67,14 +65,14 @@ export async function openPublicShare(
                   }
                   (ctx.notify ?? ctx.changed)({
                     ok: true,
-                    text: zh ? "分享已撤销" : "Share revoked",
+                    text: tr(ctx.lang, "shares.revoked"),
                   });
                 },
               },
             ]
           : []),
         {
-          label: item ? (zh ? "更新原链接" : "Update link") : zh ? "创建公开链接" : "Publish link",
+          label: tr(ctx.lang, item ? "shares.update" : "shares.publish"),
           enabled: () => file.sensitivity === "normal",
           run: async () => {
             try {
@@ -91,12 +89,16 @@ export async function openPublicShare(
         ...(item
           ? [
               {
-                label: zh ? "复制链接" : "Copy link",
+                label: tr(ctx.lang, "shares.copy"),
                 run: async () => {
-                  await navigator.clipboard.writeText(item.url);
+                  try {
+                    await navigator.clipboard.writeText(item.url);
+                  } catch {
+                    throw new Error(tr(ctx.lang, "shares.manual"));
+                  }
                   (ctx.notify ?? ctx.changed)({
                     ok: true,
-                    text: zh ? "链接已复制" : "Link copied",
+                    text: tr(ctx.lang, "shares.copied"),
                   });
                 },
               },
@@ -105,18 +107,34 @@ export async function openPublicShare(
       ],
     });
   };
+  let closed = false;
+  const dismiss = openDialog({
+    ...ctx,
+    title: tr(ctx.lang, "shares.title"),
+    cancelLabel: tr(ctx.lang, "btn.close"),
+    actions: [],
+    build(body) {
+      body.setAttribute("role", "status");
+      body.textContent = tr(ctx.lang, "shares.check");
+    },
+    onClose() {
+      closed = true;
+    },
+  });
   try {
     const status = await request("status");
-    if (ctx.signal.aborted) {
+    if (closed || ctx.signal.aborted) {
       return;
     }
+    dismiss();
     if (status?.available) {
       show(status);
     } else {
       local();
     }
   } catch {
-    if (!ctx.signal.aborted) {
+    if (!closed && !ctx.signal.aborted) {
+      dismiss();
       (ctx.notify ?? ctx.changed)({ ok: false, text: failed });
     }
   }

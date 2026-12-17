@@ -110,7 +110,7 @@ export function registerPublicShare(api: OpenClawPluginApi) {
           }
           ctx.assertInvocationCurrent?.();
           if (action === "list") {
-            return jsonResult({ shares: await shareRequest(session, "GET") });
+            return jsonResult({ shares: (await shareRequest(session, "GET")).items });
           }
           if ((action === "authorize" || action === "unassign") && typeof shareId === "string") {
             if (
@@ -119,7 +119,9 @@ export function registerPublicShare(api: OpenClawPluginApi) {
             ) {
               throw new Error("Provide the automation ID");
             }
-            const [share] = await shareRequest(
+            const {
+              items: [share],
+            } = await shareRequest(
               session,
               "PATCH",
               shareId,
@@ -145,7 +147,9 @@ export function registerPublicShare(api: OpenClawPluginApi) {
             typeof filename === "string" &&
             /\.(?:html?|txt|md|csv)$/i.test(filename)
           ) {
-            const [item] = await shareRequest(session, "POST", undefined, {
+            const {
+              items: [item],
+            } = await shareRequest(session, "POST", undefined, {
               source: "chat:" + randomUUID(),
               name: filename,
               bytes: Buffer.from(content),
@@ -154,7 +158,9 @@ export function registerPublicShare(api: OpenClawPluginApi) {
             return jsonResult({ share: item });
           }
           if ((action === "update" || job) && typeof shareId === "string") {
-            const item = (await shareRequest(session, "GET")).find((row) => row.id === shareId);
+            const item = (await shareRequest(session, "GET")).items.find(
+              (row) => row.id === shareId,
+            );
             if (
               !item ||
               !/(?:\.html?|\.txt|\.csv|\.md)$/i.test(item.name) ||
@@ -162,7 +168,9 @@ export function registerPublicShare(api: OpenClawPluginApi) {
             ) {
               throw new Error("Share not authorized");
             }
-            const [saved] = await shareRequest(session, "PUT", shareId, {
+            const {
+              items: [saved],
+            } = await shareRequest(session, "PUT", shareId, {
               source: item.source,
               name: item.name,
               bytes: Buffer.from(content),

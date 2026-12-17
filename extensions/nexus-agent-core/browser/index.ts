@@ -5,6 +5,7 @@ import { defineControlUiPlugin } from "openclaw/plugin-sdk/control-ui";
 import { resolveLang, tr, type Lang } from "../src/i18n.js";
 import { createConnectionsPage, NEXUS_CONNECTIONS_PAGE_ID } from "./connections-page.ts";
 import { createNexusPage, NEXUS_RAIL_PAGE_ID } from "./page.ts";
+import { mountShares, SHARES_PAGE } from "./shares-page.ts";
 
 type RailDestination = {
   id: string;
@@ -13,6 +14,7 @@ type RailDestination = {
     | "nav.rail.works"
     | "nav.goals"
     | "nav.rail.people"
+    | "nav.rail.shares"
     | "nav.rail.library"
     | "nav.rail.connections";
   icon: string;
@@ -48,6 +50,12 @@ const RAIL_DESTINATIONS: readonly RailDestination[] = [
     page: { id: NEXUS_RAIL_PAGE_ID, params: { view: "files" } },
   },
   {
+    id: "shares",
+    label: "nav.rail.shares",
+    icon: "share",
+    page: { id: SHARES_PAGE },
+  },
+  {
     id: "goals",
     label: "nav.goals",
     icon: "target",
@@ -64,7 +72,7 @@ const RAIL_DESTINATIONS: readonly RailDestination[] = [
 export default defineControlUiPlugin({
   id: "nexus-agent-core",
   activate(host) {
-    // A navigation label is a plain string fixed at registration, so a language switch replaces the four items rather
+    // A navigation label is a plain string fixed at registration, so a language switch replaces the items rather
     // than leaving their buttons in the language the page was first opened in.
     let lang: Lang = resolveLang(host.locale);
     let navDisposers: (() => void)[] = [];
@@ -90,6 +98,11 @@ export default defineControlUiPlugin({
     registerRail();
 
     const pages = [
+      host.ui.registerPage({
+        id: SHARES_PAGE,
+        label: tr(lang, "nav.rail.shares"),
+        mount: mountShares,
+      }),
       host.ui.registerPage({
         id: NEXUS_RAIL_PAGE_ID,
         label: "Ask Pepio",
