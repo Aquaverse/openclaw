@@ -29,14 +29,8 @@ import SwiftUI
 /// Shows a small progress panel while it works, reusing CLIInstaller's
 /// existing statusHandler callbacks for the step text.
 ///
-/// Every step here is best-effort and never shows an alert or asks for
-/// confirmation: any failure closes the panel, reverts connectionMode back
-/// to .unconfigured, and returns false, and MenuBar falls back to showing
-/// the normal, existing onboarding wizard exactly as if this had never run.
-/// The CLI-install/Gateway-activation steps are safe and idempotent to
-/// re-run even when some of this machine's state already looks partially
-/// configured, so this can only make onboarding land in chat sooner -- it
-/// can never leave the app worse off than before this existed.
+/// On failure, close the panel and preserve an existing local route for retry.
+/// A new installation can still fall back to the native setup wizard.
 @MainActor
 final class AutoOnboardBootstrap {
     static let shared = AutoOnboardBootstrap()
@@ -84,6 +78,15 @@ final class AutoOnboardBootstrap {
 
     func runIfEligible(openAfterProvisioning: Bool = true) async -> Bool {
         guard !self.hasRunThisLaunch else { return false }
+        if DesktopAccount.enabled {
+            let state = AppStateStore.shared
+            guard !state.isPaused, state.connectionMode != .remote,
+                  !AppLaunchRuntimePlan.current.attachOnly,
+                  !GatewayLaunchAgentManager.isLaunchAgentWriteDisabled(),
+                  let session = try? DesktopAccount.session(),
+                  session.ownsUnlockedWorkspace(in: DesktopAccount.loginDirectory(.current))
+            else { return false }
+        }
         self.hasRunThisLaunch = true
         self.isProvisioning = true
         defer { self.isProvisioning = false }
@@ -165,17 +168,9 @@ final class AutoOnboardBootstrap {
         self.showPanel()
         defer { self.closePanel() }
 
-        // CLIInstaller.activateLocalGateway() below reads
-        // AppStateStore.shared.connectionMode by default, and other app code
-        // (e.g. CLIInstallPrompter's own gating) treats .local as "this is a
-        // local install in progress" -- set it up front so all of that lines
-        // up with what's actually happening. Reverted to .unconfigured on
-        // every failure path below so a fallback to the manual wizard starts
-        // from the same clean state it would have without this ever running
-        // (leaving connectionMode == .local with nothing actually installed
-        // is exactly the "Dashboard unavailable, can't reach 127.0.0.1"
-        // half-configured state this is trying to avoid).
-        AppStateStore.shared.connectionMode = .local
+        // A failed upgrade must not persist "set up later" over a working local route.
+        let previousMode = AppStateStore.shared.connectionMode
+        if previousMode != .local { AppStateStore.shared.connectionMode = .local }
 
         // Always installs the same "latest" stable channel
         // scripts/mac-pkg-postinstall.sh's install-cli.sh invocation
@@ -217,7 +212,9 @@ final class AutoOnboardBootstrap {
         }
         traceLog("runIfEligible: CLIInstaller.install() returned installed=\(installed)")
         guard installed else {
-            AppStateStore.shared.connectionMode = .unconfigured
+            if AppStateStore.shared.connectionMode == .local, previousMode != .local {
+                AppStateStore.shared.connectionMode = previousMode
+            }
             return false
         }
 
@@ -280,7 +277,9 @@ final class AutoOnboardBootstrap {
         let activation = await CLIInstaller.activateLocalGateway()
         traceLog("runIfEligible: CLIInstaller.activateLocalGateway() returned \(activation)")
         guard activation == .ready else {
-            AppStateStore.shared.connectionMode = .unconfigured
+            if AppStateStore.shared.connectionMode == .local, previousMode != .local {
+                AppStateStore.shared.connectionMode = previousMode
+            }
             return false
         }
 

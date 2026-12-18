@@ -3,6 +3,27 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioAccountRestartTests {
+    @Test func recoveryRequiresTheSignedInLocalWorkspace() throws {
+        let dir = try makeTempDirForTests()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = DesktopAccount.Session(user: UUID(), email: "a@example.org", token: "a")
+        let b = DesktopAccount.Session(user: UUID(), email: "b@example.org", token: "b")
+        let local = ["gateway": ["mode": "local"]]
+        let suite = "AskPepioRecovery-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(ConnectionModeResolver.gatewayRoutingFingerprint(local), forKey: primaryGatewayDeferredFingerprintKey)
+        #expect(ConnectionModeResolver.resolve(root: local, defaults: defaults).mode == .unconfigured)
+        #expect(!a.canRecoverLocalGateway(in: dir, config: local))
+        try DesktopAccount.unlockManagedModel(in: dir, user: a.user, email: a.email)
+        #expect(a.canRecoverLocalGateway(in: dir, config: local))
+        #expect(!b.canRecoverLocalGateway(in: dir, config: local))
+        #expect(!a.canRecoverLocalGateway(in: dir, config: [:]))
+        #expect(!a.canRecoverLocalGateway(in: dir, config: ["gateway": ["mode": "remote"]]))
+        try Data().write(to: dir.appendingPathComponent("sign-in-required"))
+        #expect(!a.canRecoverLocalGateway(in: dir, config: local))
+    }
+
     @Test func resumeRequiresCurrentUnexpiredAccountAndIntactBrowserBinding() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

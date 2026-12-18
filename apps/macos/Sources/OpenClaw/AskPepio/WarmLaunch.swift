@@ -4,10 +4,23 @@ import Foundation
 extension DesktopAccount.Session {
     func canResume(in directory: URL, current: Self?, now: TimeInterval) -> Bool {
         guard let current, current.user == self.user, current.token == self.token,
-              !self.token.isEmpty, self.accessRefreshLeftDays != nil,
+              self.accessRefreshLeftDays != nil,
               self.accessExpiresAt.map({ $0 > now }) ?? true,
               self.refreshExpiresAt.map({ $0 > now }) ?? true,
-              !self.needsRefresh, !DesktopAccount.requiresSignIn(in: directory),
+              !self.needsRefresh else { return false }
+        return self.ownsUnlockedWorkspace(in: directory)
+    }
+
+    // Account authentication has already selected this process's profile. A failed
+    // upgrade can leave the local route masked by the app's "set up later" flag.
+    func canRecoverLocalGateway(in directory: URL, config: [String: Any]) -> Bool {
+        guard let gateway = config["gateway"] as? [String: Any],
+              gateway["mode"] as? String == "local" else { return false }
+        return self.ownsUnlockedWorkspace(in: directory)
+    }
+
+    func ownsUnlockedWorkspace(in directory: URL) -> Bool {
+        guard !self.token.isEmpty, !DesktopAccount.requiresSignIn(in: directory),
               let owner = try? String(contentsOf: directory.appendingPathComponent("browser-owner"), encoding: .utf8)
         else { return false }
         let fields = owner.components(separatedBy: "\n")

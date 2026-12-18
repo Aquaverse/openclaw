@@ -504,6 +504,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             executionRoot: executionRoot,
                             configURL: OpenClawPaths.configURL)
                     }
+                    let state = AppStateStore.shared
+                    if DesktopAccount.enabled, launchPlan.allowsAutomaticPresentation, !launchPlan.attachOnly,
+                       state.connectionMode == .unconfigured, state.onboardingSeen, !state.isPaused,
+                       !GatewayLaunchAgentManager.isLaunchAgentWriteDisabled(),
+                       let session = try DesktopAccount.session(),
+                       session.canRecoverLocalGateway(
+                           in: DesktopAccount.loginDirectory(.current), config: OpenClawConfigFile.loadDict()),
+                       GatewayProcessManager.shared.installation == .managed
+                    {
+                        state.connectionMode = .local
+                        AskPepioLaunchTiming.mark("gateway.restoreLocalMode")
+                    }
                     let detectStart = ContinuousClock.now
                     let replacement = await StaleGatewayServiceReplacement.detect()
                     AskPepioLaunchTiming.span("native.serviceCheck", from: detectStart, "stale=\(replacement != nil)")
@@ -634,15 +646,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await HealthStore.shared.refresh(onDemand: true) }
             AskPepioLaunchTiming.span("background.nativeServices", from: start, "deferred=\(deferExtras)")
         }
-        if !shouldWaitForConnection, launchPlan.allowsAutomaticPresentation {
-            Self.logger.notice("applicationDidFinishLaunching: creating auto-onboard Task")
-            traceLog("applicationDidFinishLaunching: creating auto-onboard Task")
-            Task { @MainActor in
-                Self.logger.notice("applicationDidFinishLaunching: auto-onboard Task started running")
-                traceLog("applicationDidFinishLaunching: auto-onboard Task started running")
-                await self.scheduleFirstRunOnboardingIfNeeded()
-            }
-        }
         Task { @MainActor in
             traceLog("applicationDidFinishLaunching: connection Task started running, shouldWaitForConnection=\(shouldWaitForConnection), connectionMode=\(state.connectionMode)")
             // Validate PATH selection before local startup. Existing installs may not
@@ -665,9 +668,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // to install/start a Gateway, and scheduleFirstRunOnboardingIfNeeded() returns
             // immediately when the launch is already genuinely ready.
             var deferredFallback = false
-            if launchPlan.allowsAutomaticPresentation, shouldWaitForConnection {
-                traceLog("applicationDidFinishLaunching: shouldWaitForConnection path calling scheduleFirstRunOnboardingIfNeeded() (before ConnectionModeCoordinator.apply())")
-                deferredFallback = await self.scheduleFirstRunOnboardingIfNeeded(openAfterProvisioning: false)
+            if launchPlan.allowsAutomaticPresentation {
+                // Applying .unconfigured stops the Gateway. Never race it against setup.
+                deferredFallback = await self.scheduleFirstRunOnboardingIfNeeded(
+                    openAfterProvisioning: !shouldWaitForConnection)
                 AskPepioLaunchTiming.mark("onboarding.check")
             }
             let connectionStart = ContinuousClock.now
@@ -722,8 +726,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // apply()'s own gateway-start/health-probe sequence and showed "Dashboard
             // unavailable" for a Gateway that was still starting. Only for
             // shouldWaitForConnection (already configured): a fresh/unconfigured launch
-            // is owned by the auto-onboard Task above, which opens chat itself.
-            if shouldWaitForConnection, !openedDuringStartup,
+            // is owned by the bootstrap above, which opens chat itself.
+            if shouldWaitForConnection, state.connectionMode != .unconfigured, !openedDuringStartup,
                !AutoOnboardBootstrap.shared.isProvisioning,
                AppStateStore.shared.onboardingSeen
             {
@@ -736,7 +740,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let postUpdateStarted = PostUpdateController.shared.startIfNeeded()
             // Only when this launch was already configured (shouldWaitForConnection):
             // a genuinely fresh/unconfigured launch is already owned end-to-end by the
-            // sibling Task above (scheduleFirstRunOnboardingIfNeeded() ->
+            // bootstrap above (scheduleFirstRunOnboardingIfNeeded() ->
             // AutoOnboardBootstrap). Running this separate, older CLI-install-prompting
             // path here too raced a second, independent install-cli.sh against
             // AutoOnboardBootstrap's own on a fresh install (a stale onboardingSeen
@@ -746,13 +750,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 CLIInstallPrompter.shared.checkAndPromptIfNeeded()
             }
         }
-        // Deferred (was synchronous, inline, right here) -- these are all
-        // independent background services with no ordering dependency on
-        // each other or on what follows, but each one starting synchronously
-        // delayed the run loop from dispatching the auto-onboard Task created
-        // above, so that Task (and its "Setting up OpenClaw..." panel) was
-        // queued behind all of this. Running them in their own Task lets the
-        // panel appear first.
+        // Keep optional services off the initial connection path.
         Task { @MainActor in
             traceLog("applicationDidFinishLaunching: deferred background-services Task started running")
             if !deferExtras { startExtras() }
@@ -897,10 +895,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // just run from inside the app so a plain dmg install (or a
         // reinstall over stale preferences) gets them too, with no manual
         // clicks. AutoOnboardBootstrap does its own reality check and
-        // idempotent re-run internally, and reverts all app state and
-        // returns false on any real failure, so falling through to the
-        // normal wizard below is exactly what would have happened without
-        // this existing.
+        // idempotent re-run internally. Failed setup keeps the previous connection mode.
         if await AutoOnboardBootstrap.shared.runIfEligible(openAfterProvisioning: openAfterProvisioning) {
             return false
         }
