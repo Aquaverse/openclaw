@@ -198,6 +198,7 @@ const nativeScripts = [
   "scripts/mac-google-workspace-preset.sh",
   "scripts/mac-outlook-mail-preset.sh",
   "scripts/mac-pkg-postinstall.sh",
+  "scripts/mac-pkg-preinstall.sh",
   "scripts/make_appcast.sh",
   "scripts/notarize-mac-artifact.sh",
   "scripts/package-mac-app.sh",

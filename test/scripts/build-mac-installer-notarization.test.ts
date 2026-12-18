@@ -35,6 +35,7 @@ it.runIf(process.platform === "darwin")(
       "lib/mac-installer-node-runtime.sh",
       "lib/plistbuddy.sh",
       "mac-pkg-postinstall.sh",
+      "mac-pkg-preinstall.sh",
     ]) {
       fs.copyFileSync(path.join("scripts", file), path.join(scripts, file));
     }
@@ -90,6 +91,7 @@ const output = args.at(-1);
 if (args.includes("--analyze")) {
   fs.writeFileSync(output, '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><array><dict><key>RootRelativeBundlePath</key><string>AskPepio.app</string></dict></array></plist>');
 } else {
+  fs.accessSync(args[args.indexOf("--scripts") + 1] + "/preinstall", fs.constants.X_OK);
   fs.writeFileSync(output, "component package");
 }
 `,

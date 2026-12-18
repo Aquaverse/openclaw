@@ -1215,6 +1215,9 @@ else
     ditto "$APP" "$PKG_ROOT/${PRODUCT_FILE_NAME}.app"
     codesign --verify --deep --strict --verbose=2 "$PKG_ROOT/${PRODUCT_FILE_NAME}.app"
     mkdir -p "$PKG_SCRIPTS_DIR/lib"
+    if [[ "$PRODUCT_FILE_NAME" == "AskPepio" ]]; then
+      install -m 0755 "$ROOT_DIR/scripts/mac-pkg-preinstall.sh" "$PKG_SCRIPTS_DIR/preinstall"
+    fi
     cp "$ROOT_DIR/scripts/mac-pkg-postinstall.sh" "$PKG_SCRIPTS_DIR/postinstall"
     cp "$ROOT_DIR/scripts/lib/mac-installer-node-runtime.sh" "$PKG_SCRIPTS_DIR/lib/mac-installer-node-runtime.sh"
     chmod 0755 "$PKG_SCRIPTS_DIR/postinstall"

@@ -1095,10 +1095,15 @@ DEFER_ACCOUNT_GATEWAY=0
 PROVISION_START=$SECONDS
 if [[ -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" \
   && -z "$AI_MODEL" && "$ONBOARDING_CONNECTION_MODE" != "remote" \
-  && -f "$PREFIX/desktop-account/sign-in-required" ]]; then
+  && ( -f "$PREFIX/desktop-account/sign-in-required" || ! -s "$PREFIX/desktop-account/browser-owner" ) ]]; then
   DEFER_ACCOUNT_GATEWAY=1
   ONBOARD_ARGS=("${ONBOARD_ARGS[@]/--install-daemon/--skip-daemon}")
-  log "[install] gateway=deferred reason=account-sign-in"
+  if [[ -f "$PREFIX/desktop-account/sign-in-required" ]]; then
+    log "[install] gateway=deferred reason=account-sign-in"
+  else
+    # Do not force sign-out. The app can restore the binding from a verified session.
+    log "[install] gateway=deferred reason=missing-account-binding"
+  fi
 fi
 ONBOARD_OK=0
 ONBOARD_RAN=0

@@ -640,18 +640,25 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
   });
 
   it.each([
-    ["fresh", false, true, "onboard", "--skip-daemon"],
-    ["upgrade awaiting login", true, true, "", ""],
-    ["signed-in upgrade", true, false, "gateway install", "--json"],
-  ] as const)("selects the Gateway lifecycle for %s", (_, seen, locked, command, flag) => {
+    ["fresh", false, "locked", "onboard", "--skip-daemon"],
+    ["upgrade awaiting login", true, "locked", "", ""],
+    ["upgrade missing account binding", true, "missing", "", ""],
+    ["signed-in upgrade", true, "bound", "gateway install", "--json"],
+  ] as const)("selects the Gateway lifecycle for %s", (_, seen, state, command, flag) => {
     const root = mkdtempSync(join(tmpdir(), "pkg-account-"));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const resources = join(root, "Contents/Resources");
     mkdirSync(resources, { recursive: true });
     writeFileSync(join(resources, "askpepio-accounts.url"), "https://accounts.example.invalid");
     mkdirSync(join(root, "desktop-account"));
-    if (locked) {
+    if (state === "locked") {
       writeFileSync(join(root, "desktop-account/sign-in-required"), "https://models.invalid");
+    }
+    if (state === "bound") {
+      writeFileSync(
+        join(root, "desktop-account/browser-owner"),
+        `${"a".repeat(36)}\n${"b".repeat(64)}\nuser@example.invalid`,
+      );
     }
     const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
     const result = spawnSync(
@@ -678,7 +685,7 @@ ${script.slice(script.indexOf("DEFER_ACCOUNT_GATEWAY=0"))}
     const recorded = readdirSync(root).includes("calls")
       ? readFileSync(join(root, "calls"), "utf8")
       : "";
-    if (locked) {
+    if (state !== "bound") {
       expect(result.stdout).toContain("gateway=deferred");
       expect(result.stdout).not.toContain("installs the Gateway LaunchAgent");
     }
