@@ -578,6 +578,25 @@ describe("vault kernel: write protocol, dedup and lifecycle", () => {
     assert.equal(k.vaultList({ principal: B, folder: "../bad" }).total, 0);
   });
 
+  it("finds a staged attachment by its visible filename while preserving the stored record", () => {
+    const principal: Principal = { ownerId: "owner-filenames" };
+    const displayName = "Q[1]_会议---16b004b6-f864-40b5-9014-4420320c305b.PDF";
+    const { fileId } = ingest(
+      principal,
+      hashOf("a"),
+      draft({ displayName, source: "chat" }),
+      10,
+      "application/pdf",
+    );
+    ingest(principal, hashOf("b"), draft({ displayName }), 10, "application/pdf");
+    const page = k.vaultList({ principal, nameContains: "Q[1]_会议.pdf" });
+    assert.equal(page.total, 1);
+    assert.equal(page.items[0]?.id, fileId);
+    assert.equal(page.items[0]?.displayName, displayName);
+    assert.equal(k.vaultList({ principal, nameContains: "Q*_会议.pdf" }).total, 0);
+    assert.equal(k.vaultList({ principal: B, nameContains: "Q[1]_会议.pdf" }).total, 0);
+  });
+
   it("classifies generic text filenames before counting and paging, respecting known binary types", () => {
     const principal: Principal = { ownerId: "owner-text" };
     for (const name of ["a.MD", "b.csv", "c.yaml", "d.log", "e.bin"]) {

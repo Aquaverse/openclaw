@@ -1,5 +1,5 @@
 import type { JSX as SolidJSX } from "@solidjs/web";
-import { createMemo, createSignal, onSettled } from "solid-js";
+import { createMemo, onSettled } from "solid-js";
 import { titleForRoute, type NavigationRouteId } from "../app-navigation.ts";
 import type { ApplicationNavigationOptions } from "../app/context.ts";
 import type { NativeGatewaysSnapshot } from "../app/native-gateways.runtime.ts";
@@ -15,6 +15,7 @@ import { createMediaQuery } from "../lib/reactive/platform.ts";
 import { requestDebugOverlayToggle } from "../pages/debug/debug-overlay-contract.ts";
 import { productShellPolicy } from "../product-shell-policy.ts";
 import { SidebarDropdown, renderSidebarMenuAction } from "./app-sidebar-dropdown.tsx";
+import { logoutPath } from "./sidebar-account.ts";
 import { SidebarBuildChip } from "./sidebar-build-chip.tsx";
 import {
   COMMAND_VALUE_PREFIX,
@@ -81,6 +82,7 @@ declare module "@solidjs/web" {
 registerEnglishCatalog(registerUpdateActionsEnglish);
 
 export type SidebarIdentityMenuParams = {
+  accountEmail?: string | null;
   position: { x: number; bottom: number; width: number; placement?: "right-end" };
   anchor?: HTMLElement;
   nativeGatewaySnapshot: NativeGatewaysSnapshot | null;
@@ -198,27 +200,6 @@ function renderIdentityGateways(
 export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): SolidJSX.Element {
   const controls = createMenuControls();
   const nativeLogout = webKitHostWindow()?.webkit?.messageHandlers?.askPepioSignOut;
-  const [hasDevLogout, setHasDevLogout] = createSignal(false);
-  const [accountEmail, setAccountEmail] = createSignal("");
-  const logoutPath = "/__askpepio/logout";
-  function checkAccountLogout() {
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
-      return;
-    }
-    void fetch(logoutPath, { method: "HEAD", cache: "no-store", redirect: "error" })
-      .then((response) => {
-        const available = response.ok && response.headers.get("X-AskPepio-Logout") === "available";
-        setAccountEmail(
-          available ? decodeURIComponent(response.headers.get("X-AskPepio-Email") ?? "") : "",
-        );
-        setHasDevLogout(available);
-      })
-      .catch(() => {
-        setAccountEmail("");
-        setHasDevLogout(false);
-      });
-  }
-
   const reducedMotion = createMediaQuery("(prefers-reduced-motion: reduce)");
   let menu: MenuHandle | undefined;
   let previousContent: string | undefined;
@@ -374,11 +355,13 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
       ),
     });
     const accountActions =
-      nativeLogout || hasDevLogout()
+      nativeLogout || params.accountEmail != null
         ? [
             renderSidebarMenuAction(
               "command:askpepio-logout",
-              accountEmail() ? `${t("common.logout")} · ${accountEmail()}` : t("common.logout"),
+              params.accountEmail
+                ? `${t("common.logout")} · ${params.accountEmail}`
+                : t("common.logout"),
               "signOut",
             ),
           ]
@@ -482,10 +465,7 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
         menu = handle;
         measureMenu();
       }}
-      onAfterShow={() => {
-        measureMenu();
-        checkAccountLogout();
-      }}
+      onAfterShow={measureMenu}
       controls={controls}
       class="sidebar-customize-menu sidebar-identity-menu"
       position={params.position}
@@ -507,7 +487,7 @@ export function renderSidebarIdentityMenu(params: SidebarIdentityMenuParams): So
             // WKScriptMessageHandler accepts one argument; the Mac host checks the document origin.
             // oxlint-disable-next-line unicorn/require-post-message-target-origin
             nativeLogout.postMessage({ type: "sign-out", language: getLocale() });
-          } else if (hasDevLogout()) {
+          } else if (params.accountEmail != null) {
             window.location.assign(logoutPath + "?lang=" + encodeURIComponent(getLocale()));
           }
           return;

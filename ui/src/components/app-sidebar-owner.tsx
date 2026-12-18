@@ -320,6 +320,7 @@ export class AppSidebarOwner extends AppSidebarSessionNavigationElement implemen
 
   override updated() {
     super.updated();
+    this.sidebarMenus.account.sync(this.context.gateway.snapshot);
     const sections = this.zonedVisibleSections(
       this.selectedAgentSessionRows(this.getSessionNavigationState()),
     ).sections;

@@ -25,6 +25,7 @@ import type {
 } from "./app-sidebar-session-types.ts";
 import type { SessionMenuWork } from "./session-menu-solid.tsx";
 import { SESSION_MENU_OPEN_EVENT } from "./session-progress-hovercard-target.ts";
+import { createSidebarAccount } from "./sidebar-account.ts";
 import type { SidebarMenusOwner, SidebarRouteView } from "./sidebar-menus-types.ts";
 import { createSidebarRendererLoader } from "./sidebar-renderer-loader.tsx";
 import { Icon } from "./solid/icon.tsx";
@@ -63,6 +64,7 @@ type SidebarMenusRenderer = typeof import("./sidebar-menus-render.tsx");
 type CatalogMenuView = ReturnType<ReturnType<typeof createSidebarCatalogMenu>["createView"]>;
 
 type SidebarMenusState = {
+  accountEmail: string | null;
   railPinMenuPosition: (MenuPosition & { entry: string; label: string }) | null;
   pluginNavigationMenuPosition:
     | (MenuPosition & { entry: ControlUiRegistration<ControlUiNavigationItem> })
@@ -101,6 +103,7 @@ export function createSidebarMenus(deps: {
     loadMenuRenderer();
   });
   const state: SidebarMenusState = {
+    accountEmail: null,
     railPinMenuPosition: null,
     pluginNavigationMenuPosition: null,
     sessionMenu: null,
@@ -244,7 +247,9 @@ export function createSidebarMenus(deps: {
     agentMenuHoverCloseTimer = null;
   }
 
+  const account = createSidebarAccount((email) => setField("accountEmail", email));
   const menus = merge(state, {
+    account,
     catalogMenu,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -303,6 +308,7 @@ export function createSidebarMenus(deps: {
     },
 
     disconnect(): void {
+      account.sync(undefined);
       agentMenuAvatars.disconnect();
       pluginActionLifetime.abort();
       menuRendererImport.dispose();
@@ -584,6 +590,7 @@ export function createSidebarMenus(deps: {
         menus.closePositionedMenu("identity");
         return;
       }
+      account.sync(host.sessionDataContext?.gateway?.snapshot, true);
       const rect = trigger.getBoundingClientRect();
       const menuWidth = Math.max(240, rect.width);
       const rail = !trigger.closest(".shell--mobile-nav") ? trigger.closest(".sidebar-rail") : null;

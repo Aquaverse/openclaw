@@ -15,6 +15,7 @@ suite.define(() => {
       async () =>
         suite.withPage({ viewport: { width: 1000, height: 720 } }, async ({ page }) => {
           let offered = native;
+          let reads = 0;
           if (native) {
             await page.addInitScript(() => {
               Object.assign(window, {
@@ -28,16 +29,19 @@ suite.define(() => {
               });
             });
           }
-          await page.route(/\/__askpepio\/logout(?:\?|$)/, (route) =>
-            route.request().method() === "HEAD"
+          await page.route(/\/__askpepio\/logout(?:\?|$)/, (route) => {
+            if (route.request().method() === "HEAD") {
+              reads++;
+            }
+            return route.request().method() === "HEAD"
               ? route.fulfill({
                   status: offered ? 204 : 404,
                   headers: offered
                     ? { "X-AskPepio-Logout": "available", "X-AskPepio-Email": "user%40example.org" }
                     : {},
                 })
-              : route.fulfill({ contentType: "text/html", body: "<h1>退出 AskPepio</h1>" }),
-          );
+              : route.fulfill({ contentType: "text/html", body: "<h1>退出 AskPepio</h1>" });
+          });
           await installMockGateway(page, {
             sessions: [],
             historyMessages: [],
@@ -51,6 +55,7 @@ suite.define(() => {
           });
           await page.goto(suite.server.baseUrl + "new");
           await waitForControlUiGatewayReady(page);
+          await expect.poll(() => reads).toBe(1);
           const sidebar = page.locator("openclaw-app-sidebar");
           expect(await sidebar.locator('[aria-controls="sidebar-pages-menu"]').count()).toBe(0);
           await sidebar.locator(".sidebar-agent-card__main").click({ button: "right" });
@@ -89,6 +94,13 @@ suite.define(() => {
             animations: "disabled",
             path: path.join(suite.artifactDir, native ? "mac-menu.png" : "dev-menu.png"),
           });
+          const beforeReopen = reads;
+          await page.keyboard.press("Escape");
+          await menu.waitFor({ state: "hidden" });
+          await trigger.click();
+          await expect.poll(() => menu.getAttribute("data-phase")).toBe("open");
+          expect(await action.textContent()).toContain("user@example.org");
+          expect(reads).toBe(beforeReopen);
           await action.click();
           if (native) {
             await expect

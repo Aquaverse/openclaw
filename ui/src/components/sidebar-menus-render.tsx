@@ -311,6 +311,7 @@ function renderSidebarMenus(
         return (
           <IdentityMenu
             {...{
+              accountEmail: projected.accountEmail,
               nativeGatewaySnapshot: view.nativeGatewaySnapshot,
               position: menu,
               canPairDevice: view.canPairDevice,

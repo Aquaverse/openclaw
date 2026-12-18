@@ -9,6 +9,7 @@
 //   * files never own bytes: `vault_versions` rows are the reference count, objects are reclaimed only when no version row is
 //     left (reclaim and hard purge live in the second half of this file).
 import { sha256Hex } from "../canonical.js";
+import { vaultNameCondition } from "../vault-filename.js";
 import { kindCondition } from "../vault-kind.js";
 import type { ClaimLedger } from "./claim-ledger.js";
 import type { TransactionRunner } from "./kernel.js";
@@ -592,9 +593,8 @@ export function createVaultLedger(
       where.push("f.folder = ?");
       params.push(folder);
     }
-    if (input.nameContains && input.nameContains.trim() !== "") {
-      where.push("instr(lower(f.display_name), lower(?)) > 0");
-      params.push(input.nameContains.trim());
+    if (input.nameContains?.trim()) {
+      where.push(vaultNameCondition(input.nameContains.trim(), params));
     }
     if (input.includeSensitive === false) {
       where.push("f.sensitivity = 'normal'");
