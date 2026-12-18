@@ -146,14 +146,14 @@ struct ConnectionSettingsView: View {
 
     private var connectionStatusTitle: String {
         switch self.state.connectionMode {
-        case .local: "Local Gateway"
+        case .local: AskPepioAccountText.gateway("Local Gateway")
         case .remote: self.state.remoteTransport == .ssh ? "Remote Gateway via SSH" : "Remote Gateway direct"
         case .unconfigured: "Gateway not configured"
         }
     }
 
     private var connectionStatusSubtitle: String {
-        if let failure = self.localGatewayFailure { return AppDistribution.current.branded(failure) }
+        if let failure = self.localGatewayFailure { return AskPepioAccountText.gateway(failure) }
         switch self.state.connectionMode {
         case .local:
             return AppDistribution.current.branded(self.gatewayManager.installation == .external
@@ -257,7 +257,7 @@ struct ConnectionSettingsView: View {
     private var gatewayInstallerRow: some View {
         GatewayInstallerView(
             status: self.gatewayStatus,
-            failure: self.gatewayManager.lastFailureReason.map(AppDistribution.current.branded),
+            failure: self.gatewayManager.lastFailureReason.map { AskPepioAccountText.gateway($0) },
             existingGatewayDetails: {
                 if case let .attachedExisting(details) = self.gatewayManager.status {
                     return details ?? String(localized: "Using existing gateway instance")
@@ -425,10 +425,10 @@ extension ConnectionSettingsView {
                 Circle()
                     .fill(self.healthStore.state.tint)
                     .frame(width: 8, height: 8)
-                Text(self.healthStore.summaryLine)
+                Text(AskPepioAccountText.gateway(self.healthStore.summaryLine))
             }
             if let detail = self.healthStore.detailLine {
-                Text(detail)
+                Text(AskPepioAccountText.gateway(detail))
             }
         }
     }

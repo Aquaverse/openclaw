@@ -361,8 +361,8 @@ struct OpenClawIDSettingsSection: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon).font(.system(size: 22, weight: .medium)).foregroundStyle(.tint).frame(width: 32)
             VStack(alignment: .leading, spacing: 3) {
-                Text(AppDistribution.current.branded(title)).font(.headline)
-                Text(AppDistribution.current.branded(detail))
+                Text(AskPepioAccountText.gateway(title)).font(.headline)
+                Text(AskPepioAccountText.gateway(detail))
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

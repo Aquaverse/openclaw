@@ -12,23 +12,55 @@ extension GatewayLaunchAgentManager {
         let sourcePrefix: [String]?
     }
 
-    // macOS preferences can survive removal of the entire profile. A partial or
-    // unreadable service environment still belongs to its original installation.
-    static func isOrphanedAccountResume(_ data: Data, stateDirectory: URL, profile: AppProfile) -> Bool {
+    enum AccountResumeDecision: String {
+        case rebuildNode, rebuildBun, invalidRecord, customEnvironment, foreignRuntime
+        case environmentPresent, inspectionFailed, missingInstaller
+
+        var rebuild: Bool { self == .rebuildNode || self == .rebuildBun }
+    }
+
+    // Preferences survive removal of the profile. A saved pin describes the previous
+    // installation only. Never execute its arguments or modify a live runtime pin.
+    static func accountResumeDecision(
+        _ data: Data, stateDirectory: URL, profile: AppProfile) -> AccountResumeDecision
+    {
         guard let command = try? JSONDecoder().decode(ResumeCommand.self, from: data),
-              command.usesGeneratedEnvironment == true, command.hadRuntimePin != true,
-              let executable = command.prefix.first, self.isManagedNode(executable, stateDirectory: stateDirectory),
-              let entry = command.prefix.last, self.isWithinState(entry, stateDirectory: stateDirectory),
-              ["dist/index.js", "dist/entry.js", "openclaw.mjs"].contains(where: {
-                  entry.hasSuffix("/lib/node_modules/openclaw/" + $0)
-              }) else { return false }
+              let executable = command.prefix.first,
+              let entry = self.serviceCLIEntrypoint(command.prefix)?.path else { return .invalidRecord }
+        guard command.usesGeneratedEnvironment == true else { return .customEnvironment }
+        guard self.isWithinState(entry, stateDirectory: stateDirectory),
+              let runtime = BundledRuntime(serviceEntrypoint: entry),
+              entry.hasPrefix(runtime.packageRoot.path + "/") else { return .foreignRuntime }
+        let decision: AccountResumeDecision
+        if self.isManagedNode(executable, stateDirectory: stateDirectory) {
+            guard self.isManagedNode(runtime.root.appendingPathComponent("bin/node").path, stateDirectory: stateDirectory)
+            else { return .foreignRuntime }
+            decision = .rebuildNode
+        } else {
+            let root = stateDirectory.appendingPathComponent("runtime")
+            guard runtime.root.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path,
+                  executable == runtime.serviceBun.path || executable == runtime.bun.path,
+                  self.isWithinState(executable, stateDirectory: stateDirectory),
+                  self.bundledRuntimeReplacementError(
+                      appManaged: true, installedRuntimePath: executable, stateDirectory: stateDirectory) == nil
+            else { return .foreignRuntime }
+            decision = .rebuildBun
+        }
         let artifacts = self.generatedEnvironmentArtifacts(
             directory: stateDirectory.appendingPathComponent("service-env"), profile: profile)
         for file in [artifacts.environment, artifacts.wrapper] {
             var info = stat()
-            guard lstat(file.path, &info) == -1, errno == ENOENT else { return false }
+            if lstat(file.path, &info) == 0 { return .environmentPresent }
+            guard errno == ENOENT else { return .inspectionFailed }
         }
-        return (try? self.legacyManagedNodeCommand(stateDirectory: stateDirectory)) != nil
+        do {
+            // Secondary accounts have no private Node package. They seed the signed app runtime.
+            if try self.legacyManagedNodeCommand(stateDirectory: stateDirectory) == nil {
+                guard decision == .rebuildBun, BundledRuntime.isBundledApp else { return .missingInstaller }
+                _ = try BundledRuntime.resolve(bundle: .main)
+            }
+        } catch { return .inspectionFailed }
+        return decision
     }
 
     static func resumeData(for cli: InstalledServiceCLI) throws -> Data {

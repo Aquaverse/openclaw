@@ -1725,7 +1725,6 @@
     {"path":"apps/macos/Sources/OpenClaw/ConnectionSettingsView.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.4e46dbbbbaa9aca9","source":"Connection"},
     {"path":"apps/macos/Sources/OpenClaw/ConnectionSettingsView.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.384fcc93f505c5c1","source":"Gateway URL"},
     {"path":"apps/macos/Sources/OpenClaw/ConnectionSettingsView.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.ea07a483f49f64fe","source":"Gateway not configured"},
-    {"path":"apps/macos/Sources/OpenClaw/ConnectionSettingsView.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.24c7f883271947df","source":"Local Gateway"},
     {"path":"apps/macos/Sources/OpenClaw/ConnectionSettingsView.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.2ce684a60d196ec8","source":"OpenClaw connects to an independently managed Gateway on this Mac."},
     {"path":"apps/macos/Sources/OpenClaw/ConnectionSettingsView.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.76785b3ae637e4da","source":"OpenClaw starts and monitors the Gateway on this Mac."},
     {"path":"apps/macos/Sources/OpenClaw/ConnectionSettingsView.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.b6d736d15f71a54d","source":"Remote Access"},

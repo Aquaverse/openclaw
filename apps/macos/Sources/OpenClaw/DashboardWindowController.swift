@@ -794,7 +794,7 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
             error=\(error.localizedDescription, privacy: .public)
             """)
         let html = DashboardFailurePage.html(
-            title: String(localized: "OpenClaw unavailable"),
+            title: AppDistribution.current.branded(String(localized: "OpenClaw unavailable")),
             message: message,
             detail: detail,
             url: self.currentURL)

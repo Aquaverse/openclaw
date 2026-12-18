@@ -528,7 +528,7 @@ enum GatewayLaunchAgentManager {
             sourcePrefix: prefix)
     }
 
-    private static func serviceCLIEntrypoint(_ prefix: [String]) -> URL? {
+    static func serviceCLIEntrypoint(_ prefix: [String]) -> URL? {
         guard let executable = prefix.first,
               ["node", "bun"].contains(URL(fileURLWithPath: executable).lastPathComponent)
         else { return nil }

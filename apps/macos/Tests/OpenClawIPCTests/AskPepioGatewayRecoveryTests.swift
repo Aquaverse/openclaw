@@ -5,7 +5,7 @@ import Testing
 struct AskPepioGatewayRecoveryTests {
     private let distribution = AppDistribution(infoDictionary: ["OpenClawProductIdentityPrefix": "ai.pepio"])
 
-    @Test func freshInstallOnlyReplacesOrphanedManagedNodeIntent() throws {
+    @Test func freshInstallOnlyReplacesOrphanedManagedIntent() throws {
         let profile = AppProfile(environment: [:], bundledDefaultProfile: "nexus", distribution: self.distribution)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let state = root.appendingPathComponent(".askpepio")
@@ -25,7 +25,7 @@ struct AskPepioGatewayRecoveryTests {
             "usesGeneratedEnvironment": true,
         ])
         func orphaned(_ data: Data) -> Bool {
-            GatewayLaunchAgentManager.isOrphanedAccountResume(data, stateDirectory: state, profile: profile)
+            GatewayLaunchAgentManager.accountResumeDecision(data, stateDirectory: state, profile: profile).rebuild
         }
         #expect(!orphaned(saved))
         try Data().write(to: entry)
@@ -33,6 +33,31 @@ struct AskPepioGatewayRecoveryTests {
             try GatewayLaunchAgentManager.retainedServiceIntent(from: saved, stateDirectory: state, profile: profile)
         }
         #expect(orphaned(saved))
+        let previous = state.appendingPathComponent("runtime/previous")
+        let oldEntry = previous.appendingPathComponent("lib/node_modules/openclaw/dist/index.js")
+        for relative in ["runtime/service/bun", "runtime/previous/bin/bun"] {
+            let bun = state.appendingPathComponent(relative)
+            let retained = try GatewayLaunchAgentManager.resumeData(for: .init(
+                prefix: [bun.path, oldEntry.path], sqliteLibrary: nil, environment: [:],
+                usesGeneratedEnvironment: true, hadRuntimePin: true))
+            #expect(throws: GatewayHostingError.self) {
+                try GatewayLaunchAgentManager.retainedServiceIntent(
+                    from: retained, stateDirectory: state, profile: profile)
+            }
+            #expect(orphaned(retained))
+        }
+        let oldNode = try JSONSerialization.data(withJSONObject: [
+            "prefix": [state.appendingPathComponent("tools/node-v22/bin/node").path,
+                       state.appendingPathComponent("tools/node-v22/lib/node_modules/openclaw/dist/entry.mjs").path],
+            "usesGeneratedEnvironment": true, "hadRuntimePin": true,
+        ])
+        #expect(orphaned(oldNode))
+        for path in ["/opt/bun", state.path + "-other/runtime/service/bun", state.path + "/runtime/custom/bun"] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "prefix": [path, oldEntry.path], "usesGeneratedEnvironment": true, "hadRuntimePin": true,
+            ])
+            #expect(!orphaned(data))
+        }
         #expect(!orphaned(Data()))
         let foreign = try JSONSerialization.data(withJSONObject: [
             "prefix": ["/usr/local/bin/node", entry.path], "usesGeneratedEnvironment": true,
@@ -57,6 +82,11 @@ struct AskPepioGatewayRecoveryTests {
         #expect(refused.title == "无法打开 AskPepio")
         #expect(refused.message == "无法连接到本机的 AskPepio Gateway。")
         #expect(refused.detail == copy.detail)
+        #expect(AskPepioAccountText.gateway(
+            error.message, distribution: self.distribution, language: "zh-CN") == copy.message)
+        #expect(AskPepioAccountText.gateway(
+            "Cannot reach gateway at localhost:43384; check that the gateway is running.",
+            distribution: self.distribution, language: "zh-CN") == refused.message)
         #expect(copy.title.contains("AskPepio"))
         #expect(copy.message.contains("环境"))
         #expect(copy.detail.contains("重新加载"))

@@ -14,6 +14,26 @@ vi.mock("@openclaw/fs-safe/advanced", async (importOriginal) => ({
 const temp = useAutoCleanupTempDirTracker(afterEach);
 afterEach(() => vi.restoreAllMocks());
 
+it("inspects each selected operation entry once before copying", () => {
+  const source = fs.realpathSync(temp.make("plugin-operation-entry-"));
+  const entries = ["index.js", "example-operation-api.js"].map((name) => path.join(source, name));
+  for (const entry of entries) {
+    fs.writeFileSync(entry, "export const value = 1;");
+  }
+  const stat = vi.spyOn(fs, "statSync");
+  const artifact = capturePluginGenerationArtifact(source, entries);
+  try {
+    for (const entry of entries) {
+      // One selection plus fs-safe's independent guarded open, no second copy-time inspection.
+      const reads = stat.mock.calls.filter(([file]) => file === entry);
+      expect(reads.length).toBeLessThanOrEqual(2);
+      expect(fs.readFileSync(artifact.resolve(entry), "utf8")).toBe("export const value = 1;");
+    }
+  } finally {
+    artifact.dispose();
+  }
+});
+
 it("reuses child metadata while deferring external source links", () => {
   const root = fs.realpathSync(temp.make("plugin-child-metadata-"));
   const source = path.join(root, "source");

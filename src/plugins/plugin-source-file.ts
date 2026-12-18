@@ -62,7 +62,8 @@ export function inspectPluginCaptureSource(
   if (!prepared && outputRoot && isPathInside(outputRoot, real)) {
     return undefined;
   }
-  return { real, directory: acquirePluginSource(() => fs.statSync(real), !prepared).isDirectory() };
+  const stat = acquirePluginSource(() => fs.statSync(real, { bigint: true }), !prepared);
+  return { real, stat, prepared };
 }
 
 /** Selected directory traversal shares cycle detection with synchronous and cooperative capture. */

@@ -229,6 +229,20 @@ else
   LEGACY_GATEWAY_SERVICE_LABEL=""
 fi
 
+# Classify before migration or runtime staging recreates the profile. Only the
+# authenticated app can retire a saved command after checking service ownership.
+if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio" ]]; then
+  PROFILE_START=$SECONDS
+  PROFILE_LAYOUT=existing
+  if [[ ! -e "$PREFIX" && ! -L "$PREFIX" ]]; then
+    PROFILE_LAYOUT=absent
+    if run_as_console_user /usr/bin/defaults read "$APP_DEFAULTS_DOMAIN" gatewayNodeResumeCommand >/dev/null 2>&1; then
+      PROFILE_LAYOUT=absent-with-resume
+    fi
+  fi
+  log "[install] phase=gateway.profile layout=$PROFILE_LAYOUT durationSec=$((SECONDS - PROFILE_START))"
+fi
+
 prior_nexus_gateway_service_owned() {
   local plist="$1"
   local source_prefix="$2"

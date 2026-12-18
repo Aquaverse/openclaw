@@ -60,14 +60,23 @@ extension DesktopAccount {
             state.connectionMode = .local
             AskPepioLaunchTiming.mark("gateway.restoreLocalMode")
         }
-        guard [nil, "exact"].contains(CLIInstallPolicy.storedPolicy()) else { return }
-        if checkResume, let saved, manager.retainedServiceCLI == nil,
-           GatewayLaunchAgentManager.isOrphanedAccountResume(
-               saved, stateDirectory: AppProfile.current.stateDirectoryURL(), profile: .current)
-        {
-            // The property observer clears only this profile's resume preference.
-            manager.retainedServiceCLI = nil
-            AskPepioLaunchTiming.mark("gateway.resumeRepair", "action=discardOrphanedNodeIntent")
+        guard [nil, "exact"].contains(CLIInstallPolicy.storedPolicy()) else {
+            AskPepioLaunchTiming.mark("gateway.resumeCheck", "result=customPolicy")
+            return
+        }
+        if checkResume, let saved {
+            if manager.retainedServiceCLI == nil {
+                let decision = GatewayLaunchAgentManager.accountResumeDecision(
+                    saved, stateDirectory: AppProfile.current.stateDirectoryURL(), profile: .current)
+                AskPepioLaunchTiming.mark("gateway.resumeCheck", "result=\(decision.rawValue)")
+                if decision.rebuild {
+                    // didSet removes only the current profile's obsolete preference.
+                    manager.retainedServiceCLI = nil
+                    AskPepioLaunchTiming.mark("gateway.resumeRepair", "action=\(decision.rawValue)")
+                }
+            } else {
+                AskPepioLaunchTiming.mark("gateway.resumeCheck", "result=inMemory")
+            }
         }
         if selectHosting {
             manager.storeHosting(.service)

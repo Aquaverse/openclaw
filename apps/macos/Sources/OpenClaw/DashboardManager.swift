@@ -336,6 +336,16 @@ final class DashboardManager {
                 endpoint: endpoint, mode: mode, target: .primary, token: authToken).configuration
         } catch {
             guard self.endpointGeneration == generation else { return }
+            if mode == .local, AppDistribution.current.identityPrefix == "ai.pepio" {
+                // Endpoint refresh must not replace the startup refusal with sign-in advice.
+                let copy = Self.failureCopy(
+                    error: GatewayProcessManager.shared.serviceResumeFailure ?? error,
+                    joinedClaw: false, local: true)
+                for controller in currentControllers() {
+                    controller.showFailure(title: copy.title, message: copy.message, detail: copy.detail, present: false)
+                }
+                return
+            }
             for controller in currentControllers() {
                 controller.showFailure(
                     title: "\(AppDistribution.current.displayName) unavailable",

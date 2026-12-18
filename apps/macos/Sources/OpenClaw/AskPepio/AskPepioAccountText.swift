@@ -19,6 +19,18 @@ enum AskPepioAccountText {
         return Locale(identifier: selected).language.languageCode?.identifier == "zh" ? "zh-CN" : "en"
     }
 
+    static func gateway(_ value: String, distribution: AppDistribution = .current, language: String? = nil) -> String {
+        let branded = distribution.branded(value)
+        guard distribution.identityPrefix == "ai.pepio" else { return branded }
+        if value.hasPrefix("Health check failed: ") {
+            return self.string("Gateway health check failed.", language: language)
+        }
+        if value.hasPrefix("Cannot reach gateway at "), value.hasSuffix("check that the gateway is running.") {
+            return self.string("Could not connect to the local AskPepio Gateway.", language: language)
+        }
+        return self.string(branded, language: language)
+    }
+
     static func string(_ english: String, language: String? = nil) -> String {
         guard self.resolvedLanguage(language) == "zh-CN" else { return english }
         return self.chinese?.localizedString(forKey: english, value: english, table: "AskPepioAccount") ?? english

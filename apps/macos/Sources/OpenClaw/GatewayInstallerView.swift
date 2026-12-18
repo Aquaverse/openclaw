@@ -28,7 +28,7 @@ struct GatewayInstallerView: View {
                 Circle()
                     .fill(self.statusColor)
                     .frame(width: 8, height: 8)
-                Text(self.status.message)
+                Text(AskPepioAccountText.gateway(self.status.message))
             }
             if let detail = self.detail {
                 Text(detail)

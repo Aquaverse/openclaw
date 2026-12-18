@@ -15,7 +15,7 @@ import type { PluginRecoverySource } from "./plugin-generation-source-lookup.js"
 import { acquirePluginSource, createPluginSourceValidationError } from "./plugin-instance-error.js";
 import type { createPluginNativeAdmission } from "./plugin-native-admission.js";
 import type { createPluginSourceCapture } from "./plugin-package-metadata-capture.js";
-import { copyPluginSourceFile } from "./plugin-source-file.js";
+import { copyPluginSourceFile, type inspectPluginCaptureSource } from "./plugin-source-file.js";
 import {
   readPluginSourceDirectory,
   type PluginCapturedSourceFact,
@@ -194,6 +194,7 @@ export function createPluginGenerationFileCapture({
 }) {
   const { additions } = sourceCapture;
   const ancestors = new Set<string>();
+  type SelectedFile = ReturnType<typeof inspectPluginCaptureSource>;
   function* copy(
     source: string,
     target: string,
@@ -201,6 +202,7 @@ export function createPluginGenerationFileCapture({
     openFile: RootFileOpenBatchSync["openFile"],
     realParent?: string,
     sourceEntry?: fs.BigIntStats,
+    selected?: SelectedFile,
   ): Generator<void, void, void> {
     // One step per visited entry bounds directory traversal as well as file copying.
     yield;
@@ -210,7 +212,9 @@ export function createPluginGenerationFileCapture({
     if (capturedPaths.get(sourcePath) === target || hostModuleLinks?.has(target)) {
       return;
     }
-    const prepared = nativeAdmission.resolvePreparedSource(source);
+    // Selected files enter the first synchronous batch immediately after inspection.
+    // Never reuse that metadata across a host yield or for a recursive child.
+    const prepared = selected ? selected.prepared : nativeAdmission.resolvePreparedSource(source);
     const input = prepared?.path ?? source;
     const inputBoundary = prepared?.boundary ?? boundary;
     // Directory recursion shares child metadata and the real parent; only links need a path walk.
@@ -219,9 +223,11 @@ export function createPluginGenerationFileCapture({
         ? (sourceEntry ?? acquirePluginSource(() => fs.lstatSync(input, { bigint: true })))
         : undefined;
     const ordinary = entry && !entry.isSymbolicLink();
-    const real = ordinary
-      ? path.join(realParent!, path.basename(input))
-      : acquirePluginSource(() => fs.realpathSync(input), !prepared);
+    const real =
+      selected?.real ??
+      (ordinary
+        ? path.join(realParent!, path.basename(input))
+        : acquirePluginSource(() => fs.realpathSync(input), !prepared));
     const retainedNative = nativeAdmission.isRetainedReference(source, real);
     if (!isPathInside(inputBoundary, real) && !retainedNative) {
       throw createPluginSourceValidationError(
@@ -232,9 +238,11 @@ export function createPluginGenerationFileCapture({
     if (!prepared && outputRoot && isPathInside(outputRoot, real)) {
       return;
     }
-    const stat = ordinary
-      ? entry
-      : acquirePluginSource(() => fs.statSync(real, { bigint: true }), !prepared);
+    const stat =
+      selected?.stat ??
+      (ordinary
+        ? entry
+        : acquirePluginSource(() => fs.statSync(real, { bigint: true }), !prepared));
     const captured = capturedPaths.get(real);
     capturedPaths.set(sourcePath, target);
     originalSources.set(target, sourcePath);
@@ -378,7 +386,7 @@ export function createPluginGenerationFileCapture({
     }
   };
   return Object.assign(capture, {
-    *steps(source: string, target: string): Generator<void, void, void> {
+    *steps(source: string, target: string, selected?: SelectedFile): Generator<void, void, void> {
       let copyFile: RootFileCopyBatchSync["copyFile"];
       let openFile: RootFileOpenBatchSync["openFile"];
       const entries = copy(
@@ -386,6 +394,9 @@ export function createPluginGenerationFileCapture({
         target,
         (...args) => copyFile(...args),
         (...args) => openFile(...args),
+        undefined,
+        undefined,
+        selected,
       );
       try {
         let done = false;

@@ -374,11 +374,11 @@ export function* createPluginGenerationArtifactSteps(
           return;
         }
         const { real } = input;
-        if (input.directory) {
+        if (input.stat.isDirectory()) {
           yield* captureDirectory(source, real, target, directoryAncestors, !prepared);
           return;
         }
-        yield* copy.steps(source, target);
+        yield* copy.steps(source, target, input);
       }
       if (!/\.[cm]?[jt]sx?$/.test(source)) {
         return;
