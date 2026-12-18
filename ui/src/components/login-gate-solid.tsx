@@ -29,7 +29,7 @@ import { registerEnglishCatalog, t } from "../lib/reactive/i18n.ts";
 import { listen } from "../lib/reactive/listener.ts";
 import { useVisiblePoll } from "../lib/reactive/visible-poll.ts";
 import { defineSolidBridge, type SolidBridgeElement } from "../lib/solid-bridge.ts";
-import { productPublicAssetName } from "../product-branding.ts";
+import { brandProductText, productPublicAssetName } from "../product-branding.ts";
 import type { JSX as SolidJSX } from "../types/solid-elements.d.ts";
 import {
   type LoginFailureFeedback,
@@ -604,7 +604,7 @@ function LoginGateContent(model: () => LoginGateProps, host: LoginGateElement): 
               )}
             </span>
           )}
-          <span class="login-gate__brand-name">{branding().brandName}</span>
+          <span class="login-gate__brand-name">{brandProductText(branding().brandName)}</span>
         </header>
         <Show
           when={

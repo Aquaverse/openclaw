@@ -419,6 +419,13 @@ suite.define(() => {
     await page.clock.runFor(12_001);
 
     expect(await authRequired.isVisible()).toBe(true);
+    const brand = page.locator(".login-gate__brand-name");
+    if (process.env.OPENCLAW_CAPTURE_UI_PROOF === "1") {
+      await brand.screenshot({
+        path: path.join(createControlUiE2eArtifactDir("gateway-brand"), "title.png"),
+      });
+    }
+    expect(await brand.textContent()).toBe("AskPepio");
     expect(await page.locator("#openclaw-mount-fallback").isHidden()).toBe(true);
     expect((await page.locator("body").getAttribute("class")) ?? "").not.toContain(
       "openclaw-mount-fallback-active",
