@@ -376,9 +376,12 @@ describe("files tab", () => {
       favorite: true,
       sensitivity: "normal",
     });
-    const value = (field: string) =>
-      (f.container.querySelector(`.nx-filebar select[name="${field}"]`) as HTMLSelectElement).value;
-    expect([value("qkind"), value("qfav"), value("qsens")]).toEqual(["image", "1", "normal"]);
+    expect(f.container.querySelector<HTMLSelectElement>("[name=qkind]")?.value).toBe("image");
+    expect(
+      [...f.container.querySelectorAll(".nx-filebar [role=switch][aria-checked=true]")].map((el) =>
+        el.getAttribute("value"),
+      ),
+    ).toEqual(["1", "normal"]);
   });
 
   it("lands on the last page that still has rows when the requested page is gone", async () => {
@@ -419,15 +422,23 @@ describe("files tab", () => {
     });
     // The kind, favorite and sensitivity filters travel with the name and the page size. The in-place reload re-mounts
     // the form, so the controls are looked up again instead of keeping the nodes of the previous page.
-    const fresh = f.container.querySelector(".nx-filebar-slot") as HTMLElement;
-    const choose = (field: string, value: string) => {
-      (fresh.querySelector(`select[name="${field}"]`) as HTMLSelectElement).value = value;
+    const latest = () => f.calls.findLast((c) => c.method === "nexus.vault.list")?.params;
+    const toggle = async (value: string) => {
+      f.container
+        .querySelector<HTMLButtonElement>(`.nx-filebar [role=switch][value="${value}"]`)
+        ?.click();
+      await flush();
     };
-    choose("qkind", "pdf");
-    choose("qfav", "1");
-    choose("qsens", "sensitive");
-    fresh.querySelector("form")?.dispatchEvent(new Event("submit", { cancelable: true }));
+    const kind = f.container.querySelector<HTMLSelectElement>('select[name="qkind"]')!;
+    kind.value = "pdf";
+    kind.dispatchEvent(new Event("change", { bubbles: true }));
     await flush();
+    expect(latest()?.kind).toBe("pdf");
+    await toggle("1");
+    expect(latest()?.favorite).toBe(true);
+    await toggle("normal");
+    expect(latest()?.sensitivity).toBe("normal");
+    await toggle("sensitive");
     expect(f.calls.findLast((c) => c.method === "nexus.vault.list")?.params).toMatchObject({
       nameContains: "invoice",
       kind: "pdf",
@@ -435,6 +446,13 @@ describe("files tab", () => {
       sensitivity: "sensitive",
       limit: 100,
     });
+    await toggle("sensitive");
+    expect(latest()?.sensitivity).toBeUndefined();
+    const size = f.container.querySelector<HTMLSelectElement>('.nx-filebar select[name="size"]')!;
+    size.value = "50";
+    size.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    expect(latest()?.limit).toBe(50);
     // Every reload re-mounts the form; look it up in the document each time instead of holding a stale node.
     const currentSlot = () => f.container.querySelector(".nx-filebar-slot") as HTMLElement;
     expect(

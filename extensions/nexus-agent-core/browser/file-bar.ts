@@ -33,16 +33,18 @@ export function createFileBar(handlers: {
   let lang = handlers.lang;
   let name = document.createElement("input");
   let kind = document.createElement("select");
-  let favorite = document.createElement("select");
-  let sensitivity = document.createElement("select");
+  let favorite: HTMLButtonElement;
+  let sensitive: HTMLButtonElement;
+  let normal: HTMLButtonElement;
+  const checked = (button: HTMLButtonElement) => button.getAttribute("aria-checked") === "true";
   let size = document.createElement("select");
 
   const read = (): FileFilters => {
     const values: Record<string, string> = {
       [FILE_PARAMS.name]: name.value,
       [FILE_PARAMS.kind]: kind.value,
-      [FILE_PARAMS.favorite]: favorite.value,
-      [FILE_PARAMS.sensitivity]: sensitivity.value,
+      [FILE_PARAMS.favorite]: checked(favorite) ? "1" : "",
+      [FILE_PARAMS.sensitivity]: checked(sensitive) ? "sensitive" : checked(normal) ? "normal" : "",
       [FILE_PARAMS.size]: size.value,
     };
     const parsed = parseFileQuery((key) => values[key]);
@@ -78,15 +80,25 @@ export function createFileBar(handlers: {
 
   const filters = document.createElement("div");
   filters.className = "nx-file-filters";
-  filters.hidden = true;
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "nx-btn";
-  const expand = (visible: boolean) => {
-    filters.hidden = !visible;
-    toggle.setAttribute("aria-expanded", String(visible));
+  filters.addEventListener("change", () => handlers.apply(read()));
+  const switchButton = (field: string, value: string, text: string) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.name = field;
+    button.value = value;
+    button.className = "nx-file-switch";
+    button.setAttribute("role", "switch");
+    button.append(document.createElement("span"), text);
+    button.addEventListener("click", () => {
+      const next = !checked(button);
+      if (next && field === FILE_PARAMS.sensitivity) {
+        (button === sensitive ? normal : sensitive).setAttribute("aria-checked", "false");
+      }
+      button.setAttribute("aria-checked", String(next));
+      handlers.apply(read());
+    });
+    return button;
   };
-  toggle.addEventListener("click", () => expand(Boolean(filters.hidden)));
   const build = () => {
     const t = (key: MsgKey) => tr(lang, key);
     name = document.createElement("input");
@@ -98,15 +110,9 @@ export function createFileBar(handlers: {
       ["", t("files.f.kind.all")],
       ...FILE_KINDS.map((value) => [value, t(`files.kind.${value}`)] as const),
     ]);
-    favorite = select(FILE_PARAMS.favorite, [
-      ["", t("files.f.fav.all")],
-      ["1", t("files.f.fav.only")],
-    ]);
-    sensitivity = select(FILE_PARAMS.sensitivity, [
-      ["", t("files.f.sens.all")],
-      ["sensitive", t("files.f.sens.sensitive")],
-      ["normal", t("files.f.sens.normal")],
-    ]);
+    favorite = switchButton(FILE_PARAMS.favorite, "1", t("files.f.fav.only"));
+    sensitive = switchButton(FILE_PARAMS.sensitivity, "sensitive", t("files.f.sens.sensitive"));
+    normal = switchButton(FILE_PARAMS.sensitivity, "normal", t("files.f.sens.normal"));
     size = select(
       FILE_PARAMS.size,
       PAGE_SIZES.map((n) => [String(n), tr(lang, "f.sizeOption", { n })] as const),
@@ -120,15 +126,14 @@ export function createFileBar(handlers: {
     reset.className = "nx-btn";
     reset.textContent = t("f.reset");
     reset.addEventListener("click", () => handlers.reset());
-    toggle.textContent = lang === "zh" ? "筛选" : "Filters";
-    expand(!filters.hidden);
     name.setAttribute("aria-label", t("files.f.name"));
     name.placeholder = t("files.f.name.ph");
-    form.replaceChildren(name, submit, toggle, reset, filters);
+    form.replaceChildren(name, submit, reset, filters);
     filters.replaceChildren(
       labelled("f-kind", t("files.f.kind"), kind),
-      labelled("f-fav", t("files.f.fav"), favorite),
-      labelled("f-sens", t("files.f.sens"), sensitivity),
+      favorite,
+      sensitive,
+      normal,
       labelled("f-size", t("f.size"), size),
     );
   };
@@ -140,15 +145,11 @@ export function createFileBar(handlers: {
   build();
 
   const show = (query: FileFilters) => {
-    expand(
-      Boolean(
-        query.kind || query.favorite || query.sensitivity || query.size !== DEFAULT_FILE_QUERY.size,
-      ),
-    );
     name.value = query.name;
     kind.value = query.kind;
-    favorite.value = query.favorite ? "1" : "";
-    sensitivity.value = query.sensitivity;
+    favorite.setAttribute("aria-checked", String(Boolean(query.favorite)));
+    sensitive.setAttribute("aria-checked", String(query.sensitivity === "sensitive"));
+    normal.setAttribute("aria-checked", String(query.sensitivity === "normal"));
     size.value = String(query.size);
   };
   show(DEFAULT_FILE_QUERY);

@@ -15,9 +15,15 @@ export const NEXUS_FILES_CSS = `
 .nexus-page .nx-filebar label{display:flex;gap:6px;align-items:center;min-width:0}
 .nexus-page .nx-filebar input,.nexus-page .nx-filebar select{flex:1;min-width:0;max-width:100%;height:30px;box-sizing:border-box}
 .nexus-page .nx-filebar input{width:100%;height:36px;background:var(--nx-panel);padding:0 14px;border:1px solid var(--nx-line);border-radius:20px}
-.nx-file-filters:not([hidden]){display:flex;flex-wrap:wrap;grid-column:1/-1;gap:12px}
-.nx-file-filters label{flex:1 1 160px}
-.nexus-page .nx-filebar .nx-btn[aria-expanded=true]{background:var(--nx-soft)}
+.nexus-page .nx-filebar-slot .nx-filebar{grid-template-columns:minmax(0,1fr) auto auto}
+.nx-file-filters{display:flex;align-items:center;flex-wrap:wrap;grid-column:1/-1;gap:8px 16px;padding:4px 0}
+.nexus-page .nx-file-filters select{background:var(--nx-panel);color:var(--nx-text);border:1px solid var(--nx-line-strong);border-radius:8px;padding:0 8px}
+.nexus-page .nx-file-switch{display:inline-flex;align-items:center;gap:7px;min-height:32px;cursor:pointer;white-space:nowrap;font:inherit;color:inherit;border:0;background:none;padding:0;border-radius:5px}
+.nexus-page .nx-file-switch:focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}
+.nx-file-switch span{display:block;box-sizing:border-box;width:30px;height:18px;border-radius:10px;padding:2px;background:var(--nx-mute)}
+.nx-file-switch span::before{content:"";display:block;width:14px;height:14px;background:white;border-radius:50%}
+.nx-file-switch[aria-checked=true] span{background:var(--nx-accent)}
+.nx-file-switch[aria-checked=true] span::before{transform:translateX(12px)}
 .nexus-page .nx-filebar .nx-btn{height:36px;padding:0 14px;border-radius:18px;white-space:nowrap}
 .nx-works.nx-files .nx-seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;background:var(--nx-soft);border-radius:10px;margin:0 0 10px}
 .nexus-page .nx-works.nx-files .nx-seg a{border-radius:8px;padding:5px 10px;font-size:13px;color:var(--nx-sub)}
@@ -31,7 +37,7 @@ export const NEXUS_FILES_CSS = `
 .nexus-page .nx-works.nx-files .nx-rows button.nx-wrow+button.nx-wrow{border-top:1px solid var(--nx-line)}
 .nexus-page .nx-works.nx-files button.nx-wrow:hover{background:var(--nx-hover)}
 .nx-works.nx-files .nx-wtt{font-weight:600;font-size:14px}
-.nx-works.nx-files .nx-wfoot{margin:12px 0 0;padding:0 2px}
+.nx-works.nx-files .nx-wfoot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0;padding:12px 16px;border-top:1px solid var(--nx-line)}
 .nx-works.nx-files .nx-wempty{padding:32px 16px;text-align:center;border:0;background:var(--nx-panel)}
 .nx-file-more{display:grid;place-items:center;color:var(--nx-mute);border-radius:50%;width:32px;height:32px;font-size:12px;letter-spacing:1px}
 .nx-wrow:is(:hover,[aria-expanded=true]) .nx-file-more{background:var(--nx-soft);color:var(--nx-text)}
@@ -45,6 +51,7 @@ export const NEXUS_FILES_CSS = `
 @media (max-width:720px){
 .nx-works.nx-files .nx-wlist{padding:16px 16px 48px}
 .nexus-page .nx-filebar{grid-template-columns:repeat(3,minmax(0,1fr))}
+.nexus-page .nx-filebar-slot .nx-filebar{grid-template-columns:repeat(2,minmax(0,1fr))}
 .nexus-page .nx-filebar input{grid-column:1/-1}
 .nx-files .nx-wtm{display:none}
 }

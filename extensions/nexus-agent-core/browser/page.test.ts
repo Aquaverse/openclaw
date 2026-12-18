@@ -270,7 +270,7 @@ describe("nexus page", () => {
         throw new Error("missing file type filter");
       }
       select.value = kind;
-      form.dispatchEvent(new Event("submit", { cancelable: true }));
+      select.dispatchEvent(new Event("change", { bubbles: true }));
     };
     submitKind("text");
     await flush();

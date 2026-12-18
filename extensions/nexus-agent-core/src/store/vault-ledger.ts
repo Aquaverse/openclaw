@@ -604,7 +604,7 @@ export function createVaultLedger(
       params.push(input.sensitivity);
     }
     if (input.kind !== undefined) {
-      where.push(kindCondition(input.kind, "o.mime"));
+      where.push(kindCondition(input.kind));
     }
     if (input.favoriteOnly === true) {
       where.push("u.favorite = 1");

@@ -15,7 +15,6 @@ type RailDestination = {
     | "nav.rail.works"
     | "nav.goals"
     | "nav.rail.people"
-    | "nav.rail.shares"
     | "nav.rail.library"
     | "nav.rail.connections";
   icon: string;
@@ -49,12 +48,6 @@ const RAIL_DESTINATIONS: readonly RailDestination[] = [
     label: "nav.rail.library",
     icon: "folder",
     page: { id: NEXUS_RAIL_PAGE_ID, params: { view: "files" } },
-  },
-  {
-    id: "shares",
-    label: "nav.rail.shares",
-    icon: "share",
-    page: { id: SHARES_PAGE },
   },
   {
     id: "goals",

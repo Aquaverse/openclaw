@@ -578,6 +578,19 @@ describe("vault kernel: write protocol, dedup and lifecycle", () => {
     assert.equal(k.vaultList({ principal: B, folder: "../bad" }).total, 0);
   });
 
+  it("classifies generic text filenames before counting and paging, respecting known binary types", () => {
+    const principal: Principal = { ownerId: "owner-text" };
+    for (const name of ["a.MD", "b.csv", "c.yaml", "d.log", "e.bin"]) {
+      ingest(principal, hashOf(name), draft({ displayName: name }), 10, "application/octet-stream");
+    }
+    ingest(principal, hashOf("f"), draft({ displayName: "scan.md" }), 10, "application/pdf");
+    const page = k.vaultList({ principal, kind: "text", limit: 2 });
+    assert.equal(page.total, 4);
+    assert.equal(page.items.length, 2);
+    assert.equal(k.vaultList({ principal, kind: "other" }).total, 1);
+    assert.equal(k.vaultList({ principal, kind: "pdf" }).total, 1);
+  });
+
   it("list: filters by kind, favorites and sensitivity, with a total that follows the filter", () => {
     const K: Principal = { ownerId: "owner-kind" };
     // hashOf looks at the first letter only: every file needs its own.
