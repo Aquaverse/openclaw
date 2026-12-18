@@ -60,6 +60,8 @@ extension GatewayProcessManager {
               self.isCurrentGatewayStart(generation)
         else { return }
         self.nodeMigrationAttempted = true
+        let started = ContinuousClock.now
+        defer { AskPepioLaunchTiming.span("gateway.migration", from: started) }
         do {
             guard let candidate = try await ManagedNodeGatewayMigration.candidate(
                 onboardingSeen: AppStateStore.shared.onboardingSeen,

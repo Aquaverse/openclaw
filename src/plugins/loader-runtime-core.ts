@@ -33,6 +33,7 @@ import {
   type PluginLoadLoopState,
 } from "./loader-runtime-candidate.js";
 import {
+  queuePluginPreparation,
   finishPluginCandidate,
   finishPluginPreparations,
   type PendingPluginPreparation,
@@ -629,16 +630,14 @@ export function* loadOpenClawPluginsSteps(
           normalizePluginPolicyId(manifestRecord.id),
         ),
       });
-      const candidateStep = runCandidate(() => candidateSteps.next());
-      if (!candidateStep.done && candidateStep.value) {
-        preparing.push({
-          id: manifestRecord.id,
-          steps: candidateSteps,
-          prepare: candidateStep.value,
-        });
-        if (preparing.length === sourcePreparationConcurrency) {
-          yield* finishPluginPreparations(preparing, runCandidate);
-        }
+      const candidateStep = yield* queuePluginPreparation(
+        preparing,
+        runCandidate,
+        manifestRecord.id,
+        candidateSteps,
+        sourcePreparationConcurrency,
+      );
+      if (!candidateStep) {
         continue;
       }
       // A candidate with visible preflight effects is an ordering barrier.

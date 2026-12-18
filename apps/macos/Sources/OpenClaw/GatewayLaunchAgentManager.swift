@@ -591,6 +591,17 @@ extension GatewayLaunchAgentManager {
     }
 
     static func serviceIsConfirmedAbsent(installedCLI: InstalledServiceCLI?) async throws -> Bool {
+        let started = ContinuousClock.now
+        // First login can inspect the same missing job several times before dispatch.
+        // Repeat the native check each time. Unknown launchd state still needs the CLI.
+        if let installedCLI, installedCLI.isInferredLegacyInstall,
+           let node = installedCLI.prefix.first,
+           self.isManagedNode(node, stateDirectory: AppProfile.current.stateDirectoryURL()),
+           await AskPepioGatewayListener.confirmedAbsent(manager: .shared)
+        {
+            await AskPepioLaunchTiming.span("gateway.absence.launchd", from: started)
+            return true
+        }
         guard let status = try await self.readDaemonStatus(installedCLI: installedCLI) else { return false }
         let service = status.service
         return service["loaded"] as? Bool == false && (service["command"] == nil || service["command"] is NSNull)
@@ -904,8 +915,11 @@ extension GatewayLaunchAgentManager {
         do { try await checkCurrent?() } catch {
             return .failure(error.localizedDescription)
         }
+        let start = ContinuousClock.now
         let response = await ShellExecutor.runDetailed(
             command: command, cwd: nil, env: invocation.environment, timeout: timeout, beforeSpawn: beforeSpawn)
+        let action = args.first.flatMap { ["install", "start", "stop", "status", "uninstall"].contains($0) ? $0 : nil }
+        await AskPepioLaunchTiming.span("gateway.daemon.\(action ?? "other")", from: start, "ok=\(response.success)")
         if let error = response.preflightError { return .failure(error) }
         let parsed = JSONObjectExtractionSupport.extract(from: response.stdout)
             ?? JSONObjectExtractionSupport.extract(from: response.stderr)

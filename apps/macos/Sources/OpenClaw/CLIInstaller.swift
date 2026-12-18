@@ -300,6 +300,23 @@ enum CLIInstaller {
             let version = GatewayEnvironment.appVersionString() ?? "unknown"
             return .ready(location: runtime.packageRoot.appendingPathComponent("openclaw.mjs").path, version: version)
         } catch {
+            // A previous recovery can leave runtime/current pointing at an older Bun
+            // build. A PKG LaunchAgent uses its own Node installation instead.
+            let profile = AppProfile.current
+            let state = profile.stateDirectoryURL()
+            if DesktopAccount.enabled, !CommandResolver.connectionModeIsRemote(),
+               !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(profile)),
+               let package = self.bundledCLIPackage(), let sha = package.sha256,
+               PostAppUpdateReceiptStore.pending(currentVersion: package.version)?.coreUpdatePending != true,
+               let cli = GatewayLaunchAgentManager.installedServiceCLI(), cli.usesGeneratedEnvironment,
+               let env = try? GatewayLaunchAgentManager.retainedServiceEnvironment(stateDirectory: state, profile: profile),
+               DesktopAccount.environment(for: profile).allSatisfy({ env[$0.key] == $0.value }),
+               self.matchesInstalledPackage(state: state, prefix: cli.prefix, version: package.version, sha: sha)
+            {
+                AskPepioLaunchTiming.mark("cli.seedFallback", "source=pkgNode")
+                return .ready(location: location, version: package.version)
+            }
+            AskPepioLaunchTiming.mark("cli.seedFallback", "source=repair")
             return .unusable(location: location)
         }
     }

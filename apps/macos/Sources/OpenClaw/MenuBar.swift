@@ -684,6 +684,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     _ = DashboardManager.shared.preloadIfConfigured(prepareOnly: true)
                 }
                 manager.onAuthenticatedStartup = {
+                    guard !openedDuringStartup else { return }
                     preparation?.cancel()
                     guard state.connectionMode == .local, !state.isPaused,
                           !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(.current)),

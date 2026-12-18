@@ -661,6 +661,7 @@ fi
 if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "1" ]] \
   && /bin/launchctl print "$GATEWAY_SERVICE_TARGET" >/dev/null 2>&1; then
   GATEWAY_WAS_LOADED=1
+  STOP_START=$SECONDS
   log "==> Stopping the running Gateway before replacing its CLI runtime..."
   if [[ -x "$OPENCLAW_BIN" ]] \
     && run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
@@ -671,6 +672,7 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "
     /bin/launchctl bootout "$GATEWAY_SERVICE_TARGET" >>"$LOG_FILE" 2>&1 \
       && GATEWAY_STOPPED_FOR_RUNTIME=1
   fi
+  log "[install] phase=gateway.stop durationSec=$((SECONDS - STOP_START)) stopped=$GATEWAY_STOPPED_FOR_RUNTIME"
   if [[ "$GATEWAY_STOPPED_FOR_RUNTIME" != "1" ]] \
     || /bin/launchctl print "$GATEWAY_SERVICE_TARGET" >/dev/null 2>&1; then
     log "WARN: the running Gateway could not be stopped safely -- leaving its CLI runtime unchanged; first launch can retry the upgrade."
@@ -1141,6 +1143,7 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
   ONBOARD_OK=1
   log "Onboarding already completed -- skipping non-interactive onboarding."
   if [[ "$DEFER_ACCOUNT_GATEWAY" == "0" && ( "$ONBOARDING_CONNECTION_MODE" != "remote" || "$HOSTS_LOCAL_GATEWAY_WITH_REMOTE_PRIMARY" == "1" ) ]]; then
+    SERVICE_START=$SECONDS
     if [[ "$GATEWAY_WAS_LOADED" == "1" || -f "$GATEWAY_SERVICE_PLIST" ]]; then
       if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.openclaw" ]] ||
         { gateway_service_identity_matches "$GATEWAY_SERVICE_PLIST" "$GATEWAY_SERVICE_LABEL" "$PREFIX" &&
@@ -1148,6 +1151,7 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
         # `gateway start` preserves a matching service definition and repairs it
         # only when the new runtime or Gateway target actually changed.
         log "==> Starting the Gateway on the newly installed CLI (repairing its service definition only if needed)..."
+        SERVICE_ACTION=start
         GATEWAY_START_SECONDS=$SECONDS
         if run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
             OPENCLAW_MAC_PKG_POSTINSTALL=1 "$OPENCLAW_BIN" gateway start --json >>"$LOG_FILE" 2>&1; then
@@ -1156,17 +1160,20 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
           log "WARN: Gateway service start failed (see $LOG_FILE above); onboarding remains completed and the app can retry service recovery."
         fi
       else
+        SERVICE_ACTION=repair
         log "==> The branded Gateway service identity or log destination is stale; replacing its LaunchAgent definition..."
         run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
             "$OPENCLAW_BIN" gateway install --force --json >>"$LOG_FILE" 2>&1 \
           || log "WARN: Gateway service identity repair failed (see $LOG_FILE above); onboarding remains completed and the app can retry service recovery."
       fi
     else
+      SERVICE_ACTION=install
       log "==> No Gateway service definition exists; installing it once..."
       run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
           "$OPENCLAW_BIN" gateway install --json >>"$LOG_FILE" 2>&1 \
         || log "WARN: Gateway service install failed (see $LOG_FILE above); onboarding remains completed and the app can retry service recovery."
     fi
+    log "[install] phase=gateway.service durationSec=$((SECONDS - SERVICE_START)) action=$SERVICE_ACTION"
   elif [[ "$ONBOARDING_CONNECTION_MODE" == "remote" ]]; then
     log "Remote connection mode is configured without a local companion Gateway -- leaving the local Gateway stopped."
   fi

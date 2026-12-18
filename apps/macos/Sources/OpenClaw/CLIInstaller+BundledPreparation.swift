@@ -1,6 +1,28 @@
 import Foundation
 
 extension CLIInstaller {
+    static func matchesInstalledPackage(state: URL, prefix: [String], version: String, sha: String) -> Bool {
+        let marker = state.appendingPathComponent(".bundled-cli-package.sha256")
+        guard !sha.isEmpty,
+              (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == sha,
+              FileManager.default.isExecutableFile(atPath: state.appendingPathComponent("bin/openclaw").path),
+              let node = prefix.first, let entry = prefix.last,
+              GatewayLaunchAgentManager.isManagedNode(node, stateDirectory: state),
+              FileManager.default.isExecutableFile(atPath: node),
+              FileManager.default.isReadableFile(atPath: entry),
+              GatewayLaunchAgentManager.isWithinState(entry, stateDirectory: state)
+        else { return false }
+        let package = URL(fileURLWithPath: node).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("lib/node_modules/openclaw")
+        let manifest = package.appendingPathComponent("package.json")
+        guard GatewayLaunchAgentManager.isWithinState(manifest.path, stateDirectory: state),
+              GatewayLaunchAgentManager.isWithinState(entry, stateDirectory: package),
+              let data = try? Data(contentsOf: manifest),
+              let metadata = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return false }
+        return metadata["name"] as? String == "openclaw" && metadata["version"] as? String == version
+    }
+
     private struct BundledDoctorResult: Decodable {
         enum Status: String, Decodable {
             case ok, error, advisory

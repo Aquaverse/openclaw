@@ -3,6 +3,32 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioAccountRestartTests {
+    @MainActor @Test func `current PKG service survives obsolete seed only within its workspace`() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let node = root.appendingPathComponent("tools/node-v24/bin/node")
+        let package = root.appendingPathComponent("tools/node-v24/lib/node_modules/openclaw")
+        let entry = package.appendingPathComponent("dist/index.js")
+        for file in [node, entry, root.appendingPathComponent("bin/openclaw")] {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        }
+        try Data(#"{"name":"openclaw","version":"1.2.3"}"#.utf8).write(to: package.appendingPathComponent("package.json"))
+        try Data("current\n".utf8).write(to: root.appendingPathComponent(".bundled-cli-package.sha256"))
+        func matches(_ sha: String, version: String = "1.2.3", state: URL? = nil) -> Bool {
+            CLIInstaller.matchesInstalledPackage(
+                state: state ?? root, prefix: [node.path, "--max-old-space-size=2048", entry.path],
+                version: version, sha: sha)
+        }
+        #expect(matches("current"))
+        #expect(!matches("previous"))
+        #expect(!matches("current", version: "1.2.4"))
+        #expect(!matches("current", state: root.appendingPathComponent("other")))
+        try FileManager.default.removeItem(at: entry)
+        #expect(!matches("current"))
+    }
+
     @MainActor @Test func `gateway logging follows selected account for both hosts`() {
         let distribution = AppDistribution(infoDictionary: [
             "OpenClawProductFileName": "AskPepio",
@@ -197,21 +223,23 @@ struct AskPepioAccountRestartTests {
 extension GatewayProcessManagerTests {
     @Test(arguments: [Int32(4242), Int32(4343), nil])
     func `account startup reuses only the audited healthy service`(auditedPID: Int32?) async throws {
-        try await self.withLaunchAgentEnvironment(port: 29871) {
+        let port = AppProfile.current.isActive ? AppProfile.current.defaultGatewayPort : 29871
+        // Named profiles verify the current listener independently of the earlier audit.
+        try await self.withLaunchAgentEnvironment(port: port, statusPayload: self.loadedGatewayStatus(port: port)) {
             let manager = GatewayProcessManager()
             manager._testBeginGatewayStartGeneration()
             let generation = manager.gatewayStartGeneration
             let context = manager.gatewayReadinessContext(
-                purpose: .launchd, port: 29871, generation: generation, readinessPID: auditedPID)
+                purpose: .launchd, port: port, generation: generation, readinessPID: auditedPID)
             let listener = PortGuardian.Descriptor(pid: 4242, command: "test", executablePath: "/tmp/test")
             let ready = await manager.publishGatewayReadinessTerminal(
                 .ready(instance: listener, startingPID: auditedPID, snapshot: nil), context: context)
             #expect(ready)
-            #expect(manager.hasVerifiedLaunchAgent(generation: generation, port: 29871) == (auditedPID == 4242))
-            #expect(!manager.hasVerifiedLaunchAgent(generation: generation, port: 29872))
+            #expect(manager.hasVerifiedLaunchAgent(generation: generation, port: port) == (auditedPID == 4242))
+            #expect(!manager.hasVerifiedLaunchAgent(generation: generation, port: port + 1))
             manager._testBeginGatewayStartGeneration()
-            #expect(!manager.hasVerifiedLaunchAgent(generation: generation, port: 29871))
-            #expect(!manager.hasVerifiedLaunchAgent(generation: manager.gatewayStartGeneration, port: 29871))
+            #expect(!manager.hasVerifiedLaunchAgent(generation: generation, port: port))
+            #expect(!manager.hasVerifiedLaunchAgent(generation: manager.gatewayStartGeneration, port: port))
         }
     }
 }

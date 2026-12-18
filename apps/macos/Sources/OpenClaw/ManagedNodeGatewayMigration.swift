@@ -565,6 +565,8 @@ enum ManagedNodeGatewayMigration {
                 custody.original = original
                 try await self.checkCandidateAtDispatch(
                     candidate, custody: original, resolveLegacyCLI: resolveLegacyCLI, checkCurrent: checkCurrent)
+                let start = ContinuousClock.now
+                defer { AskPepioLaunchTiming.span("gateway.seed", from: start) }
                 return try await BundledRuntime.seed()
             },
             setServiceHosting: setServiceHosting,

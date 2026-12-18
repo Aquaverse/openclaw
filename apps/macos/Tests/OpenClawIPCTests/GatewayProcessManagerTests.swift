@@ -595,7 +595,7 @@ struct GatewayProcessManagerTests {
             })
     }
 
-    private func loadedGatewayStatus(
+    func loadedGatewayStatus(
         port: Int,
         pid: Int32 = 4242,
         configAudit: String = #"{"ok":true,"issues":[]}"#) -> String

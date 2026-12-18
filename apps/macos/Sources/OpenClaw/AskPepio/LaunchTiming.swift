@@ -26,8 +26,8 @@ enum AskPepioLaunchTiming {
         guard let origin, let previous else { return }
         let now = ContinuousClock.now
         guard self.recorded.insert(phase).inserted else {
-            if phase == "dashboard.commit" || phase == "dashboard.connected" {
-                traceLog("[startup] phase=\(phase).repeat totalMs=\(self.milliseconds(now - origin))")
+            if phase == "dashboard.commit" || phase == "dashboard.connected" || phase == "dashboard.navigation" {
+                traceLog("[startup] phase=\(phase).repeat totalMs=\(self.milliseconds(now - origin)) \(detail)")
             }
             return
         }
@@ -36,7 +36,8 @@ enum AskPepioLaunchTiming {
     }
 
     static func span(_ phase: String, from start: ContinuousClock.Instant, _ detail: String = "") {
-        guard let origin, self.recorded.insert(phase).inserted else { return }
+        guard let origin, phase.hasPrefix("gateway.daemon.") || phase == "gateway.absence.launchd" ||
+            self.recorded.insert(phase).inserted else { return }
         let now = ContinuousClock.now
         traceLog("[startup] phase=\(phase) durationMs=\(self.milliseconds(now - start)) totalMs=\(self.milliseconds(now - origin)) \(detail)")
     }

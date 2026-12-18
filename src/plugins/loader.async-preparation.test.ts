@@ -252,9 +252,14 @@ it("reports the shared external preparation worker once in ordinary startup logs
   }));
 
 it.skipIf(availableParallelism() < 2)(
-  "registers the first plugin while a later acquisition is stalled",
+  "registers the first plugin and refills its slot while a later acquisition is stalled",
   () =>
     isolated(async ({ options, second }) => {
+      const extra = Array.from({ length: Math.min(4, availableParallelism()) - 1 }, (_, index) =>
+        writePlugin({ id: `refill-${index}`, registration: "" }),
+      );
+      options.config.plugins.allow.push(...extra.map(({ id }) => id));
+      options.config.plugins.load.paths.push(...extra.map(({ file }) => file));
       const release = createDeferredCore();
       const prepare = preparation.preparePluginGenerationArtifact;
       const detail = vi.fn();
@@ -277,6 +282,12 @@ it.skipIf(availableParallelism() < 2)(
             ).toBe(true),
           { timeout: 5000 },
         );
+        await vi.waitFor(() =>
+          expect(preparation.preparePluginGenerationArtifact).toHaveBeenCalledTimes(
+            2 + extra.length,
+          ),
+        );
+        expect(detail.mock.calls.some(([key]) => key.includes("plugin.refill-"))).toBe(false);
       } finally {
         release.resolve();
         await loading;

@@ -1475,7 +1475,7 @@ extension DashboardWindowController {
         if self.nativeBrowser.owns(webView) {
             self.nativeBrowser.navigationDidStart(navigation, in: webView)
         } else if webView === self.webView {
-            AskPepioLaunchTiming.mark("dashboard.navigation")
+            AskPepioLaunchTiming.mark("dashboard.navigation", "previousReady=\(self.nativeCommandsReady)")
             self.nativeCommandsReady = false
         }
     }
