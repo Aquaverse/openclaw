@@ -1,3 +1,4 @@
+import { channel } from "node:diagnostics_channel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as hostMemory from "../infra/host-memory.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
@@ -35,6 +36,48 @@ beforeEach(() => {
 afterEach(resetGatewayWorkAdmission);
 
 describe("post-ready maintenance scheduling", () => {
+  it.each(["ai.pepio", "other"])(
+    "only trims idle desktop startup workers once for %s",
+    async (label) => {
+      vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", label);
+      const clock = createGatewaySchedulerClock();
+      const scheduler = createTestGatewayScheduler(clock.clock);
+      const pressure = channel("openclaw.memory.critical");
+      const onTrim = vi.fn();
+      pressure.subscribe(onTrim);
+      const cron = { start: vi.fn(async () => undefined) };
+      const params = createPostReadyMaintenanceScheduleParams({
+        scheduler,
+        cronState: createTestCronState(cron),
+      });
+      try {
+        scheduleGatewayPostReadyMaintenance(params);
+        await clock.advanceBy(1);
+        expect(cron.start).toHaveBeenCalledOnce();
+        expect(onTrim).not.toHaveBeenCalled();
+        const recovery = createDeferredCore();
+        const busy = enqueueCommandInLane("background", () => recovery.promise);
+        try {
+          await clock.advanceBy(16000);
+          expect(onTrim).not.toHaveBeenCalled();
+        } finally {
+          recovery.resolve();
+          await busy;
+        }
+        await clock.advanceBy(1000);
+        await clock.advanceBy(60000);
+        expect(onTrim.mock.calls.map(([critical]) => critical)).toEqual(
+          label === "ai.pepio" ? [false] : [],
+        );
+        expect(cron.start).toHaveBeenCalledOnce();
+      } finally {
+        pressure.unsubscribe(onTrim);
+        vi.unstubAllEnvs();
+        await scheduler.stop();
+      }
+    },
+  );
+
   it("runs optional maintenance with an unbounded process memory limit", async () => {
     const constrainedMemory = vi.spyOn(process, "constrainedMemory").mockReturnValue(2 ** 64);
     const availableMemory = vi.spyOn(process, "availableMemory").mockReturnValue(128 * 1024 ** 2);

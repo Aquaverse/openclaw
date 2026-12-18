@@ -33,6 +33,7 @@ const STARTUP_PROGRESS_PHASES = new Set([
   "state.schema-preflight",
   "askpepio.model-sync",
   "post-ready.askpepio.model-sync",
+  "post-ready.askpepio.idle-workers",
   "config.auth",
   "post-ready.startup-maintenance",
   "startup.maintenance.channels",

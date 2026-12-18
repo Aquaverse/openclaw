@@ -1,4 +1,5 @@
 // Starts delayed maintenance, cron, recovery, and pricing refresh work.
+import { channel } from "node:diagnostics_channel";
 import { setTimeout as delay } from "node:timers/promises";
 import { AskPepioCronLoginPending } from "../askpepio/cron-login-pending.js";
 import { getRuntimeConfig } from "../config/config.js";
@@ -140,6 +141,30 @@ export function scheduleGatewayPostReadyMaintenance(params: {
     waitForReady: params.waitForPostReadyWork,
     log: params.log,
   };
+  if (process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio") {
+    // Give the first dashboard requests a warm window. The moderate signal lets
+    // each owner release only idle workers and keep active operations pinned.
+    scheduleGatewayIdleTask({
+      ...idle,
+      id: "startup:askpepio-idle-workers",
+      delayMs: 15_000,
+      isBusy: isRecovering,
+      errorMessage: "AskPepio idle worker cleanup failed",
+      run: async () => {
+        channel("openclaw.memory.critical").publish(false);
+        // Worker retirement is asynchronous. Sample later without holding admission.
+        params.scheduler.schedule({
+          id: "startup:askpepio-worker-sample",
+          delayMs: 3_000,
+          run: () => {
+            if (!idle.isClosing()) {
+              params.startupMaintenance.startupTrace?.mark("post-ready.askpepio.idle-workers");
+            }
+          },
+        });
+      },
+    });
+  }
   const refresh = params.startupMaintenance.refreshWorkspaceModel;
   if (refresh) {
     scheduleGatewayIdleTask({
