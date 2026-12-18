@@ -272,7 +272,7 @@ afterEach(() => {
 });
 
 describe("ComposerDictationOwner", () => {
-  it("focuses the current draft and invokes macOS Dictation without a provider", () => {
+  it("syncs macOS Dictation with both stop controls and keeps the draft", async () => {
     const postMessage = vi.fn();
     vi.stubGlobal("webkit", { messageHandlers: { askPepioDictation: { postMessage } } });
     const { target } = createButtonHarness();
@@ -284,7 +284,29 @@ describe("ComposerDictationOwner", () => {
     shell.prepend(input);
     target.click();
     expect(document.activeElement).toBe(input);
-    expect(postMessage).toHaveBeenCalledWith({ type: "start-dictation" });
+    expect(postMessage).toHaveBeenCalledWith({ type: "start-dictation", id: expect.any(String) });
+    const { id } = postMessage.mock.calls[0][0];
+    const notify = (active: boolean, button = id) =>
+      window.dispatchEvent(
+        new CustomEvent("askpepio-dictation", { detail: { active, id: button } }),
+      );
+    const pressed = (value: boolean) =>
+      waitForFast(() => expect(target.getAttribute("aria-pressed")).toBe(String(value)));
+    notify(true, "other");
+    await pressed(false);
+    notify(true);
+    await pressed(true);
+    target.click();
+    expect(postMessage).toHaveBeenLastCalledWith({ type: "stop-dictation", id });
+    notify(false);
+    await pressed(false);
+    target.click();
+    expect(postMessage).toHaveBeenLastCalledWith({ type: "start-dictation", id });
+    notify(true);
+    await pressed(true);
+    notify(false); // macOS blue button at the caret
+    await pressed(false);
+    expect(postMessage).toHaveBeenCalledTimes(3);
     expect(input.value).toBe("existing draft");
     expect(getUserMedia).not.toHaveBeenCalled();
   });

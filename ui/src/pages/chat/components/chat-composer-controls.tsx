@@ -166,6 +166,19 @@ type ComposerVoiceButtonProps = {
 export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) {
   const nativeDictation = () => webKitHostWindow()?.webkit?.messageHandlers?.askPepioDictation;
   const menuId = createUniqueId();
+  const [nativeActive, setNativeActive] = createSignal(false);
+  onSettled(() => {
+    if (!nativeDictation()) {
+      return;
+    }
+    const sync = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail?.id === menuId) {
+        setNativeActive(event.detail.active === true);
+      }
+    };
+    window.addEventListener("askpepio-dictation", sync);
+    return () => window.removeEventListener("askpepio-dictation", sync);
+  });
   const active = () => props.readDictation?.()?.active === true;
   const arming = () => props.readDictation?.()?.arming === true;
   const finalizing = () => props.readDictation?.()?.finalizing === true;
@@ -173,7 +186,7 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
   const startsDictationDirectly = () =>
     props.readDictation !== undefined && props.onToggleVoice === undefined;
   const label = () =>
-    active()
+    nativeActive() || active()
       ? t("chat.composer.dictationStopAndKeep")
       : nativeDictation()
         ? "macOS · " + t("chat.composer.dictationCapability")
@@ -186,7 +199,7 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
       ? [props.submitDisabledReason, t("chat.composer.voiceGestureHint")]
           .filter(Boolean)
           .join(" · ")
-      : active()
+      : nativeActive() || active()
         ? label()
         : (props.submitDisabledReason ?? label());
   // This shape owns pointer capture. Keep it stable while dictation rerenders,
@@ -213,8 +226,11 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
           ]}
           type="button"
           onPointerDown={(event: PointerEvent) => {
-            if (nativeDictation() && !holding()) event.preventDefault();
-            else props.onDictationPointerDown?.(event);
+            if (nativeDictation() && !holding()) {
+              event.preventDefault();
+            } else {
+              props.onDictationPointerDown?.(event);
+            }
           }}
           onClick={(event: MouseEvent) => {
             if (active()) {
@@ -228,6 +244,11 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
             }
             const native = nativeDictation();
             if (native) {
+              const sendDictation = native.postMessage.bind(native);
+              if (nativeActive()) {
+                sendDictation({ type: "stop-dictation", id: menuId });
+                return;
+              }
               const button = event.currentTarget;
               const input =
                 button instanceof HTMLElement
@@ -237,7 +258,7 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
                   : null;
               if (input && !input.disabled && !input.readOnly) {
                 focusComposerInput(input, { preventScroll: true });
-                native.postMessage({ type: "start-dictation" });
+                sendDictation({ type: "start-dictation", id: menuId });
               }
               return;
             }
@@ -255,11 +276,13 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
           }}
           onContextMenu={(event: MouseEvent) => props.readDictation?.()?.handleContextMenu(event)}
           disabled={
+            !nativeActive() &&
             !active() &&
             (!props.connected ||
               props.disabled ||
               (!props.readDictation && Boolean(props.submitDisabledReason)))
           }
+          aria-pressed={nativeDictation() ? (nativeActive() ? "true" : "false") : undefined}
           aria-disabled={finalizing() ? "true" : "false"}
           aria-label={label()}
         >

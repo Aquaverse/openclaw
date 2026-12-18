@@ -1114,6 +1114,12 @@
 }
 
 /* Keep capture variants after the shared button rules across lazy entry points. */
+.agent-chat__input .chat-send-btn.chat-send-btn--voice[aria-pressed="true"] {
+  /* Match the macOS Dictation microphone at the insertion point. */
+  background-color: #007aff;
+  color: #fff;
+}
+
 /* Capture button while dictating. Same element as the idle mic — swapping it
    would release pointer capture mid-hold — so the mode only restyles it. Once
    latched, this square is the explicit discard half of the action pair. */
