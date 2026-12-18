@@ -30,6 +30,31 @@ extension DesktopAccount.Session {
 }
 
 extension DesktopAccount {
+    // PKG and email sign-in deliberately use --skip-daemon. A newly selected profile
+    // may have no Node installation to infer service hosting from (notably ap-*).
+    @MainActor static func prepareLocalGateway(launchPlan: AppLaunchRuntimePlan) throws {
+        guard self.enabled, launchPlan.allowsAutomaticPresentation, !launchPlan.attachOnly else { return }
+        let state = AppStateStore.shared
+        let restore = state.connectionMode == .unconfigured && state.onboardingSeen
+        let selectHosting = AppDefaults.standard.object(forKey: GatewayHosting.defaultsKey) == nil
+        guard restore || (state.connectionMode == .local && selectHosting),
+              !state.isPaused, !GatewayLaunchAgentManager.isLaunchAgentWriteDisabled(),
+              let session = try self.session(),
+              session.canRecoverLocalGateway(in: self.loginDirectory(.current), config: OpenClawConfigFile.loadDict())
+        else { return }
+        let manager = GatewayProcessManager.shared
+        let ownership = manager.installation
+        AskPepioLaunchTiming.mark("gateway.accountSetup", "ownership=\(ownership) restore=\(restore)")
+        guard ownership == .managed else { return }
+        if restore {
+            state.connectionMode = .local
+            AskPepioLaunchTiming.mark("gateway.restoreLocalMode")
+        }
+        if selectHosting, [nil, "exact"].contains(CLIInstallPolicy.storedPolicy()) {
+            manager.storeHosting(.service)
+        }
+    }
+
     // Only overlap remote verification with an existing workspace. This probe cannot
     // install, start or authenticate a Gateway. Normal authenticated attach still runs.
     @MainActor static func runningWorkspace(profile: AppProfile, pid: Int32) async -> Bool {

@@ -172,7 +172,8 @@ final class ConnectionModeCoordinator {
             case .starting: "starting"
             case .stopped: "stopped"
             }
-            AskPepioLaunchTiming.mark("gateway.attempt", "path=\(path)")
+            let failure = path == "failed" ? " hosting=\(manager.gatewayHosting.rawValue) ownership=\(manager.installation)" : ""
+            AskPepioLaunchTiming.mark("gateway.attempt", "path=\(path)\(failure)")
             guard self.transition.isCurrent(generation, mode: mode) else { return }
             if mode == .local, checkingAttachment,
                manager.hasVerifiedLaunchAgent(generation: startGeneration, port: GatewayEnvironment.gatewayPort())

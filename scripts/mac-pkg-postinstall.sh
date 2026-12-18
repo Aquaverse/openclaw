@@ -542,6 +542,11 @@ stage_previous_runtime() {
       ;;
   esac
 
+  # Older profiles may never have created backups. Do not let the root-only
+  # runtime staging step claim the parent used by the user's migration backup.
+  if [[ ! -d "$PREFIX/backups" ]]; then
+    run_as_console_user /bin/mkdir -m 700 "$PREFIX/backups" >>"$LOG_FILE" 2>&1 || return 1
+  fi
   RUNTIME_ROLLBACK_DIR="$PREFIX/backups/.pkg-runtime-rollback-$(/bin/date '+%Y%m%d-%H%M%S')-$$"
   /bin/mkdir -p "$RUNTIME_ROLLBACK_DIR" || return 1
   [[ ! -f "$OPENCLAW_BIN" ]] || /bin/cp -a "$OPENCLAW_BIN" "$RUNTIME_ROLLBACK_DIR/openclaw-wrapper" || return 1
@@ -836,13 +841,19 @@ if [[ ( "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PLUGIN_REPAIR_REQUIRED" 
 
     BACKUP_DIR="$PREFIX/backups/pre-upgrade-$(/bin/date '+%Y%m%d-%H%M%S')"
     BACKUP_OK=1
-    run_as_console_user /bin/mkdir -p "$BACKUP_DIR" || BACKUP_OK=0
-    if [[ -f "$PREFIX/openclaw.json" ]]; then
+    # A skipped release can leave a root-owned backups directory. Keep its
+    # permissions and contents intact and take a private sibling snapshot.
+    if ! run_as_console_user /bin/mkdir -m 700 "$BACKUP_DIR" >>"$LOG_FILE" 2>&1; then
+      log "[install] phase=backup.directory fallback=profile"
+      BACKUP_DIR="$(run_as_console_user /usr/bin/mktemp -d "$PREFIX/.pre-upgrade-XXXXXX" 2>>"$LOG_FILE")" || BACKUP_OK=0
+      [[ "$BACKUP_DIR" == "$PREFIX"/.pre-upgrade-?????? && -d "$BACKUP_DIR" ]] || BACKUP_OK=0
+    fi
+    if [[ "$BACKUP_OK" == 1 && -f "$PREFIX/openclaw.json" ]]; then
       run_as_console_user /bin/cp -a "$PREFIX/openclaw.json" "$BACKUP_DIR/openclaw.json" >>"$LOG_FILE" 2>&1 || BACKUP_OK=0
-    else
+    elif [[ "$BACKUP_OK" == 1 ]]; then
       run_as_console_user /usr/bin/touch "$BACKUP_DIR/.openclaw-json-absent" >>"$LOG_FILE" 2>&1 || BACKUP_OK=0
     fi
-    if [[ -d "$PREFIX/state" ]]; then
+    if [[ "$BACKUP_OK" == 1 && -d "$PREFIX/state" ]]; then
       # Preserve active state databases and their journals, but not historical
       # pre-startup migration backups. Those are already rollback artifacts and
       # copying them into every pkg backup made repeat installs progressively slower.
@@ -852,7 +863,7 @@ if [[ ( "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PLUGIN_REPAIR_REQUIRED" 
         run_as_console_user /bin/cp -a "$STATE_FILE" "$BACKUP_DIR/$REL" >>"$LOG_FILE" 2>&1 </dev/null || BACKUP_OK=0
       done < <(/usr/bin/find "$PREFIX/state" -type f ! -name '*.pre-startup-migration-*.bak' 2>/dev/null)
     fi
-    if [[ -d "$PREFIX/agents" ]]; then
+    if [[ "$BACKUP_OK" == 1 && -d "$PREFIX/agents" ]]; then
       # Only the databases (and their WAL/SHM files), not session transcripts or media.
       while IFS= read -r DB_FILE; do
         REL="${DB_FILE#"$PREFIX"/}"
@@ -1071,7 +1082,11 @@ if [[ "$APPLY_DEFAULT_PROVIDER" == "1" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]
     fi
   fi
 else
-  log "No default AI provider baked into this build -- setting up the Gateway/daemon only; the app will still ask for a model on first launch."
+  if [[ -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" ]]; then
+    log "The signed-in account supplies the model and credentials."
+  else
+    log "No bundled default model; model selection is available in the app."
+  fi
 fi
 
 # A locked workspace cannot run account jobs. Configure it offline so the login
@@ -1083,7 +1098,7 @@ if [[ -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_UR
   && -f "$PREFIX/desktop-account/sign-in-required" ]]; then
   DEFER_ACCOUNT_GATEWAY=1
   ONBOARD_ARGS=("${ONBOARD_ARGS[@]/--install-daemon/--skip-daemon}")
-  log "Waiting for account sign-in before starting the local Gateway."
+  log "[install] gateway=deferred reason=account-sign-in"
 fi
 ONBOARD_OK=0
 ONBOARD_RAN=0
@@ -1136,7 +1151,11 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
   fi
 else
   ONBOARD_RAN=1
-  log "==> Running non-interactive onboarding (installs the Gateway LaunchAgent)..."
+  if [[ "$DEFER_ACCOUNT_GATEWAY" == 1 ]]; then
+    log "==> Running non-interactive onboarding (offline configuration only, --skip-daemon)..."
+  else
+    log "==> Running non-interactive onboarding (requesting Gateway LaunchAgent installation)..."
+  fi
   if [[ "$APPLY_DEFAULT_PROVIDER" == "1" && -n "$AI_BASE_URL" && -n "$AI_MODEL" ]]; then
     SETUP_ARGS=(
       --openclaw-bin "$OPENCLAW_BIN"

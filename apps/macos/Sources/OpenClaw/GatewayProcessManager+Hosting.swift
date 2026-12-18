@@ -318,8 +318,10 @@ extension GatewayProcessManager {
 
     func startAppHostedGateway(startGeneration: UInt64, runtime selectedRuntime: BundledRuntime? = nil) async {
         guard self.isCurrentGatewayStart(startGeneration) else { return }
-        guard self.installation == .managed else {
-            let reason = self.installation == .unreadable
+        let installation = self.installation
+        guard installation == .managed else {
+            AskPepioLaunchTiming.mark("gateway.startRefused", "hosting=app ownership=\(installation)")
+            let reason = installation == .unreadable
                 ? Installation.ownershipFailure
                 : "This Gateway is externally managed. Start it with its installation owner."
             self.fail(reason)

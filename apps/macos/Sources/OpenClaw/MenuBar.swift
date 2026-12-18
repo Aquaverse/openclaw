@@ -504,25 +504,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             executionRoot: executionRoot,
                             configURL: OpenClawPaths.configURL)
                     }
-                    let state = AppStateStore.shared
-                    if DesktopAccount.enabled, launchPlan.allowsAutomaticPresentation, !launchPlan.attachOnly,
-                       state.connectionMode == .unconfigured, state.onboardingSeen, !state.isPaused,
-                       !GatewayLaunchAgentManager.isLaunchAgentWriteDisabled(),
-                       let session = try DesktopAccount.session(),
-                       session.canRecoverLocalGateway(
-                           in: DesktopAccount.loginDirectory(.current), config: OpenClawConfigFile.loadDict()),
-                       GatewayProcessManager.shared.installation == .managed
-                    {
-                        state.connectionMode = .local
-                        AskPepioLaunchTiming.mark("gateway.restoreLocalMode")
-                    }
+                    try DesktopAccount.prepareLocalGateway(launchPlan: launchPlan)
                     let detectStart = ContinuousClock.now
                     let replacement = await StaleGatewayServiceReplacement.detect()
                     AskPepioLaunchTiming.span("native.serviceCheck", from: detectStart, "stale=\(replacement != nil)")
                     if let replacement {
                         self.credentialLogger
                             .info("Replacing the previous build's Gateway service before credential preparation")
-                        if let error = try await replacement.run(prepareCredentials: prepare) {
+                        let replaceStart = ContinuousClock.now
+                        let error = try await replacement.run(prepareCredentials: prepare)
+                        AskPepioLaunchTiming.span("gateway.replace", from: replaceStart, "ok=\(error == nil)")
+                        if let error {
                             self.credentialLogger
                                 .error("Stale Gateway service replacement failed: \(error, privacy: .public)")
                         }

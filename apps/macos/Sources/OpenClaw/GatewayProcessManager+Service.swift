@@ -11,6 +11,33 @@ extension GatewayProcessManager {
         let generation: UInt64
     }
 
+    enum GatewayReadinessFailure {
+        case attachProbe(String)
+        case responsiveProbe(String)
+        case serviceInspection(String)
+        case timeoutWithRepairEvidence(LaunchAgentReadinessFailure)
+        case deadlineWithoutRepairEvidence
+
+        // The associated error can contain config or remote response details.
+        var startupCause: String {
+            switch self {
+            case .attachProbe: "attach-probe"
+            case .responsiveProbe: "health-probe"
+            case .serviceInspection: "service-inspection"
+            case .timeoutWithRepairEvidence: "service-timeout"
+            case .deadlineWithoutRepairEvidence: "readiness-timeout"
+            }
+        }
+
+        var reason: String {
+            switch self {
+            case let .attachProbe(reason), let .responsiveProbe(reason), let .serviceInspection(reason): reason
+            case .timeoutWithRepairEvidence: "Gateway did not start in time"
+            case .deadlineWithoutRepairEvidence: "Gateway did not become ready in time"
+            }
+        }
+    }
+
     struct GatewayReadinessContext {
         let purpose: GatewayReadinessPurpose
         let port: Int
@@ -101,6 +128,15 @@ extension GatewayProcessManager {
                 true
             } else {
                 false
+            }
+        }
+
+        var startupOutcome: String {
+            switch self {
+            case .installedService: "installed"
+            case .skipped: "skipped"
+            case .deferred: "inspection-deferred"
+            case .failed: "failed"
             }
         }
 

@@ -448,7 +448,7 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     const wrapper = join(prefix, "bin", "openclaw");
     mkdirSync(join(runtime, "bin"), { recursive: true });
     mkdirSync(join(prefix, "bin"), { recursive: true });
-    mkdirSync(join(prefix, "backups"), { recursive: true });
+    // Skipped versions may have a CLI but no backups directory yet.
     writeFileSync(join(runtime, "old-runtime"), "old");
     writeFileSync(wrapper, "#!/bin/bash\necho old\n");
     chmodSync(wrapper, 0o755);
@@ -535,8 +535,8 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
 
   it("does not copy historical startup-migration backups into each pkg backup", () => {
     const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
-    const stateBackup = script.indexOf('if [[ -d "$PREFIX/state" ]]');
-    const agentBackup = script.indexOf('if [[ -d "$PREFIX/agents" ]]', stateBackup);
+    const stateBackup = script.indexOf("while IFS= read -r STATE_FILE;");
+    const agentBackup = script.indexOf("while IFS= read -r DB_FILE;", stateBackup);
     const block = script.slice(stateBackup, agentBackup);
 
     expect(block).toContain("! -name '*.pre-startup-migration-*.bak'");
@@ -660,7 +660,7 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
         "-c",
         `
 set -eu
-log() { :; }
+log() { echo "$*"; }
 run_as_console_user() { echo "$*" >> "$PREFIX/calls"; }
 APP_PATH="$PREFIX" CONSOLE_HOME="$PREFIX" OPENCLAW_BIN=cli APP_DEFAULTS_DOMAIN=""
 AI_BASE_URL=https://models.invalid AI_MODEL="" APPLY_DEFAULT_PROVIDER=1
@@ -678,6 +678,10 @@ ${script.slice(script.indexOf("DEFER_ACCOUNT_GATEWAY=0"))}
     const recorded = readdirSync(root).includes("calls")
       ? readFileSync(join(root, "calls"), "utf8")
       : "";
+    if (locked) {
+      expect(result.stdout).toContain("gateway=deferred");
+      expect(result.stdout).not.toContain("installs the Gateway LaunchAgent");
+    }
     if (!command) {
       expect(recorded).toBe("");
     } else {
@@ -892,4 +896,54 @@ ${script.slice(start)}
     );
     expect(script.slice(backupFailure, backupFailure + 180)).toContain("exit 0");
   });
+  it.each([true, false])(
+    "backs up a skipped-version profile even with read-only backups=%s",
+    (locked) => {
+      const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "pkg-upgrade-")));
+      const backups = join(root, "backups");
+      mkdirSync(backups);
+      onTestFinished(() => {
+        chmodSync(backups, 0o700);
+        rmSync(root, { recursive: true, force: true });
+      });
+      if (locked) {
+        chmodSync(backups, 0o555);
+      }
+      mkdirSync(join(root, "state"));
+      mkdirSync(join(root, "agents/main"), { recursive: true });
+      const files = ["openclaw.json", "state/openclaw.sqlite", "agents/main/jobs.sqlite-wal"];
+      for (const file of files) {
+        writeFileSync(join(root, file), file);
+      }
+      const result = spawnSync(
+        "/bin/bash",
+        [
+          "-c",
+          [
+            'PREFIX="$1"; LOG_FILE="$PREFIX/log"; BACKUP_START=$SECONDS',
+            'run_as_console_user() { "$@"; }',
+            'log() { echo "$*" >> "$LOG_FILE"; }',
+            script.slice(
+              script.indexOf('    BACKUP_DIR="$PREFIX/backups/pre-upgrade-'),
+              script.indexOf('    log "[install] phase=backup durationSec='),
+            ),
+            '[[ "$BACKUP_OK" == 1 ]] && echo "$BACKUP_DIR"',
+          ].join("\n"),
+          "backup",
+          root,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      const snapshot = result.stdout.trim();
+      expect(
+        snapshot.startsWith(locked ? root + "/.pre-upgrade-" : backups + "/pre-upgrade-"),
+      ).toBe(true);
+      for (const file of files) {
+        expect(readFileSync(join(snapshot, file), "utf8")).toBe(file);
+        expect(readFileSync(join(root, file), "utf8")).toBe(file);
+      }
+    },
+  );
 });

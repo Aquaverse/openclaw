@@ -26,22 +26,6 @@ private struct GatewayHealthStartupPending: LocalizedError, Sendable {
 final class GatewayProcessManager {
     static let shared = GatewayProcessManager()
 
-    enum GatewayReadinessFailure {
-        case attachProbe(String)
-        case responsiveProbe(String)
-        case serviceInspection(String)
-        case timeoutWithRepairEvidence(LaunchAgentReadinessFailure)
-        case deadlineWithoutRepairEvidence
-
-        var reason: String {
-            switch self {
-            case let .attachProbe(reason), let .responsiveProbe(reason), let .serviceInspection(reason): reason
-            case .timeoutWithRepairEvidence: "Gateway did not start in time"
-            case .deadlineWithoutRepairEvidence: "Gateway did not become ready in time"
-            }
-        }
-    }
-
     enum GatewayReadinessTerminal {
         case ready(
             instance: PortGuardian.Descriptor?,
@@ -561,6 +545,7 @@ final class GatewayProcessManager {
         do {
             try self.loadRetainedServiceForResume()
         } catch {
+            AskPepioLaunchTiming.mark("gateway.startRefused", "cause=service-resume")
             self.fail(error.localizedDescription)
             return
         }
@@ -1038,7 +1023,8 @@ extension GatewayProcessManager {
         let enableResult = await self.enableLaunchAgentIfNeeded(
             port: port,
             generation: startGeneration)
-        AskPepioLaunchTiming.span("gateway.enable", from: enableStarted, "installed=\(enableResult.installed)")
+        AskPepioLaunchTiming.span(
+            "gateway.enable", from: enableStarted, "installed=\(enableResult.installed) outcome=\(enableResult.startupOutcome)")
         guard self.isCurrentGatewayStart(startGeneration) else { return nil }
         if let err = enableResult.error {
             self.fail(err)
@@ -1424,6 +1410,7 @@ extension GatewayProcessManager {
                 nil
             }
             self.setLaunchAgentReadinessState(candidate: nil, failure: retainedFailure)
+            AskPepioLaunchTiming.mark("gateway.readinessFailure", "cause=\(terminalFailure.startupCause) listener=\(instance != nil)")
             self.status = .failed(terminalFailure.reason)
             switch terminalFailure {
             case .attachProbe:

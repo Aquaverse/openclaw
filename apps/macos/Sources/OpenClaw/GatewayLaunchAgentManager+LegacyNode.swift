@@ -121,24 +121,24 @@ extension GatewayLaunchAgentManager {
         return commands.first.map(LegacyNodeInstallation.managed) ?? .absent
     }
 
-    // install-cli.sh publishes a Bash %q wrapper with profile defaults. Recognize it
-    // for service recovery only, without replacing the branded terminal command.
+    // PKG upgrades can retain the pre-profile %q wrapper (34819cc038f). Only recognize
+    // the two installer templates for service recovery, never execute the wrapper.
     private static func askPepioInstallerCommand(_ text: String, state: URL) -> [String]? {
         guard state.lastPathComponent == ".askpepio",
               state.path.wholeMatch(of: #/[-a-zA-Z0-9_./ ]+/#) != nil else { return nil }
         let root = state.path.replacingOccurrences(of: " ", with: "\\ ")
-        let prefix = """
-        #!/usr/bin/env bash
-        set -euo pipefail
+        let header = "#!/usr/bin/env bash\nset -euo pipefail\n"
+        let defaults = """
         if [[ "${OPENCLAW_PROFILE:-nexus}" == nexus ]]; then
           export OPENCLAW_PROFILE=nexus
           export OPENCLAW_STATE_DIR="${OPENCLAW_STATE_DIR:-$HOME/.askpepio}"
           export OPENCLAW_CONFIG_PATH="${OPENCLAW_CONFIG_PATH:-$OPENCLAW_STATE_DIR/openclaw.json}"
           export OPENCLAW_LAUNCHD_LABEL="${OPENCLAW_LAUNCHD_LABEL:-ai.pepio}"
         fi
-        exec \(root)/tools/node/bin/node \(root)/tools/
+
         """
-        guard text.hasPrefix(prefix),
+        let command = "exec \(root)/tools/node/bin/node \(root)/tools/"
+        guard let prefix = [header + command, header + defaults + command].first(where: { text.hasPrefix($0) }),
               let match = text.dropFirst(prefix.count).wholeMatch(
                   of: #/(node-v[0-9]+\.[0-9]+\.[0-9]+)/lib/node_modules/openclaw/dist/entry\.js "\$@"\n/#)
         else { return nil }

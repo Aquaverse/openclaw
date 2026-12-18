@@ -6,7 +6,12 @@ struct GatewayServiceRuntimeTests {
     @Test func askPepioInstallerWrapperRetainsGatewayOwnership() throws {
         let home = try makeTempDirForTests().resolvingSymlinksInPath()
         defer { try? FileManager.default.removeItem(at: home) }
-        let state = home.appendingPathComponent(".askpepio")
+        let distribution = AppDistribution(infoDictionary: [
+            "OpenClawProductIdentityPrefix": "ai.pepio",
+            "OpenClawProductStateDirectoryName": ".askpepio",
+        ])
+        let profile = AppProfile(environment: [:], bundledDefaultProfile: "nexus", distribution: distribution)
+        let state = profile.stateDirectoryURL(homeDirectory: home)
         let wrapper = state.appendingPathComponent("bin/openclaw")
         let node = state.appendingPathComponent("tools/node/bin/node")
         let entry = state.appendingPathComponent("tools/node-v24.22.1/lib/node_modules/openclaw/dist/entry.js")
@@ -28,8 +33,18 @@ struct GatewayServiceRuntimeTests {
 
         """
         try Data(script.utf8).write(to: wrapper)
+        #expect(try GatewayLaunchAgentManager.hasLegacyManagedNodeInstall(profile: profile, homeDirectory: home))
+        #expect(try !GatewayLaunchAgentManager.legacyNodeInstallIsExternal(profile: profile, homeDirectory: home))
+        let other = AppProfile(environment: ["OPENCLAW_PROFILE": "ap-other"], distribution: distribution)
+        #expect(try !GatewayLaunchAgentManager.hasLegacyManagedNodeInstall(profile: other, homeDirectory: home))
         #expect(try GatewayLaunchAgentManager.legacyManagedNodeCommand(stateDirectory: state) == [node.path, entry.path])
         try Data(script.replacingOccurrences(of: "ai.pepio", with: "custom").utf8).write(to: wrapper)
+        #expect(try GatewayLaunchAgentManager.legacyManagedNodeCommand(stateDirectory: state) == nil)
+        let earlier = "#!/usr/bin/env bash\nset -euo pipefail\nexec \(node.path) \(entry.path) \"$@\"\n"
+        try Data(earlier.utf8).write(to: wrapper)
+        #expect(try GatewayLaunchAgentManager.hasLegacyManagedNodeInstall(profile: profile, homeDirectory: home))
+        #expect(try GatewayLaunchAgentManager.legacyManagedNodeCommand(stateDirectory: state) == [node.path, entry.path])
+        try Data((earlier + "echo custom\n").utf8).write(to: wrapper)
         #expect(try GatewayLaunchAgentManager.legacyManagedNodeCommand(stateDirectory: state) == nil)
     }
 

@@ -180,11 +180,12 @@ fi
 # user-owned entry when it still exists. Do not trust the marker alone: a historical migration or interrupted repair
 # may have removed the entry after the marker was written, and that removes both the Nexus tab and its rail items.
 # Only that missing-entry case replays the full preset.
-if [[ "$MARKER_VERSION" != "applying" && ( -n "$MARKER_VERSION" || "$ACCOUNT_STARTUP" == 1 ) ]]; then
+batch_new_entry=0
+if [[ "$MARKER_VERSION" != "applying" && ( -n "$MARKER_VERSION" || "$ACCOUNT_STARTUP" == 1 || "${OPENCLAW_MAC_PKG_POSTINSTALL:-0}" == 1 ) ]]; then
   ENTRY_STATE="$("${CLI[@]}" config get plugins.entries --json 2>/dev/null)" \
     || {
       # A newly provisioned account may not have any plugin entries yet.
-      if [[ "$ACCOUNT_STARTUP" == 1 && "$ENTRY_STATE" == *"Config path is valid but unset: plugins.entries."* ]]; then
+      if [[ "$ENTRY_STATE" == *"Config path is valid but unset: plugins.entries."* ]]; then
         ENTRY_STATE="{}"
       else
         soft_exit "could not inspect existing plugin configuration"
@@ -217,19 +218,22 @@ process.stdin.on("end", () => {
       restart_gateway_if_changed
       exit 0
       ;;
-    10) log "Nexus entry is missing; restoring the bundled preset without touching other plugin entries" ;;
+    10)
+      batch_new_entry=1
+      log "Nexus entry is missing; restoring the bundled preset without touching other plugin entries"
+      ;;
     *) soft_exit "existing plugin configuration was not valid JSON" ;;
   esac
 fi
 
 # If the app quits between enabling the plugin and applying the switches, resume
 # this same preset. Its partially written entry is not a user-customized one.
-if [[ "$ACCOUNT_STARTUP" == 1 ]]; then
+if [[ $batch_new_entry == 1 || "$ACCOUNT_STARTUP" == 1 ]]; then
   printf '%s' applying >"$MARKER" || soft_exit "could not record account preset progress"
 fi
 
 # 1. Enable the plugin.
-if [[ "$(cfg_get "$P.enabled")" == "true" ]]; then
+if [[ "$batch_new_entry" == 0 ]] && [[ "$(cfg_get "$P.enabled")" == "true" ]]; then
   log "already enabled: nexus-agent-core"
 else
   oc plugins enable nexus-agent-core || soft_exit "plugins enable nexus-agent-core failed"
@@ -239,8 +243,6 @@ fi
 
 # 2. A missing account entry has no user switches to compare. Install those defaults
 # in one validated CLI transaction instead of starting two CLI processes per switch.
-batch_new_entry=0
-if [[ "$ACCOUNT_STARTUP" == 1 && "${ENTRY_STATUS:-}" == 10 ]]; then batch_new_entry=1; fi
 batch_ops=()
 IFS=',' read -r -a SWITCH_LIST <<<"$SWITCHES"
 for key in "${SWITCH_LIST[@]}"; do
@@ -258,7 +260,9 @@ done
 if [[ "$batch_new_entry" == 1 ]]; then
   batch_ops+=("{\"path\":\"$P.config.fakeProviderMode\",\"value\":\"ok\"}")
   batch_json="$(IFS=,; printf '[%s]' "${batch_ops[*]}")"
+  batch_start=$SECONDS
   oc config set --batch-json "$batch_json" || soft_exit "configuring Nexus switches failed"
+  log "[install] phase=preset.nexusSwitches mode=batch count=${#batch_ops[@]} durationSec=$((SECONDS - batch_start))"
   CHANGED=1
 else
   ensure "$P.config.fakeProviderMode" ok '"ok"' --strict-json || soft_exit "config set fakeProviderMode failed"

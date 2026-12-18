@@ -44,7 +44,7 @@ case "$1 $2" in
       "${process.execPath}" -e '
         const fs = require("node:fs");
         for (const {path, value} of JSON.parse(process.argv[1])) {
-          fs.writeFileSync(process.env.FAKE_STATE + "/cfg/" + path, String(value));
+          fs.writeFileSync(process.env.FAKE_STATE + "/cfg/" + path, JSON.stringify(value));
         }
       ' "$4" || exit 1
     else
@@ -87,7 +87,7 @@ type Sandbox = {
   get: (key: string) => string | undefined;
   calls: () => string[];
   marker: () => string | undefined;
-  run: (options?: { repairMissing?: boolean; accountStartup?: boolean }) => {
+  run: (options?: { repairMissing?: boolean; accountStartup?: boolean; pkg?: boolean }) => {
     status: number | null;
     stderr: string;
   };
@@ -161,6 +161,8 @@ exec "${cli}" "$@"
           HOME: root,
           TMPDIR: root,
           FAKE_STATE: state,
+          OPENCLAW_MAC_PKG_POSTINSTALL: options?.pkg ? "1" : "0",
+          ASKPEPIO_DEFER_GATEWAY: options?.pkg ? "1" : "0",
           OPENCLAW_BIN_OVERRIDE: cli,
           NODE_BIN_OVERRIDE: process.execPath,
           OPENCLAW_NEXUS_PRESET_LOG: log,
@@ -187,6 +189,28 @@ const writes = (calls: string[]) =>
 const restarts = (calls: string[]) => calls.filter((c) => c.startsWith("gateway restart"));
 
 describe("scripts/mac-nexus-preset.sh", () => {
+  it("batches a fresh package preset before login without starting Gateway", () => {
+    if (!runnable) {
+      return;
+    }
+    const box = sandbox();
+    box.set("plugins.entries", '{"telegram":{"enabled":true}}');
+    box.set("tools.alsoAllow", '["web_search"]');
+    box.run({ pkg: true });
+    assert.equal(box.marker(), PRESET_VERSION);
+    assert.equal(
+      box.calls().filter((line) => line.startsWith("config set --batch-json")).length,
+      1,
+    );
+    assert.ok(box.calls().length <= 9);
+    assert.equal(box.get(`${PROVIDER}.config.fakeProviderMode`), '"ok"');
+    for (const key of SWITCHES) {
+      assert.equal(box.get(`${PROVIDER}.config.${key}`), "true");
+    }
+    assert.equal(JSON.parse(box.get("tools.alsoAllow") ?? "[]")[0], "web_search");
+    assert.deepEqual(restarts(box.calls()), []);
+  });
+
   it("first run appends the 44 tools once, keeps what was there, and restarts the gateway exactly once", () => {
     if (!runnable) {
       return;
