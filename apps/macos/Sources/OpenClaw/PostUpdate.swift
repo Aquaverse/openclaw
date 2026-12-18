@@ -943,7 +943,9 @@ final class PostUpdateController: NSObject, NSWindowDelegate {
             ? String(localized: "Finishing your OpenClaw update")
             : String(localized: "Gateway update needs help")
         self.model.message = message
-        self.model.details = details
+        self.model.details = details.map {
+            AppDistribution.current.identityPrefix == "ai.pepio" ? AskPepioAccountText.string($0) : $0
+        }
     }
 
     private func failRuntimeMigration(_ details: String) {

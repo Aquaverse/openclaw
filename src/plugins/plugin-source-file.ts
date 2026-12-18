@@ -245,7 +245,10 @@ export function copyPluginSourceFile(
               metrics.hashReadBytes += bytes;
             }
           }
-          fs.fchmodSync(copied.fd, mode);
+          // Most captured files already have the requested private mode.
+          if (Number(identity.mode & 0o7777n) !== mode) {
+            fs.fchmodSync(copied.fd, mode);
+          }
           const named = fs.lstatSync(target, { bigint: true });
           const current = fs.fstatSync(copied.fd, { bigint: true });
           if (

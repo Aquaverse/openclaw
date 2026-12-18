@@ -725,8 +725,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                AppStateStore.shared.onboardingSeen
             {
                 traceLog("applicationDidFinishLaunching: connection Task opening dashboard after ConnectionModeCoordinator.apply() completed")
-                AskPepioLaunchTiming.mark("dashboard.request")
-                AppNavigationActions.openDashboard(userGesture: false)
+                if DesktopAccount.enabled, state.connectionMode == .local, !state.isPaused,
+                   let refusal = manager.serviceResumeFailure
+                {
+                    AskPepioLaunchTiming.mark("dashboard.failure", "cause=service-resume")
+                    DashboardManager.shared.showFailure(refusal)
+                } else {
+                    AskPepioLaunchTiming.mark("dashboard.request")
+                    AppNavigationActions.openDashboard(userGesture: false)
+                }
             }
             if deferredFallback { AutoOnboardBootstrap.launchLlamaFallbackSetupInBackground() }
             // Attachment must settle before deciding whether this app needs to install a CLI.

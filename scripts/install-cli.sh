@@ -208,6 +208,11 @@ log() {
 DOWNLOADER=""
 sha256_file() {
   local file="$1"
+  # Prefer the system native digest over Perl shasum for large macOS archives.
+  if [[ "$OSTYPE" == darwin* && -x /usr/bin/openssl ]]; then
+    /usr/bin/openssl dgst -sha256 <"$file" | awk '{print $NF}'
+    return 0
+  fi
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$file" | awk '{print $1}'
     return 0
@@ -1172,13 +1177,16 @@ install_prepared_openclaw_package() {
   staging="$destination_parent/.openclaw-prepared-$$"
   mkdir -p "$destination_parent"
   rm -rf "$staging"
+  local copy_start=$SECONDS copy_mode=copy
   if [[ "$(os_detect)" == "darwin" ]]; then
+    copy_mode=clone
     /bin/cp -cR "$source_dir" "$staging" 2>/dev/null \
-      || { rm -rf "$staging"; /bin/cp -a "$source_dir" "$staging"; } \
+      || { copy_mode=fallback; rm -rf "$staging"; /bin/cp -a "$source_dir" "$staging"; } \
       || { rm -rf "$staging"; return 1; }
   else
     cp -a "$source_dir" "$staging" || { rm -rf "$staging"; return 1; }
   fi
+  emit_json step name runtime.copy mode "$copy_mode" durationSec "$((SECONDS - copy_start))"
   if [[ ! -f "$staging/dist/entry.js" ]]; then
     rm -rf "$staging"
     return 1
@@ -1187,11 +1195,13 @@ install_prepared_openclaw_package() {
   rm -rf "$destination"
   mv "$staging" "$destination" || { rm -rf "$staging"; return 1; }
   apply_openclaw_postinstall_override
+  local smoke_start=$SECONDS
   if ! "$(node_bin)" "$destination/dist/entry.js" --version >/dev/null 2>&1; then
     log "Prepared OpenClaw package failed its CLI smoke check; falling back to npm installation."
     rm -rf "$destination"
     return 1
   fi
+  emit_json step name runtime.smoke durationSec "$((SECONDS - smoke_start))"
   log "Installed the complete OpenClaw package bundled with the app (no npm download required)."
   return 0
 }
@@ -1209,8 +1219,9 @@ install_openclaw() {
     local bundled_package="${OPENCLAW_PACKAGE_TGZ}"
     [[ -f "$bundled_package" ]] || fail "OPENCLAW_PACKAGE_TGZ does not exist: ${bundled_package}"
     if [[ -n "${OPENCLAW_PACKAGE_TGZ_SHA256:-}" ]]; then
-      local bundled_package_sha=""
+      local bundled_package_sha="" verify_start=$SECONDS
       bundled_package_sha="$(sha256_file "$bundled_package")"
+      emit_json step name runtime.verify durationSec "$((SECONDS - verify_start))"
       if [[ "$bundled_package_sha" != "${OPENCLAW_PACKAGE_TGZ_SHA256}" ]]; then
         fail "Bundled OpenClaw package sha256 mismatch for ${bundled_package} (expected ${OPENCLAW_PACKAGE_TGZ_SHA256}, got ${bundled_package_sha})"
       fi

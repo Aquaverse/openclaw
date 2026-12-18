@@ -27,3 +27,16 @@
 "AskPepio could not stop the local service. Reopen the app to retry signing out. If this continues, contact support." = "AskPepio 未能停止本机服务。请重新打开应用以继续退出。若仍无法退出，请联系技术支持。";
 
 "Enable Dictation in System Settings → Keyboard, then try again." = "请在系统设置 → 键盘中启用听写，然后重试。";
+
+"Unable to open AskPepio" = "无法打开 AskPepio";
+"Reconnecting to AskPepio" = "正在重新连接 AskPepio";
+"The connection changed while the dashboard was opening. It reopens when the connection is ready." = "连接已更改，恢复连接后将自动打开主界面。";
+"Please wait." = "请稍候。";
+"Another service is using the local Gateway port." = "本地 Gateway 端口已被其他服务占用。";
+"Close the other app or service using this port, then reload." = "请关闭占用该端口的应用或服务，然后点击“重新加载”。";
+"Could not connect to the local AskPepio Gateway." = "无法连接到本机的 AskPepio Gateway。";
+"Click Reload to retry. If the problem persists, restart AskPepio or contact support." = "请点击“重新加载”重试。若仍无法连接，请重新启动 AskPepio 或联系支持人员。";
+"The retained Gateway environment is unavailable; repair its service." = "之前保存的 Gateway 启动环境已不可用，请修复本机服务。";
+"The retained Gateway command is invalid; repair its managed installation." = "之前保存的 Gateway 启动命令无效，请修复本机安装。";
+"The retained Gateway entrypoint is invalid; repair its managed installation." = "之前保存的 Gateway 启动文件无效，请修复本机安装。";
+"Gateway not configured" = "本机 Gateway 尚未配置。";

@@ -12,6 +12,25 @@ extension GatewayLaunchAgentManager {
         let sourcePrefix: [String]?
     }
 
+    // macOS preferences can survive removal of the entire profile. A partial or
+    // unreadable service environment still belongs to its original installation.
+    static func isOrphanedAccountResume(_ data: Data, stateDirectory: URL, profile: AppProfile) -> Bool {
+        guard let command = try? JSONDecoder().decode(ResumeCommand.self, from: data),
+              command.usesGeneratedEnvironment == true, command.hadRuntimePin != true,
+              let executable = command.prefix.first, self.isManagedNode(executable, stateDirectory: stateDirectory),
+              let entry = command.prefix.last, self.isWithinState(entry, stateDirectory: stateDirectory),
+              ["dist/index.js", "dist/entry.js", "openclaw.mjs"].contains(where: {
+                  entry.hasSuffix("/lib/node_modules/openclaw/" + $0)
+              }) else { return false }
+        let artifacts = self.generatedEnvironmentArtifacts(
+            directory: stateDirectory.appendingPathComponent("service-env"), profile: profile)
+        for file in [artifacts.environment, artifacts.wrapper] {
+            var info = stat()
+            guard lstat(file.path, &info) == -1, errno == ENOENT else { return false }
+        }
+        return (try? self.legacyManagedNodeCommand(stateDirectory: stateDirectory)) != nil
+    }
+
     static func resumeData(for cli: InstalledServiceCLI) throws -> Data {
         // Credentials remain in core's private service environment file, which uninstall retains.
         try JSONEncoder().encode(ResumeCommand(

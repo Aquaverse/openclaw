@@ -144,6 +144,11 @@ final class ConnectionModeCoordinator {
         await self.applyLocalGateway(mode: .local, paused: paused, hostsLocalGateway: false, generation: generation)
         traceLog("applyLocalMode: applyLocalGateway() returned")
         guard self.transition.isCurrent(generation, mode: .local) else { return }
+        if DesktopAccount.enabled, !paused, GatewayProcessManager.shared.serviceResumeFailure != nil {
+            AskPepioLaunchTiming.mark("control.skipped", "cause=service-resume")
+            await ControlChannel.shared.disconnect()
+            return
+        }
         traceLog("applyLocalMode: awaiting ControlChannel.configure()")
         await ControlChannel.shared.configure()
         traceLog("applyLocalMode: ControlChannel.configure() returned")
@@ -175,6 +180,7 @@ final class ConnectionModeCoordinator {
             let failure = path == "failed" ? " hosting=\(manager.gatewayHosting.rawValue) ownership=\(manager.installation)" : ""
             AskPepioLaunchTiming.mark("gateway.attempt", "path=\(path)\(failure)")
             guard self.transition.isCurrent(generation, mode: mode) else { return }
+            if mode == .local, DesktopAccount.enabled, manager.serviceResumeFailure != nil { return }
             if mode == .local, checkingAttachment,
                manager.hasVerifiedLaunchAgent(generation: startGeneration, port: GatewayEnvironment.gatewayPort())
             {

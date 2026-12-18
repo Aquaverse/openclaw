@@ -7,8 +7,18 @@ struct PostUpdateView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            GlowingOpenClawIcon(size: 150, mood: self.model.mood)
-                .frame(height: 205)
+            Group {
+                if AppDistribution.current.identityPrefix == "ai.pepio" {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 150, height: 150)
+                        .accessibilityLabel(Text(verbatim: "AskPepio"))
+                } else {
+                    GlowingOpenClawIcon(size: 150, mood: self.model.mood)
+                }
+            }
+            .frame(height: 205)
 
             VStack(spacing: 18) {
                 Text(self.model.title)

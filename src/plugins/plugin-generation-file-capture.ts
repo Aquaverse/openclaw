@@ -206,7 +206,8 @@ export function createPluginGenerationFileCapture({
     yield;
     const metrics = getPluginGenerationMetrics();
     // Metadata can precede its package body; promotion never replaces those captured bytes.
-    if (capturedPaths.get(path.resolve(source)) === target || hostModuleLinks?.has(target)) {
+    const sourcePath = path.resolve(source);
+    if (capturedPaths.get(sourcePath) === target || hostModuleLinks?.has(target)) {
       return;
     }
     const prepared = nativeAdmission.resolvePreparedSource(source);
@@ -235,8 +236,8 @@ export function createPluginGenerationFileCapture({
       ? entry
       : acquirePluginSource(() => fs.statSync(real, { bigint: true }), !prepared);
     const captured = capturedPaths.get(real);
-    capturedPaths.set(path.resolve(source), target);
-    originalSources.set(target, path.resolve(source));
+    capturedPaths.set(sourcePath, target);
+    originalSources.set(target, sourcePath);
     // SDK companion loaders receive copied paths; those exact aliases retain this owner.
     capturedPaths.set(target, target);
     if (!capturedPaths.has(real)) {
@@ -258,7 +259,7 @@ export function createPluginGenerationFileCapture({
       fs.mkdirSync(target, { recursive: true, mode: 0o700 });
       for (const name of readPluginSourceDirectory(real, !prepared)) {
         const childSource = path.join(source, name);
-        const childInput = path.join(input, name);
+        const childInput = source === input ? childSource : path.join(input, name);
         const childEntry =
           deferExternalLinks && !nativeAdmission.isRetainedReference(childSource)
             ? acquirePluginSource(() => fs.lstatSync(childInput, { bigint: true }), !prepared)

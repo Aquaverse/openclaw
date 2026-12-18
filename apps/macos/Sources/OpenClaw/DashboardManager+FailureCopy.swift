@@ -13,7 +13,8 @@ extension DashboardManager {
         return Self.failureCopy(
             error: error,
             joinedClaw: MacOpenClawIDJoinCompletion.primaryIsJoinedClaw(
-                mode: state.connectionMode, remoteUrl: state.remoteUrl))
+                mode: state.connectionMode, remoteUrl: state.remoteUrl),
+            local: state.connectionMode != .remote)
     }
 
     /// A route or lease superseded while opening surfaces as CancellationError; the failure page
@@ -22,7 +23,9 @@ extension DashboardManager {
     nonisolated static func failureCopy(
         error: Error,
         joinedClaw: Bool,
-        distribution: AppDistribution = .current) -> (title: String, message: String, detail: String)
+        distribution: AppDistribution = .current,
+        local: Bool = false,
+        language: String? = nil) -> (title: String, message: String, detail: String)
     {
         let superseded = error is CancellationError
         let title = distribution.branded(superseded ? "Reconnecting to the Gateway" : "Dashboard unavailable")
@@ -32,6 +35,23 @@ extension DashboardManager {
         let message = distribution.branded(rawMessage)
         let isPortOwnershipConflict = message.hasPrefix("Gateway port ") &&
             message.contains(" is already used by another process or ")
+        if local, distribution.identityPrefix == "ai.pepio" {
+            func text(_ key: String) -> String { AskPepioAccountText.string(key, language: language) }
+            if superseded {
+                return (text("Reconnecting to AskPepio"), text(rawMessage), text("Please wait."))
+            }
+            if isPortOwnershipConflict {
+                return (
+                    text("Unable to open AskPepio"),
+                    text("Another service is using the local Gateway port."),
+                    text("Close the other app or service using this port, then reload."))
+            }
+            let reason = message.hasPrefix("connect to gateway @ ") || error is URLError
+                ? text("Could not connect to the local AskPepio Gateway.") : text(message)
+            return (
+                text("Unable to open AskPepio"), reason,
+                text("Click Reload to retry. If the problem persists, restart AskPepio or contact support."))
+        }
         let rawDetail = isPortOwnershipConflict
             ? "Close the other app or service using this port, then reload."
             : joinedClaw

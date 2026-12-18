@@ -545,11 +545,19 @@ final class GatewayProcessManager {
         self.launchAgentReadinessRevision &+= 1
     }
 
+    private var resumeError: Error?
+    var serviceResumeFailure: Error? {
+        guard case .failed = self.status else { return nil }
+        return self.resumeError
+    }
+
     func startIfNeeded(appRuntime: BundledRuntime? = nil) {
         guard self.desiredActive, !self.isTerminating, !self.hostingChangeInProgress else { return }
+        self.resumeError = nil
         do {
             try self.loadRetainedServiceForResume()
         } catch {
+            self.resumeError = error
             AskPepioLaunchTiming.mark("gateway.startRefused", "cause=service-resume")
             self.fail(error.localizedDescription)
             return

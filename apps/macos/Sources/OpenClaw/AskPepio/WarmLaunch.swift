@@ -43,7 +43,11 @@ extension DesktopAccount {
                 "gateway.hosting",
                 "mode=\(hosting.rawValue) local=\(state.connectionMode == .local)")
         }
-        guard restore || (state.connectionMode == .local && selectHosting),
+        let saved = AppDefaults.standard.data(forKey: GatewayLaunchAgentManager.resumeCommandKey)
+        let checkResume = saved != nil &&
+            (selectHosting || AppDefaults.standard.string(forKey: GatewayHosting.defaultsKey) == GatewayHosting.service.rawValue) &&
+            GatewayLaunchAgentManager.launchdProgramArguments()?.isEmpty == true
+        guard restore || (state.connectionMode == .local && (selectHosting || checkResume)),
               !state.isPaused, !GatewayLaunchAgentManager.isLaunchAgentWriteDisabled(),
               let session = try self.session(),
               session.canRecoverLocalGateway(in: self.loginDirectory(.current), config: OpenClawConfigFile.loadDict())
@@ -56,7 +60,16 @@ extension DesktopAccount {
             state.connectionMode = .local
             AskPepioLaunchTiming.mark("gateway.restoreLocalMode")
         }
-        if selectHosting, [nil, "exact"].contains(CLIInstallPolicy.storedPolicy()) {
+        guard [nil, "exact"].contains(CLIInstallPolicy.storedPolicy()) else { return }
+        if checkResume, let saved, manager.retainedServiceCLI == nil,
+           GatewayLaunchAgentManager.isOrphanedAccountResume(
+               saved, stateDirectory: AppProfile.current.stateDirectoryURL(), profile: .current)
+        {
+            // The property observer clears only this profile's resume preference.
+            manager.retainedServiceCLI = nil
+            AskPepioLaunchTiming.mark("gateway.resumeRepair", "action=discardOrphanedNodeIntent")
+        }
+        if selectHosting {
             manager.storeHosting(.service)
         }
     }
