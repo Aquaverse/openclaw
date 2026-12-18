@@ -1220,6 +1220,7 @@ else
     fi
     cp "$ROOT_DIR/scripts/mac-pkg-postinstall.sh" "$PKG_SCRIPTS_DIR/postinstall"
     cp "$ROOT_DIR/scripts/lib/mac-installer-node-runtime.sh" "$PKG_SCRIPTS_DIR/lib/mac-installer-node-runtime.sh"
+    cp "$ROOT_DIR/scripts/lib/mac-installer-reinstall.sh" "$PKG_SCRIPTS_DIR/lib/mac-installer-reinstall.sh"
     chmod 0755 "$PKG_SCRIPTS_DIR/postinstall"
 
   # A plain `pkgbuild --root` auto-derives a component plist that marks

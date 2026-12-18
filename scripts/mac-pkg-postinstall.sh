@@ -229,18 +229,9 @@ else
   LEGACY_GATEWAY_SERVICE_LABEL=""
 fi
 
-# Classify before migration or runtime staging recreates the profile. Only the
-# authenticated app can retire a saved command after checking service ownership.
+# Classify before migration or runtime staging recreates the profile.
 if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio" ]]; then
-  PROFILE_START=$SECONDS
-  PROFILE_LAYOUT=existing
-  if [[ ! -e "$PREFIX" && ! -L "$PREFIX" ]]; then
-    PROFILE_LAYOUT=absent
-    if run_as_console_user /usr/bin/defaults read "$APP_DEFAULTS_DOMAIN" gatewayNodeResumeCommand >/dev/null 2>&1; then
-      PROFILE_LAYOUT=absent-with-resume
-    fi
-  fi
-  log "[install] phase=gateway.profile layout=$PROFILE_LAYOUT durationSec=$((SECONDS - PROFILE_START))"
+  source "$SCRIPT_DIR/lib/mac-installer-reinstall.sh"
 fi
 
 prior_nexus_gateway_service_owned() {
@@ -279,7 +270,7 @@ NEXUS_PROFILE_MIGRATION_REQUIRED=0
 ASKPEPIO_PLUGIN_REPAIR_REQUIRED=0
 if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio" \
   && "$APP_PROFILE" == "nexus" \
-  && ! -e "$PREFIX" ]]; then
+  && "${SKIP_LEGACY_IMPORT:-0}" != 1 && ! -e "$PREFIX" ]]; then
   SOURCE_PREFIX=""
   SOURCE_PROFILE=""
   SOURCE_POLICY=""
@@ -674,6 +665,10 @@ fi
 
 if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "1" ]] \
   && /bin/launchctl print "$GATEWAY_SERVICE_TARGET" >/dev/null 2>&1; then
+  if [[ "${PRESERVE_UNKNOWN_AGENT:-0}" == 1 ]]; then
+    log "WARN: unverified loaded Gateway; leaving the runtime unchanged."
+    exit 0
+  fi
   GATEWAY_WAS_LOADED=1
   STOP_START=$SECONDS
   log "==> Stopping the running Gateway before replacing its CLI runtime..."
@@ -1030,6 +1025,13 @@ if [[ -n "$APP_DEFAULTS_DOMAIN" ]]; then
   if [[ "$HOSTS_LOCAL_GATEWAY_RAW" == "1" || "$HOSTS_LOCAL_GATEWAY_RAW" == "true" || "$HOSTS_LOCAL_GATEWAY_RAW" == "YES" ]]; then
     HOSTS_LOCAL_GATEWAY_WITH_REMOTE_PRIMARY=1
   fi
+fi
+
+# Preferences outlive the profile. Keep the remote route and any migrated config.
+if [[ "${PROFILE_LAYOUT:-existing}" == absent* && "$ONBOARDING_CONNECTION_MODE" != remote &&
+      ! -s "$PREFIX/openclaw.json" && -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" ]]; then
+  ONBOARDING_ALREADY_COMPLETED=0
+  log "[install] phase=onboarding.profile action=initialize"
 fi
 
 # A remote app is only a client of the external Gateway. Its provider/model and

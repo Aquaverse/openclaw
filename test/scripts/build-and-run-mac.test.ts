@@ -188,6 +188,7 @@ const nativeScripts = [
   "scripts/lib/mac-app-bundle.sh",
   "scripts/lib/mac-disk-image.sh",
   "scripts/lib/mac-installer-node-runtime.sh",
+  "scripts/lib/mac-installer-reinstall.sh",
   "scripts/lib/mac-pnpm.sh",
   "scripts/lib/mac-swift-build.sh",
   "scripts/lib/restart-mac-gateway.sh",

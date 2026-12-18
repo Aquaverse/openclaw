@@ -40,3 +40,11 @@
 "The retained Gateway command is invalid; repair its managed installation." = "之前保存的 Gateway 启动命令无效，请修复本机安装。";
 "The retained Gateway entrypoint is invalid; repair its managed installation." = "之前保存的 Gateway 启动文件无效，请修复本机安装。";
 "Gateway not configured" = "本机 Gateway 尚未配置。";
+"Local Gateway" = "本地 Gateway";
+"Gateway health check failed." = "Gateway 健康检查失败。";
+"The bundled Gateway has not been prepared." = "内置 Gateway 尚未完成初始化。";
+"The managed Gateway environment is unavailable; repair its service." = "本机 Gateway 启动环境不完整，请修复本机服务。";
+"The managed runtime does not match the updated Mac app." = "本机运行环境与更新后的 AskPepio 版本不一致。";
+"The retained Gateway command could not be read." = "无法读取之前保存的 Gateway 启动命令。";
+"Sign in with AskPepio ID" = "登录 AskPepio ID";
+"Reach your claw from anywhere with your own approval, no VPN or shared token." = "经你授权后，可从其他设备远程访问，无需 VPN 或共享令牌。";
