@@ -1,6 +1,9 @@
 import { dynamic, type JSX } from "@solidjs/web";
 import { createMemo, Show } from "solid-js";
 import { isThemeCritterId } from "../../../packages/gateway-protocol/src/theme.ts";
+import { inferControlUiPublicAssetPath } from "../app/public-assets.ts";
+import { productPublicAssetName } from "../product-branding.ts";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import { lobsterHonorific } from "./lobster-dex.ts";
 import { LobsterSvg } from "./lobster-pet-artwork.tsx";
 import type {
@@ -57,6 +60,27 @@ export type LobsterPetSceneProps = NonNullable<ReturnType<LobsterPetOwner["snaps
 export function LobsterPetScene(props: { scene: LobsterPetSceneProps | null }) {
   return <Show when={props.scene}>{(scene) => <Scene {...scene()} />}</Show>;
 }
+
+// Keep the movement and hit area, but never mirror the product mark when walking left.
+// Standalone avatars and the collection still use their individual artwork.
+const ComposerVisitor = productShellPolicy.useProductBrandMark
+  ? () => (
+      <svg
+        class="lobster-pet__svg"
+        viewBox="0 0 120 105"
+        preserveAspectRatio="xMidYMax meet"
+        style={{ "--lob-face": "1" }}
+        aria-hidden="true"
+      >
+        <image
+          href={inferControlUiPublicAssetPath(productPublicAssetName("favicon.svg"))}
+          x="7.5"
+          width="105"
+          height="105"
+        />
+      </svg>
+    )
+  : LobsterSvg;
 
 function Sprite(props: LobsterPetSceneProps & { twin: boolean }) {
   const visual = createMemo(() => {
@@ -130,7 +154,7 @@ function Sprite(props: LobsterPetSceneProps & { twin: boolean }) {
         class={visual().classes}
         style={visual().style}
         aria-hidden="true"
-        title={visual().title}
+        title={productShellPolicy.useProductBrandMark ? undefined : visual().title}
         onPointerDown={(event) => {
           // Keep the composer focused before the context menu captures its return target.
           if (event.button === 2) {
@@ -144,7 +168,7 @@ function Sprite(props: LobsterPetSceneProps & { twin: boolean }) {
         onContextMenu={(event) => props.onContextMenu(event)}
       >
         <div class="lobster-pet__body">
-          <LobsterSvg
+          <ComposerVisitor
             look={visual().dressed}
             grumpy={props.grumpy}
             bindle={visual().bindle}
@@ -290,7 +314,7 @@ function Scene(args: LobsterPetSceneProps) {
           aria-hidden="true"
         >
           <div class="lobster-pet__body">
-            <LobsterSvg look={args.look} shell />
+            <ComposerVisitor look={args.look} shell />
           </div>
         </div>
       </Show>
@@ -325,7 +349,7 @@ function Scene(args: LobsterPetSceneProps) {
               when={view().passerArtwork}
               fallback={
                 <Show when={view().stranger} fallback={<Passer />}>
-                  <LobsterSvg look={view().passerLook} standalone />
+                  <ComposerVisitor look={view().passerLook} standalone />
                 </Show>
               }
             >

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { planLobsterPasser } from "../components/lobster-pet-plans.ts";
 import type { LobsterPetElement as BrowserLobsterPet } from "../components/lobster-pet.test-support.ts";
 import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
+import { expectedWindowBrand } from "./document-title.test-support.ts";
 import { installMockGateway } from "./new-session-page.test-support.ts";
 
 const suite = createControlUiE2eSuite({
@@ -54,6 +55,29 @@ suite.define(() => {
   });
 
   afterEach(() => context.close());
+
+  it.runIf(expectedWindowBrand === "Ask Pepio")(
+    "uses the composer visitor brand in the new chat",
+    async () => {
+      await configureComposerPet(0);
+      await advancePet(1600);
+      const sprite = page
+        .locator(".new-session-page__composer .lobster-pet__motion .lobster-pet__svg")
+        .first();
+      await sprite.waitFor();
+      const href = await sprite.locator("image").getAttribute("href");
+      expect(href).toMatch(/askpepio\/favicon\.svg(?:\?|$)/);
+      await sprite.evaluate(async (el, url) => {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+      }, href ?? "");
+      expect(
+        await sprite.evaluate((el) => getComputedStyle(el).getPropertyValue("--lob-face").trim()),
+      ).toBe("1");
+      expect(await sprite.locator(".lob-claw").count()).toBe(0);
+    },
+  );
 
   it("keeps resting visitors proportionate and aligned with their perch", async () => {
     for (const seed of [0, 42, 77, 1234]) {

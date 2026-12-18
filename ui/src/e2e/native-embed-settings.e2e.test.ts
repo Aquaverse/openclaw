@@ -11,6 +11,7 @@ import {
   waitForControlUiRoute,
 } from "../test-helpers/control-ui-e2e.ts";
 import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
+import { expectedWindowBrand } from "./document-title.test-support.ts";
 import {
   createNativeEmbedLayoutMethodResponses,
   installExistingNativeDeviceSettings,
@@ -114,6 +115,101 @@ async function getLayoutPage(viewport: (typeof viewports)[number], colorScheme: 
 }
 
 suite.define(() => {
+  it("keeps desktop document titles branded across primary and settings navigation", async () => {
+    await suite.withPage(
+      { viewport: { width: 1440, height: 920 }, serviceWorkers: "block" },
+      async ({ page }) => {
+        await installNativeEmbed(page, { platform: "macos", formFactor: "desktop" });
+        await installExistingNativeDeviceSettings(page);
+        const methodResponses = createNativeEmbedLayoutMethodResponses();
+        const pluginId = "nexus-agent-core";
+        const entryUrl = "/__openclaw__/plugins/control-ui/nexus-agent-core/rev/index.js";
+        await page.route("**" + entryUrl, (request) =>
+          request.fulfill({
+            contentType: "text/javascript",
+            body: `export default { id: "nexus-agent-core", activate(host) {
+            host.ui.registerPage({id:"nexus-rail", label:"Ask Pepio", mount() {}});
+            host.ui.registerPage({id:"nexus-connections", label:"应用与连接", mount() {}});
+          }}`,
+          }),
+        );
+        await installMockGateway(page, {
+          methodResponses: {
+            ...methodResponses,
+            "plugins.controlUi.list": {
+              revision: "rev",
+              diagnostics: [],
+              plugins: [{ pluginId, name: "Nexus", revision: "rev", entryUrl, styles: [] }],
+            },
+            "plugins.controlUi.report": { ok: true },
+          },
+          featureMethods: [
+            ...defaultControlUiFeatureMethods,
+            ...Object.keys(methodResponses),
+            "plugins.controlUi.list",
+            "plugins.controlUi.report",
+          ],
+          operatorScopes: [
+            "operator.admin",
+            "operator.read",
+            "operator.write",
+            "operator.approvals",
+            "operator.pairing",
+          ],
+        });
+        await page.goto(new URL("chat", suite.server.baseUrl).toString());
+        await waitForControlUiGatewayReady(page);
+        const ax = await page.context().newCDPSession(page);
+        await ax.send("Accessibility.enable");
+        const checkTitle = async (route: string) => {
+          const title = await page.title();
+          expect.soft(title.endsWith(expectedWindowBrand), route).toBe(true);
+          expect
+            .soft(title, route)
+            .not.toContain(`${expectedWindowBrand} — ${expectedWindowBrand}`);
+          if (expectedWindowBrand === "Ask Pepio") {
+            expect.soft(title, route).not.toContain("OpenClaw");
+          }
+          await expect
+            .poll(async () => (await ax.send("Accessibility.getRootAXNode")).node.name?.value, {
+              message: route,
+            })
+            .toBe(title);
+        };
+        for (const route of [
+          "chat",
+          "dashboards",
+          "workboard",
+          "activity",
+          "apps",
+          "plugins",
+          "systems",
+          ...routes,
+        ] as const) {
+          await evaluateControlUiContext(page, (app, id) => app.navigate(id), route);
+          await waitForControlUiRoute(page, { routeId: route });
+          await checkTitle(route);
+        }
+        for (const view of ["dashboard", "works", "people", "files", "connections"]) {
+          const id = view === "connections" ? "nexus-connections" : "nexus-rail";
+          const search =
+            `?plugin=${pluginId}&id=${id}` + (view === "connections" ? "" : `&p.view=${view}`);
+          await evaluateControlUiContext(
+            page,
+            (app, query) =>
+              app.navigate("plugin", { pathname: "/plugin", search: query, hash: "" }),
+            search,
+          );
+          await waitForControlUiRoute(page, { routeId: "plugin", search });
+          if (view !== "connections" && expectedWindowBrand === "Ask Pepio") {
+            await expect.poll(() => page.title()).toBe("Ask Pepio");
+          }
+          await checkTitle(view);
+        }
+      },
+    );
+  }, 90000);
+
   for (const destination of [
     { from: "memory", route: "memory-import", title: "Import memory", tab: "Settings" },
     { from: "skills", route: "plugins", title: "Customize", tab: "Plugins" },
