@@ -96,7 +96,8 @@ extension GatewayLaunchAgentManager {
             let attributes = try fileManager.attributesOfItem(atPath: wrapper.path)
             if attributes[.type] as? FileAttributeType == .typeRegular {
                 let text = try String(contentsOf: wrapper, encoding: .utf8)
-                if let command = BundledRuntime.legacyManagedNodeCommand(text, stateDirectory: state),
+                if let command = self.askPepioInstallerCommand(text, state: state) ??
+                    BundledRuntime.legacyManagedNodeCommand(text, stateDirectory: state),
                    self.validLegacyNodeCommand(command, stateDirectory: state) { return .managed(command) }
                 operatorWrapper = !BundledRuntime.isManagedShim(text, stateDirectory: state)
             } else {
@@ -118,6 +119,33 @@ extension GatewayLaunchAgentManager {
                 message: "Several legacy Node installations remain; restore the managed CLI first.")
         }
         return commands.first.map(LegacyNodeInstallation.managed) ?? .absent
+    }
+
+    // install-cli.sh publishes a Bash %q wrapper with profile defaults. Recognize it
+    // for service recovery only, without replacing the branded terminal command.
+    private static func askPepioInstallerCommand(_ text: String, state: URL) -> [String]? {
+        guard state.lastPathComponent == ".askpepio",
+              state.path.wholeMatch(of: #/[-a-zA-Z0-9_./ ]+/#) != nil else { return nil }
+        let root = state.path.replacingOccurrences(of: " ", with: "\\ ")
+        let prefix = """
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [[ "${OPENCLAW_PROFILE:-nexus}" == nexus ]]; then
+          export OPENCLAW_PROFILE=nexus
+          export OPENCLAW_STATE_DIR="${OPENCLAW_STATE_DIR:-$HOME/.askpepio}"
+          export OPENCLAW_CONFIG_PATH="${OPENCLAW_CONFIG_PATH:-$OPENCLAW_STATE_DIR/openclaw.json}"
+          export OPENCLAW_LAUNCHD_LABEL="${OPENCLAW_LAUNCHD_LABEL:-ai.pepio}"
+        fi
+        exec \(root)/tools/node/bin/node \(root)/tools/
+        """
+        guard text.hasPrefix(prefix),
+              let match = text.dropFirst(prefix.count).wholeMatch(
+                  of: #/(node-v[0-9]+\.[0-9]+\.[0-9]+)/lib/node_modules/openclaw/dist/entry\.js "\$@"\n/#)
+        else { return nil }
+        return [
+            state.appendingPathComponent("tools/node/bin/node").path,
+            state.appendingPathComponent("tools/\(match.1)/lib/node_modules/openclaw/dist/entry.js").path,
+        ]
     }
 
     private static func managedNodePackageCommand(nodeRoot: URL, stateDirectory: URL) throws -> [String]? {

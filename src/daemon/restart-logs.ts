@@ -39,9 +39,13 @@ export function resolveGatewaySupervisorLogPaths(env: GatewayServiceEnv): Gatewa
   const home = resolveDaemonHomeDir(env).replaceAll("\\", "/");
   const logDir =
     env.OPENCLAW_PRODUCT_LOG_DIR?.trim() || path.posix.join(home, "Library", "Logs", "openclaw");
+  const label = env.OPENCLAW_LAUNCHD_LABEL?.trim();
+  const askPepio =
+    env.OPENCLAW_PROFILE === "nexus" &&
+    (label === "ai.pepio" || (!label && path.posix.basename(logDir) === "AskPepio"));
   const prefix =
     env.OPENCLAW_LOG_PREFIX?.trim() ||
-    `gateway${resolveGatewayProfileSuffix(env.OPENCLAW_PROFILE)}`;
+    (askPepio ? "gateway-askpepio" : `gateway${resolveGatewayProfileSuffix(env.OPENCLAW_PROFILE)}`);
   return {
     logDir,
     stdoutPath: path.posix.join(logDir, `${prefix}.log`),

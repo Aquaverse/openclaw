@@ -3,6 +3,36 @@ import Testing
 @testable import OpenClaw
 
 struct GatewayServiceRuntimeTests {
+    @Test func askPepioInstallerWrapperRetainsGatewayOwnership() throws {
+        let home = try makeTempDirForTests().resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let state = home.appendingPathComponent(".askpepio")
+        let wrapper = state.appendingPathComponent("bin/openclaw")
+        let node = state.appendingPathComponent("tools/node/bin/node")
+        let entry = state.appendingPathComponent("tools/node-v24.22.1/lib/node_modules/openclaw/dist/entry.js")
+        for file in [wrapper, node, entry] {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: node.path)
+        let script = """
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [[ "${OPENCLAW_PROFILE:-nexus}" == nexus ]]; then
+          export OPENCLAW_PROFILE=nexus
+          export OPENCLAW_STATE_DIR="${OPENCLAW_STATE_DIR:-$HOME/.askpepio}"
+          export OPENCLAW_CONFIG_PATH="${OPENCLAW_CONFIG_PATH:-$OPENCLAW_STATE_DIR/openclaw.json}"
+          export OPENCLAW_LAUNCHD_LABEL="${OPENCLAW_LAUNCHD_LABEL:-ai.pepio}"
+        fi
+        exec \(node.path) \(entry.path) "$@"
+
+        """
+        try Data(script.utf8).write(to: wrapper)
+        #expect(try GatewayLaunchAgentManager.legacyManagedNodeCommand(stateDirectory: state) == [node.path, entry.path])
+        try Data(script.replacingOccurrences(of: "ai.pepio", with: "custom").utf8).write(to: wrapper)
+        #expect(try GatewayLaunchAgentManager.legacyManagedNodeCommand(stateDirectory: state) == nil)
+    }
+
     private func snapshot(_ command: [String], sqliteLibrary: String? = nil) -> LaunchAgentPlistSnapshot {
         LaunchAgentPlistSnapshot(
             programArguments: command,

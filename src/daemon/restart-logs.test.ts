@@ -49,6 +49,28 @@ it("uses a branded product directory for launchd supervisor logs", () => {
   });
 });
 
+it("keeps AskPepio launchd logs stable when a reinstall omits the prefix", () => {
+  const env = { HOME: "/Users/test", OPENCLAW_PROFILE: "nexus" };
+  const branded = {
+    ...env,
+    OPENCLAW_LAUNCHD_LABEL: "ai.pepio",
+    OPENCLAW_PRODUCT_LOG_DIR: "/Users/test/Library/Logs/AskPepio",
+  };
+  expect(resolveGatewaySupervisorLogPaths(branded).stdoutPath).toBe(
+    "/Users/test/Library/Logs/AskPepio/gateway-askpepio.log",
+  );
+  expect(
+    resolveGatewaySupervisorLogPaths({
+      ...env,
+      OPENCLAW_PRODUCT_LOG_DIR: branded.OPENCLAW_PRODUCT_LOG_DIR,
+    }).stderrPath,
+  ).toBe("/Users/test/Library/Logs/AskPepio/gateway-askpepio.err.log");
+  expect(resolveGatewaySupervisorLogPaths(env).stdoutPath).toMatch(/gateway-nexus\.log$/);
+  expect(
+    resolveGatewaySupervisorLogPaths({ ...branded, OPENCLAW_LOG_PREFIX: "custom" }).stdoutPath,
+  ).toMatch(/custom\.log$/);
+});
+
 it("renders best-effort POSIX log setup with escaped paths", () => {
   const setup = renderPosixRestartLogSetup({ HOME: "/Users/test's" });
 
