@@ -29,17 +29,28 @@ describe("mac Outlook Mail OAuth preset", () => {
       `#!/bin/bash
 set -eu
 state_dir="$(dirname "$0")"
+echo "$1 $2" >> "$state_dir/commands"
 if [[ "$1 $2" == "config get" ]]; then
-  case "$3" in
-    plugins.entries.outlook-mail.config.oauthClientId) [[ -f "$state_dir/client-id" ]] && cat "$state_dir/client-id" ;;
-    *) [[ -f "$state_dir/enabled" ]] && cat "$state_dir/enabled" ;;
-  esac
+  [[ -f "$state_dir/enabled" ]] && cat "$state_dir/enabled"
 elif [[ "$1 $2" == "config set" ]]; then
-  case "$3" in
-    plugins.entries.outlook-mail.config.oauthClientId) printf '%s' "$4" > "$state_dir/client-id" ;;
-    *) printf '%s' "$4" > "$state_dir/enabled" ;;
-  esac
-  printf 'set %s %s\\n' "$3" "$4" >> "$state_dir/calls.log"
+  if [[ "$3" == "--batch-file" ]]; then
+    "$NODE_BIN_OVERRIDE" -e '
+      const fs = require("node:fs");
+      const [root, batch] = process.argv.slice(1);
+      let changed = false;
+      for (const {path, value} of JSON.parse(fs.readFileSync(batch, "utf8"))) {
+        const target = root + "/" + path.split(".").pop();
+        if (fs.existsSync(target) && fs.readFileSync(target, "utf8") === String(value)) continue;
+        fs.writeFileSync(target, String(value));
+        fs.appendFileSync(root + "/calls.log", "set " + path + " " + value + "\\n");
+        changed = true;
+      }
+      console.log(changed ? "Updated" : "No change");
+    ' "$state_dir" "$4"
+  else
+    printf '%s' "$4" > "$state_dir/enabled"
+    printf 'set %s %s\\n' "$3" "$4" >> "$state_dir/calls.log"
+  fi
 elif [[ "$1 $2" == "gateway restart" ]]; then
   printf 'restart\\n' >> "$state_dir/calls.log"
 fi
@@ -49,7 +60,11 @@ fi
 
     const execute = () => {
       execFileSync("/bin/bash", [script, "--app-path", appPath, "--prefix", prefix], {
-        env: { ...process.env, OPENCLAW_BIN_OVERRIDE: fakeOpenClaw },
+        env: {
+          ...process.env,
+          OPENCLAW_BIN_OVERRIDE: fakeOpenClaw,
+          NODE_BIN_OVERRIDE: process.execPath,
+        },
       });
     };
     const run = (clientId: string) => {
@@ -61,6 +76,10 @@ fi
     };
 
     run("first-client-id");
+    expect(readFileSync(join(root, "commands"), "utf8").trim().split("\n")).toEqual([
+      "config set",
+      "gateway restart",
+    ]);
     run("first-client-id");
     run("upgraded-client-id");
     rmSync(join(resources, "outlook-mail.env"));

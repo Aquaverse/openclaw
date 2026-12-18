@@ -26,40 +26,39 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 
 RUNTIME="${NODE_BIN_OVERRIDE:-$APP_PATH/Contents/Resources/runtime/bin/bun}"
+# The PKG already verified and started this Node binary. Avoid launching
+# another newly installed runtime just to compare three literal values.
+if [[ -z "${NODE_BIN_OVERRIDE:-}" && "${OPENCLAW_MAC_PKG_POSTINSTALL:-}" == 1 && -x "$PREFIX/tools/node/bin/node" ]]; then
+  RUNTIME="$PREFIX/tools/node/bin/node"
+fi
 [[ -x "$RUNTIME" ]] || RUNTIME="$PREFIX/tools/node/bin/node"
+CHECK_START=$SECONDS
 if CLIENT_ID="$CLIENT_ID" "$RUNTIME" \
     "$APP_PATH/Contents/Resources/mac-preset-current.mjs" "$PREFIX" outlook-mail 2>/dev/null; then
+  echo "[install] phase=preset.outlookCheck mode=current durationSec=$((SECONDS - CHECK_START))"
   exit 0
+else
+  echo "[install] phase=preset.outlookCheck mode=cli status=$? durationSec=$((SECONDS - CHECK_START))"
 fi
 
-ENABLED="$("$OPENCLAW_BIN" config get plugins.entries.outlook-mail.enabled 2>/dev/null \
-  | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-  | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
 if [[ -z "$CLIENT_ID" ]]; then
-  if [[ "$ENABLED" == "true" ]]; then
-    "$OPENCLAW_BIN" config set plugins.entries.outlook-mail.enabled false >/dev/null 2>&1 || exit 0
-    [[ "${ASKPEPIO_DEFER_GATEWAY:-0}" == 1 ]] && exit 0
-    "$OPENCLAW_BIN" gateway restart --json >/dev/null 2>&1 || true
-  fi
-  exit 0
+  ENABLED="$("$OPENCLAW_BIN" config get plugins.entries.outlook-mail.enabled 2>/dev/null | /usr/bin/tail -n1)" || true
+  [[ "$ENABLED" == "true" ]] || exit 0
+  RESULT="$(NO_COLOR=1 "$OPENCLAW_BIN" config set plugins.entries.outlook-mail.enabled false 2>/dev/null)" || exit 0
+else
+  # Commit the client and enable flag together without a partially configured restart.
+  BATCH="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/askpepio-outlook.XXXXXXXX")" || exit 0
+  trap '/bin/rm -f "$BATCH"' EXIT
+  CLIENT_ID="$CLIENT_ID" "$RUNTIME" -e '
+    const prefix = "plugins.entries.outlook-mail.";
+    process.stdout.write(JSON.stringify([
+      {path: prefix + "config.oauthClientId", value: process.env.CLIENT_ID},
+      {path: prefix + "enabled", value: true},
+    ]));
+  ' >"$BATCH" || exit 0
+  RESULT="$(NO_COLOR=1 "$OPENCLAW_BIN" config set --batch-file "$BATCH" 2>/dev/null)" || exit 0
 fi
-
-CURRENT="$("$OPENCLAW_BIN" config get plugins.entries.outlook-mail.config.oauthClientId 2>/dev/null \
-  | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-  | /usr/bin/grep -v '^$' | /usr/bin/tail -n1)" || true
-CURRENT="${CURRENT#\"}"
-CURRENT="${CURRENT%\"}"
-CHANGED=0
-if [[ "$CURRENT" != "$CLIENT_ID" ]]; then
-  "$OPENCLAW_BIN" config set plugins.entries.outlook-mail.config.oauthClientId "$CLIENT_ID" >/dev/null 2>&1 \
-    || exit 0
-  CHANGED=1
-fi
-if [[ "$ENABLED" != "true" ]]; then
-  "$OPENCLAW_BIN" config set plugins.entries.outlook-mail.enabled true >/dev/null 2>&1 || exit 0
-  CHANGED=1
-fi
-if [[ "$CHANGED" == "1" ]]; then
+if [[ "${RESULT##*$'\n'}" != "No change" ]]; then
   [[ "${ASKPEPIO_DEFER_GATEWAY:-0}" == 1 ]] && exit 0
   "$OPENCLAW_BIN" gateway restart --json >/dev/null 2>&1 || true
 fi

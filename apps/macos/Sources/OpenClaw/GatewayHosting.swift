@@ -6,6 +6,15 @@ enum GatewayHosting: String, Sendable {
 
     static let defaultsKey = "gatewayHosting"
 
+    /// Earlier builds also persisted the inferred app default. Only an explicit
+    /// hosting change should opt this profile out of managed account service startup.
+    static let explicitAppKey = "gatewayExplicitAppHosting"
+
+    static func prefersAccountService(defaults: UserDefaults) -> Bool {
+        let stored = defaults.string(forKey: self.defaultsKey)
+        return stored == nil || (stored == Self.app.rawValue && !defaults.bool(forKey: self.explicitAppKey))
+    }
+
     static func usesSeededGateway(
         hasService: Bool,
         installedCLI: GatewayLaunchAgentManager.InstalledServiceCLI?,

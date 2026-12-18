@@ -32,13 +32,24 @@ const loginPath = "/__askpepio/login";
 const logoutPath = "/__askpepio/logout";
 let signingOut = false;
 const runtimeRoot = path.resolve(path.dirname(process.execPath), "../..");
-const appResources = path.join(runtimeRoot, "askpepio-app-resources");
-const resources =
-  process.platform === "darwin" &&
-  path.basename(runtimeRoot) === "tools" &&
-  existsSync(appResources)
-    ? realpathSync(appResources)
-    : runtimeRoot;
+// PKG Node lives under tools. The app seeds Bun as runtime/<build>/bin/bun
+// and launchd uses runtime/service/bun. Only follow this profile's runtime link.
+function desktopResources() {
+  if (process.platform !== "darwin") {
+    return runtimeRoot;
+  }
+  const bin = path.dirname(process.execPath);
+  const root = path.basename(bin) === "service" ? path.dirname(bin) : runtimeRoot;
+  if (
+    path.basename(root) !== "tools" &&
+    (path.basename(root) !== "runtime" || root !== path.join(resolveStateDir(), "runtime"))
+  ) {
+    return runtimeRoot;
+  }
+  const link = path.join(root, "askpepio-app-resources");
+  return existsSync(link) ? realpathSync(link) : runtimeRoot;
+}
+const resources = desktopResources();
 const bundled =
   path.basename(resources) === "Resources" && path.basename(path.dirname(resources)) === "Contents";
 const originFile = path.join(resources, "askpepio-accounts.url");
@@ -139,7 +150,7 @@ export function activeWorkspaceModelEndpoint(): string | undefined {
   // Startup may immediately follow unlock, before the directory watcher fires.
   owner = undefined;
   if (signingOut || !hasActiveAskPepioWorkspace()) {
-    return;
+    return undefined;
   }
   return bundled || process.env.ASKPEPIO_DEV_WEB_MANAGED === "1"
     ? workspaceModelEndpoint()

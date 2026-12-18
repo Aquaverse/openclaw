@@ -212,6 +212,11 @@ final class GatewayProcessManager {
 
     func setActive(_ active: Bool, source: ActivationSource = .request) {
         guard !self.isTerminating else { return }
+        // A late dashboard request must not supersede the account's pending launchd stop.
+        if active, DesktopAccount.enabled, DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(.current)) {
+            AskPepioLaunchTiming.mark("gateway.deferred", "reason=account-sign-in")
+            return
+        }
         if source == .request { self.terminalChildFailureGeneration = nil }
         if active, source == .recovery {
             guard self.desiredActive, !AppStateStore.shared.isPaused else { return }

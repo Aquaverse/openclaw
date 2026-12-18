@@ -11,8 +11,8 @@ extension DesktopAccount.Session {
         return self.ownsUnlockedWorkspace(in: directory)
     }
 
-    // Account authentication has already selected this process's profile. A failed
-    // upgrade can leave the local route masked by the app's "set up later" flag.
+    /// Account authentication has already selected this process's profile. A failed
+    /// upgrade can leave the local route masked by the app's "set up later" flag.
     func canRecoverLocalGateway(in directory: URL, config: [String: Any]) -> Bool {
         guard let gateway = config["gateway"] as? [String: Any],
               gateway["mode"] as? String == "local" else { return false }
@@ -30,13 +30,19 @@ extension DesktopAccount.Session {
 }
 
 extension DesktopAccount {
-    // PKG and email sign-in deliberately use --skip-daemon. A newly selected profile
-    // may have no Node installation to infer service hosting from (notably ap-*).
+    /// PKG and email sign-in deliberately use --skip-daemon. A newly selected profile
+    /// may have no Node installation to infer service hosting from (notably ap-*).
     @MainActor static func prepareLocalGateway(launchPlan: AppLaunchRuntimePlan) throws {
         guard self.enabled, launchPlan.allowsAutomaticPresentation, !launchPlan.attachOnly else { return }
         let state = AppStateStore.shared
         let restore = state.connectionMode == .unconfigured && state.onboardingSeen
-        let selectHosting = AppDefaults.standard.object(forKey: GatewayHosting.defaultsKey) == nil
+        let selectHosting = GatewayHosting.prefersAccountService(defaults: AppDefaults.standard)
+        defer {
+            let hosting = GatewayProcessManager.shared.gatewayHosting
+            AskPepioLaunchTiming.mark(
+                "gateway.hosting",
+                "mode=\(hosting.rawValue) local=\(state.connectionMode == .local)")
+        }
         guard restore || (state.connectionMode == .local && selectHosting),
               !state.isPaused, !GatewayLaunchAgentManager.isLaunchAgentWriteDisabled(),
               let session = try self.session(),
@@ -55,8 +61,8 @@ extension DesktopAccount {
         }
     }
 
-    // Only overlap remote verification with an existing workspace. This probe cannot
-    // install, start or authenticate a Gateway. Normal authenticated attach still runs.
+    /// Only overlap remote verification with an existing workspace. This probe cannot
+    /// install, start or authenticate a Gateway. Normal authenticated attach still runs.
     @MainActor static func runningWorkspace(profile: AppProfile, pid: Int32) async -> Bool {
         guard !CommandResolver.connectionModeIsRemote(),
               let port = UInt16(exactly: GatewayEnvironment.gatewayPort()),
@@ -89,8 +95,10 @@ extension DesktopAccount {
     @MainActor static func finishVerification(_ owner: Task<UUID, Error>, session: Session) async {
         do {
             if try await owner.value == session.user {
-                try self.restoreVerifiedWorkspace(in: self.loginDirectory(.current), verified: session,
-                                                  current: self.session())
+                try self.restoreVerifiedWorkspace(
+                    in: self.loginDirectory(.current),
+                    verified: session,
+                    current: self.session())
                 AskPepioLaunchTiming.mark("account.verified", "mode=background")
                 return
             }

@@ -3,7 +3,34 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioAccountRestartTests {
-    @Test func recoveryRequiresTheSignedInLocalWorkspace() throws {
+    @MainActor @Test func `gateway logging follows selected account for both hosts`() {
+        let distribution = AppDistribution(infoDictionary: [
+            "OpenClawProductFileName": "AskPepio",
+            "OpenClawProductIdentityPrefix": "ai.pepio",
+            "OpenClawProductStateDirectoryName": ".askpepio",
+            "OpenClawProductLogDirectoryName": "AskPepio",
+        ])
+        let runtime = BundledRuntime(root: URL(fileURLWithPath: "/fixture/runtime"))
+        for (name, prefix) in [("nexus", "gateway-askpepio"), ("ap-fixture", "gateway-askpepio-ap-fixture")] {
+            let profile = AppProfile(environment: ["OPENCLAW_PROFILE": name], distribution: distribution)
+            #expect(profile.gatewayLaunchAgentLabel == (name == "nexus" ? "ai.pepio" : "ai.pepio.ap-fixture"))
+            let stale = ["OPENCLAW_LOG_PREFIX": "gateway-nexus", "OPENCLAW_PRODUCT_LOG_DIR": "/tmp/openclaw"]
+            let service = GatewayLaunchAgentManager.daemonEnvironment(
+                runtime: runtime, environment: stale, profile: profile, searchPaths: [])
+            let child = GatewayProcessManager.appHostedEnvironment(
+                runtime: runtime,
+                profile: profile,
+                processEnvironment: [:],
+                retainedEnvironment: stale,
+                searchPaths: [])
+            for env in [service, child] {
+                #expect(env["OPENCLAW_LOG_PREFIX"] == prefix)
+                #expect(env["OPENCLAW_PRODUCT_LOG_DIR"] == distribution.logDirectoryURL().path)
+            }
+        }
+    }
+
+    @Test func `recovery requires the signed in local workspace`() throws {
         let dir = try makeTempDirForTests()
         defer { try? FileManager.default.removeItem(at: dir) }
         let a = DesktopAccount.Session(user: UUID(), email: "a@example.org", token: "a")
@@ -12,7 +39,14 @@ struct AskPepioAccountRestartTests {
         let suite = "AskPepioRecovery-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(ConnectionModeResolver.gatewayRoutingFingerprint(local), forKey: primaryGatewayDeferredFingerprintKey)
+        #expect(GatewayHosting.prefersAccountService(defaults: defaults))
+        defaults.set("app", forKey: GatewayHosting.defaultsKey)
+        #expect(GatewayHosting.prefersAccountService(defaults: defaults))
+        defaults.set(true, forKey: GatewayHosting.explicitAppKey)
+        #expect(!GatewayHosting.prefersAccountService(defaults: defaults))
+        defaults.set(
+            ConnectionModeResolver.gatewayRoutingFingerprint(local),
+            forKey: primaryGatewayDeferredFingerprintKey)
         #expect(ConnectionModeResolver.resolve(root: local, defaults: defaults).mode == .unconfigured)
         #expect(!a.canRecoverLocalGateway(in: dir, config: local))
         try DesktopAccount.unlockManagedModel(in: dir, user: a.user, email: a.email)
@@ -22,14 +56,26 @@ struct AskPepioAccountRestartTests {
         #expect(!a.canRecoverLocalGateway(in: dir, config: ["gateway": ["mode": "remote"]]))
         try Data().write(to: dir.appendingPathComponent("sign-in-required"))
         #expect(!a.canRecoverLocalGateway(in: dir, config: local))
+        let other = dir.appendingPathComponent("other")
+        try DesktopAccount.unlockManagedModel(in: other, user: b.user, email: b.email)
+        #expect(b.canRecoverLocalGateway(in: other, config: local))
+        #expect(!a.canRecoverLocalGateway(in: dir, config: local))
+        try DesktopAccount.unlockManagedModel(in: dir, user: a.user, email: a.email)
+        #expect(a.canRecoverLocalGateway(in: dir, config: local))
+        #expect(!b.canRecoverLocalGateway(in: dir, config: local))
     }
 
-    @Test func resumeRequiresCurrentUnexpiredAccountAndIntactBrowserBinding() throws {
+    @Test func `resume requires current unexpired account and intact browser binding`() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let now = Date().timeIntervalSince1970
-        var a = DesktopAccount.Session(user: UUID(), email: "a@example.org", token: "a",
-                                       accessExpiresAt: now + 86400, refreshToken: "r", accessRefreshLeftDays: 0)
+        var a = DesktopAccount.Session(
+            user: UUID(),
+            email: "a@example.org",
+            token: "a",
+            accessExpiresAt: now + 86400,
+            refreshToken: "r",
+            accessRefreshLeftDays: 0)
         #expect(!a.canResume(in: dir, current: a, now: now))
         try DesktopAccount.unlockManagedModel(in: dir, user: a.user, email: a.email)
         #expect(a.canResume(in: dir, current: a, now: now))
@@ -47,12 +93,12 @@ struct AskPepioAccountRestartTests {
         #expect(!a.canResume(in: dir, current: a, now: now))
     }
 
-    @Test func pastedLoginCodeKeepsLeadingZeroAndVisibleCharacters() {
+    @Test func `pasted login code keeps leading zero and visible characters`() {
         #expect(AskPepioLoginCode.normalize(" 01\t2\u{200B}3\u{A0}45\r\n") == "012345")
         #expect(AskPepioLoginCode.normalize("12-34a5") == "12-34a5")
     }
 
-    @Test func signOutDoesNotExposeRawDaemonErrors() {
+    @Test func `sign out does not expose raw daemon errors`() {
         let failure = DesktopAccount.Failure.gateway("This OpenClaw build cannot open your existing data.")
         let chinese = failure.message(language: "zh-CN")
         #expect(chinese.contains("AskPepio"))
@@ -62,7 +108,7 @@ struct AskPepioAccountRestartTests {
         #expect(!DesktopAccount.Failure.gateway("OpenClaw: private detail").message(language: "en").contains("private"))
     }
 
-    @Test func onlyCompletedMatchingPresetsCanRunAfterDashboardLaunch() throws {
+    @Test func `only completed matching presets can run after dashboard launch`() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -76,7 +122,7 @@ struct AskPepioAccountRestartTests {
         }
     }
 
-    @Test func onlyTheRunningAccountServiceCanAttestItsListener() {
+    @Test func `only the running account service can attest its listener`() {
         let target = "gui/501/ai.pepio.ap-a"
         func inspect(_ fields: String) -> Int32? {
             AskPepioGatewayListener.runningPID("\(target) = {\n\(fields)\n}\n", target: target)
@@ -90,7 +136,7 @@ struct AskPepioAccountRestartTests {
             "\(target) = {\n\(running)\n}\n", target: "gui/501/ai.pepio.ap-b") == nil)
     }
 
-    @Test func pendingVerificationCannotRestoreAnotherSession() throws {
+    @Test func `pending verification cannot restore another session`() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let a = DesktopAccount.Session(user: UUID(), email: "a@example.org", token: "first")
@@ -108,7 +154,7 @@ struct AskPepioAccountRestartTests {
         #expect(try String(contentsOf: owner, encoding: .utf8).hasPrefix(a.user.uuidString.lowercased() + "\n"))
     }
 
-    @Test func browserLogoutRequiresFreshLoginBeforeRestoringTheWorkspace() throws {
+    @Test func `browser logout requires fresh login before restoring the workspace`() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let user = UUID()
@@ -124,7 +170,7 @@ struct AskPepioAccountRestartTests {
         #expect(!DesktopAccount.requiresSignIn(in: directory))
     }
 
-    @Test func restartPreservesBrowserGrantUntilSignOutOrSwitch() throws {
+    @Test func `restart preserves browser grant until sign out or switch`() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let record = directory.appendingPathComponent("browser-owner")
@@ -150,7 +196,7 @@ struct AskPepioAccountRestartTests {
 
 extension GatewayProcessManagerTests {
     @Test(arguments: [Int32(4242), Int32(4343), nil])
-    func accountStartupReusesOnlyTheAuditedHealthyService(auditedPID: Int32?) async throws {
+    func `account startup reuses only the audited healthy service`(auditedPID: Int32?) async throws {
         try await self.withLaunchAgentEnvironment(port: 29871) {
             let manager = GatewayProcessManager()
             manager._testBeginGatewayStartGeneration()

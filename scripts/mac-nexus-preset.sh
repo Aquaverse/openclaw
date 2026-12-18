@@ -259,11 +259,6 @@ done
 # 3. The only provider that exists in this build is the fake one.
 if [[ "$batch_new_entry" == 1 ]]; then
   batch_ops+=("{\"path\":\"$P.config.fakeProviderMode\",\"value\":\"ok\"}")
-  batch_json="$(IFS=,; printf '[%s]' "${batch_ops[*]}")"
-  batch_start=$SECONDS
-  oc config set --batch-json "$batch_json" || soft_exit "configuring Nexus switches failed"
-  log "[install] phase=preset.nexusSwitches mode=batch count=${#batch_ops[@]} durationSec=$((SECONDS - batch_start))"
-  CHANGED=1
 else
   ensure "$P.config.fakeProviderMode" ok '"ok"' --strict-json || soft_exit "config set fakeProviderMode failed"
 fi
@@ -306,9 +301,13 @@ process.exit(merged.length === current.length ? 10 : 0);
 MERGE_STATUS=$?
 case "$MERGE_STATUS" in
   0)
-    oc config set tools.alsoAllow "$(/bin/cat "$MERGED_FILE")" --strict-json || soft_exit "config set tools.alsoAllow failed"
-    CHANGED=1
-    log "Appended Nexus tools to tools.alsoAllow"
+    if [[ "$batch_new_entry" == 1 ]]; then
+      batch_ops+=("{\"path\":\"tools.alsoAllow\",\"value\":$(/bin/cat "$MERGED_FILE")}")
+    else
+      oc config set tools.alsoAllow "$(/bin/cat "$MERGED_FILE")" --strict-json || soft_exit "config set tools.alsoAllow failed"
+      CHANGED=1
+      log "Appended Nexus tools to tools.alsoAllow"
+    fi
     ;;
   10) log "tools.alsoAllow already contains every Nexus tool" ;;
   *)
@@ -317,6 +316,15 @@ case "$MERGE_STATUS" in
     ALLOW_FAILED=1
     ;;
 esac
+
+# Commit the new entry's switches and merged tools through the config owner together.
+if [[ "$batch_new_entry" == 1 ]]; then
+  batch_json="$(IFS=,; printf '[%s]' "${batch_ops[*]}")"
+  batch_start=$SECONDS
+  oc config set --batch-json "$batch_json" || soft_exit "configuring Nexus switches failed"
+  log "[install] phase=preset.nexusSwitches mode=batch count=${#batch_ops[@]} durationSec=$((SECONDS - batch_start))"
+  CHANGED=1
+fi
 
 # One restart so the plugin loads with its switches, only if something was written. Best-effort: the gateway may not
 # be installed yet (pkg postinstall) or the app may be about to start it, in which case it reads the new config anyway.

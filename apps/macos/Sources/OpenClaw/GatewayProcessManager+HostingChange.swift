@@ -152,6 +152,7 @@ extension GatewayProcessManager {
                     try await self.verifyHostingChange(change)
                     if change.recoveryActivation != nil { change.recoveryHealthy = true }
                 }))
+            AppDefaults.standard.set(hosting == .app, forKey: GatewayHosting.explicitAppKey)
         } catch {
             change.recoveryFailure = error.localizedDescription
             if error.localizedDescription.contains(GatewayLaunchAgentManager.runtimePinSelectionChanged) {

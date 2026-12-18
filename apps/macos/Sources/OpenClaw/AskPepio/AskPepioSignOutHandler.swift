@@ -28,7 +28,14 @@ final class AskPepioSignOutHandler: NSObject, WKScriptMessageHandler {
             defer { self.isSigningOut = false }
             let alert = NSAlert()
             alert.messageText = AskPepioAccountText.string("Sign out of AskPepio?", language: language)
-            alert.informativeText = AskPepioAccountText.string("Signing out stops the local service for this account. Your conversations and tasks will be kept.", language: language)
+            alert.informativeText = AskPepioAccountText.string(
+                "Signing out stops the local service for this account. Your conversations and tasks will be kept.",
+                language: language)
+            if let session = try? DesktopAccount.session(),
+               session.ownsUnlockedWorkspace(in: DesktopAccount.loginDirectory(.current))
+            {
+                alert.informativeText = session.email + "\n\n" + alert.informativeText
+            }
             alert.addButton(withTitle: AskPepioAccountText.string("Cancel", language: language))
             alert.addButton(withTitle: AskPepioAccountText.string("Sign out", language: language))
             guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn else { return }
@@ -36,8 +43,11 @@ final class AskPepioSignOutHandler: NSObject, WKScriptMessageHandler {
                 try await DesktopAccount.signOutAndReturnToLogin()
             } catch {
                 let failure = NSAlert()
-                failure.messageText = AskPepioAccountText.string("Could not sign out. Please try again.", language: language)
-                failure.informativeText = (error as? DesktopAccount.Failure)?.message(language: language) ?? error.localizedDescription
+                failure.messageText = AskPepioAccountText.string(
+                    "Could not sign out. Please try again.",
+                    language: language)
+                failure.informativeText = (error as? DesktopAccount.Failure)?.message(language: language) ?? error
+                    .localizedDescription
                 await failure.beginSheetModal(for: window)
             }
         }

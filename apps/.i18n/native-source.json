@@ -1144,6 +1144,7 @@
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawKit/GatewayDiscoveryStatusText.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.0c313ab6e3823c50","source":"Waiting"},
     {"path":"apps/macos/Sources/OpenClaw/GatewayDiscoveryMenu.swift","kind":"ui-call","surface":"apple","id":"native.apple.dee0c518264725b4","source":"No gateways found yet."},
     {"path":"apps/macos/Sources/OpenClaw/GatewayDiscoveryMenu.swift","kind":"ui-modifier","surface":"apple","id":"native.apple.359d8d8e6e9081ec","source":"Nearby discovery does not verify the Gateway owner."},
+    {"path":"apps/macos/Sources/OpenClaw/ConnectionModeCoordinator.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.ffeff97f9b3ed490","source":" hosting=\\(manager.gatewayHosting.rawValue) ownership=\\(manager.installation)"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/voice/VoiceWakeManager.kt","kind":"ui-call","surface":"android","id":"native.android.89e7a3600531e50f","source":"Device language not supported"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/voice/VoiceWakeManager.kt","kind":"ui-call","surface":"android","id":"native.android.42f050a028c33369","source":"Gateway unavailable"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/voice/VoiceWakeManager.kt","kind":"ui-call","surface":"android","id":"native.android.f16b1c682024792a","source":"Listening"},

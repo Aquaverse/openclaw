@@ -49,6 +49,21 @@ struct AppProfile: Equatable, Sendable {
         self.name != nil
     }
 
+    var gatewayLogPrefix: String {
+        let prefix = "gateway-\(self.distribution.fileName.lowercased())"
+        if self.distribution.identityPrefix == "ai.pepio", let name = self.name, name.hasPrefix("ap-") {
+            return "\(prefix)-\(name)"
+        }
+        return prefix
+    }
+
+    func applyProductEnvironment(to environment: inout [String: String]) {
+        guard self.distribution.stateDirectoryName != nil else { return }
+        environment["OPENCLAW_PRODUCT_DISPLAY_NAME"] = self.distribution.displayName
+        environment["OPENCLAW_PRODUCT_LOG_DIR"] = self.distribution.logDirectoryURL().path
+        environment["OPENCLAW_LOG_PREFIX"] = self.gatewayLogPrefix
+    }
+
     var gatewayLaunchAgentLabel: String {
         if self.distribution.identityPrefix == "ai.pepio", self.name == "nexus" {
             return self.distribution.identityPrefix

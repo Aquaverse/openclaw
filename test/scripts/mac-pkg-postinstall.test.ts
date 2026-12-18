@@ -300,6 +300,8 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
 <plist version="1.0"><dict>
 <key>Label</key><string>ai.pepio</string>
 <key>WorkingDirectory</key><string>${state}</string>
+<key>StandardOutPath</key><string>${root}/Library/Logs/AskPepio/gateway-askpepio.log</string>
+<key>StandardErrorPath</key><string>${root}/Library/Logs/AskPepio/gateway-askpepio.log</string>
 <key>ProgramArguments</key><array>
 <string>/bin/sh</string><string>${serviceEnvDir}/ai.pepio-env-wrapper.sh</string>
 <string>${envPath}</string><string>${state}/tools/node/bin/node</string>
@@ -315,8 +317,12 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
         harness,
         [
           "#!/bin/bash",
-          "set -uo pipefail",
+          "set -euo pipefail",
           script.slice(functionStart, functionEnd),
+          `CONSOLE_HOME=${JSON.stringify(root)} PRODUCT_IDENTITY_PREFIX=ai.pepio PRODUCT_LOG_DIRECTORY_NAME=AskPepio PRODUCT_GATEWAY_LOG_PREFIX=gateway-askpepio`,
+          `gateway_service_logs_match ${JSON.stringify(matchingPlist)}`,
+          `/usr/libexec/PlistBuddy -c "Set :StandardErrorPath /tmp/openclaw/gateway-nexus.log" ${JSON.stringify(matchingPlist)}`,
+          `if gateway_service_logs_match ${JSON.stringify(matchingPlist)}; then exit 1; fi`,
           `gateway_service_identity_matches ${JSON.stringify(matchingPlist)} ai.pepio ${JSON.stringify(state)}`,
           `! gateway_service_identity_matches ${JSON.stringify(stalePlist)} ai.pepio ${JSON.stringify(state)}`,
           `printf "export OPENCLAW_LAUNCHD_LABEL='ai.openclaw.nexus'\\n" > ${JSON.stringify(expectedEnv)}`,
@@ -484,6 +490,15 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
         "RUNTIME_ROLLBACK_DIR=$(find \"$PREFIX/backups\" -maxdepth 1 -type d -name '.pkg-runtime-rollback-*' | head -n1)",
         'PREVIOUS_RUNTIME_TARGET=$(head -n1 "$RUNTIME_ROLLBACK_DIR/runtime-target")',
         "restore_previous_runtime",
+        'APP_PATH="$PREFIX" GATEWAY_WAS_LOADED=1',
+        'mkdir -p "$PREFIX/Contents/Resources" "$PREFIX/desktop-account"',
+        'echo enabled > "$PREFIX/Contents/Resources/askpepio-accounts.url"',
+        'touch "$PREFIX/desktop-account/sign-in-required"',
+        'run_as_console_user() { touch "$PREFIX/unexpected-start"; }',
+        "restart_previous_gateway",
+        'test ! -e "$PREFIX/unexpected-start"',
+        'run_as_console_user() { "$@"; }',
+        "GATEWAY_WAS_LOADED=0",
         `test -f ${JSON.stringify(join(runtime, "old-runtime"))}`,
         `test ! -e ${JSON.stringify(join(runtime, "partial"))}`,
         `grep -q 'echo old' ${JSON.stringify(wrapper)}`,
@@ -508,6 +523,16 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
         'echo partial > "$package/entry"',
         "restore_previous_runtime",
         'grep -qx old "$package/entry"',
+        'test "$runtime/bin/node" -ef "$PREFIX/saved-node"',
+        // Successful migrations retire only the old package before the next launch.
+        "stage_previous_runtime",
+        'mkdir "$package"',
+        'echo new > "$package/entry"',
+        "commit_runtime_upgrade",
+        'test -z "$RUNTIME_ROLLBACK_DIR"',
+        'wait "$RUNTIME_CLEANUP_PID"',
+        'test -z "$(find "$PREFIX/backups" -name ".pkg-runtime-*")"',
+        'grep -qx new "$package/entry"',
         'test "$runtime/bin/node" -ef "$PREFIX/saved-node"',
       ].join("\n"),
     );
@@ -642,6 +667,7 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
   it.each([
     ["fresh", false, "locked", "onboard", "--skip-daemon"],
     ["upgrade awaiting login", true, "locked", "", ""],
+    ["signed out with bundled model", true, "locked-model", "", ""],
     ["upgrade missing account binding", true, "missing", "", ""],
     ["signed-in upgrade", true, "bound", "gateway install", "--json"],
   ] as const)("selects the Gateway lifecycle for %s", (_, seen, state, command, flag) => {
@@ -651,7 +677,7 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     mkdirSync(resources, { recursive: true });
     writeFileSync(join(resources, "askpepio-accounts.url"), "https://accounts.example.invalid");
     mkdirSync(join(root, "desktop-account"));
-    if (state === "locked") {
+    if (state.startsWith("locked")) {
       writeFileSync(join(root, "desktop-account/sign-in-required"), "https://models.invalid");
     }
     if (state === "bound") {
@@ -670,8 +696,9 @@ set -eu
 log() { echo "$*"; }
 run_as_console_user() { echo "$*" >> "$PREFIX/calls"; }
 APP_PATH="$PREFIX" CONSOLE_HOME="$PREFIX" OPENCLAW_BIN=cli APP_DEFAULTS_DOMAIN=""
-AI_BASE_URL=https://models.invalid AI_MODEL="" APPLY_DEFAULT_PROVIDER=1
-DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED=0 DEFAULT_PROVIDER_CAPABILITIES_SYNCED=0
+AI_BASE_URL=https://models.invalid AI_MODEL="${state === "locked-model" ? "bundled" : ""}" APPLY_DEFAULT_PROVIDER=1
+DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED=${state === "locked-model" ? 1 : 0} DEFAULT_PROVIDER_CAPABILITIES_SYNCED=1
+ENV_SHA256=fixture DEFAULT_PROVIDER_MODEL_REF=vllm/bundled DEFAULT_PROVIDER_AUTH_ID=fixture
 ONBOARD_KEY_FILE="" RESOLVED_MODEL_FILE="" LOG_FILE="$PREFIX/log"
 GATEWAY_WAS_LOADED=0 GATEWAY_SERVICE_PLIST="$PREFIX/plist"
 ${script.slice(script.indexOf("ONBOARD_ARGS=("), script.indexOf("default_provider_auth_binding_ready()"))}

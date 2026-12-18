@@ -256,10 +256,12 @@ enum DesktopAccount {
         let directory = self.loginDirectory(profile)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
-        let owner = directory.appendingPathComponent("browser-owner")
-        do { try FileManager.default.removeItem(at: owner) }
-        catch let error as CocoaError where error.code == .fileNoSuchFile { }
+        // Publish the lock first so interrupted sign-out resumes before any workspace startup.
         try Data(endpoint.utf8).write(to: directory.appendingPathComponent("sign-in-required"), options: .atomic)
+        let owner = directory.appendingPathComponent("browser-owner")
+        do {
+            try FileManager.default.removeItem(at: owner)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {}
     }
 
     // A launch in progress must never restore a grant after sign-out or a session change.
@@ -398,7 +400,9 @@ enum DesktopAccount {
     }
 
     @MainActor private static func endSession(_ session: Session) async throws {
-        try self.lockManagedModel(try self.profile(for: session.user))
+        let profile = try self.profile(for: session.user)
+        guard profile == .current else { throw Failure.identity }
+        try self.lockManagedModel(profile)
         // An upgrade can leave runtime/current pointing at yesterday's build. Use the same
         // signed CLI as the runtime pin checks, including when retrying a pending sign-out.
         let runtime: BundledRuntime
@@ -408,15 +412,16 @@ enum DesktopAccount {
             traceLog("[signout] phase=runtime.invalid")
             throw Failure.setup
         }
-        traceLog("[signout] phase=gateway.stop runtime=bundle")
         let manager = GatewayProcessManager.shared
+        let start = ContinuousClock.now
+        traceLog("[signout] phase=gateway.stop runtime=bundle hosting=\(manager.gatewayHosting.rawValue)")
         manager.stop(shutdownRuntime: runtime)
         await manager.waitForStartupAttempt()
         if let failure = manager.lastFailureReason {
             traceLog("[signout] phase=gateway.failed")
             throw Failure.gateway(failure)
         }
-        traceLog("[signout] phase=gateway.stopped")
+        traceLog("[signout] phase=gateway.stopped durationMs=\(AskPepioLaunchTiming.milliseconds(.now - start))")
         let status = SecItemDelete(self.query("session") as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain(status) }
         // Local logout must work offline. Remote revocation is best effort when disconnected.

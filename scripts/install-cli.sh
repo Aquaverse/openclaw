@@ -1215,7 +1215,13 @@ install_openclaw() {
         fail "Bundled OpenClaw package sha256 mismatch for ${bundled_package} (expected ${OPENCLAW_PACKAGE_TGZ_SHA256}, got ${bundled_package_sha})"
       fi
     fi
-    bundled_package_version="$(tar -xzOf "$bundled_package" package/package.json 2>/dev/null | "$(node_bin)" -e '
+    # The PKG archive has already been verified in full. macOS bsdtar can stop
+    # after reading its manifest instead of inflating the remaining runtime.
+    local -a manifest_reader=(tar -xzOf)
+    if [[ "$OSTYPE" == darwin* && -n "${OPENCLAW_PACKAGE_TGZ_SHA256:-}" && -n "${OPENCLAW_PREPARED_PACKAGE_DIR:-}" ]]; then
+      manifest_reader=(/usr/bin/tar -xqzOf)
+    fi
+    bundled_package_version="$("${manifest_reader[@]}" "$bundled_package" package/package.json 2>/dev/null | "$(node_bin)" -e '
       let raw = "";
       process.stdin.on("data", (chunk) => { raw += chunk; });
       process.stdin.on("end", () => {

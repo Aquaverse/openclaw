@@ -461,6 +461,16 @@ gateway_service_identity_matches() {
   /usr/bin/grep -Fqx "export OPENCLAW_LAUNCHD_LABEL='$expected_label'" "$expected_env_file"
 }
 
+# A matching label alone can still point both streams at an old release's log.
+gateway_service_logs_match() {
+  [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio" ]] || return 0
+  local expected="$CONSOLE_HOME/Library/Logs/$PRODUCT_LOG_DIRECTORY_NAME/$PRODUCT_GATEWAY_LOG_PREFIX.log"
+  local key
+  for key in StandardOutPath StandardErrorPath; do
+    [[ "$(/usr/libexec/PlistBuddy -c "Print :$key" "$1" 2>/dev/null)" == "$expected" ]] || return 1
+  done
+}
+
 if [[ -n "$LEGACY_GATEWAY_SERVICE_LABEL" ]]; then
   LEGACY_GATEWAY_SERVICE_TARGET="gui/$CONSOLE_UID/$LEGACY_GATEWAY_SERVICE_LABEL"
   LEGACY_GATEWAY_SERVICE_PLIST="$CONSOLE_HOME/Library/LaunchAgents/$LEGACY_GATEWAY_SERVICE_LABEL.plist"
@@ -520,6 +530,10 @@ restore_previous_runtime() {
 
 restart_previous_gateway() {
   [[ "$GATEWAY_WAS_LOADED" == "1" && -x "$OPENCLAW_BIN" ]] || return 0
+  if [[ -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -f "$PREFIX/desktop-account/sign-in-required" ]]; then
+    log "[install] gateway=deferred reason=rollback-signed-out"
+    return 0
+  fi
   log "Restarting the Gateway on the restored CLI runtime."
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
       OPENCLAW_MAC_PKG_POSTINSTALL=1 "$OPENCLAW_BIN" gateway start --json >>"$LOG_FILE" 2>&1 \
@@ -576,9 +590,22 @@ stage_previous_runtime() {
   return 0
 }
 
+RUNTIME_CLEANUP_PID=""
 commit_runtime_upgrade() {
   [[ -n "$RUNTIME_ROLLBACK_DIR" ]] || return 0
-  /bin/rm -rf "$RUNTIME_ROLLBACK_DIR"
+  # Migration succeeded. Retire the rollback record before deleting the old
+  # package so interruption cannot restore a half-deleted CLI on the next install.
+  local retired="$PREFIX/backups/.pkg-runtime-retired-$$"
+  if [[ ! -e "$retired" && ! -L "$retired" ]] && /bin/mv "$RUNTIME_ROLLBACK_DIR" "$retired"; then
+    (
+      start=$SECONDS
+      /bin/rm -rf "$retired" || log "WARN: retired CLI cleanup incomplete"
+      log "[install] phase=runtime.cleanup durationSec=$((SECONDS - start))"
+    ) &
+    RUNTIME_CLEANUP_PID=$!
+  else
+    /bin/rm -rf "$RUNTIME_ROLLBACK_DIR"
+  fi
   RUNTIME_ROLLBACK_DIR=""
   PREVIOUS_RUNTIME_TARGET=""
 }
@@ -1094,9 +1121,11 @@ fi
 DEFER_ACCOUNT_GATEWAY=0
 PROVISION_START=$SECONDS
 if [[ -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" \
-  && -z "$AI_MODEL" && "$ONBOARDING_CONNECTION_MODE" != "remote" \
+  && "$ONBOARDING_CONNECTION_MODE" != "remote" \
   && ( -f "$PREFIX/desktop-account/sign-in-required" || ! -s "$PREFIX/desktop-account/browser-owner" ) ]]; then
   DEFER_ACCOUNT_GATEWAY=1
+  # The signed-in account owns provider setup even on packages with a model hint.
+  APPLY_DEFAULT_PROVIDER=0
   ONBOARD_ARGS=("${ONBOARD_ARGS[@]/--install-daemon/--skip-daemon}")
   if [[ -f "$PREFIX/desktop-account/sign-in-required" ]]; then
     log "[install] gateway=deferred reason=account-sign-in"
@@ -1113,8 +1142,9 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
   log "Onboarding already completed -- skipping non-interactive onboarding."
   if [[ "$DEFER_ACCOUNT_GATEWAY" == "0" && ( "$ONBOARDING_CONNECTION_MODE" != "remote" || "$HOSTS_LOCAL_GATEWAY_WITH_REMOTE_PRIMARY" == "1" ) ]]; then
     if [[ "$GATEWAY_WAS_LOADED" == "1" || -f "$GATEWAY_SERVICE_PLIST" ]]; then
-      if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.openclaw" ]] \
-        || gateway_service_identity_matches "$GATEWAY_SERVICE_PLIST" "$GATEWAY_SERVICE_LABEL" "$PREFIX"; then
+      if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.openclaw" ]] ||
+        { gateway_service_identity_matches "$GATEWAY_SERVICE_PLIST" "$GATEWAY_SERVICE_LABEL" "$PREFIX" &&
+          gateway_service_logs_match "$GATEWAY_SERVICE_PLIST"; }; then
         # `gateway start` preserves a matching service definition and repairs it
         # only when the new runtime or Gateway target actually changed.
         log "==> Starting the Gateway on the newly installed CLI (repairing its service definition only if needed)..."
@@ -1126,7 +1156,7 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
           log "WARN: Gateway service start failed (see $LOG_FILE above); onboarding remains completed and the app can retry service recovery."
         fi
       else
-        log "==> The branded Gateway service identity is stale; replacing its LaunchAgent definition..."
+        log "==> The branded Gateway service identity or log destination is stale; replacing its LaunchAgent definition..."
         run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
             "$OPENCLAW_BIN" gateway install --force --json >>"$LOG_FILE" 2>&1 \
           || log "WARN: Gateway service identity repair failed (see $LOG_FILE above); onboarding remains completed and the app can retry service recovery."
@@ -1140,7 +1170,7 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
   elif [[ "$ONBOARDING_CONNECTION_MODE" == "remote" ]]; then
     log "Remote connection mode is configured without a local companion Gateway -- leaving the local Gateway stopped."
   fi
-  if [[ "$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1" && "$DEFAULT_PROVIDER_CAPABILITIES_SYNCED" != "1" ]]; then
+  if [[ "$DEFER_ACCOUNT_GATEWAY" == "0" && "$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1" && "$DEFAULT_PROVIDER_CAPABILITIES_SYNCED" != "1" ]]; then
     # The service may hold the config lock before its RPC listener is ready.
     # Retry the whole reconciliation so each attempt uses current model settings.
     SYNC_DEADLINE=$((SECONDS + 60))
@@ -1295,6 +1325,11 @@ if [[ "$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1" && "$DEFAULT_PROVIDER_CAP
   log "Bundled model capabilities are still pending. The app will retry when it connects to the local Gateway."
 fi
 
+if [[ -n "${RUNTIME_CLEANUP_PID:-}" ]]; then
+  CLEANUP_WAIT=$SECONDS
+  wait "$RUNTIME_CLEANUP_PID" || log "WARN: retired CLI cleanup interrupted"
+  log "[install] phase=runtime.cleanupWait durationSec=$((SECONDS - CLEANUP_WAIT))"
+fi
 log "[install] phase=postinstall durationSec=$SECONDS"
 log "Postinstall finished for $(basename "$APP_PATH")."
 exit 0

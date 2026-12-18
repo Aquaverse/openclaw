@@ -77,6 +77,15 @@ extension BundledRuntime {
         } else {
             _ = try self.resolve(root: target, bundle: bundle)
         }
+        // Both the per-build child and stable service Bun need the same signed
+        // account endpoint and provider metadata as the PKG Node runtime.
+        if profile.distribution.identityPrefix == "ai.pepio", let resources = bundle.resourceURL {
+            let name = "askpepio-app-resources"
+            let link = directory.appendingPathComponent(name)
+            if (try? fileManager.destinationOfSymbolicLink(atPath: link.path)) != resources.path {
+                try self.replaceBuildLink(name, target: resources.path, in: directory)
+            }
+        }
         if previous != buildID {
             if let previous {
                 try self.replaceBuildLink("previous", target: previous, in: directory)

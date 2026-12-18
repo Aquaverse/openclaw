@@ -202,7 +202,7 @@ describe("scripts/mac-nexus-preset.sh", () => {
       box.calls().filter((line) => line.startsWith("config set --batch-json")).length,
       1,
     );
-    assert.ok(box.calls().length <= 9);
+    assert.ok(box.calls().length <= 8);
     assert.equal(box.get(`${PROVIDER}.config.fakeProviderMode`), '"ok"');
     for (const key of SWITCHES) {
       assert.equal(box.get(`${PROVIDER}.config.${key}`), "true");

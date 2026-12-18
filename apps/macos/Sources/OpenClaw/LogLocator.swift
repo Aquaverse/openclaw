@@ -55,6 +55,10 @@ enum LogLocator {
 
     /// Path to use for the Gateway launchd job stdout/err.
     static var launchdGatewayLogPath: String {
+        let profile = AppProfile.current
+        if profile.distribution.identityPrefix == "ai.pepio" {
+            return profile.distribution.logDirectoryURL().appendingPathComponent("\(profile.gatewayLogPrefix).log").path
+        }
         self.ensureLogDirExists()
         let suffix = AppProfile.current.name.map { "-\($0)" } ?? ""
         return self.logDir.appendingPathComponent("openclaw-gateway\(suffix).log").path
