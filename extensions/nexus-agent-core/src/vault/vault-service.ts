@@ -403,7 +403,7 @@ export function createVaultService(deps: VaultServiceDeps) {
       importedBy: input.importedBy,
       ...(sensitive ? { sensitivity: "sensitive" as const, sensitivityBy: "rule" as const } : {}),
     };
-    const mime = sniffVaultMime(written.head, resolved.displayName);
+    const mime = sniffVaultMime(written.head, resolved.displayName, written.size);
 
     // C: the only transaction that makes the file visible; may ask for P again when the winner it reused is gone
     for (let attempt = 0; attempt < COMMIT_ATTEMPTS; attempt += 1) {

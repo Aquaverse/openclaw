@@ -97,6 +97,50 @@ const flush = async (rounds = 8) => {
   }
 };
 
+describe("vault text MIME detection", () => {
+  it("recognizes a chat TXT when the sampled head splits a Chinese character", async () => {
+    const world = tile();
+    const file = write(world.media, "会议.TXT", "a".repeat(4091) + "会议记录");
+    const result = await world.service.ingestChatMedia(A, {
+      path: file,
+      displayName: "会议.TXT",
+      sessionKey: "agent:main:main",
+      messageId: "m-text",
+      importedBy: "operator:console",
+    });
+    assert.equal(result.outcome, "ok");
+    assert.equal(result.outcome === "ok" && result.file.mime, "text/plain");
+  });
+
+  it("recognizes an assistant-generated TXT deliverable", async () => {
+    const world = tile();
+    const result = await world.service.ingestReplyFile(A, {
+      path: write(world.downloads, "result.txt", "本次汇总。ab"),
+      displayName: "result.txt",
+      sessionKey: "agent:main:main",
+      messageId: "sent:txt",
+      importedBy: "operator:console",
+    });
+    assert.equal(result.outcome === "ok" && result.file.source, "task_output");
+    assert.equal(result.outcome === "ok" && result.file.mime, "text/plain");
+  });
+
+  it("checks all bytes of short uploads, including an invalid trailing sequence", async () => {
+    const { service } = tile();
+    const upload = (bytes: Uint8Array) =>
+      service.ingest(A, {
+        displayName: "report.txt",
+        bytes,
+        source: "upload",
+        importedBy: "operator:console",
+      });
+    const valid = await upload(Buffer.from("中文ab"));
+    const invalid = await upload(Buffer.from([97, 98, 99, 0xe4, 0xb8]));
+    assert.equal(valid.outcome === "ok" && valid.file.mime, "text/plain");
+    assert.equal(invalid.outcome === "ok" && invalid.file.mime, "application/octet-stream");
+  });
+});
+
 describe("chat media intake: ingestChatMedia", () => {
   it("puts an attachment in the library without changing the media store file identity", async () => {
     const world = tile();
@@ -206,7 +250,9 @@ describe("chat media intake: ingestChatMedia", () => {
     });
     const result = await ingest.mock.results[0]!.value;
     assert.equal(result.outcome, "ok");
-    if (result.outcome !== "ok") throw new Error("expected deliverable");
+    if (result.outcome !== "ok") {
+      throw new Error("expected deliverable");
+    }
     assert.equal(result.file.collection, "deliverable");
     await flush();
     assert.equal(ingest.mock.calls.length, 1);
@@ -421,15 +467,18 @@ describe("chat media intake: the reply hook", () => {
 
   it("files delivered tool and streamed attachments once even when the final contains only text", async () => {
     const { taken, intake } = collect();
-    const path = "/tmp/media/generated-id.xlsx";
-    const payload = { mediaUrls: [path], attachments: [{ path, name: "report.xlsx" }] };
+    const mediaPath = "/tmp/media/generated-id.xlsx";
+    const payload = {
+      mediaUrls: [mediaPath],
+      attachments: [{ path: mediaPath, name: "report.xlsx" }],
+    };
     intake(reply({ kind: "tool", payload }));
     intake(reply({ kind: "block", payload }));
     intake(reply({ payload: { text: "Done" } }));
     await flush();
     assert.deepEqual(
       taken.map((item) => [item.path, item.displayName]),
-      [[path, "report.xlsx"]],
+      [[mediaPath, "report.xlsx"]],
     );
   });
 

@@ -307,6 +307,21 @@ describe("renderFiles", () => {
     expect(html).not.toContain('data-nx-act="file-download" data-nx-id="FDAMAGED"');
   });
 
+  it("labels legacy generic TXT files as text without overriding detected file signatures", () => {
+    const html = renderFiles({
+      files: [
+        file({ displayName: "notes.TXT", mime: "application/octet-stream" }),
+        file({ displayName: "renamed.txt", mime: "application/pdf" }),
+      ],
+      total: 2,
+      tab: "all",
+      stats,
+    });
+    expect(html).toContain("TXT · 文本");
+    expect(html).not.toContain("application/octet-stream");
+    expect(html).toContain("application/pdf");
+  });
+
   it("tags sensitive and pinned files and speaks English on request", () => {
     const html = renderFiles(
       {

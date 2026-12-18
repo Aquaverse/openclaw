@@ -663,7 +663,7 @@ describe("files tab", () => {
           seq: 2,
           objectId: "O2",
           size: 7,
-          mime: "text/plain",
+          mime: "application/octet-stream",
           contentHash: "b".repeat(64),
           createdAt: 1_700_000_200_000,
           current: true,
@@ -691,6 +691,8 @@ describe("files tab", () => {
       const history = f.dialog();
       expect(history.querySelector(".nx-title")?.textContent).toBe("文件 F1ABC 的版本");
       expect(history.textContent).toContain("版本 2 (当前)");
+      expect(history.textContent).toContain("TXT · 文本");
+      expect(history.textContent).not.toContain("application/octet-stream");
       expect(history.textContent).toContain("版本 1");
       // No digest even after expanding a version.
       const visible = Array.from(history.querySelectorAll<HTMLElement>(".nx-row"))

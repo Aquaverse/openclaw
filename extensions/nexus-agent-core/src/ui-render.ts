@@ -28,7 +28,7 @@ import {
   presetRange,
   type TaskFilter,
 } from "./task-query.js";
-import { VAULT_STATE_LABEL } from "./vault-labels.js";
+import { VAULT_STATE_LABEL, vaultTypeLabel } from "./vault-labels.js";
 import {
   FILE_TABS,
   fileDownloadable,
@@ -781,7 +781,7 @@ export function renderFiles(
           data.files.map((file) => [
             `<td>${esc(vaultDisplayName(file))} ${tags(file)}</td>`,
             td(file.folder === "" ? "-" : file.folder),
-            td(file.mime),
+            td(vaultTypeLabel(file.displayName, file.mime, lang)),
             td(formatBytes(file.size)),
             td(vaultOriginLabel(lang, file)),
             td(tr(lang, VAULT_STATE_LABEL[file.state]), stateClass(file.state)),

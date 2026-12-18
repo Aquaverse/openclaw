@@ -3,6 +3,18 @@
 // screen as an English identifier inside a Chinese UI. The message keys live in i18n.ts.
 import { tr, type Lang, type MsgKey } from "./i18n.js";
 import type { VaultFileRecord } from "./store/vault-types.js";
+import { textFileExtension } from "./vault-kind.js";
+
+/** Legacy type hint for display only. Downloads keep the stored media type. */
+export function vaultTypeLabel(name: string, mime: string, lang: Lang): string {
+  if (mime === "application/octet-stream" || mime === "binary/octet-stream" || !mime) {
+    const ext = textFileExtension(name);
+    if (ext) {
+      return `${ext.toUpperCase()} · ${tr(lang, "files.kind.text")}`;
+    }
+  }
+  return mime;
+}
 
 export const VAULT_COLLECTION_LABEL = {
   inbox: "files.coll.inbox",

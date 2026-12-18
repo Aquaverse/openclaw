@@ -26,7 +26,7 @@ function extensionOf(name: string): string {
 }
 
 /** Is the head valid UTF-8 text (no NUL, no control bytes other than whitespace)? A cut multi-byte tail is tolerated. */
-function looksLikeText(head: Uint8Array): boolean {
+function looksLikeText(head: Uint8Array, partial: boolean): boolean {
   if (head.length === 0) {
     return true;
   }
@@ -36,9 +36,8 @@ function looksLikeText(head: Uint8Array): boolean {
     }
   }
   try {
-    new TextDecoder("utf-8", { fatal: true }).decode(
-      head.subarray(0, Math.max(0, head.length - 3)),
-    );
+    // Buffer a split UTF-8 character only when more file bytes follow this sample.
+    new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: partial });
     return true;
   } catch {
     return false;
@@ -49,7 +48,7 @@ function looksLikeText(head: Uint8Array): boolean {
  * Media type from the first bytes. The file name is consulted only to tell apart containers that share a magic number
  * (docx / xlsx / pptx are zip files) and to label plain text; it never overrides what the bytes say.
  */
-export function sniffVaultMime(head: Uint8Array, name: string): string {
+export function sniffVaultMime(head: Uint8Array, name: string, size = head.byteLength): string {
   if (startsWith(head, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
     return "image/png";
   }
@@ -69,7 +68,7 @@ export function sniffVaultMime(head: Uint8Array, name: string): string {
     const byName = EXTENSION_TYPES[extensionOf(name)];
     return byName?.startsWith("application/vnd.openxmlformats") ? byName : "application/zip";
   }
-  if (looksLikeText(head)) {
+  if (looksLikeText(head, size > head.byteLength)) {
     const byName = EXTENSION_TYPES[extensionOf(name)];
     if (
       byName &&

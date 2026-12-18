@@ -190,6 +190,20 @@ describe("the Library page", () => {
     assert.doesNotMatch(html, /nx-detail|从左侧选一个文件/);
   });
 
+  it("shows a legacy TXT as text without exposing the generic MIME or a details panel", () => {
+    const html = renderFilesPage(
+      {
+        files: [file({ id: "legacy", displayName: "notes.txt", mime: "application/octet-stream" })],
+        total: 1,
+        query,
+        stats,
+      },
+      { actions: true, lang: "zh" },
+    );
+    assert.match(html, />TXT</);
+    assert.doesNotMatch(html, /application\/octet-stream|nx-detail/);
+  });
+
   it("hides only staged suffixes and keeps duplicate titles bound to different files", () => {
     const uuid = "16b004b6-f864-40b5-9014-4420320c305b";
     const files = [

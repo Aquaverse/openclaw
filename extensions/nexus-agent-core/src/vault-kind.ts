@@ -12,7 +12,7 @@ export function parseFileKind(raw: unknown): FileKind | undefined {
 }
 
 // Fixed fragments over the lower-cased media type: nothing from a request is ever put into the SQL text.
-const TEXT_SUFFIX_SQL = [
+const TEXT_SUFFIXES = [
   "txt",
   "text",
   "md",
@@ -50,9 +50,16 @@ const TEXT_SUFFIX_SQL = [
   "rs",
   "rb",
   "swift",
-]
-  .map((ext) => `lower(f.display_name) LIKE '%.${ext}'`)
-  .join(" OR ");
+];
+
+export function textFileExtension(name: string): string | undefined {
+  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
+  return ext && TEXT_SUFFIXES.includes(ext) ? ext : undefined;
+}
+
+const TEXT_SUFFIX_SQL = TEXT_SUFFIXES.map((ext) => `lower(f.display_name) LIKE '%.${ext}'`).join(
+  " OR ",
+);
 const KIND_SQL: Record<Exclude<FileKind, "other">, (m: string) => string> = {
   text: (m) =>
     `(${m} LIKE 'text/%' OR ${m} IN ('application/json','application/xml','application/x-yaml','application/yaml','application/javascript','application/x-ndjson','application/markdown','application/toml','application/sql')

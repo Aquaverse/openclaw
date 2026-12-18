@@ -8,6 +8,7 @@ import type {
   VaultVersionRecord,
 } from "../src/store/vault-types.js";
 import { fmtTime } from "../src/ui-render.js";
+import { vaultTypeLabel } from "../src/vault-labels.js";
 import { fileDownloadable, formatBytes, vaultDisplayName } from "../src/vault-ui.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
@@ -344,7 +345,11 @@ function versionItem(
   item.append(head);
   const details = document.createElement("div");
   details.hidden = true;
-  line(details, tr(ctx.lang, "files.d.type"), version.mime);
+  line(
+    details,
+    tr(ctx.lang, "files.d.type"),
+    vaultTypeLabel(file.displayName, version.mime, ctx.lang),
+  );
   line(details, tr(ctx.lang, "files.d.size"), `${formatBytes(version.size)} (${version.size} B)`);
   line(details, tr(ctx.lang, "files.d.created"), fmtTime(version.createdAt));
   item.append(details);
