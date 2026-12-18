@@ -26,3 +26,17 @@ export function brandProductText(value: string): string {
     ? value.replaceAll("OpenClaw", productCopyName(productDisplayName))
     : value;
 }
+
+// Keep third-party setup guides, but don't send branded users to upstream product pages.
+export function isUpstreamProductLink(href: string): boolean {
+  if (!isBrandedProduct) {
+    return false;
+  }
+  const url = URL.parse(href);
+  return Boolean(
+    url &&
+    (url.hostname === "openclaw.ai" ||
+      url.hostname.endsWith(".openclaw.ai") ||
+      (url.hostname === "github.com" && /^\/openclaw(?:\/|$)/iu.test(url.pathname))),
+  );
+}

@@ -3,6 +3,7 @@ import { children, For, onSettled, Show } from "solid-js";
 import { ShellLayoutBoundary } from "../../app/shell-layout-traits-solid.tsx";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../../lib/external-link.ts";
 import { t } from "../../lib/reactive/i18n.ts";
+import { isUpstreamProductLink } from "../../product-branding.ts";
 import { Icon } from "./icon.tsx";
 import type { SettingsSegmentedProps, SettingsToggleControl } from "./settings-ui.types.ts";
 import { Switch, type SwitchSize } from "./switch.tsx";
@@ -77,22 +78,26 @@ export function SettingsPage(props: {
 
 export function DocsLink(props: { url: string; children: JSX.Element }) {
   return (
-    <a href={props.url} target={EXTERNAL_LINK_TARGET} rel={buildExternalLinkRel()}>
-      {props.children}
-    </a>
+    <Show when={!isUpstreamProductLink(props.url)}>
+      <a href={props.url} target={EXTERNAL_LINK_TARGET} rel={buildExternalLinkRel()}>
+        {props.children}
+      </a>
+    </Show>
   );
 }
 
 export function LearnMoreLink(props: { url: string }) {
   return (
-    <a
-      class="learn-more-link"
-      href={props.url}
-      target={EXTERNAL_LINK_TARGET}
-      rel={buildExternalLinkRel()}
-    >
-      {t("common.learnMore")}
-    </a>
+    <Show when={!isUpstreamProductLink(props.url)}>
+      <a
+        class="learn-more-link"
+        href={props.url}
+        target={EXTERNAL_LINK_TARGET}
+        rel={buildExternalLinkRel()}
+      >
+        {t("common.learnMore")}
+      </a>
+    </Show>
   );
 }
 

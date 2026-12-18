@@ -799,9 +799,7 @@ suite.define(() => {
         );
         expect(await dialog.locator("[data-models-login-api-key]").isVisible()).toBe(true);
         expect(await dialog.locator("select, openclaw-select-picker").count()).toBe(0);
-        await dialog
-          .locator('a[href="https://docs.openclaw.ai/providers/openai/authentication"]')
-          .waitFor();
+        expect(await dialog.locator('a[href*="openclaw.ai"]').count()).toBe(0);
         expect(await gateway.getRequests("models.authLogin")).toHaveLength(0);
         expect(await gateway.getRequests("models.authSetApiKey")).toHaveLength(0);
         const footerFits = () =>

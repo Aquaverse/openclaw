@@ -203,11 +203,8 @@ suite.define(() => {
       expect((await page.goto(`${suite.server.baseUrl}settings/cloud-workers`))?.status()).toBe(
         200,
       );
-      const docsLink = page.getByRole("link", { name: "Docs", exact: true });
-      await docsLink.waitFor();
-      expect(await docsLink.getAttribute("href")).toBe(
-        "https://docs.openclaw.ai/gateway/cloud-workers",
-      );
+      await page.locator(".settings-disclosure > summary").first().waitFor();
+      expect(await page.locator('a[href*="openclaw.ai"]').count()).toBe(0);
       await page.locator(".settings-disclosure > summary").click();
       await gateway.waitForRequest("environments.list");
       const socketCount = await gateway.getSocketCount();

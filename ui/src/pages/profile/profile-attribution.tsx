@@ -4,6 +4,7 @@ import { SettingsSectionHelp } from "../../components/solid/settings-section-hel
 import { SettingsSection, SettingsToggleRow } from "../../components/solid/settings-ui.tsx";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../../lib/external-link.ts";
 import { t } from "../../lib/reactive/i18n.ts";
+import { isBrandedProduct } from "../../product-branding.ts";
 import { PROFILE_SETTINGS_TARGET_IDS } from "../config/settings-targets.ts";
 import type { IdentityChange, ProfileState } from "./profile-state.ts";
 
@@ -80,17 +81,22 @@ export function ProfileAttribution(props: {
           <SettingsToggleRow
             title={t("profilePage.identity.prAttribution")}
             description={
-              <>
-                {t("profilePage.identity.prAttributionShort")}{" "}
-                <a
-                  class="identity-attribution-link"
-                  href="https://openclaw.ai"
-                  target={EXTERNAL_LINK_TARGET}
-                  rel={buildExternalLinkRel()}
-                >
-                  {t("profilePage.identity.prAttributionLink")}
-                </a>
-              </>
+              <Show
+                when={!isBrandedProduct}
+                fallback={t("profilePage.identity.prAttributionDescription")}
+              >
+                <>
+                  {t("profilePage.identity.prAttributionShort")}{" "}
+                  <a
+                    class="identity-attribution-link"
+                    href="https://openclaw.ai"
+                    target={EXTERNAL_LINK_TARGET}
+                    rel={buildExternalLinkRel()}
+                  >
+                    {t("profilePage.identity.prAttributionLink")}
+                  </a>
+                </>
+              </Show>
             }
             checked={props.prAttributionEnabled}
             disabled={!props.canEdit || props.busy !== null}

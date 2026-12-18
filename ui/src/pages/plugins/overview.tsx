@@ -16,6 +16,7 @@ import type {
   PluginsInspectResult,
 } from "../../lib/plugins/index.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import { isUpstreamProductLink } from "../../product-branding.ts";
 import { formatCompactCount } from "./catalog-results.tsx";
 import { ExtensionIcon } from "./extension-icons.tsx";
 import { renderPluginAuthor, renderPluginOfficialBadge } from "./plugin-card.tsx";
@@ -118,7 +119,13 @@ export function renderPluginCompatibilityNotices(
 
 function pluginWebUrl(value: string | undefined): URL | null {
   const url = value ? URL.parse(value) : null;
-  return url && /^https?:$/u.test(url.protocol) && !url.username && !url.password ? url : null;
+  return url &&
+    !isUpstreamProductLink(url.href) &&
+    /^https?:$/u.test(url.protocol) &&
+    !url.username &&
+    !url.password
+    ? url
+    : null;
 }
 
 function pluginRepository(

@@ -171,9 +171,7 @@ async function expectHeaderCopy(page: Page, active: "plugins" | "skills" | "skil
     )
     .toBe(!floatingHeader);
   expect(await header.locator(".page-subtitle").textContent()).toContain(expected.subtitle);
-  expect(await header.getByRole("link", { name: "Learn more" }).getAttribute("href")).toBe(
-    expected.docs,
-  );
+  expect(await header.locator(`a[href="${expected.docs}"]`).count()).toBe(0);
 }
 
 async function installButtonPresentation(page: Page) {

@@ -950,11 +950,7 @@ suite.define(() => {
         }
 
         if ((learnMoreRoutes as readonly string[]).includes(route)) {
-          const link = page.getByRole("link", { name: "Learn more", exact: true }).first();
-          await link.waitFor();
-          expect(
-            await link.evaluate((element) => getComputedStyle(element).textDecorationLine),
-          ).toBe("none");
+          expect(await page.locator('a[href*="openclaw.ai"]').count()).toBe(0);
         }
         for (const sectionCase of actionSectionCases.filter((entry) => entry.route === route)) {
           const heading = page.getByRole("heading", {

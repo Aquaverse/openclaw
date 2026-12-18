@@ -1,13 +1,13 @@
 import type { JSX } from "@solidjs/web";
 import { createMemo, Errored, For, Loading, Show } from "solid-js";
 import type { ChannelsStatusSnapshot } from "../../api/types.ts";
-import "../../styles/channels.css";
 import { ChannelIcon } from "../../components/solid/channel-icon.tsx";
+import "../../styles/channels.css";
 import { IconButton } from "../../components/solid/icon-button.tsx";
 import { Icon } from "../../components/solid/icon.tsx";
 import { InlineAlert } from "../../components/solid/inline-alert.tsx";
-import "../../components/openclaw-mascot.tsx";
 import { LoadingState } from "../../components/solid/loading-state.tsx";
+import "../../components/openclaw-mascot.tsx";
 import {
   SettingsEmpty,
   SettingsPage,
@@ -21,8 +21,9 @@ import {
   type ChannelsState,
 } from "../../lib/channels/index.ts";
 import { formatUiError, formatUiExternalText } from "../../lib/format-error.ts";
-import "../../components/modal-dialog.tsx";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import "../../components/modal-dialog.tsx";
+import { isBrandedProduct } from "../../product-branding.ts";
 import { channelDocsUrl } from "./hub-meta.ts";
 import { renderChannelDetail as ChannelDetail } from "./view.detail.tsx";
 import { renderChannelPairingPrompt, renderChannelPairingQueue } from "./view.pairing.tsx";
@@ -590,7 +591,7 @@ function WizardDialog(props: { controls: ChannelsProps }) {
           <div class="oc-dialog__description">
             <p class="channels-wizard__subtitle">
               <span>{t("channels.setup.subtitle")}</span>{" "}
-              {channel() ? (
+              {!isBrandedProduct && channel() ? (
                 <a
                   class="channels-wizard__link"
                   href={channelDocsUrl(channel()!)}

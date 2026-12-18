@@ -4,6 +4,7 @@ import { Icon } from "../../components/solid/icon.tsx";
 import { registerPluginManagementEnglish } from "../../i18n/locales/en-plugin-management.ts";
 import { handleNavigationClick } from "../../lib/navigation-click.ts";
 import { t, registerEnglishCatalog } from "../../lib/reactive/i18n.ts";
+import { brandProductText } from "../../product-branding.ts";
 
 registerEnglishCatalog(registerPluginManagementEnglish);
 
@@ -26,7 +27,7 @@ export function renderPluginDetailBreadcrumb(props: {
         {<Icon name="chevronRight" />}
       </span>
       <span class="plugins-settings-breadcrumb__current" aria-current="page">
-        {props.name}
+        {brandProductText(props.name)}
       </span>
     </nav>
   );
@@ -67,13 +68,13 @@ export function renderPluginDetailShell(props: {
           <div class="plugin-catalog-detail__name">
             <div class="plugin-catalog-detail__title-row">
               <h1 id={titleId()} ref={(element) => (heading = element)}>
-                {props.name}
+                {brandProductText(props.name)}
               </h1>
             </div>
             {props.identity}
           </div>
           {props.summary ? (
-            <p class="plugin-catalog-detail__summary">{props.summary}</p>
+            <p class="plugin-catalog-detail__summary">{brandProductText(props.summary)}</p>
           ) : undefined}
           <div class="plugin-catalog-detail__actions">{props.titleAction ?? undefined}</div>
         </div>

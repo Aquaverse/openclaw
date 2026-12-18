@@ -201,21 +201,22 @@ export function defineProfilePreferenceTests({
 
   it("persists personal PR attribution independently from Git co-author credit", async () => {
     await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem("openclaw.i18n.locale", "en");
+      });
       const gateway = await openProfilePage(page, {
         "users.prefs.get": { status: "ok", entries: {} },
         "users.prefs.set": { status: "ok" },
       });
       const attribution = page.locator("#settings-profile-attribution");
       const toggle = attribution.getByRole("switch", {
-        name: "Add OpenClaw attribution to pull requests",
+        name: "Add AskPepio attribution to pull requests",
       });
       const coauthor = attribution.getByRole("switch", { name: "Git co-author credit" });
       await expect(toggle).toBeEnabled();
       await expect(toggle).not.toBeChecked();
       await expect(coauthor).toBeChecked();
-      await expect(
-        attribution.getByRole("link", { name: "🦞 Made with OpenClaw" }),
-      ).toHaveAttribute("href", "https://openclaw.ai");
+      await expect(attribution.locator('a[href="https://openclaw.ai"]')).toHaveCount(0);
       await screenshot(page, "15-pr-attribution-default-off.png");
       await toggle.click();
       const saved = await gateway.waitForRequest("users.prefs.set");

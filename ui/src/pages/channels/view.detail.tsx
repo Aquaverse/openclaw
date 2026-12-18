@@ -6,10 +6,11 @@ import { IconButton } from "../../components/solid/icon-button.tsx";
 import { InlineAlert } from "../../components/solid/inline-alert.tsx";
 import { SettingsDisclosure } from "../../components/solid/settings-disclosure.tsx";
 import { channelSnapshotEntryIsActive, resolveChannelAccounts } from "../../lib/channels/index.ts";
-import "../../components/modal-dialog.tsx";
 import { formatUiError, formatUiExternalText } from "../../lib/format-error.ts";
+import "../../components/modal-dialog.tsx";
 import { formatRelativeTimestamp } from "../../lib/format.ts";
 import { t } from "../../lib/reactive/i18n.ts";
+import { isBrandedProduct } from "../../product-branding.ts";
 import { ChannelSettingsSlot } from "./channel-settings-presentation.tsx";
 import { channelDetailPresentations } from "./detail-presentation.ts";
 import { channelDocsUrl } from "./hub-meta.ts";
@@ -337,14 +338,16 @@ export function renderChannelDetail(params: {
               {params.props.connectionActionCopy?.disconnect ?? t("common.remove")}
             </button>
           </Show>
-          <a
-            class="btn btn--sm"
-            href={channelDocsUrl(params.channelId)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {t("common.docs")}
-          </a>
+          <Show when={!isBrandedProduct}>
+            <a
+              class="btn btn--sm"
+              href={channelDocsUrl(params.channelId)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t("common.docs")}
+            </a>
+          </Show>
           <button
             type="button"
             class="btn btn--sm"

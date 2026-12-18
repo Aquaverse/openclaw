@@ -10,6 +10,7 @@ import {
   schemaType,
   type JsonSchema,
 } from "../lib/config-form-utils.ts";
+import { brandProductText } from "../product-branding.ts";
 import { arrayItemSchema, arrayItemSchemaIndexes } from "./config-form.array-items.ts";
 import { sentenceCaseConfigLabel } from "./config-form.labels.ts";
 
@@ -57,8 +58,8 @@ export function resolveConfigFieldMeta(
   const schemaTags = normalizeTags(schema["x-tags"] ?? schema.tags);
   const hintTags = normalizeTags(hint?.tags);
   return {
-    label,
-    help,
+    label: brandProductText(label),
+    help: help && brandProductText(help),
     tags: hintTags.length > 0 ? hintTags : schemaTags,
   };
 }

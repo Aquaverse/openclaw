@@ -146,9 +146,8 @@ suite.define(() => {
           const header = page.locator(`openclaw-${id}-page .content-header`);
           await header.locator(".page-title").waitFor();
           await header.locator(".page-subtitle").waitFor();
-          expect(await header.locator(".page-subtitle").textContent()).toBe(
-            `${subtitle} Learn more`,
-          );
+          expect((await header.locator(".page-subtitle").textContent())?.trim()).toBe(subtitle);
+          expect(await header.locator('a[href*="openclaw.ai"]').count()).toBe(0);
           expect(sidebar.requests()).toBe(1);
         } finally {
           sidebar.release();

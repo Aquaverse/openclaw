@@ -1,5 +1,3 @@
-// Curated Updates settings presentation. Authored policy stays in config;
-// the Gateway schedule DTO owns runtime status.
 import { parseDateStringTimestampMs } from "@openclaw/normalization-core/number-coercion";
 import { asNullableRecord as asConfigRecord } from "@openclaw/normalization-core/record-coerce";
 import {
@@ -42,6 +40,9 @@ import { formatUiError } from "../../lib/format-error.ts";
 import { formatDateTimeMs, formatTimeAgo } from "../../lib/format.ts";
 import { projectNativeDeviceSettings } from "../../lib/reactive/application-native.ts";
 import { getLocale, registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+// Curated Updates settings presentation. Authored policy stays in config;
+// the Gateway schedule DTO owns runtime status.
+import { isBrandedProduct } from "../../product-branding.ts";
 import { RecordedAttempt } from "./updates-recorded-attempt.tsx";
 import { UpdatesSchedule } from "./updates-schedule.tsx";
 import { UpdatesStatus } from "./updates-status.tsx";
@@ -650,11 +651,13 @@ function GatewayUpdates(props: UpdatesViewProps) {
           }
         />
       </SettingsSection>
-      <p class="settings-page__hint">
-        <a href="https://docs.openclaw.ai/install/update-troubleshooting" target="_blank">
-          {t("updates.page.troubleshoot")}
-        </a>
-      </p>
+      <Show when={!isBrandedProduct}>
+        <p class="settings-page__hint">
+          <a href="https://docs.openclaw.ai/install/update-troubleshooting" target="_blank">
+            {t("updates.page.troubleshoot")}
+          </a>
+        </p>
+      </Show>
       <Errored
         fallback={(error, reset) => (
           <InlineAlert tone="danger" role="alert">

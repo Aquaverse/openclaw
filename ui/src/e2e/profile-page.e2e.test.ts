@@ -130,6 +130,26 @@ suite.define(() => {
     getProofDir: () => proofDir,
   });
 
+  it("renders the profile brand with its product capitalization", async () => {
+    await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem("openclaw.i18n.locale", "zh-CN");
+      });
+      await openProfilePage(page);
+      const badge = page.locator(".profile-hero__badge");
+      await expect(badge).toBeVisible();
+      if (captureUiProof) {
+        await page
+          .locator(".page-subtitle")
+          .screenshot({ path: path.join(proofDir, "profile.png") });
+      }
+      await expect(page.locator(".page-subtitle")).toHaveText("管理你的姓名、头像和关联账户。");
+      await expect(page.locator('a[href*="openclaw.ai"]')).toHaveCount(0);
+      await expect(badge).toHaveText("AskPepio");
+      await expect(badge).toHaveCSS("text-transform", "none");
+    });
+  });
+
   it("renders email account settings in Simplified Chinese", async () => {
     await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
       await page.addInitScript(() => {

@@ -6,6 +6,7 @@ import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../../lib/external-l
 import { formatUiError } from "../../lib/format-error.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { ModelProviderIcon } from "../../lib/reactive/provider-presentation.tsx";
+import { brandProductText, isUpstreamProductLink } from "../../product-branding.ts";
 import { ModelSetupWizard } from "../model-setup/wizard-view-solid.tsx";
 import type { ModelProviderLogin } from "./login-controller.ts";
 import { ProviderAccountSummary } from "./profiles-view.tsx";
@@ -106,8 +107,15 @@ function PickerDialog(props: {
             onClick={() => current().onClose()}
           />
           <div class="oc-dialog__description">
-            <p>{current().description}</p>
-            <Show when={current().provider && !props.loading && !props.error}>
+            <p>{brandProductText(current().description)}</p>
+            <Show
+              when={
+                current().provider &&
+                !props.loading &&
+                !props.error &&
+                !isUpstreamProductLink(current().docsUrl)
+              }
+            >
               <p>
                 <a
                   class="learn-more-link"
@@ -303,9 +311,9 @@ function LoginOption(props: {
         {(provider) => <ModelProviderIcon provider={provider()} class="model-providers__icon" />}
       </Show>
       <span class="model-provider-login__copy">
-        <strong>{props.label}</strong>
+        <strong>{brandProductText(props.label)}</strong>
         <Show when={props.hint !== undefined}>
-          <span>{props.hint}</span>
+          <span>{props.hint && brandProductText(props.hint)}</span>
         </Show>
       </span>
     </button>

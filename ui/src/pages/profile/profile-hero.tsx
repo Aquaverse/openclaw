@@ -8,6 +8,7 @@ import "../../components/solid/viewer-facepile.tsx";
 import { resolveAgentAvatarUrl } from "../../lib/avatar.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { themeBrandingProjection } from "../../lib/reactive/theme-branding.ts";
+import { brandProductText } from "../../product-branding.ts";
 
 export function ProfileHero(props: {
   user?: AuthenticatedUser | null;
@@ -48,7 +49,7 @@ export function ProfileHero(props: {
           <Show when={handle()}>
             <span class="profile-hero__email">{handle()}</span>
           </Show>
-          <span class="profile-hero__badge">{branding.read().brandName}</span>
+          <span class="profile-hero__badge">{brandProductText(branding.read().brandName)}</span>
         </div>
       </section>
     </SettingsGroup>

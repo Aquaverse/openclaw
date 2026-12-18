@@ -3,6 +3,7 @@ import type { JSX as SolidJSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { getLocale, t } from "../lib/reactive/i18n.ts";
 import { createProgressiveList } from "../lib/reactive/progressive-list.ts";
+import { brandProductText, isUpstreamProductLink } from "../product-branding.ts";
 import { SECTION_META } from "./config-form.meta.ts";
 import { collectLiftedHelp } from "./config-form.node.collection.ts";
 import { ConfigNode } from "./config-form.node.tsx";
@@ -90,16 +91,19 @@ function ConfigSection(props: { section: Section; form: ConfigFormProps }): Soli
     const hint = localizedHintForPath(path, hints());
     const sectionMeta = path.length === 1 ? SECTION_META[key] : undefined;
     if (props.form.sectionTitle) {
-      return { label: props.form.sectionTitle, description: "" };
+      return { label: brandProductText(props.form.sectionTitle), description: "" };
     }
     return {
-      label:
+      label: brandProductText(
         sectionMeta?.label ??
-        hint?.label ??
-        (path.length === 1
-          ? key.charAt(0).toUpperCase() + key.slice(1)
-          : (node.title ?? humanize(key))),
-      description: sectionMeta?.description ?? hint?.help ?? node.description ?? "",
+          hint?.label ??
+          (path.length === 1
+            ? key.charAt(0).toUpperCase() + key.slice(1)
+            : (node.title ?? humanize(key))),
+      ),
+      description: brandProductText(
+        sectionMeta?.description ?? hint?.help ?? node.description ?? "",
+      ),
     };
   });
   // Objects the form renders in place leave their help to the section.
@@ -128,10 +132,13 @@ function ConfigSection(props: { section: Section; form: ConfigFormProps }): Soli
     );
   const [docsTrigger, setDocsTrigger] = createSignal<HTMLButtonElement>();
   let docsPopover!: PopoverHandle;
-  const docsUrl = () =>
-    props.form.showSectionDocs === false
-      ? undefined
-      : hintForPath(props.section.path.slice(0, 1), props.form.uiHints)?.docsUrl;
+  const docsUrl = () => {
+    const url =
+      props.form.showSectionDocs === false
+        ? undefined
+        : hintForPath(props.section.path.slice(0, 1), props.form.uiHints)?.docsUrl;
+    return url && !isUpstreamProductLink(url) ? url : undefined;
+  };
   const docsTriggerId = () => `settings-section-help-${props.section.id}`;
   const hasSectionHelp = () => Boolean(docsUrl()) || liftedHelp().length > 0;
   const contextLabel = () => {
@@ -209,7 +216,7 @@ function ConfigSection(props: { section: Section; form: ConfigFormProps }): Soli
                           <Show when={meta().description}>
                             <p>{meta().description}</p>
                           </Show>
-                          <For each={liftedHelp()}>{(text) => <p>{text}</p>}</For>
+                          <For each={liftedHelp()}>{(text) => <p>{brandProductText(text)}</p>}</For>
                           <Show when={docsUrl()}>{(url) => <LearnMoreLink url={url()} />}</Show>
                         </div>
                       </Popover>

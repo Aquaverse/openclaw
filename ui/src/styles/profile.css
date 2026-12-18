@@ -120,7 +120,6 @@
   flex: 0 0 auto;
   font-size: var(--control-ui-text-xs);
   font-weight: 600;
-  text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--accent);
   background: var(--accent-subtle);

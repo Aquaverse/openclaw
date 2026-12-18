@@ -306,40 +306,43 @@ suite.define(() => {
         await pairFromSettings.click();
 
         const dialog = page.getByRole("dialog", { name: "Connect a device" });
-        const qr = page.getByAltText("OpenClaw mobile pairing QR code");
+        const qr = page.getByAltText(/^(?:AskPepio|OpenClaw) mobile pairing QR code$/u);
         await dialog.waitFor();
         await page.getByRole("button", { name: "Create setup code" }).waitFor();
         const dialogBox = await page.locator(".device-pair-setup").boundingBox();
         expect(dialogBox?.width).toBeLessThanOrEqual(390);
         await captureUiProof(page, "01-mobile-access-selection.png");
 
-        const helpDocumentUrl = "https://docs.openclaw.ai/channels/pairing";
-        const helpUrl = `${helpDocumentUrl}#pair-from-the-control-ui-recommended`;
-        // This mocked scenario owns navigation, not docs-site availability. Context
-        // routing also covers the popup's first request, which page routing misses.
-        await page.context().route(helpDocumentUrl, (route) =>
-          route.fulfill({
-            contentType: "text/html",
-            body: "<!doctype html><title>Connection help</title>",
-          }),
-        );
-        const help = page.getByRole("link", { name: "Connection help (opens in a new tab)" });
-        expect(await help.getAttribute("href")).toBe(helpUrl);
-        expect(await help.getAttribute("target")).toBe("_blank");
-        expect((await help.getAttribute("rel"))?.split(" ")).toEqual(
-          expect.arrayContaining(["noopener", "noreferrer"]),
-        );
-        expect(await help.locator("svg").count()).toBe(1);
-        await help.focus();
-        expect(await help.evaluate((element) => element === document.activeElement)).toBe(true);
-        await help.hover();
-        await captureUiProof(page, "10-mobile-pairing-help-focus-hover.png");
-        const [helpPopup] = await Promise.all([page.waitForEvent("popup"), help.click()]);
-        await helpPopup.waitForURL(helpUrl);
-        expect(helpPopup.url()).toBe(helpUrl);
-        expect(await helpPopup.title()).toBe("Connection help");
-        await helpPopup.close();
-
+        if (process.env.VITE_OPENCLAW_PRODUCT_NAME === "OpenClaw") {
+          const helpDocumentUrl = "https://docs.openclaw.ai/channels/pairing";
+          const helpUrl = `${helpDocumentUrl}#pair-from-the-control-ui-recommended`;
+          // This mocked scenario owns navigation, not docs-site availability. Context
+          // routing also covers the popup's first request, which page routing misses.
+          await page.context().route(helpDocumentUrl, (route) =>
+            route.fulfill({
+              contentType: "text/html",
+              body: "<!doctype html><title>Connection help</title>",
+            }),
+          );
+          const help = page.getByRole("link", { name: "Connection help (opens in a new tab)" });
+          expect(await help.getAttribute("href")).toBe(helpUrl);
+          expect(await help.getAttribute("target")).toBe("_blank");
+          expect((await help.getAttribute("rel"))?.split(" ")).toEqual(
+            expect.arrayContaining(["noopener", "noreferrer"]),
+          );
+          expect(await help.locator("svg").count()).toBe(1);
+          await help.focus();
+          expect(await help.evaluate((element) => element === document.activeElement)).toBe(true);
+          await help.hover();
+          await captureUiProof(page, "10-mobile-pairing-help-focus-hover.png");
+          const [helpPopup] = await Promise.all([page.waitForEvent("popup"), help.click()]);
+          await helpPopup.waitForURL(helpUrl);
+          expect(helpPopup.url()).toBe(helpUrl);
+          expect(await helpPopup.title()).toBe("Connection help");
+          await helpPopup.close();
+        } else {
+          expect(await dialog.locator('a[href*="openclaw.ai"]').count()).toBe(0);
+        }
         await gateway.deferNext("device.pair.setupCode");
         await page.getByRole("button", { name: "Create setup code" }).click();
         expect(
