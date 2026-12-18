@@ -2,7 +2,7 @@
 import { tr } from "../src/i18n.js";
 import type { VaultExtractionStatus } from "../src/store/vault-text-types.js";
 import type { VaultFileRecord } from "../src/store/vault-types.js";
-import { VAULT_UPLOAD_MAX_BYTES } from "../src/vault-ui.js";
+import { VAULT_UPLOAD_MAX_BYTES, vaultDisplayName } from "../src/vault-ui.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
 import { openFileMenu } from "./file-menu.ts";
@@ -188,15 +188,15 @@ export function fileSearchDialog(ctx: ActionContext): void {
         for (const item of reply.items) {
           const row = document.createElement("div");
           row.className = "nx-row";
+          const displayName = vaultDisplayName(item);
           const name = document.createElement("span");
           name.className = "nx-value";
-          name.textContent =
-            item.folder === "" ? item.displayName : `${item.folder}/${item.displayName}`;
+          name.textContent = item.folder === "" ? displayName : `${item.folder}/${displayName}`;
           const open = document.createElement("button");
           open.type = "button";
           open.className = "nx-btn";
           open.textContent = "•••";
-          open.setAttribute("aria-label", item.displayName);
+          open.setAttribute("aria-label", displayName);
           open.addEventListener("click", () => openFileMenu(ctx, item, open));
           row.append(name, open);
           results.append(row);

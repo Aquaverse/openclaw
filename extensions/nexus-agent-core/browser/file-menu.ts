@@ -1,6 +1,6 @@
 import { tr } from "../src/i18n.js";
 import type { VaultFileRecord } from "../src/store/vault-types.js";
-import { fileActionsFor, fileDownloadable } from "../src/vault-ui.js";
+import { fileActionsFor, fileDownloadable, vaultDisplayName } from "../src/vault-ui.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
 import {
@@ -80,7 +80,7 @@ function shareFile(ctx: ActionContext, file: VaultFileRecord) {
             return;
           }
           share = candidate;
-          status.textContent = file.displayName;
+          status.textContent = vaultDisplayName(file);
 
           changed();
         } catch (error) {
@@ -123,10 +123,11 @@ export function openFileMenu(
   trigger: HTMLButtonElement,
 ) {
   const zh = ctx.lang === "zh";
+  const displayName = vaultDisplayName(file);
   const menu = document.createElement("div");
   menu.className = "nx-file-menu";
   menu.setAttribute("role", "group");
-  menu.setAttribute("aria-label", file.displayName);
+  menu.setAttribute("aria-label", displayName);
   const lifecycle = new AbortController();
   const close = () => {
     lifecycle.abort();
@@ -191,7 +192,7 @@ export function openFileMenu(
     const text =
       reply?.outcome === "cleanup_pending"
         ? tr(ctx.lang, "files.done.purgePending", {
-            id: file.displayName,
+            id: displayName,
             n: reply.blockers?.length ?? 0,
           })
         : zh
@@ -218,7 +219,7 @@ export function openFileMenu(
   };
   const inbox = offered.includes("keep");
   const modify = (moving: boolean) => {
-    const initial = moving ? file.folder : file.displayName;
+    const initial = moving ? file.folder : displayName;
     const input = document.createElement("input");
     input.value = initial;
     const title = moving ? move : rename;
@@ -328,8 +329,8 @@ export function openFileMenu(
           title: label,
           build(body, changed) {
             body.textContent = zh
-              ? `将“${file.displayName}”移入回收站？`
-              : `Move “${file.displayName}” to trash?`;
+              ? `将“${displayName}”移入回收站？`
+              : `Move “${displayName}” to trash?`;
             if (purge) {
               const ack = document.createElement("label");
               check.type = "checkbox";
@@ -337,8 +338,8 @@ export function openFileMenu(
               ack.append(
                 check,
                 zh
-                  ? `永久删除“${file.displayName}”，此操作无法撤销。`
-                  : `Permanently delete “${file.displayName}”. This cannot be undone.`,
+                  ? `永久删除“${displayName}”，此操作无法撤销。`
+                  : `Permanently delete “${displayName}”. This cannot be undone.`,
               );
               body.replaceChildren(ack);
             }

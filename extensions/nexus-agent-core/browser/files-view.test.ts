@@ -108,21 +108,39 @@ describe("files tab", () => {
     expect(f.dialog().querySelector("input")).toBeTruthy();
   });
 
+  it("shows the original attachment name without renaming the stored file", async () => {
+    const stored = "会议.纪要---16b004b6-f864-40b5-9014-4420320c305b.md";
+    const f = fixture({ files: [file({ source: "chat", displayName: stored })] }, props);
+    await flush();
+    expect(f.container.querySelector(".nx-wtt")?.textContent).toBe("会议.纪要.md");
+    click(f.container, 'button[data-nx-act="file-open"]');
+    buttonByText(f.container, "重命名")!.click();
+    expect(f.dialog().querySelector("input")?.value).toBe("会议.纪要.md");
+    expect(buttonByText(f.dialog(), "重命名")!.disabled).toBe(true);
+    expect(f.writes()).toEqual([]);
+  });
+
   it("shows progress, waits for approval and displays the published URL", async () => {
     const url = "https://accounts.example.org/share/test";
     const share = vi.fn((action: unknown) =>
       action === "status" ? { available: true } : { available: true, item: { id: "s", url } },
     );
-    const f = fixture({ share }, props);
+    const stored = "report---16b004b6-f864-40b5-9014-4420320c305b.pdf";
+    const f = fixture({ share, files: [file({ source: "chat", displayName: stored })] }, props);
     await flush();
     click(f.container, 'button[data-nx-act="file-open"]');
     buttonByText(f.container, "分享")!.click();
     expect(f.dialog()?.textContent).toContain("正在查询");
     await flush();
     expect(share.mock.calls).toEqual([["status"]]);
+    expect(f.dialog().textContent).toContain("report.pdf");
     buttonByText(f.dialog(), "创建公开链接")!.click();
     await flush();
     expect(share.mock.calls).toEqual([["status"], ["publish"]]);
+    expect(
+      f.calls.find((c) => c.method === "nexus.vault.share" && c.params?.action === "publish")
+        ?.params,
+    ).toMatchObject({ fileId: "F1ABC", name: stored, contentHash: "sha256:abc" });
     expect(f.dialog().querySelector("input")?.value).toBe(url);
   });
 
@@ -258,7 +276,13 @@ describe("files tab", () => {
     const f = fixture(
       {
         search: {
-          items: [file({ displayName: "report.md", folder: "Work" })],
+          items: [
+            file({
+              source: "task_output",
+              displayName: "report---16b004b6-f864-40b5-9014-4420320c305b.md",
+              folder: "Work",
+            }),
+          ],
           total: 1,
           mode: "fts",
           unindexed: { pending: 1, failed: 0, unsupported: 2 },

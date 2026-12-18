@@ -3,7 +3,7 @@
 import { tr } from "../src/i18n.js";
 import { VAULT_KEEP_VERSIONS } from "../src/store/vault-types.js";
 import type { VaultFileRecord } from "../src/store/vault-types.js";
-import { VAULT_UPLOAD_MAX_BYTES } from "../src/vault-ui.js";
+import { VAULT_UPLOAD_MAX_BYTES, vaultDisplayName } from "../src/vault-ui.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
 import { line, note, toBase64 } from "./file-parts.ts";
@@ -41,7 +41,7 @@ export function fileReplaceDialog(ctx: ActionContext, file: VaultFileRecord): vo
               reply.replaced?.unchanged === true
                 ? tr(ctx.lang, "files.rp.same")
                 : tr(ctx.lang, "files.rp.done", {
-                    name: file.displayName,
+                    name: vaultDisplayName(file),
                     seq: reply.replaced?.seq ?? "?",
                   }),
           });
@@ -49,7 +49,7 @@ export function fileReplaceDialog(ctx: ActionContext, file: VaultFileRecord): vo
       },
     ],
     build: (body, changed) => {
-      line(body, tr(ctx.lang, "files.d.name"), file.displayName);
+      line(body, tr(ctx.lang, "files.d.name"), vaultDisplayName(file));
       const picker = document.createElement("input");
       picker.type = "file";
       const row = document.createElement("label");

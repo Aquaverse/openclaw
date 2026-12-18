@@ -19,6 +19,8 @@ const MAX_NAME = 200;
 /** A file id as the links carry it (the store's own ids are alphanumeric with a `vf_` prefix). */
 const FILE_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
+export { vaultDisplayName } from "./vault-filename.js";
+
 export const FILE_TABS = ["all", "inbox", "vault", "deliverable", "trash", "damaged"] as const;
 export type FileTab = (typeof FILE_TABS)[number];
 export const DEFAULT_FILE_TAB: FileTab = "all";

@@ -190,6 +190,37 @@ describe("the Library page", () => {
     assert.doesNotMatch(html, /nx-detail|从左侧选一个文件/);
   });
 
+  it("hides only staged suffixes and keeps duplicate titles bound to different files", () => {
+    const uuid = "16b004b6-f864-40b5-9014-4420320c305b";
+    const files = [
+      file({ id: "vf_1", source: "chat", displayName: `report---${uuid}.pdf` }),
+      file({
+        id: "vf_2",
+        source: "task_output",
+        displayName: `report---${uuid.toUpperCase()}.pdf`,
+      }),
+      file({ source: "upload", displayName: `original---${uuid}.pdf` }),
+      file({ source: "chat", displayName: `${uuid}.txt` }),
+      file({ source: "chat", displayName: "notes---draft.txt" }),
+      file({ source: "chat", displayName: `README---${uuid}` }),
+    ];
+    const html = renderFilesPage(
+      { files, total: files.length, query, stats },
+      { actions: true, lang: "zh" },
+    );
+    assert.equal(html.split(">report.pdf<").length - 1, 2);
+    for (const text of [
+      'data-nx-id="vf_1"',
+      'data-nx-id="vf_2"',
+      `>original---${uuid}.pdf<`,
+      `>${uuid}.txt<`,
+      ">notes---draft.txt<",
+      ">README<",
+    ]) {
+      assert.ok(html.includes(text), text);
+    }
+  });
+
   it("keeps bookmarked files in the list without displaying internal identifiers", () => {
     const html = renderFilesPage(
       {

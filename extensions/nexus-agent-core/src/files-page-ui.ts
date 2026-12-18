@@ -5,6 +5,7 @@ import { VAULT_COLLECTION_LABEL, VAULT_STATE_LABEL } from "./vault-labels.js";
 import {
   FILE_TABS,
   fileLink,
+  vaultDisplayName,
   formatBytes,
   tabCounts,
   type FileQuery,
@@ -98,7 +99,7 @@ function row(file: VaultFileRecord, query: FileQuery, lang: Lang): string {
     `<button class="nx-wrow${on}" data-nx-act="file-open" data-nx-id="${esc(file.id)}">` +
     typeTile(file) +
     `<span class="nx-wm"><span class="nx-wt">` +
-    `<span class="nx-wtt">${esc(file.displayName)}</span>` +
+    `<span class="nx-wtt">${esc(vaultDisplayName(file))}</span>` +
     `<span class="nx-wtm">${esc(mmdd(file.updatedAt))}</span></span>` +
     `<span class="nx-gmeta">${meta.map((part) => esc(part)).join(" · ")}</span>` +
     (tags.length === 0

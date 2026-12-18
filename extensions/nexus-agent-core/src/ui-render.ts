@@ -28,11 +28,13 @@ import {
   presetRange,
   type TaskFilter,
 } from "./task-query.js";
+import { VAULT_STATE_LABEL } from "./vault-labels.js";
 import {
   FILE_TABS,
   fileDownloadable,
   fileFilterActive,
   fileLink,
+  vaultDisplayName,
   formatBytes,
   tabCounts,
   vaultOriginLabel,
@@ -699,13 +701,6 @@ const FILE_TAB_LABEL = {
   damaged: "files.tab.damaged",
 } as const satisfies Record<FileTab, MsgKey>;
 
-const FILE_STATE_LABEL = {
-  active: "files.st.active",
-  trashed: "files.st.trashed",
-  purging: "files.st.purging",
-  damaged: "files.st.damaged",
-} as const satisfies Record<VaultFileRecord["state"], MsgKey>;
-
 /** The "Files" tab of the console. File names are user text: they only ever reach the page through `esc`. */
 export function renderFiles(
   data: FilesViewData,
@@ -784,12 +779,12 @@ export function renderFiles(
             "col.actions",
           ],
           data.files.map((file) => [
-            `<td>${esc(file.displayName)} ${tags(file)}</td>`,
+            `<td>${esc(vaultDisplayName(file))} ${tags(file)}</td>`,
             td(file.folder === "" ? "-" : file.folder),
             td(file.mime),
             td(formatBytes(file.size)),
             td(vaultOriginLabel(lang, file)),
-            td(tr(lang, FILE_STATE_LABEL[file.state]), stateClass(file.state)),
+            td(tr(lang, VAULT_STATE_LABEL[file.state]), stateClass(file.state)),
             textCell(file),
             td(fmtTime(file.updatedAt)),
             `<td>${button("file-open", file.id, "•••")}${

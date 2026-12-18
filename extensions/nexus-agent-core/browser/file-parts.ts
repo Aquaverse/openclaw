@@ -8,7 +8,7 @@ import type {
   VaultVersionRecord,
 } from "../src/store/vault-types.js";
 import { fmtTime } from "../src/ui-render.js";
-import { fileDownloadable, formatBytes } from "../src/vault-ui.js";
+import { fileDownloadable, formatBytes, vaultDisplayName } from "../src/vault-ui.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
 import { downloadFile } from "./file-download.ts";
@@ -226,7 +226,7 @@ export function fileVersionsDialog(
       },
     ],
     build: (body) => {
-      line(body, tr(ctx.lang, "files.d.name"), file.displayName);
+      line(body, tr(ctx.lang, "files.d.name"), vaultDisplayName(file));
       if (canRestore(ctx, file)) {
         note(body, tr(ctx.lang, "files.v.keepNote", { keep: VAULT_KEEP_VERSIONS }));
       }

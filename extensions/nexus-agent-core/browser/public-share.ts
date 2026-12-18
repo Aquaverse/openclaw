@@ -1,5 +1,6 @@
 import { tr } from "../src/i18n.js";
 import type { VaultFileRecord } from "../src/store/vault-types.js";
+import { vaultDisplayName } from "../src/vault-ui.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
 import { sharesChanged } from "./share-status.ts";
@@ -30,7 +31,7 @@ export async function openPublicShare(
       build(body) {
         const title = document.createElement("strong");
         title.style.overflowWrap = "anywhere";
-        title.textContent = file.displayName;
+        title.textContent = vaultDisplayName(file);
         const notice = document.createElement("p");
         notice.textContent =
           tr(ctx.lang, "shares.access") + (zh ? "" : " ") + tr(ctx.lang, "shares.snapshot");
