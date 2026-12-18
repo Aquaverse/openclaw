@@ -13,6 +13,7 @@ import {
 import { navigationDrawerToggle } from "../test-helpers/control-ui-navigation.ts";
 import { chatThreadDistanceFromBottom, waitForChatScrollIdle } from "./chat-flow.test-support.ts";
 import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
+import { expectedWindowBrand } from "./document-title.test-support.ts";
 import { defineQuestionFooterTests } from "./question-footer.test-support.ts";
 
 const suite = createControlUiE2eSuite({
@@ -795,7 +796,7 @@ suite.define(() => {
     expect(await document.getByRole("heading", { level: 1 }).textContent()).toContain(
       "Waiting for your answer",
     );
-    expect(await page.title()).toBe("Waiting for your answer — OpenClaw");
+    expect(await page.title()).toBe(`Waiting for your answer — ${expectedWindowBrand}`);
     const secretInput = panel.getByLabel("API key", { exact: true });
     expect(await secretInput.getAttribute("type")).toBe("password");
     await secretInput.fill(fakeSecret);
@@ -812,7 +813,7 @@ suite.define(() => {
     const outcomeHeading = document.getByRole("heading", { name: "Answered", exact: true });
     await outcomeHeading.waitFor();
     await expectFocused(outcomeHeading);
-    expect(await page.title()).toBe("Answered — OpenClaw");
+    expect(await page.title()).toBe(`Answered — ${expectedWindowBrand}`);
     expect(await document.textContent()).not.toContain(fakeSecret);
     expect(await document.textContent()).not.toContain("stored");
     expect(new URL(page.url()).pathname).toBe(`/operator/ask/${request.id}`);

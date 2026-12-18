@@ -495,7 +495,9 @@ export function formatDocumentTitle(options: {
   attentionCount?: number;
   brandName?: string;
 }): string {
-  const brandName = options.brandName ?? productDisplayName;
+  // The Gateway supplies its upstream default even in branded desktop builds.
+  const brandName =
+    !options.brandName || options.brandName === "OpenClaw" ? productDisplayName : options.brandName;
   const base = options.context.endsWith(brandName)
     ? options.context
     : `${options.context} — ${brandName}`;

@@ -6,6 +6,7 @@ import {
 import { controlUiBundledSettingsStorageKey } from "../test-helpers/control-ui-e2e.ts";
 import { createControlUiSessionRow } from "../test-helpers/control-ui-session-fixtures.ts";
 import { createControlUiE2eContextOptions } from "./control-ui-e2e-suite.test-support.ts";
+import { expectedWindowBrand } from "./document-title.test-support.ts";
 import {
   controlUiSessionUrl,
   createSessionManagementE2eSuite,
@@ -68,7 +69,7 @@ suite.define(() => {
         const names = split ? [name, sibling.label] : [name];
         await expect.poll(() => heading.textContent()).toBe(name);
         await expect.poll(() => headings.allTextContents()).toEqual(names);
-        await expect.poll(() => page.title()).toBe(`${name} — OpenClaw`);
+        await expect.poll(() => page.title()).toBe(`${name} — ${expectedWindowBrand}`);
         await page.getByText(transcript, { exact: true }).first().waitFor({ state: "visible" });
         const route = new URL(page.url()).pathname;
         if (captureUiProof) {
@@ -88,7 +89,7 @@ suite.define(() => {
 
         await gateway.setOnline(true);
         await waitForControlUiGatewayReady(page);
-        await expect.poll(() => page.title()).toBe(`${name} — OpenClaw`);
+        await expect.poll(() => page.title()).toBe(`${name} — ${expectedWindowBrand}`);
         await expect.poll(() => heading.textContent()).toBe(name);
         expect(new URL(page.url()).pathname).toBe(route);
         expect(await page.getByText(transcript, { exact: true }).first().isVisible()).toBe(true);
@@ -96,7 +97,7 @@ suite.define(() => {
         if (captureUiProof) {
           await page.screenshot({ path: `${suite.artifactDir}/reconnected.png` });
         }
-        expect.soft(offlineTitle).toBe(`${name} — OpenClaw`);
+        expect.soft(offlineTitle).toBe(`${name} — ${expectedWindowBrand}`);
         expect.soft(offlineHeadings).toEqual(names);
       });
     },

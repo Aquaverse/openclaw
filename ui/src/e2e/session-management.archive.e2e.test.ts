@@ -6,6 +6,7 @@ import { createControlUiSessionRow as sessionRow } from "../test-helpers/control
 import { openChatDetails } from "./chat-details.test-support.ts";
 import { expectRequestCountStable, pauseVirtualClock } from "./chat-flow.test-support.ts";
 import { createControlUiE2eContextOptions } from "./control-ui-e2e-suite.test-support.ts";
+import { expectedWindowBrand } from "./document-title.test-support.ts";
 import { closeArchiveUndoToast } from "./session-management.compact.test-support.ts";
 import {
   activateSelfRemovingControl,
@@ -687,7 +688,7 @@ suite.define(() => {
           ["Archive refresh 2"],
         ]);
         expect(history?.selectedTitle.filter((title) => title !== "Archive refresh 2")).toEqual([]);
-        expect(history?.documentTitle).not.toContain("New session — OpenClaw");
+        expect(history?.documentTitle).not.toContain(`New session — ${expectedWindowBrand}`);
         const archivedNotice = activePane.locator(".agent-chat__disabled-banner");
         await archivedNotice.waitFor({ state: "visible", timeout: 10_000 });
         await expectText(archivedNotice, "This session is archived.");

@@ -15,6 +15,7 @@ import {
 } from "../test-helpers/control-ui-e2e.ts";
 import { layoutBox, twoFrames } from "./chat-presentation.test-support.ts";
 import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
+import { expectedWindowBrand } from "./document-title.test-support.ts";
 
 const suite = createControlUiE2eSuite({
   name: "Control UI standalone approval page",
@@ -290,7 +291,7 @@ suite.define(() => {
       );
       expect(new URL(mobile.page.url()).pathname).toBe(approvalPath(""));
       await expectMobilePendingLayout(mobile.page);
-      expect(await mobile.page.title()).toBe("Command approval — OpenClaw");
+      expect(await mobile.page.title()).toBe(`Command approval — ${expectedWindowBrand}`);
       await expectIdentity(mobile.page, "warning", { agent: ["main"], plugin: [], tool: [] }, [
         "Runs on",
         "Device",
@@ -347,7 +348,7 @@ suite.define(() => {
         };
       });
       expect(terminalFocus).toEqual({ id: "approval-page-title", inViewport: true });
-      expect(await mobile.page.title()).toBe("Approved here — OpenClaw");
+      expect(await mobile.page.title()).toBe(`Approved here — ${expectedWindowBrand}`);
       await captureProof(mobile.page, "after-competing-answer-terminal.png");
       await captureProof(desktop.page, "after-competing-answer-loser-desktop.png");
 
@@ -355,7 +356,7 @@ suite.define(() => {
       expect(terminalReload?.status()).toBe(200);
       await mobile.gateway.waitForRequest("approval.get");
       await mobile.page.getByRole("heading", { name: "Approved", exact: true }).waitFor();
-      expect(await mobile.page.title()).toBe("Approved — OpenClaw");
+      expect(await mobile.page.title()).toBe(`Approved — ${expectedWindowBrand}`);
       expect(new URL(mobile.page.url()).pathname).toBe(approvalPath(""));
       await expectStandaloneApprovalPage(mobile.page);
       await expectNoDecisionButtons(mobile.page);

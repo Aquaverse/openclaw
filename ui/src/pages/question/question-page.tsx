@@ -24,6 +24,7 @@ import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
 import { createPendingFocus } from "../../lib/reactive/pending-focus.ts";
 import { projectSource } from "../../lib/reactive/projection.ts";
 import { defineSolidBridge, type SolidBridgeElement } from "../../lib/solid-bridge.ts";
+import { productDisplayName } from "../../product-branding.ts";
 import { ChatQuestionCard } from "../chat/components/chat-question-card-view.tsx";
 import { createGatewayQuestionPanelProps } from "../chat/components/chat-question-card.ts";
 import { terminalAnswer } from "../chat/components/chat-question-summary.tsx";
@@ -284,7 +285,7 @@ function QuestionPageContent(
         ? questionStatusLabel(value)
         : t("chat.questions.eyebrow");
     };
-    createDocumentTitle(() => `${title()} — ${t("approvalPage.brandName")}`);
+    createDocumentTitle(() => `${title()} — ${productDisplayName}`);
     createPendingFocus(title, {
       requested: needsFocus,
       focus: () => heading?.focus({ preventScroll: true }),

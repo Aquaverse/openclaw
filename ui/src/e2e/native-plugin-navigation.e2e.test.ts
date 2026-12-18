@@ -5,6 +5,7 @@ import {
   installMockGateway,
 } from "../test-helpers/control-ui-e2e.ts";
 import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
+import { expectedWindowBrand } from "./document-title.test-support.ts";
 import { catalog, pluginModule, type NativePluginWindow } from "./native-plugin-ui.test-support.ts";
 
 const suite = createControlUiE2eSuite({ name: "Native plugin navigation" });
@@ -131,7 +132,7 @@ async function checkPhoneTitle({ page }: { page: Page }) {
   await page.getByRole("heading", { name: "Fixture revision one", exact: true }).waitFor();
   // The shared plugin route names the page by its own label, not the generic "Plugin".
   await expect.poll(() => page.locator(".topbar-page-title").textContent()).toBe("UI fixture");
-  await expect.poll(() => page.title()).toBe("UI fixture — OpenClaw");
+  await expect.poll(() => page.title()).toBe(`UI fixture — ${expectedWindowBrand}`);
 }
 
 suite.define(() => {

@@ -10,6 +10,7 @@ import {
   createControlUiE2eContextOptions,
   createControlUiE2eSuite,
 } from "./control-ui-e2e-suite.test-support.ts";
+import { expectedWindowBrand } from "./document-title.test-support.ts";
 import { openSidebarPages } from "./sidebar-customization.test-support.ts";
 
 const suite = createControlUiE2eSuite({ name: "Control UI plugin tab slugs" });
@@ -83,6 +84,14 @@ async function openReports(page: Page) {
 }
 
 suite.define(() => {
+  it("uses the advertised page title on a direct plugin link", async () => {
+    await suite.withPage(createControlUiE2eContextOptions(), async ({ page }) => {
+      await installReports(page);
+      await page.goto(`${suite.server.baseUrl}reports`);
+      await expect.poll(() => page.title()).toBe(`Reports — ${expectedWindowBrand}`);
+    });
+  });
+
   it("opens the advertised slug from the sidebar inside the plugin page shell", async () => {
     await suite.withPage(createControlUiE2eContextOptions(), async ({ page }) => {
       await installReports(page);
@@ -90,7 +99,7 @@ suite.define(() => {
       await openReports(page);
       await expectReports(page);
       // A Gateway-advertised tab names the page by its label, not the generic "Plugin".
-      await expect.poll(() => page.title()).toBe("Reports — OpenClaw");
+      await expect.poll(() => page.title()).toBe(`Reports — ${expectedWindowBrand}`);
     });
   });
 
