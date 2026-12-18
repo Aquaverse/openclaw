@@ -1263,8 +1263,9 @@ else
   # Wrap the component package in a product archive so Installer.app shows the
   # branded product title (for example, "Install Ask Pepio" / "Installing Ask Pepio"). A bare component
   # package has no distribution, so Installer falls back to the .pkg file name
-  # ("OpenClaw-<version>-Install"). Only the display title changes: the app
-  # bundle, the install location and the postinstall script are untouched.
+  # ("OpenClaw-<version>-Install"). Have Installer close the matching app before
+  # replacing its bundle so the old client cannot restart Gateway during migration.
+  # The postinstall script still owns the separate Gateway LaunchAgent.
   # Override with PKG_INSTALLER_TITLE=... if needed.
     PKG_INSTALLER_TITLE="${PKG_INSTALLER_TITLE:-$PRODUCT_DISPLAY_NAME}"
     echo "==> Installer UI product title: $PKG_INSTALLER_TITLE"
@@ -1285,6 +1286,11 @@ else
         <pkg-ref id="${PKG_BUNDLE_ID}.installer"/>
     </choice>
     <pkg-ref id="${PKG_BUNDLE_ID}.installer" version="${APP_VERSION}" onConclusion="none" auth="root">component.pkg</pkg-ref>
+    <pkg-ref id="${PKG_BUNDLE_ID}.installer">
+        <must-close>
+            <app id="${PKG_BUNDLE_ID}"/>
+        </must-close>
+    </pkg-ref>
 </installer-gui-script>
 DISTXML
     PKG_PRODUCT="$DIST_DIR/.${PRODUCT_FILE_NAME}-product.pkg"

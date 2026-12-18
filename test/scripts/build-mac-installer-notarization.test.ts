@@ -98,6 +98,7 @@ if (args.includes("--analyze")) {
       path.join(bin, "productbuild"),
       `#!${process.execPath}
 import fs from "node:fs";
+fs.copyFileSync(process.argv[process.argv.indexOf("--distribution") + 1], ${JSON.stringify(path.join(root, "Distribution"))});
 fs.writeFileSync(process.argv.at(-1), "product package");
 `,
     );
@@ -155,6 +156,16 @@ if (args[0] === "notarytool" && args[1] === "wait") {
       });
     const result = runBuild();
     expect(result.status, result.stderr).toBe(0);
+    const closeTargets = spawnSync(
+      "/usr/bin/xmllint",
+      [
+        "--xpath",
+        '/installer-gui-script/pkg-ref[@id="ai.openclaw.mac.installer"]/must-close/app/@id',
+        path.join(root, "Distribution"),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(closeTargets.stdout.trim(), closeTargets.stderr).toBe('id="ai.openclaw.mac"');
     const xcrunCalls = fs
       .readFileSync(calls, "utf8")
       .trim()
