@@ -80,7 +80,7 @@ struct AppProfileTests {
         #expect(profile.instanceLockURL(systemTemporaryDirectory: URL(fileURLWithPath: "/tmp")).path ==
             "/tmp/askpepio-\(geteuid())-app-instances/ai.pepio.mac.profile.nexus.lock")
         #expect(distribution.branded("OpenClaw needs an AI account") ==
-            "Ask Pepio needs an AI account")
+            "AskPepio needs an AI account")
         #expect(distribution.branded("No product name here") == "No product name here")
     }
 
