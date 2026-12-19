@@ -22,6 +22,13 @@ const EVERY_SUMMARY_KEYS = {
   hours: ["cron.form.summaryEveryHourOne", "cron.form.summaryEveryHours"],
   days: ["cron.form.summaryEveryDayOne", "cron.form.summaryEveryDays"],
 } as const;
+function localTimeZoneLabel(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "local";
+  } catch {
+    return "local";
+  }
+}
 // Human-readable schedule summary; null while invalid so it never disagrees with the saved value.
 function describeFormSchedule(form: CronFormState): string | null {
   if (form.scheduleKind === "every") {
@@ -161,18 +168,25 @@ export function ScheduleControls(props: CronProps) {
         }
       />
       {form().scheduleKind === "at" ? (
-        <TrayInput
-          {...props}
-          field="scheduleAt"
-          label={t(
-            props.editingJob?.schedule.kind === "at"
-              ? "cron.form.configuredTime"
-              : "cron.form.runAt",
-          )}
-          required
-          errorKey="scheduleAt"
-          type="datetime-local"
-        />
+        <span class="cron-tray-pair cron-tray-pair--datetime">
+          <TrayInput
+            {...props}
+            field="scheduleAt"
+            label={t(
+              props.editingJob?.schedule.kind === "at"
+                ? "cron.form.configuredTime"
+                : "cron.form.runAt",
+            )}
+            required
+            errorKey="scheduleAt"
+            type="datetime-local"
+            placeholder={t("cron.form.dateTimePlaceholder")}
+            help={t("cron.form.dateTimeHelp")}
+          />
+          <span class="cron-tray-input-note">
+            {t("cron.form.localTime")} · {localTimeZoneLabel()}
+          </span>
+        </span>
       ) : undefined}
       {form().scheduleKind === "every" ? (
         <span class="cron-tray-pair">

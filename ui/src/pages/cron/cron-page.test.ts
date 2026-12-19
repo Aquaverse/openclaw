@@ -97,6 +97,23 @@ it("allows offline drafting but disables submission without a live connection", 
   }
 });
 
+it("keeps a new draft clean when switching schedule type", async () => {
+  const { page } = mountCronPage(harness.createRequest());
+  try {
+    (await dom.waitForElement(page, dom.testId("cron-new-task"))).click();
+    await page.settle();
+    expect(page.cron.cronFieldErrors).toEqual({});
+
+    selectSegmented(page.querySelector(dom.testId("cron-schedule-kind-at")) as HTMLElement);
+    await page.settle();
+
+    expect(page.cron.cronFieldErrors).toEqual({});
+    expect(page.querySelectorAll('[role="alert"]').length).toBe(0);
+  } finally {
+    page.remove();
+  }
+});
+
 it("does not treat an accepted edit as completion of a newer clone", async () => {
   const job = createCronViewJob("earlier-edit", { name: "Garden reminder" });
   const saved = createDeferred<CronJob>();

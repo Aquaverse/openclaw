@@ -114,6 +114,10 @@ describe("cron view editor", () => {
     expect(
       (await renderEditor({ scheduleKind: "at" })).querySelector("#cron-schedule-at"),
     ).not.toBeNull();
+    const oneShot = await renderEditor({ scheduleKind: "at" });
+    const oneShotInput = getElement(oneShot, "#cron-schedule-at", HTMLInputElement);
+    expect(oneShotInput.placeholder).toBe("YYYY-MM-DD HH:MM");
+    expect(oneShot.querySelector(".cron-tray-input-note")?.textContent).toContain("Local time");
     const cronContainer = await renderEditor(
       { scheduleKind: "cron", deleteAfterRun: true },
       { onFormChange },

@@ -487,7 +487,17 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
     );
     const next = normalizeCronFormState({ ...cron.cronForm, ...resolvedPatch }, resolvedPatch);
     cron.cronForm = next;
-    cron.cronFieldErrors = validateCronForm(cron.cronForm);
+    // Switching the schedule preview must not validate untouched fields. A new
+    // draft stays visually clean until the user edits a field or submits it.
+    // Preserve any existing errors so an already-started validation remains
+    // visible while the user changes the schedule.
+    const schedulePreviewKeys = Object.keys(resolvedPatch);
+    const onlySchedulePreview =
+      schedulePreviewKeys.includes("scheduleKind") &&
+      schedulePreviewKeys.every((key) => key === "scheduleKind" || key === "deleteAfterRun");
+    if (!onlySchedulePreview) {
+      cron.cronFieldErrors = validateCronForm(cron.cronForm);
+    }
     if (requiresDirectoryReload(current, next)) {
       void deliveryDirectory.load();
     }

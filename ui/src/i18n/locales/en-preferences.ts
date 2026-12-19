@@ -13,6 +13,7 @@ const enPreferences = {
       default: "Default",
       modelPolicy: "Model policy",
       thinkingLevels: {
+        default: "Default",
         off: "Off",
         minimal: "Minimal",
         low: "Low",

@@ -220,6 +220,22 @@ function PromptBlock(
         ? t("cron.form.systemEventHelp")
         : t("cron.form.agentTurnHelp");
   const modelError = () => props.fieldErrors.payloadModel;
+  const thinkingOptions = [
+    { value: "", label: t("quickSettings.model.thinkingLevels.default") },
+    { value: "off", label: t("quickSettings.model.thinkingLevels.off") },
+    { value: "minimal", label: t("quickSettings.model.thinkingLevels.minimal") },
+    { value: "low", label: t("quickSettings.model.thinkingLevels.low") },
+    { value: "medium", label: t("quickSettings.model.thinkingLevels.medium") },
+    { value: "high", label: t("quickSettings.model.thinkingLevels.high") },
+    { value: "xhigh", label: t("quickSettings.model.thinkingLevels.xhigh") },
+    { value: "max", label: t("quickSettings.model.thinkingLevels.max") },
+    ...(props.form.payloadThinking &&
+    !["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(
+      props.form.payloadThinking,
+    )
+      ? [{ value: props.form.payloadThinking, label: props.form.payloadThinking }]
+      : []),
+  ];
   const modelOptions = createMemo(() =>
     uniqueStrings(props.modelSuggestions).map((value) => {
       const provider = providerIdFromModelRef(value);
@@ -338,15 +354,14 @@ function PromptBlock(
                   onChange={(payloadModel) => props.onFormChange({ payloadModel })}
                 />
               </span>
-              <TrayInput
+              <CronSelect
                 {...props}
                 field="payloadThinking"
                 label={t("cron.form.thinking")}
                 help={t("cron.form.thinkingHelp")}
                 errorKey="payloadThinking"
-                size="narrow"
-                list="cron-thinking-suggestions"
-                placeholder={t("cron.form.thinkingPlaceholder")}
+                inline
+                options={thinkingOptions}
               />
             </span>
           ) : undefined}

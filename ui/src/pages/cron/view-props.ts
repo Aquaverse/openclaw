@@ -14,7 +14,7 @@ import { resolveTimezoneSuggestions } from "../../lib/timezone-suggestions.ts";
 import type { createCronPage } from "./cron-page-state.ts";
 import { validateCronEventSelection } from "./event-source.ts";
 
-const THINKING_SUGGESTIONS = ["off", "minimal", "low", "medium", "high"];
+const THINKING_SUGGESTIONS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
   const channels = page.inventories.channels.read();

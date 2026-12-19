@@ -514,6 +514,16 @@
   min-width: 0;
 }
 
+.cron-tray-pair--datetime {
+  gap: 6px;
+}
+
+.cron-tray-input-note {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .cron-tray-picker > openclaw-select-picker {
   min-width: 0;
 }
