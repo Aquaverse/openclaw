@@ -116,7 +116,7 @@ suite.define(() => {
           );
           expect.soft(titles, `${scope} completion labels`).toEqual(
             // The automation's own history does not repeat its name on every run.
-            ["Completed · Error", "Completed · Unknown", "Completed"].map((label) =>
+            ["Error", "Unknown", "Completed"].map((label) =>
               scope === "all" ? `${job.name} · ${label}` : label,
             ),
           );

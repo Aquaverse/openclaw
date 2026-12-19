@@ -13,6 +13,10 @@
       "email_send"
     ]
   },
+  "toolMetadata": {
+    "email_draft": { "sideEffecting": true },
+    "email_send": { "sideEffecting": true }
+  },
   "activation": { "onStartup": true },
   "enabledByDefault": true,
   "configContracts": {

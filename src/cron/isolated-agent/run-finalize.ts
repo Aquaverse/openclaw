@@ -280,6 +280,15 @@ export async function finalizeCronRun(params: {
     hasFatalErrorPayload,
     embeddedRunError,
   } = cronPayloadOutcome;
+  // An accepted result wins over a rejected duplicate. A successful retry clears the unresolved error.
+  if (
+    !hasFatalErrorPayload &&
+    !params.automationResult &&
+    finalRunResult.meta?.toolSummary?.unresolvedError?.automationResultRejected
+  ) {
+    hasFatalErrorPayload = true;
+    embeddedRunError = "Automation record_result was rejected. Check the outcome and summary.";
+  }
   if (includeReasoning && !hasFatalErrorPayload && deliveryDisposition.kind === "visible") {
     deliveryPayloads = [
       ...(finalRunResult.payloads ?? []).filter(shouldSuppressReasoningPayload),

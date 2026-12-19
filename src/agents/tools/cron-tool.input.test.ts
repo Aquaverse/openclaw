@@ -87,3 +87,49 @@ it("recovers a malformed wrapper for a partial update", async () => {
     expect.anything(),
   );
 });
+
+it.each([
+  {
+    action: "add",
+    job: {
+      schedule: { kind: "every", everyMs: 1000 },
+      payload: { kind: "systemEvent", text: "Test" },
+    },
+    error: /60000/,
+  },
+  { action: "update", job: { schedule: { kind: "every", everyMs: 59999 } }, error: /60000/ },
+  {
+    action: "add",
+    job: {
+      name: "",
+      schedule: { kind: "every", everyMs: 60000 },
+      payload: { kind: "systemEvent", text: "Test" },
+    },
+    error: /name/,
+  },
+  { action: "update", job: { name: "   " }, error: /name/ },
+  { action: "update", job: { name: "a".repeat(201) }, error: /name/ },
+])(
+  "rejects invalid $action inputs in the schema and before scheduling",
+  async ({ action, job, error }) => {
+    const tool = createTestCronTool();
+    const args = { action, job, ...(action === "update" ? { jobId: "job-1" } : {}) };
+    await expect(tool.execute("invalid", args)).rejects.toThrow(error);
+    expect(callGatewayMock).not.toHaveBeenCalled();
+    expect(() =>
+      validateToolArguments(tool, {
+        type: "toolCall",
+        id: "invalid",
+        name: "automations",
+        arguments: args,
+      }),
+    ).toThrow();
+  },
+);
+
+it("rejects sub-minute flat aliases on update", async () => {
+  await expect(
+    createTestCronTool().execute("flat", { action: "update", jobId: "job-1", every: 1000 }),
+  ).rejects.toThrow(/60000/);
+  expect(callGatewayMock).not.toHaveBeenCalled();
+});

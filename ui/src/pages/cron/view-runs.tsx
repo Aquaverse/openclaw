@@ -424,17 +424,17 @@ export function RunsSection(
     </div>
   );
 }
-function runStatusLabel(value: string, completion?: CronRunLogEntry["completionStatus"]): string {
-  if (value === "ok" && (completion === "failed" || completion === "unknown")) {
-    const completionLabel = t(
-      completion === "failed" ? "cron.runs.runStatusError" : "cron.runs.runStatusUnknown",
-    );
-    return `${t("cron.runs.runStatusOk")} · ${completionLabel}`;
+// Keep the execution filter separate from the final outcome displayed on the row.
+function runDisplayStatus(entry: CronRunLogEntry) {
+  if (entry.status === "ok") {
+    if (entry.completionStatus === "failed") {
+      return "error";
+    }
+    if (entry.completionStatus === "unknown") {
+      return "unknown";
+    }
   }
-  return t(
-    Array.from(RUN_STATUS_LABELS).find(([status]) => status === value)?.[1] ??
-      "cron.runs.runStatusUnknown",
-  );
+  return entry.status ?? "unknown";
 }
 /** Long errors stay two lines tall until the reader asks for the rest. */
 const RUN_ERROR_PREVIEW_CHARS = 160;
@@ -459,13 +459,6 @@ function RunError(props: { error: string }) {
     </div>
   );
 }
-/** The dot beside a run's status: success, failure, or neither. */
-function runTone(entry: CronRunLogEntry, conditionFailed: boolean): "ok" | "danger" | "muted" {
-  if (conditionFailed || entry.status === "error") {
-    return "danger";
-  }
-  return entry.status === "ok" && entry.completionStatus !== "failed" ? "ok" : "muted";
-}
 function isInteractiveTarget(target: EventTarget | null) {
   return (
     target instanceof Element && target.closest("a, button, summary, input, textarea") !== null
@@ -484,10 +477,14 @@ function Run(props: {
   // A failed run whose condition never fired is a condition-script failure: no task ran.
   const conditionFailed = () =>
     props.entry.status === "error" && props.entry.triggerFired === false;
+  const outcome = () => runDisplayStatus(props.entry);
   const status = () =>
     conditionFailed()
       ? t("cron.runEntry.conditionCheckFailed")
-      : runStatusLabel(props.entry.status ?? "unknown", props.entry.completionStatus);
+      : t(
+          Array.from(RUN_STATUS_LABELS).find(([key]) => key === outcome())?.[1] ??
+            "cron.runs.runStatusUnknown",
+        );
   // An unknown outcome is not a fact worth showing.
   const delivery = () => {
     const deliveryStatus = props.entry.deliveryStatus ?? "not-requested";
@@ -558,7 +555,7 @@ function Run(props: {
           "cron-run-entry--expanded": expanded(),
         },
       ]}
-      data-tone={runTone(props.entry, conditionFailed())}
+      data-tone={outcome() === "error" ? "danger" : outcome() === "ok" ? "ok" : "muted"}
       onClick={(event) => {
         // The block opens on a click, but links, buttons and text selections keep their own job.
         if (

@@ -1,10 +1,12 @@
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
+import { getPluginToolMeta } from "../plugins/tool-metadata.js";
 import {
   gateAgentToolExecution,
   markAgentToolExecutionUnavailable,
 } from "./agent-tool-availability.js";
 import { copyAgentToolMetadata } from "./agent-tool-metadata.js";
 import { guardOwnerTool } from "./scheduled-owner-tool-guard.js";
+import { isMutatingToolCall } from "./tool-mutation.js";
 import { CRON_SCOPED_READ_ACTIONS, isAutomationsToolName } from "./tools/automations-tool-name.js";
 import { readToolStringParam, type AnyAgentTool } from "./tools/common.js";
 import { prepareCronToolArguments } from "./tools/cron-tool-canonicalize.js";
@@ -35,6 +37,7 @@ export function resolveTurnToolSurface(params: {
   /** The session surface, when per-turn policy narrows it; defaults to `turnTools`. */
   sessionTools?: AnyAgentTool[];
   ownerOnlyDenied: ReadonlySet<string>;
+  readOnly?: boolean;
   ownerToolCurrentAssertion?: (toolName: string) => (() => void) | undefined;
   /**
    * The Gateway started this turn (see `isHostSystemTurn`), not a sender.
@@ -43,18 +46,56 @@ export function resolveTurnToolSurface(params: {
    */
   hostSystemTurn?: boolean;
 }) {
+  const deniedWrites = new Set<string>();
+  if (params.readOnly) {
+    for (const tool of params.turnTools) {
+      const meta = getPluginToolMeta(tool);
+      const mcp = meta?.mcp;
+      const hints = mcp?.codexApproval?.annotations;
+      if (
+        meta?.sideEffecting ||
+        (mcp?.operation === "tool" &&
+          (hints?.readOnlyHint !== true || hints.destructiveHint === true))
+      ) {
+        deniedWrites.add(tool.name);
+      }
+    }
+  }
   const turnAuthorizedNames = new Set(
     params.turnTools
-      .filter((tool) => !params.ownerOnlyDenied.has(tool.name))
+      .filter((tool) => !params.ownerOnlyDenied.has(tool.name) && !deniedWrites.has(tool.name))
       .map((tool) => tool.name),
   );
   const turnAuthorized = (tool: { name: string }) => turnAuthorizedNames.has(tool.name);
   const turnPolicyTools = new Map(params.turnTools.map((tool) => [tool.name, tool]));
   const offered = params.sessionTools ?? params.turnTools;
   const tools = offered.map((tool) => {
+    const readOnlyReason = `${tool.name} cannot perform this operation in a read-only session. Ask the user to change permissions before retrying.`;
+    if (deniedWrites.has(tool.name)) {
+      return markAgentToolExecutionUnavailable(
+        copyAgentToolMetadata(tool, gateAgentToolExecution(tool, readOnlyReason)),
+      );
+    }
     if (turnAuthorized(tool)) {
       const assertOwnerCurrent = params.ownerToolCurrentAssertion?.(tool.name);
-      return assertOwnerCurrent ? guardOwnerTool(tool, assertOwnerCurrent) : tool;
+      const allowed = assertOwnerCurrent ? guardOwnerTool(tool, assertOwnerCurrent) : tool;
+      if (params.readOnly && (isAutomationsToolName(tool.name) || tool.name === "message")) {
+        const denied = gateAgentToolExecution(tool, readOnlyReason);
+        return copyAgentToolMetadata(allowed, {
+          ...allowed,
+          execute: async (id, args, ...rest) => {
+            const action = isRecord(args) ? readToolStringParam(args, "action") : undefined;
+            const read =
+              tool.name === "message"
+                ? !isMutatingToolCall(tool.name, args)
+                : action === "status" ||
+                  action === "scratch_get" ||
+                  (action !== undefined && CRON_SCOPED_READ_ACTIONS.includes(action));
+            return read ? allowed.execute(id, args, ...rest) : denied.execute(id, args, ...rest);
+          },
+        });
+      }
+      return allowed;
     }
     const ownerOnly = params.ownerOnlyDenied.has(tool.name);
     // A completion handoff's requester policy may omit the tool; that denial wins.

@@ -1,14 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { captureAgentTerminalSnapshot } from "../../agents/embedded-agent-runner/run/attempt-terminal-snapshot.js";
+import { buildTraceToolSummary } from "../../agents/embedded-agent-runner/run/run-attempt-result.js";
 import { resolveEmbeddedRunTerminal } from "../../agents/embedded-agent-runner/run/terminal-resolution.js";
 import {
   makeTerminalInput,
   emptyAssistant,
   expectComplete,
 } from "../../agents/embedded-agent-runner/run/terminal-resolution.test-support.js";
+import { createToolTerminalObserver } from "../../agents/tool-terminal-outcome.js";
 import { toPluginCronChangedEvent } from "../../gateway/server-cron-plugin-job.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
 import { expectObjectFields } from "../../test-utils/mock-call-assertions.js";
+import { resolveAdmittedCronCompletionStatus } from "../completion-status.js";
 import { makeIsolatedAgentJobFixture, makeIsolatedAgentParamsFixture } from "./job-fixtures.js";
 import { setupRunCronIsolatedAgentTurnSuite } from "./run.suite-helpers.js";
 import * as harness from "./run.test-harness.js";
@@ -60,6 +63,46 @@ async function useRealOutcome() {
 
 describe("runCronIsolatedAgentTurn - meta.error status propagation", () => {
   setupRunCronIsolatedAgentTurnSuite();
+  it.each([false, true])(
+    "maps rejected record_result to the final run outcome (recovered=%s)",
+    async (recovered) => {
+      await useRealOutcome();
+      const observe = createToolTerminalObserver("synthetic-record");
+      const toolName = "automations";
+      const failure = observe({
+        toolName,
+        outcome: "failure",
+        executionStarted: false,
+        arguments: { action: "record_result", outcome: "changed" },
+        failure: { error: "private validation details" },
+      });
+      const terminal = recovered
+        ? observe({
+            toolName,
+            outcome: "success",
+            arguments: { action: "record_result", outcome: "done" },
+          })
+        : failure;
+      const toolSummary = buildTraceToolSummary({
+        toolMetas: [
+          { toolName, isError: true },
+          ...(recovered ? [{ toolName, isError: false }] : []),
+        ],
+        lastToolError: terminal.lastToolError,
+      });
+      mockAgentRun({ payloads: [{ text: "Report prepared" }], meta: { toolSummary } });
+      mockDelivery({});
+      const result = await runTurn();
+      expect(result.status).toBe(recovered ? "ok" : "error");
+      expect(resolveAdmittedCronCompletionStatus({}, result.status, "not-requested")).toBe(
+        recovered ? "succeeded" : "failed",
+      );
+      if (!recovered) {
+        expect(result.error).toContain("record_result");
+        expect(result.error).not.toContain("private");
+      }
+    },
+  );
 
   it.each([false, true])(
     "carries native-selected observations to the hook unless delivery replaces the failure (%s)",

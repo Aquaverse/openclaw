@@ -63,7 +63,14 @@ export function buildTraceToolSummary(params: {
     // Keep the prior any-failure signal for external harnesses that do not emit it yet.
     failures: failedToolCalls || Number(Boolean(params.lastToolError)),
     ...(params.lastToolError
-      ? { unresolvedError: { toolName: params.lastToolError.toolName } }
+      ? {
+          unresolvedError: {
+            toolName: params.lastToolError.toolName,
+            ...(params.lastToolError.automationResultRejected
+              ? { automationResultRejected: true as const }
+              : {}),
+          },
+        }
       : {}),
   };
 }

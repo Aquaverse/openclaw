@@ -578,6 +578,7 @@ export function* assembleOpenClawCodingTools(
     callableTools,
     exportedTools,
   } = resolveTurnToolSurface({
+    readOnly: sessionPermissionPolicy?.mode === "read-only",
     turnTools: completeTurnTools(messageInvocationPolicy.filter(capabilityProfile, onPolicyFilter)),
     sessionTools:
       capabilityProfile.policy.requesterPolicySource === "completion-handoff"

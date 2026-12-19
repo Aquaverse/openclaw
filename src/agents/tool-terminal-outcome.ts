@@ -11,6 +11,7 @@ import { buildToolEffectReceipt, readToolEffectReceipt } from "./tool-effect-rec
 import type { ToolErrorSummary } from "./tool-error-summary.js";
 import { buildToolMutationState } from "./tool-mutation.js";
 import { readToolResultDetails } from "./tool-result-error.js";
+import { isAutomationsToolName } from "./tools/automations-tool-name.js";
 
 function readTimeoutDiagnostic(result: unknown): ToolErrorSummary["terminalDiagnostic"] {
   const details = readToolResultDetails(result);
@@ -77,6 +78,11 @@ export function createToolTerminalObserver(
         toolName: observation.toolName,
         ...(observation.meta ? { meta: observation.meta } : {}),
         ...observation.failure,
+        // Validation can fail before execution. Keep only the operation, never the submitted result.
+        ...(isAutomationsToolName(observation.toolName) &&
+        executedArguments?.action === "record_result"
+          ? { automationResultRejected: true as const }
+          : {}),
         ...(terminalDiagnostic ? { terminalDiagnostic } : {}),
         executionStarted,
         mutatingAction,

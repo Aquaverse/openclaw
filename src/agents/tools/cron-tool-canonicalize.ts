@@ -4,6 +4,10 @@ import { hasNonEmptyString as isNonEmptyString } from "@openclaw/normalization-c
 import { isRecord } from "../../utils.js";
 import { isStringOption } from "../../utils/string-readers.js";
 
+// Limits for model-authored input only. Existing and system jobs use the scheduler's contract.
+export const MIN_AUTOMATION_INTERVAL_MS = 60_000;
+export const MAX_AUTOMATION_NAME_LENGTH = 200;
+
 const CRON_SCHEDULE_KINDS = ["at", "every", "cron", "on-exit", "stream", "event"] as const;
 const CRON_PAYLOAD_KINDS = ["systemEvent", "agentTurn", "script", "command"] as const;
 const CRON_FLAT_PAYLOAD_KEYS = [
@@ -491,8 +495,24 @@ export function readCronToolJob(params: Record<string, unknown>, action: "add" |
   if (!isRecord(params.job)) {
     throw new Error("job required: provide an object or usable flat job fields");
   }
-  return {
-    job: canonicalizeCronToolObject(params.job),
-    recovered,
-  };
+  const job = canonicalizeCronToolObject(params.job);
+  if (
+    job.name !== undefined &&
+    (typeof job.name !== "string" ||
+      !job.name.trim() ||
+      Array.from(job.name).length > MAX_AUTOMATION_NAME_LENGTH)
+  ) {
+    throw new Error(
+      `job.name must be non-blank and at most ${MAX_AUTOMATION_NAME_LENGTH} characters`,
+    );
+  }
+  if (isRecord(job.schedule) && job.schedule.everyMs !== undefined) {
+    const interval = Number(job.schedule.everyMs);
+    if (!Number.isSafeInteger(interval) || interval < MIN_AUTOMATION_INTERVAL_MS) {
+      throw new Error(
+        `schedule.everyMs must be an integer of at least ${MIN_AUTOMATION_INTERVAL_MS} ms (1 minute)`,
+      );
+    }
+  }
+  return { job, recovered };
 }

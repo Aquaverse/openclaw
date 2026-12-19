@@ -15,6 +15,12 @@
       "outlook_mail_mark"
     ]
   },
+  "toolMetadata": {
+    "outlook_mail_send": { "sideEffecting": true },
+    "outlook_mail_reply": { "sideEffecting": true },
+    "outlook_mail_delete": { "sideEffecting": true },
+    "outlook_mail_mark": { "sideEffecting": true }
+  },
   "activation": { "onStartup": true },
   "enabledByDefault": false,
   "configSchema": {

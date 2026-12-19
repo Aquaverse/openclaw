@@ -41,6 +41,28 @@
       "google_docs_document_update"
     ]
   },
+  "toolMetadata": {
+    "gmail_draft": { "sideEffecting": true },
+    "gmail_labels_modify": { "sideEffecting": true },
+    "gmail_mark": { "sideEffecting": true },
+    "gmail_import": { "sideEffecting": true },
+    "gmail_send": { "sideEffecting": true },
+    "gmail_trash": { "sideEffecting": true },
+    "gmail_attachment_download": { "sideEffecting": true },
+    "google_drive_file_download": { "sideEffecting": true },
+    "google_drive_file_upload": { "sideEffecting": true },
+    "google_drive_file_create": { "sideEffecting": true },
+    "google_drive_file_update": { "sideEffecting": true },
+    "google_drive_file_trash": { "sideEffecting": true },
+    "google_drive_permission_create": { "sideEffecting": true },
+    "google_drive_file_delete": { "sideEffecting": true },
+    "google_sheets_spreadsheet_create": { "sideEffecting": true },
+    "google_sheets_values_update": { "sideEffecting": true },
+    "google_sheets_spreadsheet_update": { "sideEffecting": true },
+    "google_sheets_values_clear": { "sideEffecting": true },
+    "google_docs_document_create": { "sideEffecting": true },
+    "google_docs_document_update": { "sideEffecting": true }
+  },
   "activation": { "onStartup": true },
   "enabledByDefault": false,
   "uiHints": {

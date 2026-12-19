@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { setPluginToolMeta } from "../plugins/tool-metadata.js";
 import {
   bindAgentToolAvailability,
   finalizeAgentToolAvailability,
@@ -135,3 +136,53 @@ describe("resolveTurnToolSurface on a system turn", () => {
     expect(result.details).toMatchObject({ gated: true });
   });
 });
+
+it("denies connector writes before preparation and preserves searches and normal access", async () => {
+  const draft = tool("draft");
+  draft.prepareArguments = () => {
+    throw new Error("must not prepare a blocked draft");
+  };
+  const search = tool("search");
+  setPluginToolMeta(draft, { pluginId: "mail", optional: false, sideEffecting: true });
+  setPluginToolMeta(search, { pluginId: "mail", optional: false, sideEffecting: false });
+  const policy = { turnTools: [draft, search], ownerOnlyDenied: new Set<string>() };
+  const limited = resolveTurnToolSurface({ ...policy, readOnly: true });
+  expect((await limited.tools[0]!.execute("draft", {})).details).toMatchObject({ gated: true });
+  expect(limited.tools[0]!.prepareArguments).toBeUndefined();
+  expect((await limited.tools[1]!.execute("search", {})).details).toEqual({ ran: "search" });
+  expect(limited.exportedTools.map((t) => t.name)).toEqual(["search"]);
+  expect((await resolveTurnToolSurface(policy).tools[0]!.execute("draft", {})).details).toEqual({
+    ran: "draft",
+  });
+});
+
+it.each([
+  [true, false, false],
+  [true, true, true],
+  [false, false, true],
+  [undefined, undefined, true],
+] as const)(
+  "handles MCP readOnlyHint=%s destructiveHint=%s in read-only sessions",
+  async (readOnlyHint, destructiveHint, gated) => {
+    const remote = tool("remote");
+    setPluginToolMeta(remote, {
+      pluginId: "bundle-mcp",
+      optional: false,
+      mcp: {
+        operation: "tool",
+        serverName: "test",
+        safeServerName: "test",
+        toolName: "remote",
+        codexApproval: { mode: "approve", annotations: { readOnlyHint, destructiveHint } },
+      },
+    });
+    const { tools } = resolveTurnToolSurface({
+      turnTools: [remote],
+      readOnly: true,
+      ownerOnlyDenied: new Set(),
+    });
+    expect((await tools[0]!.execute("mcp", {})).details).toMatchObject(
+      gated ? { gated: true } : { ran: "remote" },
+    );
+  },
+);

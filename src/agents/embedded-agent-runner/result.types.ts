@@ -123,7 +123,7 @@ export type ToolSummaryTrace = {
   tools: string[];
   failures?: number;
   /** Latest tool failure not cleared by same-tool success, independent of reply presentation. */
-  unresolvedError?: { toolName: string };
+  unresolvedError?: { toolName: string; automationResultRejected?: true };
   totalToolTimeMs?: number;
 };
 

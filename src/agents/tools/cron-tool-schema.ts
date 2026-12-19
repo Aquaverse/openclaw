@@ -17,6 +17,10 @@ import {
   optionalStringEnum,
   stringEnum,
 } from "../schema/typebox.js";
+import {
+  MAX_AUTOMATION_NAME_LENGTH,
+  MIN_AUTOMATION_INTERVAL_MS,
+} from "./cron-tool-canonicalize.js";
 import { gatewayCallOptionSchemaProperties } from "./gateway-schema.js";
 
 export const REMINDER_CONTEXT_MESSAGES_MAX = 10;
@@ -114,10 +118,13 @@ function createCronScheduleSchema(params: {
             }
           : {}),
         at: Type.Optional(Type.String({ description: "ISO-8601 time (kind=at)" })),
-        everyMs: optionalPositiveIntegerSchema({
-          description: "Interval ms (kind=every)",
-          maximum: MAX_DATE_TIMESTAMP_MS,
-        }),
+        everyMs: Type.Optional(
+          Type.Integer({
+            minimum: MIN_AUTOMATION_INTERVAL_MS,
+            description: "Interval ms (kind=every, minimum 1 minute)",
+            maximum: MAX_DATE_TIMESTAMP_MS,
+          }),
+        ),
         anchorMs: optionalNonNegativeIntegerSchema({
           description: "Start anchor ms (kind=every)",
           maximum: MAX_DATE_TIMESTAMP_MS,
@@ -392,7 +399,14 @@ function buildCronToolSchema(options?: CronToolSchemaOptions): TSchema {
   const job = Type.Optional(
     Type.Object(
       {
-        name: Type.Optional(Type.String({ description: "Job name" })),
+        name: Type.Optional(
+          Type.String({
+            description: "Short job name",
+            minLength: 1,
+            maxLength: MAX_AUTOMATION_NAME_LENGTH,
+            pattern: "\\S",
+          }),
+        ),
         declarationKey: Type.Optional(
           Type.String({
             description: "Key to avoid duplicate declarations (add only).",
