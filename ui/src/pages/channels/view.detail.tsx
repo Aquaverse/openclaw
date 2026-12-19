@@ -38,19 +38,31 @@ type ChannelDetailParams = { channelId: string; props: ChannelsProps };
 /** The one line that answers "does it work", with the same words as the channel's list row. */
 function ChannelDetailStatus(params: ChannelDetailParams) {
   const health = createMemo(() => resolveChannelHealth(params.channelId, params.props));
+  const lastProbeAt = createMemo(() => {
+    const value = resolveChannelDisplayState(params.channelId, params.props).status?.lastProbeAt;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  });
   const fact = createMemo(() => {
     if (health() === "attention" || health() === "notConfigured") {
       return null;
     }
-    return channelProbe(params.channelId, params.props)?.ok === true
-      ? t("common.probeOk")
-      : channelLastActivity(params.channelId, params.props);
+    if (channelProbe(params.channelId, params.props)?.ok === true) {
+      return t("common.probeOk");
+    }
+    return channelLastActivity(params.channelId, params.props);
   });
   return (
     <div class="oc-dialog__description channels-detail__status">
       <span class="channels-detail__state">
         <ChannelHealthStatus health={health()} />
         <Show when={fact()}>{(text) => <span>{text()}</span>}</Show>
+        <Show when={lastProbeAt()}>
+          {(timestamp) => (
+            <span>
+              {t("channels.hub.updatedAgo", { ago: formatRelativeTimestamp(timestamp()) })}
+            </span>
+          )}
+        </Show>
       </span>
       <Show
         when={

@@ -653,6 +653,20 @@ describe("channel detail", () => {
     },
   );
 
+  it("shows when the latest connection check completed in the status row", () => {
+    const container = renderChannelDetailFixture(
+      "whatsapp",
+      {
+        whatsapp: { configured: true, running: true, probe: { ok: true }, lastProbeAt: Date.now() },
+      },
+      { onRefresh: vi.fn(), label: "WhatsApp" },
+    );
+
+    expect(container.querySelector(".channels-detail__status")?.textContent).toContain(
+      "Updated just now",
+    );
+  });
+
   it.each(CHANNEL_DETAIL_CASES)("keeps the cold recommended %s detail available", (channelId) => {
     const props = createProps(null);
     props.selectedChannel = channelId;
