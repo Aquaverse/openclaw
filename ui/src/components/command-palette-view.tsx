@@ -387,7 +387,7 @@ function PaletteSearch(props: {
                         event.stopPropagation();
                         selectItem(item(), props.readCurrentProps());
                       }}
-                      onMouseEnter={() => props.readCurrentProps().onActiveIdChange(item().id)}
+                      onMouseMove={() => props.readCurrentProps().onActiveIdChange(item().id)}
                     >
                       <CommandPaletteResult
                         item={item()}

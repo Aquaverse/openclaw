@@ -93,6 +93,46 @@ const data = (over: Partial<DashboardData> = {}): DashboardData => ({
 });
 
 describe("the Dashboard", () => {
+  it("accounts for ended work without counting it as overdue", () => {
+    const html = renderDashboard(
+      data({
+        counts: {
+          total: 4,
+          hiddenCount: 0,
+          counts: { needs_you: 0, blocked: 0, in_progress: 0, done: 0, ended_incomplete: 4 },
+        },
+        works: [1, 2, 3, 4].map((n) => work(String(n), "ended_incomplete")),
+        decisions: [],
+        counterparts: [],
+      }),
+      { lang: "zh" },
+    );
+    assert.match(html, /0 项已逾期/);
+    assert.match(html, /没有受阻或逾期的工作/);
+    assert.match(html, /state=ended_incomplete"><span class="ea-kv">4<\/span>/);
+  });
+
+  it("counts only overdue live work and includes it once in attention", () => {
+    const timed = (id: string, primary: WorkView["state"]["primary"], at: number) => {
+      const view = work(id, primary);
+      return { ...view, state: { ...view.state, nextStep: { kind: "wait_until" as const, at } } };
+    };
+    const html = renderDashboard(
+      data({
+        works: [
+          timed("late", "in_progress", NOW - 1),
+          timed("done", "done", NOW - 1),
+          timed("later", "in_progress", NOW + 1),
+          timed("blocked", "blocked", NOW - 1),
+        ],
+      }),
+      { lang: "en" },
+    );
+    assert.match(html, /2 overdue/);
+    assert.equal(html.match(/class="ea-attn /g)?.length, 2);
+    assert.match(html, /class="ea-attn needs nx-s-in_progress" href="nexus-nav:\/works\/late"/);
+  });
+
   it("greets with the hour, sums the day, and links into the workbench", () => {
     const html = renderDashboard(data(), { lang: "zh" });
     assert.match(html, /class="ea-page"/);
@@ -111,7 +151,7 @@ describe("the Dashboard", () => {
     assert.match(html, /class="ea-kpi ok" href="nexus-nav:\/works\?state=in_progress"/);
     assert.match(html, /class="ea-kpi" href="nexus-nav:\/works\?state=done"/);
     assert.match(html, /class="ea-kpi" href="nexus-nav:\/works"/);
-    assert.match(html, /待我决策/);
+    assert.match(html, /待你决策/);
     assert.match(html, /全部工作/);
   });
 

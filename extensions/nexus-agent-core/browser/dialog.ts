@@ -24,6 +24,7 @@ export type DialogOptions = {
   cancelLabel: string;
   /** A roomier dialog for a long form with many fields (the follow-up plan form). */
   wide?: boolean;
+  isolateBackground?: boolean;
 };
 
 export function openDialog(options: DialogOptions): () => void {
@@ -63,6 +64,7 @@ export function openDialog(options: DialogOptions): () => void {
 
   let busy = false;
   let closed = false;
+  const background: Element[] = [];
   const buttons: Array<{ button: HTMLButtonElement; action: DialogAction }> = [];
   const refresh = () => {
     for (const { button, action } of buttons) {
@@ -78,6 +80,9 @@ export function openDialog(options: DialogOptions): () => void {
     }
     closed = true;
     overlay.remove();
+    for (const element of background) {
+      element.removeAttribute("inert");
+    }
     document.removeEventListener("keydown", onKey, true);
     options.signal.removeEventListener("abort", close);
     options.onClose?.();
@@ -154,6 +159,23 @@ export function openDialog(options: DialogOptions): () => void {
   });
   refresh();
   options.parent.append(overlay);
+  if (options.isolateBackground) {
+    // The host navigation can be outside the plugin shadow root.
+    let branch: Element | null = overlay;
+    while (branch && branch !== document.body) {
+      const parent: ParentNode | null = branch.parentNode;
+      if (!parent) {
+        break;
+      }
+      for (const sibling of parent.children) {
+        if (sibling !== branch && !sibling.hasAttribute("inert")) {
+          sibling.setAttribute("inert", "");
+          background.push(sibling);
+        }
+      }
+      branch = parent instanceof ShadowRoot ? parent.host : branch.parentElement;
+    }
+  }
   (focusables().find((el) => el.tagName !== "BUTTON") ?? cancel).focus();
   return close;
 }

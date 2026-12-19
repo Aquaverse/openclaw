@@ -277,7 +277,7 @@ function link(base: string, path: string, filter: { state?: string; q?: string }
 
 type RowsData = Pick<WorksPageData, "decisions" | "now" | "state" | "q">;
 
-function deadlineOf(
+export function deadlineOf(
   view: WorkView,
   decisions: readonly WorkDecisionLine[] | undefined,
 ): number | null {
@@ -618,18 +618,20 @@ function detailPane(data: WorksPageData, lang: Lang, base: string, withActions: 
             })),
         )}</div>`
       : "";
-  const paused = detail.controls.map((control) =>
-    row(
-      `<span class="nx-grow">${esc(
-        control.reason
-          ? tr(lang, "work.ctl.active", { reason: control.reason })
-          : tr(lang, "work.ctl.activeNoReason"),
-      )}</span>` +
-        (withActions
-          ? marker("work-resume", control.id, "nx-btn", esc(tr(lang, "work.ctl.resume")))
-          : ""),
-    ),
-  );
+  const paused = open
+    ? detail.controls.map((control) =>
+        row(
+          `<span class="nx-grow">${esc(
+            control.reason
+              ? tr(lang, "work.ctl.active", { reason: control.reason })
+              : tr(lang, "work.ctl.activeNoReason"),
+          )}</span>` +
+            (withActions
+              ? marker("work-resume", control.id, "nx-btn", esc(tr(lang, "work.ctl.resume")))
+              : ""),
+        ),
+      )
+    : [];
   const btn = (act: string, key: MsgKey, extra = "") =>
     marker(act, id, `nx-btn${extra}`, esc(tr(lang, key)));
   const manage = [

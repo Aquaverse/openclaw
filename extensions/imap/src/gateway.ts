@@ -40,7 +40,13 @@ export function registerEmailGatewayMethods(
         throw new Error("Email account settings are unavailable");
       }
       assertCurrent(options);
-      const result = await testEmailConnection(account);
+      const protocol = options.params.protocol;
+      if (protocol !== undefined && protocol !== "imap" && protocol !== "smtp") {
+        throw new Error("Unknown email test protocol");
+      }
+      const result = protocol
+        ? await testEmailConnection(account, protocol)
+        : await testEmailConnection(account);
       assertCurrent(options);
       options.respond(true, result);
     },

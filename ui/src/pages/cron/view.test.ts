@@ -160,6 +160,10 @@ describe("cron view editor", () => {
     const alerts = Array.from(container.querySelectorAll('[role="alert"]'), (alert) =>
       alert.textContent?.trim(),
     );
+    const summary = getElement(container, ".cron-form-status", HTMLElement);
+    expect(summary.textContent).not.toContain("below");
+    getElement(summary, "button", HTMLButtonElement).click();
+    expect(document.activeElement).toBe(container.querySelector("#cron-name"));
     expect(alerts).toEqual(["Name is required.", "Interval must be greater than 0."]);
     expectInvalidField(container, "name", "name", "Name is required.");
   });

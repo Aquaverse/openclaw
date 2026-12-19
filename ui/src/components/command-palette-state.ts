@@ -28,6 +28,8 @@ import {
 import {
   isCommandPaletteShortcut,
   type CommandPaletteOpenInput,
+  type CommandPaletteLaunch,
+  resolvePaletteLaunch,
   type CommandPaletteInputHandoff,
 } from "./command-palette-contract.ts";
 import { CommandPaletteModes, paletteDraftShape } from "./command-palette-mode.ts";
@@ -259,7 +261,7 @@ export class CommandPaletteState {
     this.draft.disconnect();
   }
 
-  openPalette(input?: CommandPaletteOpenInput | CommandPaletteInputHandoff) {
+  openPalette(input?: CommandPaletteLaunch) {
     const returnFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // A fresh menu is closed; first open can run while Solid mounts the bridge.
@@ -272,13 +274,7 @@ export class CommandPaletteState {
     this.onDraftInitialized();
     this.composing = false;
     this.mentionInput = undefined;
-    this.initialInput = input ?? {
-      value: this.draft.message,
-      selectionStart: this.draft.message.length,
-      selectionEnd: this.draft.message.length,
-      selectionDirection: "none",
-      returnFocus,
-    };
+    this.initialInput = resolvePaletteLaunch(input, this.draft.message, returnFocus);
     if (typeof this.initialInput !== "function") {
       this.draft.setMessage(this.initialInput.value);
       this.modes.open(this.initialInput);
@@ -722,6 +718,9 @@ export class CommandPaletteState {
         this.updateMentionMenu(event);
       },
       onActiveIdChange: (id: string) => {
+        if (this.activeId === id) {
+          return;
+        }
         this.activeId = id;
         this.changed();
       },

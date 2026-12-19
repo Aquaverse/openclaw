@@ -16,7 +16,7 @@ export const DASHBOARD_MESSAGES = {
   "dash.sum.overdue": ["{n} 项已逾期", "{n} overdue"],
   "dash.openWorkbench": ["打开工作台", "Open the workbench"],
   // The six numbers. The last one has no tone: it is the whole account, not something to act on.
-  "dash.kpi.decisions": ["待我决策", "Decisions"],
+  "dash.attention.overdue": ["已逾期", "Overdue"],
   "dash.kpi.needs": ["待你处理", "Needs you"],
   "dash.kpi.blocked": ["受阻", "Blocked"],
   "dash.kpi.active": ["进行中", "In progress"],

@@ -102,11 +102,30 @@ export function applyCommandPaletteTargetEvent(
   host.invalidate();
 }
 
+/** Search controls choose a mode without replacing the retained draft. */
+export type CommandPaletteLaunch = "search" | CommandPaletteOpenInput | CommandPaletteInputHandoff;
+export function resolvePaletteLaunch(
+  input: CommandPaletteLaunch | undefined,
+  value: string,
+  returnFocus: HTMLElement | null,
+): CommandPaletteOpenInput | CommandPaletteInputHandoff {
+  if (input && input !== "search") {
+    return input;
+  }
+  return {
+    mode: input,
+    value,
+    selectionStart: value.length,
+    selectionEnd: value.length,
+    selectionDirection: "none",
+    returnFocus,
+  };
+}
 export type CommandPaletteElement = HTMLElement & {
   custodianAvailable: boolean;
   desktopAvailable: boolean;
   /** The native getter is installed by the first committed palette setup. */
   isOpen?: boolean;
-  openPalette: (input?: CommandPaletteOpenInput | CommandPaletteInputHandoff) => void;
+  openPalette: (input?: CommandPaletteLaunch) => void;
   togglePalette: () => void;
 };

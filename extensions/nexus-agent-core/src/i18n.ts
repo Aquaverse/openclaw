@@ -488,6 +488,10 @@ const CATALOG = {
     "Only regular files inside the configured folders can be imported, and the file is copied into the vault. Credential folders, system folders and the Ask Pepio state folder are refused.",
   ],
   "files.imp.send": ["导入", "Import"],
+  "files.imp.outside": [
+    "该文件不在允许导入的文件夹内。请移动文件或使用上传文件。",
+    "This file is outside the allowed folders. Move it to an allowed folder or use Upload file.",
+  ],
   "files.imp.refused": ["导入被拒绝：{reason}", "Import refused: {reason}"],
   "files.imp.done": ["已导入 {name}。", "Imported {name}."],
 

@@ -8,7 +8,7 @@ import type { DecisionRecord } from "./store/decision-types.js";
 import type { WorkView } from "./store/work-facts.js";
 import { shortTime } from "./ui-kit.js";
 import { clip, esc } from "./ui-render.js";
-import type { WorkCounts } from "./work-ui.js";
+import { deadlineOf, type WorkCounts } from "./work-ui.js";
 
 export type DashboardData = {
   /** The five classes of the whole account (and the total). */
@@ -122,14 +122,14 @@ function escapePath(id: string): string {
   return /^[A-Za-z0-9._-]{1,64}$/.test(id) ? id : "";
 }
 
-function attentionCard(view: WorkView, bag: Bag, now: number): string {
+function attentionCard(view: WorkView, bag: Bag, now: number, overdue: boolean): string {
   const tone = view.state.primary === "blocked" ? " blocked" : " needs";
   const state = view.state.primary;
   const line = view.tasks[0]?.title ?? "";
   return (
     `<a class="ea-attn${tone} nx-s-${state}" href="${href(bag.base, `/works/${escapePath(view.work.id)}`)}">` +
     `<span class="ea-attn-top"><span class="ea-tag ea-state-tag">${esc(tr(bag.lang, `work.seg.${state}`))}</span>` +
-    `<span class="ea-attn-time">${esc(shortTime(view.work.updatedAt, now, bag.lang))}</span></span>` +
+    `<span class="ea-attn-time">${overdue ? esc(tr(bag.lang, "dash.attention.overdue")) + " · " : ""}${esc(shortTime(view.work.updatedAt, now, bag.lang))}</span></span>` +
     `<span class="ea-attn-title">${esc(view.work.title)}</span>` +
     (line === "" ? "" : `<span class="ea-attn-line">${esc(clip(line, 90))}</span>`) +
     `</a>`
@@ -184,11 +184,20 @@ export function renderDashboard(data: DashboardData, options: DashboardOptions =
   const bag: Bag = { lang, base: options.basePath ?? "nexus-nav:" };
   const now = data.now;
   const counts = data.counts.counts;
+  const overdue = new Set(
+    data.works.filter((view) => {
+      if (view.state.primary === "done" || view.state.primary === "ended_incomplete") {
+        return false;
+      }
+      const deadline = deadlineOf(view, data.decisions);
+      return deadline !== null && deadline < now;
+    }),
+  );
   const summary = [
     dayText(now, lang),
     data.decisions.length > 0 ? tr(lang, "dash.sum.decisions", { n: data.decisions.length }) : "",
     tr(lang, "dash.sum.active", { n: counts.in_progress }),
-    counts.ended_incomplete > 0 ? tr(lang, "dash.sum.overdue", { n: counts.ended_incomplete }) : "",
+    tr(lang, "dash.sum.overdue", { n: overdue.size }),
   ]
     .filter((part) => part !== "")
     .join(" · ");
@@ -200,12 +209,6 @@ export function renderDashboard(data: DashboardData, options: DashboardOptions =
     path: string;
     tone: "" | "ok" | "warn" | "bad";
   }[] = [
-    {
-      value: data.decisions.length,
-      label: "dash.kpi.decisions",
-      path: "/works?state=needs_you",
-      tone: data.decisions.length > 0 ? "warn" : "",
-    },
     {
       value: counts.needs_you,
       label: "dash.kpi.needs",
@@ -225,6 +228,12 @@ export function renderDashboard(data: DashboardData, options: DashboardOptions =
       tone: counts.in_progress > 0 ? "ok" : "",
     },
     { value: counts.done, label: "dash.kpi.done", path: "/works?state=done", tone: "" },
+    {
+      value: counts.ended_incomplete,
+      label: "work.seg.ended_incomplete",
+      path: "/works?state=ended_incomplete",
+      tone: "",
+    },
     { value: data.counts.total, label: "dash.kpi.total", path: "/works", tone: "" },
   ];
   const kpis = `<div class="ea-kpis">${numbers
@@ -245,13 +254,20 @@ export function renderDashboard(data: DashboardData, options: DashboardOptions =
           : "")) +
     `</div>`;
 
-  // Blocked first (it waits on something fixed), then what is waiting for the person.
-  const attention = data.works
-    .filter((view) => view.state.primary === "blocked" || view.state.primary === "needs_you")
-    .toSorted(
-      (a, b) => Number(b.state.primary === "blocked") - Number(a.state.primary === "blocked"),
-    )
-    .slice(0, ATTENTION_MAX);
+  // Show every overdue item counted above, then fill remaining slots with other alerts.
+  const attention = [
+    ...overdue,
+    ...data.works
+      .filter(
+        (view) =>
+          !overdue.has(view) &&
+          (view.state.primary === "blocked" || view.state.primary === "needs_you"),
+      )
+      .toSorted(
+        (a, b) => Number(b.state.primary === "blocked") - Number(a.state.primary === "blocked"),
+      )
+      .slice(0, Math.max(0, ATTENTION_MAX - overdue.size)),
+  ];
   const attentionBlock =
     `<div class="ea-sec">` +
     sectionHead(
@@ -262,7 +278,7 @@ export function renderDashboard(data: DashboardData, options: DashboardOptions =
     ) +
     (attention.length === 0
       ? `<p class="ea-empty">${esc(tr(lang, "dash.attention.empty"))}</p>`
-      : `<div class="ea-attns">${attention.map((view) => attentionCard(view, bag, now)).join("")}</div>`) +
+      : `<div class="ea-attns">${attention.map((view) => attentionCard(view, bag, now, overdue.has(view))).join("")}</div>`) +
     `</div>`;
 
   const recent = data.works

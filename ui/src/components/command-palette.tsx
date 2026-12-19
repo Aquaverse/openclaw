@@ -3,15 +3,12 @@ import { projectCallbackOwner } from "../lib/reactive/callback-owner.ts";
 import { useApplication } from "../lib/reactive/context.ts";
 import { listen } from "../lib/reactive/listener.ts";
 import { defineSolidBridge, type SolidBridgeElement } from "../lib/solid-bridge.ts";
-import type {
-  CommandPaletteOpenInput,
-  CommandPaletteInputHandoff,
-} from "./command-palette-contract.ts";
+import type { CommandPaletteLaunch } from "./command-palette-contract.ts";
 import { CommandPaletteState, type CommandPaletteProperties } from "./command-palette-state.ts";
 import { CommandPaletteView } from "./command-palette-view.tsx";
 
 type CommandPaletteMethods = {
-  openPalette(input?: CommandPaletteOpenInput | CommandPaletteInputHandoff): void;
+  openPalette(input?: CommandPaletteLaunch): void;
   togglePalette(): void;
 };
 export type CommandPalette = SolidBridgeElement<CommandPaletteProperties, CommandPaletteMethods> & {
@@ -20,10 +17,7 @@ export type CommandPalette = SolidBridgeElement<CommandPaletteProperties, Comman
 
 const states = new WeakMap<HTMLElement, CommandPaletteState>();
 // A retained Lit caller can reopen immediately after reconnecting, before Solid mounts.
-const pendingOpen = new WeakMap<
-  HTMLElement,
-  { input?: CommandPaletteOpenInput | CommandPaletteInputHandoff }
->();
+const pendingOpen = new WeakMap<HTMLElement, { input?: CommandPaletteLaunch }>();
 
 export const CommandPalette = defineSolidBridge<CommandPaletteProperties, CommandPaletteMethods>(
   "openclaw-command-palette",

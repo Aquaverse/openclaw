@@ -312,6 +312,13 @@ describe("task tools", () => {
     );
   });
   it("search returns candidates without binding and flags ambiguity", async () => {
+    const recent = await a("nexus_task_search", { query: "  ", limit: 1 });
+    assert.equal(recent.ok, true);
+    assert.deepEqual(recent, await a("nexus_task_search", { limit: 1 }));
+    assert.ok(Array.isArray(recent.candidates) && recent.candidates.length <= 1);
+    const invalid = await a("nexus_task_search", { query: "a".repeat(201) });
+    assert.equal(invalid.code, "invalid_query");
+    assert.doesNotMatch(String(invalid.notice), /creat|invent/i);
     const found = await a("nexus_task_search", { query: "东京机票" });
     assert.equal(found.ok, true);
     assert.ok((found.candidates as unknown[]).length >= 2);

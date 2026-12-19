@@ -410,6 +410,9 @@ describe("renderSkills", () => {
     });
     await Promise.resolve();
 
+    const disabled = container.querySelector('[aria-label^="Disabled"]');
+    expect(disabled).not.toBeNull();
+    expect(disabled?.getAttribute("aria-label")).not.toMatch(/Disabled · disabled/i);
     const select = container.querySelector<HTMLSelectElement>(".skills-toolbar__status")!;
     expect([...select.options].map((option) => option.textContent)).toEqual([
       "All 2",

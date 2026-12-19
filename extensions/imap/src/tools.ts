@@ -53,9 +53,6 @@ function accountFor(config: ImapPluginConfig, value: unknown) {
   if (accounts.length === 0) {
     throw new Error("No configured email accounts are available");
   }
-  if (accounts.length === 1) {
-    return accounts[0]!.account;
-  }
   const query = typeof value === "string" ? value.trim().toLowerCase() : "";
   const idMatch = query ? accounts.find(({ id }) => id.toLowerCase() === query) : undefined;
   if (idMatch) {

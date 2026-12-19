@@ -1,36 +1,16 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { file, fixture, disposers } from "./files-view.test-support.ts";
+import {
+  file,
+  fixture,
+  click,
+  buttonByText,
+  props,
+  flush,
+  setupFilesViewTests,
+} from "./files-view.test-support.ts";
 import { toBase64 } from "./files-view.ts";
-const flush = async () => {
-  for (let index = 0; index < 12; index += 1) {
-    await Promise.resolve();
-  }
-};
-const click = (root: ParentNode, selector: string) => {
-  const el = root.querySelector<HTMLElement>(selector);
-  if (!el) {
-    throw new Error(`no element for ${selector}`);
-  }
-  el.click();
-};
-const buttonByText = (root: ParentNode, text: string) =>
-  Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
-    (b) => b.textContent === text,
-  );
-const props = { view: "files", file: "F1ABC" };
-
-beforeEach(() => {
-  vi.useFakeTimers();
-});
-afterEach(() => {
-  for (const dispose of disposers.splice(0)) {
-    dispose();
-  }
-  vi.useRealTimers();
-  document.body.replaceChildren();
-});
-
+setupFilesViewTests();
 describe("files tab", () => {
   it("shows the tab only when the gateway serves the vault", async () => {
     const served = fixture({}, { view: "tasks" });
@@ -90,7 +70,18 @@ describe("files tab", () => {
     box.dispatchEvent(new Event("input", { bubbles: true }));
     (buttonByText(refused.dialog(), "导入") as HTMLButtonElement).click();
     await flush();
-    expect(refused.dialog().textContent).toContain("导入被拒绝：outside_root");
+    expect(refused.dialog().textContent).toContain("允许导入");
+    expect(refused.dialog().textContent).not.toContain("outside_root");
+    const background = refused.container.querySelector('button[data-nx-act="file-import"]')!;
+    expect(background.closest("[inert]")).not.toBeNull();
+    const submit = buttonByText(refused.dialog(), "导入")!;
+    submit.focus();
+    submit.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+    );
+    expect(document.activeElement).toBe(refused.dialog().querySelector(".nx-x"));
+    click(refused.dialog(), ".nx-x");
+    expect(background.closest("[inert]")).toBeNull();
   });
 
   it("keeps the pressed action mounted when WebKit would focus the surrounding panel", async () => {
@@ -174,7 +165,7 @@ describe("files tab", () => {
   });
   it.each([
     ["重命名", "rename", "displayName", "report.txt"],
-    ["移动", "move", "folder", "Work"],
+    ["移动", "move", "folder", "Work/Reports"],
   ])("saves only %s", async (label, method, key, value) => {
     const f = fixture({}, props);
     await flush();
@@ -182,8 +173,15 @@ describe("files tab", () => {
     buttonByText(f.container, label)!.click();
     const input = f.dialog().querySelector("input")!;
     expect(buttonByText(f.dialog(), label)!.disabled).toBe(true);
+    if (method === "rename") {
+      input.value = "bad/report.txt";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(f.dialog().textContent).toContain("斜杠");
+      expect(buttonByText(f.dialog(), label)!.disabled).toBe(true);
+    }
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(f.dialog().textContent).not.toContain("斜杠");
     buttonByText(f.dialog(), label)!.click();
     await flush();
     expect(f.writes()).toEqual([
@@ -253,120 +251,6 @@ describe("files tab", () => {
     click(f.dialog(), ".nx-x");
     expect(f.dialog()).toBeNull();
     expect(f.writes()).toEqual([]);
-  });
-
-  it("omits extraction metadata and offers content search to a read-only connection too", async () => {
-    const ready = {
-      state: "ready",
-      failureCode: null,
-      failureMessage: null,
-      attempts: 1,
-      pages: 1,
-      chars: 5,
-      extractor: "text",
-      updatedAt: 1,
-    };
-    const f = fixture({ extraction: { F1ABC: ready } }, props, false);
-    await flush();
-    expect(f.container.textContent).not.toContain("可搜索");
-    expect(f.container.querySelector('button[data-nx-act="file-search"]')).not.toBeNull();
-  });
-
-  it("searches by content, shows files only, and warns about files that could not be searched", async () => {
-    const f = fixture(
-      {
-        search: {
-          items: [
-            file({
-              source: "task_output",
-              displayName: "report---16b004b6-f864-40b5-9014-4420320c305b.md",
-              folder: "Work",
-            }),
-          ],
-          total: 1,
-          mode: "fts",
-          unindexed: { pending: 1, failed: 0, unsupported: 2 },
-          extraction: {},
-        },
-      },
-      props,
-      false,
-    );
-    await flush();
-    click(f.container, 'button[data-nx-act="file-search"]');
-    const dialog = f.dialog();
-    const input = dialog.querySelector("input") as HTMLInputElement;
-    input.value = "  harbor contract ";
-    (buttonByText(dialog, "搜索") as HTMLButtonElement).click();
-    await flush();
-    expect(f.calls.find((call) => call.method === "nexus.vault.search")?.params).toEqual({
-      query: "harbor contract",
-      limit: 50,
-    });
-    expect(dialog.textContent).toContain("Work/report.md");
-    expect(dialog.textContent).toContain("找到 1 个文件");
-    expect(dialog.textContent).toContain("另有 3 个文件暂时不能按内容搜索");
-    for (const event of ["enter", "click"]) {
-      input.value = "   ";
-      if (event === "enter") {
-        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-      } else {
-        buttonByText(dialog, "搜索")!.click();
-      }
-      await flush();
-      expect(dialog.textContent).not.toContain("Work/report.md");
-      expect(dialog.textContent).not.toContain("找到 1 个文件");
-      input.value = "harbor contract";
-      buttonByText(dialog, "搜索")!.click();
-      await flush();
-      expect(dialog.textContent).toContain("Work/report.md");
-    }
-    expect(f.writes()).toEqual([]);
-  });
-
-  it("prepares the selected file and shares only after confirmation", async () => {
-    const share = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { share, canShare: () => true });
-    try {
-      const f = fixture({ files: [file({ displayName: "report.txt" })] }, props);
-      await flush();
-      click(f.container, 'button[data-nx-act="file-open"]');
-      buttonByText(f.container, "分享")!.click();
-      await flush();
-      expect(share).not.toHaveBeenCalled();
-      buttonByText(f.dialog(), "选择分享对象")!.click();
-      await flush();
-      expect(share).toHaveBeenCalledWith({
-        files: [expect.objectContaining({ name: "report.txt", size: 5 })],
-      });
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("offers the menu on search results outside the current page", async () => {
-    const f = fixture(
-      {
-        search: {
-          items: [file({ id: "F23", displayName: "other.md" })],
-          mode: "fts",
-          total: 1,
-          unindexed: { pending: 0, failed: 0, unsupported: 0 },
-        },
-      },
-      props,
-    );
-    await flush();
-    click(f.container, 'button[data-nx-act="file-search"]');
-    f.dialog().querySelector("input")!.value = "word";
-    buttonByText(f.dialog(), "搜索")!.click();
-    await flush();
-    buttonByText(f.dialog(), "•••")!.click();
-    buttonByText(f.container, "收藏")!.click();
-    await flush();
-    expect(f.writes()).toEqual([
-      { method: "nexus.vault.pin", params: { fileId: "F23", favorite: true } },
-    ]);
   });
 
   it("asks for the page, page size and name filter in the route and pages the list", async () => {

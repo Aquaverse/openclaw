@@ -61,6 +61,18 @@ const enProfile = {
       sentMailboxPlaceholder: "Auto-detect standard Sent mailbox",
       sentMailboxDescription:
         "Optional. Leave blank unless the mail server does not advertise its standard Sent mailbox.",
+      passed: "Passed",
+      failed: "Failed",
+      notTested: "Not tested",
+      checking: "Testing…",
+      dnsError: "Cannot resolve the server. Check the hostname.",
+      refusedError: "Connection refused. Check the port and security settings.",
+      tlsError:
+        "The certificate is not trusted. Check the server address and certificate with your administrator.",
+      timeoutError: "Connection timed out. Check your network and try again.",
+      authError: "Authentication failed. Check the login name format and app password.",
+      usernameHint:
+        "Use the login name required by your provider, such as alex or alex@example.com.",
       test: "Test connection",
       testing: "Testing…",
       testPassed: "IMAP and SMTP connections succeeded.",

@@ -301,3 +301,19 @@ it("searches the selected mailbox with structured server-side filters", async ()
     expect.objectContaining({ uid: 17, mailbox: "Archive", subject: "Quarterly report" }),
   ]);
 });
+
+it("verifies only the requested stage for interactive connection tests", async () => {
+  await expect(testEmailConnection(account(), "imap")).resolves.toEqual({ imap: "ok" });
+  expect(smtp.verify).not.toHaveBeenCalled();
+  await expect(testEmailConnection(account(), "smtp")).resolves.toEqual({ smtp: "ok" });
+  expect(imap.connect).toHaveBeenCalledTimes(1);
+  expect(smtp.verify).toHaveBeenCalledTimes(1);
+});
+it("distinguishes a missing mailbox from an inaccessible mailbox", async () => {
+  imap.mailboxOpen.mockRejectedValue(new Error("Command failed"));
+  const search = () => searchEmail(account(), { mailbox: "Missing", query: "test", limit: 5 });
+  await expect(search()).rejects.toThrow(/mailbox "Missing" does not exist/i);
+  imap.list.mockResolvedValueOnce([{ path: "Missing" }]);
+  await expect(search()).rejects.toThrow(/cannot open mailbox/i);
+  expect(imap.search).not.toHaveBeenCalled();
+});

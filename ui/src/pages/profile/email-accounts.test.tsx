@@ -143,19 +143,22 @@ it("tests both mail protocols before storing the password and account config", a
     }
     test!.click();
     await waitForSolid(() =>
-      expect(view.container.textContent).toContain(
-        "IMAP connection to mail.example.com:993 failed: [AUTHENTICATIONFAILED] Invalid username or password",
-      ),
+      expect(view.container.textContent).toContain("Check the login name format"),
     );
     expect(testAttempts).toBe(1);
-    expect(request).toHaveBeenCalledWith("email.testConnection", {
-      account: expect.objectContaining({
-        email: "qa@example.invalid",
-        from: "sender@example.invalid",
-        host: "mail.example.invalid",
-        port: 993,
-      }),
-    });
+    expect(request).toHaveBeenCalledWith(
+      "email.testConnection",
+      {
+        protocol: "imap",
+        account: expect.objectContaining({
+          email: "qa@example.invalid",
+          from: "sender@example.invalid",
+          host: "mail.example.invalid",
+          port: 993,
+        }),
+      },
+      expect.objectContaining({ signal: expect.anything() }),
+    );
     for (const [field, value] of [
       [email, "person@example.com"],
       [user!, "person"],
@@ -181,7 +184,7 @@ it("tests both mail protocols before storing the password and account config", a
       }
       await waitForSolid(() =>
         expect(view.container.textContent).toContain(
-          fail ? "Server timed out" : "connections succeeded",
+          fail ? "Connection timed out" : "connections succeeded",
         ),
       );
       expect(test!.disabled).toBe(false);
@@ -307,10 +310,15 @@ it("reuses the saved password when managing and testing an existing account", as
     );
     test!.click();
     await waitForSolid(() => expect(view.container.textContent).toContain("connections succeeded"));
-    expect(request).toHaveBeenCalledWith("email.testConnection", {
-      accountId: "work",
-      account: expect.objectContaining({ password: passwordRef }),
-    });
+    expect(request).toHaveBeenCalledWith(
+      "email.testConnection",
+      {
+        protocol: "imap",
+        accountId: "work",
+        account: expect.objectContaining({ password: passwordRef }),
+      },
+      expect.objectContaining({ signal: expect.anything() }),
+    );
     const save = [...view.container.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "Save",
     );
@@ -369,4 +377,72 @@ it("loads the Simplified Chinese email account copy", async () => {
   expect(i18n.t("profilePage.email.testPassed")).toBe("IMAP 和 SMTP 连接成功。");
   expect(i18n.t("profilePage.email.saveFailed")).toBe("无法保存邮箱账户。");
   expect(i18n.t("profilePage.email.saveSentCopy")).toBe("在已发送中保存副本");
+});
+
+it("isolates retries, localizes connection errors and reports each protocol", async () => {
+  onTestFinished(() => i18n.setLocale("en"));
+  await i18n.setLocale("zh-CN");
+  const stale = Promise.withResolvers<unknown>();
+  const smtp = Promise.withResolvers<unknown>();
+  const request = vi.fn().mockReturnValueOnce(stale.promise);
+  const harness = createConnectedContext(request);
+  harness.emitHello(
+    gatewayHelloForMethods(
+      ["email.testConnection", "config.get", "config.patch", "secrets.store.set"],
+      ["operator.admin"],
+    ),
+  );
+  const provider = createSolidApplicationContextProvider(harness.context);
+  const view = mountSolid(() => <EmailAccounts initialAction="add" />, {
+    wrapper: provider.wrapper,
+  });
+  onTestFinished(() => view.unmount());
+  const form = view.container.querySelector(".email-account-form")!;
+  const [cancel, test, save] = form.querySelectorAll<HTMLButtonElement>(
+    ".email-account-form__actions button",
+  );
+  setInput(form.querySelector<HTMLInputElement>("input[type=email]")!, "qa@example.invalid");
+  flush();
+  setInput(form.querySelector<HTMLInputElement>("input[type=password]")!, "fixture");
+  flush();
+  test!.click();
+  flush();
+  expect(cancel!.disabled).toBe(false);
+  cancel!.click();
+  flush();
+  expect(test!.disabled).toBe(false);
+  for (const [code, hint] of [
+    ["ENOTFOUND", "主机名"],
+    ["ECONNREFUSED", "端口"],
+    ["DEPTH_ZERO_SELF_SIGNED_CERT", "证书不受信任"],
+    ["ETIMEDOUT", "超时"],
+  ] as const) {
+    request.mockRejectedValueOnce(
+      new Error("IMAP connection failed: " + code + " " + code + " --use-system-ca"),
+    );
+    test!.click();
+    await waitForSolid(() =>
+      expect(view.container.querySelector("[role=alert]")?.textContent).toContain(hint),
+    );
+    expect(view.container.textContent).toContain("IMAP 未通过");
+    expect(view.container.textContent).toContain("SMTP 未测试");
+    expect(view.container.textContent).not.toMatch(/ENOTFOUND|ECONNREFUSED|--use-system-ca/);
+    expect(save!.disabled).toBe(true);
+  }
+  request.mockResolvedValueOnce({ imap: "ok" }).mockReturnValueOnce(smtp.promise);
+  test!.click();
+  await waitForSolid(() => expect(view.container.textContent).toContain("SMTP 测试中"));
+  expect(view.container.textContent).toContain("IMAP 已通过");
+  stale.resolve({ imap: "ok", smtp: "ok" });
+  await stale.promise;
+  flush();
+  expect(test!.disabled).toBe(true);
+  smtp.reject(new Error("SMTP ECONNREFUSED"));
+  await waitForSolid(() => expect(view.container.textContent).toContain("SMTP 未通过"));
+  expect(view.container.textContent).toContain("IMAP 已通过");
+  expect(save!.disabled).toBe(true);
+  request.mockResolvedValueOnce({ imap: "ok" }).mockResolvedValueOnce({ smtp: "ok" });
+  test!.click();
+  await waitForSolid(() => expect(save!.disabled).toBe(false));
+  expect(view.container.textContent).toContain("SMTP 已通过");
 });

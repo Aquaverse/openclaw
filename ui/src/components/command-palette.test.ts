@@ -432,7 +432,7 @@ describe("CommandPalette search", () => {
       await searchPalette(palette, "agent");
       const session = findPaletteOption(palette, "Agent QA 9")!;
       const sessionText = session.textContent;
-      session.dispatchEvent(new MouseEvent("mouseenter"));
+      session.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
       await palette.updateComplete;
 
       setConnected(false);

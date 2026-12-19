@@ -16,8 +16,44 @@ import {
 const suite = createControlUiE2eSuite({ name: "command palette mode and submit" });
 
 suite.define(() => {
+  it("opens toolbar search over a compose preference and ignores a stationary pointer", async () => {
+    await suite.withPage({ locale: "en-US" }, async ({ page }) => {
+      await installMockGateway(page, scenario());
+      const { palette, input } = await openFromForeground(page, suite.server.baseUrl);
+      const selected = () => palette.getByRole("tab", { selected: true }).allTextContents();
+      await expect.poll(selected).toEqual(["Search"]);
+      const rows = palette.getByRole("option");
+      await expect.poll(() => rows.first().textContent()).toMatch(/new session/i);
+      expect(await rows.first().getAttribute("aria-selected")).toBe("true");
+      await rows.nth(3).hover();
+      await input.press("Tab");
+      await expect.poll(selected).toEqual(["Compose"]);
+      await input.press("Tab");
+      await expect.poll(selected).toEqual(["Search"]);
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => done()));
+          }),
+      );
+      expect(await rows.first().getAttribute("aria-selected")).toBe("true");
+      await input.fill("demo");
+      await input.press("Tab");
+      await expect.poll(selected).toEqual(["Compose"]);
+      expect(await input.inputValue()).toBe("demo");
+      await input.press("Escape");
+      await page
+        .locator(
+          ".topbar-search:visible, .shell-chrome-controls__search:visible, .macos-titlebar-controls__search:visible, .sidebar-brand__search:visible",
+        )
+        .first()
+        .click({ timeout: 4000 });
+      await expect.poll(selected).toEqual(["Search"]);
+      expect(await input.getAttribute("placeholder")).toMatch(/Search/);
+    });
+  });
   it("remembers explicit mode choices across reloads without saving automatic switches", async () => {
-    await suite.withPage({}, async ({ page }) => {
+    await suite.withPage({ locale: "en-US" }, async ({ page }) => {
       await installMockGateway(page, scenario());
       const { palette, input } = await openFromForeground(page, suite.server.baseUrl);
       const selected = (name: string) =>
@@ -65,7 +101,7 @@ suite.define(() => {
   ])(
     "starts a background session from Search on $platform (cold: $cold)",
     async ({ platform, modifier, cold }) => {
-      await suite.withPage({}, async ({ page }) => {
+      await suite.withPage({ locale: "en-US" }, async ({ page }) => {
         await page.addInitScript(
           (value) => Object.defineProperty(navigator, "platform", { get: () => value }),
           platform,

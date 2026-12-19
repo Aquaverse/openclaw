@@ -53,7 +53,9 @@ export class ShellCommandPaletteOwner {
     this.loading = createCommandPaletteLoading(host);
   }
 
-  readonly open = (event?: Event): void => {
+  readonly open = (event?: Event): void => this.#open(event, event ? undefined : "search");
+
+  #open(event?: Event, mode?: "search"): void {
     this.synchronizeScope();
     this.loading.stage(commandPaletteOpenAttachments(event));
     if (!this.loading.active() && this.loading.hasAttachments()) {
@@ -73,15 +75,15 @@ export class ShellCommandPaletteOwner {
             return take();
           });
         } else {
-          palette.openPalette();
+          palette.openPalette(mode);
         }
         this.#actions.clear(descriptor);
       });
       return;
     }
-    this.loading.begin();
+    this.loading.begin(mode);
     this.#actions.request(descriptor);
-  };
+  }
 
   closePending(): void {
     this.#actions.cancel();
@@ -101,11 +103,11 @@ export class ShellCommandPaletteOwner {
     if (this.loading.active() || this.#actions.pending()) {
       this.closePending();
     } else if (this.loading.hasAttachments()) {
-      this.open();
+      this.#open();
     } else if (this.#host.elements.commandPalette?.isConnected) {
       this.#host.elements.commandPalette.togglePalette();
     } else {
-      this.open();
+      this.#open();
     }
   }
 
@@ -147,6 +149,7 @@ export class ShellCommandPaletteOwner {
 function createCommandPaletteLoading(host: Pick<CommandPaletteShellHost, "context">) {
   type Presentation = {
     mode: CommandPaletteMode;
+    searchEntry?: boolean;
     draft?: CommandPaletteInputSnapshot;
     returnFocus?: HTMLElement | null;
     submitRequested: boolean;
@@ -231,7 +234,9 @@ function createCommandPaletteLoading(host: Pick<CommandPaletteShellHost, "contex
       selectionDirection: "none" as const,
     };
     const { returnFocus, submitRequested } = current;
-    const mode = modes.handoffMode;
+    const mode =
+      modes.handoffMode ??
+      (current.searchEntry && current.mode === "search" ? "search" : undefined);
     const files = attachmentFiles;
     const attachments = staged;
     const trigger = mentionTrigger;
@@ -269,13 +274,14 @@ function createCommandPaletteLoading(host: Pick<CommandPaletteShellHost, "contex
     },
     submitRequested: () => presentation().submitRequested,
     waitingForComposition: () => handoffPending,
-    begin(): void {
+    begin(mode?: "search"): void {
       if (!active()) {
-        modes.open();
+        modes.open({ mode });
       }
       publish({
         ...current,
         mode: modes.current,
+        searchEntry: current.searchEntry || mode === "search",
         returnFocus: active()
           ? current.returnFocus
           : document.activeElement instanceof HTMLElement

@@ -109,6 +109,7 @@ export function fileImportDialog(ctx: ActionContext): void {
     redact: ctx.redact,
     cancelLabel: tr(ctx.lang, "btn.cancel"),
     title: tr(ctx.lang, "files.imp.title"),
+    isolateBackground: true,
     actions: [
       {
         label: tr(ctx.lang, "files.imp.send"),
@@ -127,12 +128,18 @@ export function fileImportDialog(ctx: ActionContext): void {
               }),
             });
           } catch (error) {
-            // The RPC names the refusal in its details; show the reason code (it is an identifier, not translated).
+            // The import service returns a machine-readable refusal reason.
             const detail = (error as { details?: { reason?: string } } | undefined)?.details
               ?.reason;
             const message = error instanceof Error ? error.message : String(error);
             throw new Error(
-              detail ? tr(ctx.lang, "files.imp.refused", { reason: detail }) : message,
+              detail === "outside_roots" ||
+                detail === "outside_root" ||
+                message.includes("outside_roots")
+                ? tr(ctx.lang, "files.imp.outside")
+                : detail
+                  ? tr(ctx.lang, "files.imp.refused", { reason: detail })
+                  : message,
               { cause: error },
             );
           }
@@ -199,7 +206,21 @@ export function fileSearchDialog(ctx: ActionContext): void {
           open.className = "nx-btn";
           open.textContent = "•••";
           open.setAttribute("aria-label", displayName);
-          open.addEventListener("click", () => openFileMenu(ctx, item, open));
+          open.addEventListener("click", () =>
+            openFileMenu(
+              {
+                ...ctx,
+                changed(notice) {
+                  ctx.changed(notice);
+                  if (notice.ok && body.isConnected && !ctx.signal.aborted) {
+                    void run();
+                  }
+                },
+              },
+              item,
+              open,
+            ),
+          );
           row.append(name, open);
           results.append(row);
         }

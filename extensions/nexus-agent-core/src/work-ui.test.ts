@@ -460,6 +460,7 @@ describe("work page detail", () => {
     const base = { counts: counts({ in_progress: 1 }), works: [open], detail: detailOf(open) };
     assert.deepEqual(acts(renderWorksPage(page(base), { actions: false })), []);
     assert.deepEqual(acts(renderWorksPage(page(base), { actions: true })), [
+      "work-new",
       "work-pause",
       "work-stop",
       "work-endpartial",
@@ -478,11 +479,28 @@ describe("work page detail", () => {
     });
     const endedActs = acts(
       renderWorksPage(
-        page({ counts: counts({ ended_incomplete: 1 }), works: [ended], detail: detailOf(ended) }),
+        page({
+          counts: counts({ ended_incomplete: 1 }),
+          works: [ended],
+          detail: detailOf(ended, {
+            controls: [
+              {
+                id: "wc_1",
+                scopeKind: "work",
+                scopeId: null,
+                state: "paused",
+                reason: "paused before stop",
+                reconcileOnly: false,
+                createdAt: NOW,
+              },
+            ],
+          }),
+        }),
         { actions: true },
       ),
     );
     assert.ok(endedActs.includes("work-reopen"));
+    assert.ok(!endedActs.includes("work-resume"));
     assert.ok(!endedActs.includes("work-pause") && !endedActs.includes("work-stop"));
     const done = view("w3", "done");
     const doneActs = acts(

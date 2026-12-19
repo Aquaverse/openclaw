@@ -205,13 +205,21 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
   const [busy, setBusy] = createSignal<"test" | "save" | "delete" | null>(null, {
     ownedWrite: true,
   });
+  let activeTest: AbortController | undefined;
+  const [stage, setStage] = createSignal<"imap" | "smtp" | "imapFailed" | "smtpFailed" | null>(
+    null,
+    { ownedWrite: true },
+  );
   const [error, setError] = createSignal<string | null>(null, { ownedWrite: true });
   const [tested, setTested] = createSignal<string | null>(null, { ownedWrite: true });
   const [passwordRevealed, setPasswordRevealed] = createSignal(false, { ownedWrite: true });
   onSettled(() => {
     const stop = context.runtimeConfig.subscribe(() => setRevision((value) => value + 1));
     void context.runtimeConfig.ensureLoaded();
-    return stop;
+    return () => {
+      activeTest?.abort();
+      stop();
+    };
   });
 
   const config = () => {
@@ -253,6 +261,12 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
         next.smtpHost = domain ? `mail.${domain}` : "";
       }
     }
+    activeTest?.abort();
+    if (activeTest) {
+      activeTest = undefined;
+      setBusy(null);
+    }
+    setStage(null);
     setDraft(next);
     setTested(null);
     setError(null);
@@ -265,24 +279,85 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
       setError(t("profilePage.email.passwordRequired"));
       return;
     }
+    if (activeTest) {
+      return;
+    }
+    const controller = new AbortController();
+    activeTest = controller;
+    const { signal } = controller;
+    let protocol: "IMAP" | "SMTP" | undefined;
     try {
       setTested(null);
       setBusy("test");
       setError(null);
-      await client.request("email.testConnection", {
+      setStage(null);
+      const params = {
         ...(current.id && current.savedPassword !== undefined ? { accountId: current.id } : {}),
         account: draftAccount(current, current.savedPassword ?? current.password),
-      });
-      if (draft() === current) {
-        setTested(fingerprint(current));
+      };
+      protocol = "IMAP";
+      setStage("imap");
+      const result = await client.request<{ imap: string; smtp?: string }>(
+        "email.testConnection",
+        { ...params, protocol: "imap" },
+        { signal },
+      );
+      if (signal.aborted) {
+        return;
       }
+      if (result.imap !== "ok") {
+        throw new Error(t("profilePage.email.failed"));
+      }
+      // A gateway predating staged checks returns both results in one call.
+      if (result.smtp !== "ok") {
+        protocol = "SMTP";
+        setStage("smtp");
+        const smtp = await client.request<{ smtp: string }>(
+          "email.testConnection",
+          { ...params, protocol: "smtp" },
+          { signal },
+        );
+        if (signal.aborted) {
+          return;
+        }
+        if (smtp.smtp !== "ok") {
+          throw new Error(t("profilePage.email.failed"));
+        }
+      }
+      setStage(null);
+      setTested(fingerprint(current));
     } catch (cause) {
-      setTested(null);
-      if (draft() === current) {
-        setError(formatUiError(cause));
+      if (signal.aborted) {
+        return;
       }
+      const message = formatUiError(cause);
+      if (!protocol) {
+        setError(message);
+        return;
+      }
+      if (/SMTP connection to/i.test(message)) {
+        protocol = "SMTP";
+      }
+      setStage(protocol === "IMAP" ? "imapFailed" : "smtpFailed");
+      const hint = /ENOTFOUND|EAI_AGAIN/i.test(message)
+        ? "dnsError"
+        : /ECONNREFUSED/i.test(message)
+          ? "refusedError"
+          : /SELF_SIGNED|self.signed|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|CERT_HAS_EXPIRED|CERT_ALTNAME/i.test(
+                message,
+              )
+            ? "tlsError"
+            : /ETIMEDOUT|timeout|timed out/i.test(message)
+              ? "timeoutError"
+              : /AUTHENTICATIONFAILED|EAUTH|Invalid username or password/i.test(message)
+                ? "authError"
+                : null;
+      setError(hint ? protocol + " · " + t("profilePage.email." + hint) : message);
     } finally {
-      setBusy(null);
+      if (activeTest === controller) {
+        activeTest = undefined;
+        setBusy(null);
+      }
     }
   }
 
@@ -383,6 +458,9 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
               onClick={() => {
                 setPasswordRevealed(false);
                 edited.clear();
+                setError(null);
+                setStage(null);
+                setTested(null);
                 setDraft(emptyDraft());
               }}
             >
@@ -415,6 +493,9 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                         disabled={busy() !== null || !canConfigure()}
                         onClick={() => {
                           setPasswordRevealed(false);
+                          setError(null);
+                          setStage(null);
+                          setTested(null);
                           setDraft(draftFromAccount(id, value));
                         }}
                       >
@@ -464,6 +545,9 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                   value={current().user}
                   onInput={(event) => update({ user: event.currentTarget.value })}
                 />
+                <span class="settings-control__description">
+                  {t("profilePage.email.usernameHint")}
+                </span>
               </label>
               <label>
                 {t("profilePage.email.from")}
@@ -562,11 +646,44 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                       : t("profilePage.email.testRequired")
                 }
               />
+              <Show when={stage() || tested()}>
+                <div role="status">
+                  IMAP{" "}
+                  {t(
+                    "profilePage.email." +
+                      (stage() === "imap"
+                        ? "checking"
+                        : stage() === "imapFailed"
+                          ? "failed"
+                          : "passed"),
+                  )}
+                  {" · SMTP "}
+                  {t(
+                    "profilePage.email." +
+                      (stage() === "smtp"
+                        ? "checking"
+                        : stage() === "smtpFailed"
+                          ? "failed"
+                          : tested()
+                            ? "passed"
+                            : "notTested"),
+                  )}
+                </div>
+              </Show>
               <div class="email-account-form__actions">
                 <button
                   class="btn btn--sm"
-                  disabled={busy() !== null}
+                  disabled={busy() !== null && busy() !== "test"}
                   onClick={() => {
+                    if (activeTest) {
+                      activeTest.abort();
+                      activeTest = undefined;
+                      setStage(null);
+                      setBusy(null);
+                      return;
+                    }
+                    setStage(null);
+                    setTested(null);
                     setDraft(null);
                     setError(null);
                     setPasswordRevealed(false);

@@ -121,15 +121,20 @@ function mailConnectionError(
   );
 }
 
-export async function testEmailConnection(account: ImapAccountConfig) {
-  const client = imapClient(account);
-  try {
-    await client.connect();
-    await client.mailboxOpen(account.mailbox, { readOnly: true });
-  } catch (cause) {
-    throw mailConnectionError("IMAP", account.host, account.port, cause);
-  } finally {
-    client.close();
+export async function testEmailConnection(account: ImapAccountConfig, protocol?: "imap" | "smtp") {
+  if (protocol !== "smtp") {
+    const client = imapClient(account);
+    try {
+      await client.connect();
+      await client.mailboxOpen(account.mailbox, { readOnly: true });
+    } catch (cause) {
+      throw mailConnectionError("IMAP", account.host, account.port, cause);
+    } finally {
+      client.close();
+    }
+    if (protocol === "imap") {
+      return { imap: "ok" as const };
+    }
   }
   try {
     await withSmtpGreetingRetry(account, (transport) => transport.verify());
@@ -141,7 +146,9 @@ export async function testEmailConnection(account: ImapAccountConfig) {
       cause,
     );
   }
-  return { imap: "ok" as const, smtp: "ok" as const };
+  return protocol === "smtp"
+    ? { smtp: "ok" as const }
+    : { imap: "ok" as const, smtp: "ok" as const };
 }
 
 export async function listMailboxes(account: ImapAccountConfig) {
@@ -157,6 +164,30 @@ export async function listMailboxes(account: ImapAccountConfig) {
     });
   } finally {
     client.close();
+  }
+}
+
+async function openReadMailbox(client: ImapFlow, mailbox: string) {
+  try {
+    await client.mailboxOpen(mailbox, { readOnly: true });
+  } catch (cause) {
+    const failure = asOptionalRecord(cause);
+    const missing = failure?.serverResponseCode === "NONEXISTENT";
+    // Some servers return only a generic NO. Check folders only after a failed SELECT.
+    const folders =
+      !missing && failure?.message === "Command failed"
+        ? await client.list().catch(() => undefined)
+        : undefined;
+    if (missing || (folders && !folders.some((entry) => entry.path === mailbox))) {
+      throw new Error(
+        `Mailbox ${JSON.stringify(mailbox)} does not exist or is not visible. Use email_mailboxes to check the exact path.`,
+        { cause },
+      );
+    }
+    throw new Error(
+      `Cannot open mailbox ${JSON.stringify(mailbox)}. Check the path and read permissions.`,
+      { cause },
+    );
   }
 }
 
@@ -179,7 +210,7 @@ export async function searchEmail(
   try {
     await client.connect();
     const mailbox = input.mailbox ?? account.mailbox;
-    await client.mailboxOpen(mailbox, { readOnly: true });
+    await openReadMailbox(client, mailbox);
     const terms: Record<string, unknown> = {};
     if (input.query) {
       terms.or = [
@@ -248,7 +279,7 @@ export async function readEmail(account: ImapAccountConfig, uid: number, mailbox
   try {
     await client.connect();
     const selectedMailbox = mailbox ?? account.mailbox;
-    await client.mailboxOpen(selectedMailbox, { readOnly: true });
+    await openReadMailbox(client, selectedMailbox);
     const message = await client.fetchOne(
       uid.toString(),
       { uid: true, source: true },

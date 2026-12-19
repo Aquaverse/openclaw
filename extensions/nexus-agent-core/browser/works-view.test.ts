@@ -233,6 +233,7 @@ describe("work page", () => {
     );
     click(f.container, ".nx-view-toggle button:last-child");
     assert.ok(q(f.container, ".nx-works")?.classList.contains("nx-board"));
+    assert.equal(q(f.container, ".nx-seg")?.hasAttribute("hidden"), true);
     assert.equal(f.container.querySelectorAll(".nx-board-col").length, 5);
     assert.equal(f.container.querySelectorAll(".nx-board-body a.nx-wrow").length, 2);
     assert.equal(reads(), before, "changing presentation does not ask the Gateway again");
@@ -240,6 +241,7 @@ describe("work page", () => {
     assert.ok(q(f.container, ".nx-works")?.classList.contains("nx-list"));
     assert.equal(f.container.querySelectorAll(".nx-rows > a.nx-wrow").length, 2);
     assert.equal(q(f.container, ".nx-board-grid"), null);
+    assert.equal(q(f.container, ".nx-seg")?.hasAttribute("hidden"), false);
   });
 
   it("opens the work named in the URL and selects it through the host", async () => {
@@ -795,13 +797,17 @@ describe("work page", () => {
       );
       await flush();
       const board = ".nx-view-toggle button:last-child";
-      if (order === "board-first") click(f.container, board);
+      if (order === "board-first") {
+        click(f.container, board);
+      }
       const input = q(f.container, ".nx-wsearch input") as HTMLInputElement;
       input.value = "nothing";
       input.form?.dispatchEvent(new Event("submit", { cancelable: true }));
       await flush();
       assert.match(q(f.container, ".nx-rows")?.textContent ?? "", /当前筛选下没有工作/);
-      if (order === "search-first") click(f.container, board);
+      if (order === "search-first") {
+        click(f.container, board);
+      }
       const before = f.calls.filter((c) => c.method === "nexus.work.counts").length;
       click(f.container, ".nx-rows a");
       await flush();

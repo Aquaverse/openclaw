@@ -90,7 +90,7 @@ function skillStateStatus({ skill, verdict }: SkillStateProps) {
     label,
     tone,
     tooltip: [label, invalid, ...(flagged ? (verdict.reasons ?? []) : []), ...details]
-      .filter(Boolean)
+      .filter((part, index) => part && (index === 0 || part.toLowerCase() !== label.toLowerCase()))
       .join(" · "),
   };
 }

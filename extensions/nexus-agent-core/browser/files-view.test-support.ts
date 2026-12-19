@@ -1,5 +1,5 @@
 import type { ControlUiHost, ControlUiViewContext } from "openclaw/plugin-sdk/control-ui";
-import { vi } from "vitest";
+import { vi, beforeEach, afterEach } from "vitest";
 import type { VaultFileRecord } from "../src/store/vault-types.js";
 import type { ActionContext } from "./actions.ts";
 import { fileVersionsDialog, versionsSection, linksSection } from "./file-parts.ts";
@@ -67,7 +67,7 @@ export function fixture(
     if (data.fail?.[method]) {
       const error = new Error(data.fail[method]) as Error & { details?: unknown };
       if (method === "nexus.vault.importPath") {
-        error.details = { reason: "outside_root" };
+        error.details = { reason: "outside_roots" };
       }
       throw error;
     }
@@ -210,4 +210,35 @@ export function fixture(
           ),
       ),
   };
+}
+
+export const flush = async () => {
+  for (let index = 0; index < 12; index += 1) {
+    await Promise.resolve();
+  }
+};
+export const click = (root: ParentNode, selector: string) => {
+  const el = root.querySelector<HTMLElement>(selector);
+  if (!el) {
+    throw new Error(`no element for ${selector}`);
+  }
+  el.click();
+};
+export const buttonByText = (root: ParentNode, text: string) =>
+  Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent === text,
+  );
+export const props = { view: "files", file: "F1ABC" };
+
+export function setupFilesViewTests() {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    for (const dispose of disposers.splice(0)) {
+      dispose();
+    }
+    vi.useRealTimers();
+    document.body.replaceChildren();
+  });
 }

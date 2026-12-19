@@ -618,21 +618,48 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
       name: "nexus_task_search",
       label: "Nexus: find Tasks",
       description:
-        "Find candidate Tasks by free text when the list was truncated or you have no id. Returns candidates with a confidence; it never binds anything. If needs_user_confirmation is true, ask the user which one.",
+        "Find candidate Tasks by free text when the list was truncated or you have no id. An omitted or blank query lists recent open Tasks. Text matches include confidence. Search never binds anything. If needs_user_confirmation is true, ask the user which one.",
       parameters: Type.Object({
-        query: Type.String({ description: "What the user referred to, e.g. Tokyo flights." }),
+        query: Type.Optional(
+          Type.String({
+            maxLength: LIMITS.query,
+            description: "What the user referred to, e.g. Tokyo flights.",
+          }),
+        ),
         limit: Type.Optional(Type.Integer({ minimum: 1, maximum: LIMITS.searchLimit })),
       }),
       async execute(_id: string, params: Record<string, unknown>) {
         return withPrincipal(async (principal, store) => {
           const query = typeof params.query === "string" ? params.query.trim() : "";
-          if (!query || Array.from(query).length > LIMITS.query) {
-            return fail("invalid_query", "query must not be empty, at most 200 characters.");
+          if (
+            (params.query !== undefined && typeof params.query !== "string") ||
+            Array.from(query).length > LIMITS.query
+          ) {
+            return {
+              ok: false,
+              code: "invalid_query",
+              message: "query must be text of at most 200 characters.",
+              notice: "Search failed. Correct the query before retrying.",
+            };
           }
           const limit =
             typeof params.limit === "number" && params.limit >= 1
               ? Math.min(Math.floor(params.limit), LIMITS.searchLimit)
               : LIMITS.searchLimit;
+          if (!query) {
+            const recent = await store.listOpen({ principal, limit });
+            return {
+              ok: true,
+              candidates: recent.map(({ id, title, status }) => ({
+                taskId: id,
+                title,
+                status,
+                confidence: 0,
+                matchedOn: [],
+              })),
+              needs_user_confirmation: recent.length > 0,
+            };
+          }
           const found = await store.search({ principal, query, limit });
           const top = found[0];
           const second = found[1];

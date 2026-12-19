@@ -1,5 +1,5 @@
 import { tr } from "../src/i18n.js";
-import type { VaultFileRecord } from "../src/store/vault-types.js";
+import { normalizeVaultName, type VaultFileRecord } from "../src/store/vault-types.js";
 import { fileActionsFor, fileDownloadable, vaultDisplayName } from "../src/vault-ui.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
@@ -222,6 +222,7 @@ export function openFileMenu(
     const initial = moving ? file.folder : displayName;
     const input = document.createElement("input");
     input.value = initial;
+    const invalidName = () => !moving && normalizeVaultName(input.value) === null;
     const title = moving ? move : rename;
     input.setAttribute("aria-label", title);
     if (moving) {
@@ -232,7 +233,25 @@ export function openFileMenu(
       title,
       build(body, changed) {
         input.className = "nx-file-input";
-        input.addEventListener("input", changed);
+        const feedback = document.createElement("p");
+        feedback.className = "error";
+        feedback.setAttribute("role", "alert");
+        feedback.hidden = true;
+        input.addEventListener("input", () => {
+          const invalid = invalidName();
+          input.setAttribute("aria-invalid", String(invalid));
+          feedback.hidden = !invalid;
+          feedback.textContent = invalid
+            ? /[\\/]/.test(input.value)
+              ? zh
+                ? "文件名不能包含斜杠或反斜杠。请使用移动操作设置文件夹。"
+                : "File names cannot contain slashes or backslashes. Use Move to choose a folder."
+              : zh
+                ? "请输入有效的文件名。"
+                : "Enter a valid file name."
+            : "";
+          changed();
+        });
         if (moving && inbox) {
           const hint = document.createElement("p");
           hint.textContent = zh
@@ -240,7 +259,7 @@ export function openFileMenu(
             : "Move from Inbox to the library. Leave blank for the root folder.";
           body.append(hint);
         }
-        body.append(input);
+        body.append(input, feedback);
         input.setSelectionRange(
           0,
           moving
@@ -254,9 +273,7 @@ export function openFileMenu(
         {
           label: title,
           tone: "primary",
-          enabled: () =>
-            (moving && inbox) ||
-            (input.value.trim() !== initial && (moving || Boolean(input.value.trim()))),
+          enabled: () => (moving && inbox) || (input.value.trim() !== initial && !invalidName()),
           run: () =>
             moving
               ? change(inbox ? "nexus.vault.keep" : "nexus.vault.move", {

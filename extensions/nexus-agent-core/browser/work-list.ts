@@ -120,6 +120,9 @@ export function attachWorkList(options: {
   };
 
   const applyViewMode = () => {
+    if (seg) {
+      seg.hidden = viewMode === "board";
+    }
     workRoot?.classList.toggle("nx-board", viewMode === "board");
     workRoot?.classList.toggle("nx-list", viewMode === "list");
     listButton.setAttribute("aria-pressed", String(viewMode === "list"));

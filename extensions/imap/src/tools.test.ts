@@ -164,3 +164,26 @@ it("lists mailboxes and forwards structured search filters", async () => {
     limit: 20,
   });
 });
+
+it.each(["email_search", "email_read"])(
+  "rejects an unknown explicit account before %s reaches a sole mailbox",
+  async (name) => {
+    const only = account();
+    const tool = tools({ accounts: { personal: only } })(name);
+    const args = name === "email_read" ? { uid: 1 } : { query: "status" };
+    await expect(tool.execute("unknown", { ...args, account: "absent-account" })).rejects.toThrow(
+      /no configured email account matches/i,
+    );
+    expect(mail.searchEmail).not.toHaveBeenCalled();
+    expect(mail.readEmail).not.toHaveBeenCalled();
+    mail.readEmail.mockResolvedValue({ uid: 1 });
+    for (const selected of [undefined, "personal", only.email]) {
+      await tool.execute("valid", { ...args, account: selected });
+    }
+    expect(
+      (name === "email_read" ? mail.readEmail : mail.searchEmail).mock.calls.map(
+        ([selected]) => selected,
+      ),
+    ).toEqual([only, only, only]);
+  },
+);

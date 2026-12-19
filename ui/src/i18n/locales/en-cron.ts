@@ -341,7 +341,7 @@ const enCron = {
       bestEffortDelivery: "Best effort delivery",
       bestEffortHelp: "Keep the task successful even if delivery fails.",
       cantAddYet: "Can’t save yet",
-      fillRequired: "Fill in the required fields below to save.",
+      fillRequired: "Complete the required fields to save.",
       fixFields: "Fix {count} field to continue.",
       fixFieldsPlural: "Fix {count} fields to continue.",
       saving: "Saving…",
