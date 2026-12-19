@@ -19,12 +19,14 @@ const mocks = vi.hoisted(() => ({
     accessToken: "synthetic-gmail-access-token",
     scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
   })),
+  gmailApiJson: vi.fn(async () => ({ id: "draft-1" })),
 }));
 
 vi.mock("./oauth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./oauth.js")>()),
   resolveGmailCredential: mocks.resolveGmailCredential,
   selectGmailCredential: mocks.selectGmailCredential,
+  gmailApiJson: mocks.gmailApiJson,
 }));
 
 vi.mock("./policy.js", async (importOriginal) => ({
@@ -193,4 +195,39 @@ it("applies the Gmail read policy to attachment downloads", async () => {
 
   mocks.gmailDecision = "deny";
   await expect(beforeToolCall(event, undefined)).resolves.toMatchObject({ block: true });
+});
+
+it("updates an existing Gmail draft by id instead of creating a duplicate", async () => {
+  mocks.resolveGmailCredential.mockResolvedValueOnce({
+    accountId: "gmail-account",
+    email: "owner@example.test",
+    accessToken: "synthetic-gmail-access-token",
+    scopes: [
+      "https://www.googleapis.com/auth/gmail.send",
+      "https://www.googleapis.com/auth/gmail.compose",
+    ],
+  });
+  const registerTool = vi.fn<OpenClawPluginApi["registerTool"]>();
+  registerGmailTools(createTestPluginApi({ id: "google-workspace", registerTool }));
+  const factory = registerTool.mock.calls.find(
+    ([, options]) => options?.name === "gmail_draft",
+  )?.[0];
+  assert(factory && typeof factory !== "function" && "create" in factory);
+  const tool = factory.create({ assertInvocationCurrent() {} });
+  assert(tool && !Array.isArray(tool));
+
+  await tool.execute("draft", {
+    account: "owner@example.test",
+    draftId: "draft-1",
+    subject: "Updated",
+    text: "new body",
+  });
+
+  expect(mocks.gmailApiJson).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: "users/me/drafts/draft-1",
+      method: "PUT",
+      body: { message: { raw: expect.any(String) } },
+    }),
+  );
 });

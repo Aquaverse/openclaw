@@ -397,6 +397,9 @@ export function registerGmailTools(api: OpenClawPluginApi) {
             type: "object",
             properties: {
               account: ACCOUNT,
+              ...(action === "draft"
+                ? { draftId: { type: "string", minLength: 1, maxLength: 256 } }
+                : {}),
               to: ADDRESS_LIST,
               cc: ADDRESS_LIST,
               bcc: ADDRESS_LIST,
@@ -420,10 +423,17 @@ export function registerGmailTools(api: OpenClawPluginApi) {
               ...(typeof params.subject === "string" ? { subject: params.subject } : {}),
               text: String(params.text),
             });
+            const draftId =
+              action === "draft" && typeof params.draftId === "string" ? params.draftId.trim() : "";
             const result = await gmailApiJson<Record<string, unknown>>({
               accessToken: credential.accessToken,
-              path: action === "send" ? "users/me/messages/send" : "users/me/drafts",
-              method: "POST",
+              path:
+                action === "send"
+                  ? "users/me/messages/send"
+                  : draftId
+                    ? `users/me/drafts/${encodeURIComponent(draftId)}`
+                    : "users/me/drafts",
+              method: action === "send" || !draftId ? "POST" : "PUT",
               body: action === "send" ? { raw } : { message: { raw } },
               auditContext: `google-workspace.gmail.${action}`,
             });
