@@ -225,6 +225,10 @@ it("counts and lists the one connected Slack account", () => {
   expect(card?.textContent).toContain("provided by Ask Pepio");
   const actions = [...(card?.querySelectorAll("button") ?? [])];
   expect(actions.map((button) => button.textContent?.trim())).toEqual(["Disconnect…", "Manage"]);
+  expect(actions.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Disconnect… Slack",
+    "Manage Slack",
+  ]);
   actions[0]?.click();
   expect(onDisconnect).toHaveBeenCalledWith("slack");
   actions[1]?.click();

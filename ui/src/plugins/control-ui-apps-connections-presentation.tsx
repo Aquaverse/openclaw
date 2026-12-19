@@ -20,7 +20,12 @@ export function ConnectionRow(props: {
       </span>
       <span class="apps-connections__row-control">
         <span class="apps-connections__row-status">{props.status}</span>
-        <button type="button" class="btn btn--sm" onClick={() => props.onAction()}>
+        <button
+          type="button"
+          class="btn btn--sm"
+          aria-label={`${props.action} ${props.title}`}
+          onClick={() => props.onAction()}
+        >
           {props.action}
         </button>
       </span>
@@ -65,6 +70,7 @@ export function ConnectedCard(props: {
         <button
           type="button"
           class="apps-connections__card-action apps-connections__card-action--danger"
+          aria-label={`${props.disconnectAction} ${props.title}`}
           disabled={props.disconnectDisabled}
           onClick={() => props.onDisconnect()}
         >
@@ -73,6 +79,7 @@ export function ConnectedCard(props: {
         <button
           type="button"
           class="apps-connections__card-action"
+          aria-label={`${props.manageAction} ${props.title}`}
           onClick={() => props.onManage()}
         >
           {props.manageAction}
