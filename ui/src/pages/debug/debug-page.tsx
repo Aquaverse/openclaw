@@ -12,6 +12,7 @@ import {
 } from "solid-js";
 import type { ApplicationContext } from "../../app/context.ts";
 import { isNativeEmbedHost } from "../../app/native-web-chrome.ts";
+import { handleCopyButton } from "../../components/copy-button-state.ts";
 import { highlightJsonHtml } from "../../components/markdown-code-blocks.ts";
 import { KeyboardShortcut, ShortcutText } from "../../components/solid/kbd.tsx";
 import { SanitizedHtml } from "../../components/solid/sanitized-html.tsx";
@@ -38,6 +39,7 @@ import { projectGateway, projectGatewayEventLog } from "../../lib/reactive/appli
 import { useApplication } from "../../lib/reactive/context.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { useVisiblePoll } from "../../lib/reactive/visible-poll.ts";
+import { productDisplayName } from "../../product-branding.ts";
 import { requestDebugOverlayToggle } from "./debug-overlay-contract.ts";
 import { CommandLaneRows } from "./lane-table.tsx";
 import "../../styles/debug-data.css";
@@ -86,7 +88,29 @@ function SecurityRow(props: { status: DebugData["status"]; pending: boolean }) {
       title={t("debug.security.audit")}
       description={
         <>
-          {t("debug.security.runPrefix")} <span class="mono">openclaw security audit --deep</span>{" "}
+          {t("debug.security.runPrefix")}{" "}
+          {productDisplayName === "Ask Pepio" ? (
+            <button
+              class="btn btn--sm"
+              type="button"
+              onClick={(event) => {
+                const copyLabel = event.currentTarget.querySelector("span");
+                if (copyLabel) {
+                  void handleCopyButton(
+                    event,
+                    "~/.askpepio/bin/openclaw security audit --deep",
+                    t("connection.help.copyCommand"),
+                    { label: copyLabel },
+                  );
+                }
+              }}
+            >
+              {" "}
+              <code>security audit --deep</code> · <span>{t("connection.help.copyCommand")}</span>
+            </button>
+          ) : (
+            <span class="mono">openclaw security audit --deep</span>
+          )}{" "}
           {t("debug.security.runSuffix")}
         </>
       }

@@ -952,7 +952,22 @@ export async function compileMacosLocalizations(outputDir: string) {
             `Apple catalog ${MACOS_CATALOG_PATH} is missing ${locale} for ${JSON.stringify(key)}`,
           );
         }
-        return `${JSON.stringify(key)} = ${JSON.stringify(brandValue(value))};`;
+        // Keep localization keys, real environment variables and the config basename intact.
+        const copy =
+          productName === "Ask Pepio"
+            ? brandValue(value)
+                .replaceAll("~/.openclaw/openclaw.json", "~/.askpepio/openclaw.json")
+                .replaceAll("openclaw://", "askpepio://")
+                .replaceAll(
+                  "openclaw gateway auth-token",
+                  "~/.askpepio/bin/openclaw gateway auth-token",
+                )
+                .replace(/\bopenclaw\b/gu, (word) =>
+                  key === "Path to openclaw repo" ? "AskPepio" : word,
+                )
+                .replace(/\bclaws?\b/giu, "AskPepio")
+            : brandValue(value);
+        return `${JSON.stringify(key)} = ${JSON.stringify(copy)};`;
       });
     await mkdir(lprojDir, { recursive: true });
     await writeFile(path.join(lprojDir, "Localizable.strings"), `${lines.join("\n")}\n`, "utf8");

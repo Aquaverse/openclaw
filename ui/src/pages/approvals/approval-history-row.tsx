@@ -8,6 +8,7 @@ import type {
 import { Icon } from "../../components/solid/icon.tsx";
 import { SettingsStatus } from "../../components/solid/settings-ui.tsx";
 import { t } from "../../lib/reactive/i18n.ts";
+import { brandProductText } from "../../product-branding.ts";
 
 const APPROVAL_KIND_LABELS = {
   exec: "approvalHistory.kinds.exec",
@@ -46,7 +47,10 @@ const APPROVAL_REASON_LABELS = {
 
 function requestLabel(item: TerminalApprovalSnapshot): string {
   const presentation = item.presentation;
-  const request = presentation.kind === "exec" ? presentation.commandText : presentation.title;
+  const request =
+    presentation.kind === "exec"
+      ? presentation.commandText
+      : brandProductText(presentation.title ?? "");
   return request || t("approvalHistory.unknown");
 }
 

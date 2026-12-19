@@ -10,7 +10,7 @@ import {
   schemaType,
   type JsonSchema,
 } from "../lib/config-form-utils.ts";
-import { brandProductText } from "../product-branding.ts";
+import { brandProductText, isBrandedProduct } from "../product-branding.ts";
 import { arrayItemSchema, arrayItemSchemaIndexes } from "./config-form.array-items.ts";
 import { sentenceCaseConfigLabel } from "./config-form.labels.ts";
 
@@ -54,7 +54,12 @@ export function resolveConfigFieldMeta(
   // A translated hint already follows its own language's capitalization.
   const translated = hint?.label !== undefined && hint.label !== hintForPath(path, hints)?.label;
   const label = translated ? sourceLabel : sentenceCaseConfigLabel(sourceLabel);
-  const help = hint?.help ?? schema.description;
+  const description = hint?.help ?? schema.description;
+  // Omit the built-in runtime example instead of suggesting a nonexistent branded ID.
+  const help =
+    isBrandedProduct && path.at(-2) === "agentRuntime" && path.at(-1) === "id"
+      ? description?.replace(/["“]openclaw["”][,、]\s*/gu, "")
+      : description;
   const schemaTags = normalizeTags(schema["x-tags"] ?? schema.tags);
   const hintTags = normalizeTags(hint?.tags);
   return {

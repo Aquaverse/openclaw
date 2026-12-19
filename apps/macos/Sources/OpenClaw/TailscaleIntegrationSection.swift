@@ -269,8 +269,8 @@ struct TailscaleIntegrationSection: View {
             self.statusMessage = message
         case .saved:
             self.statusMessage = self.connectionMode == .local && !self.isPaused
-                ? "Saved to ~/.openclaw/openclaw.json. Restarting gateway…"
-                : "Saved to ~/.openclaw/openclaw.json. Restart the gateway to apply."
+                ? String(localized: "Saved to ~/.openclaw/openclaw.json. Restarting gateway…")
+                : String(localized: "Saved to ~/.openclaw/openclaw.json. Restart the gateway to apply.")
             self.lastAppliedSettings = currentSettings
             self.restartGatewayIfNeeded()
         }

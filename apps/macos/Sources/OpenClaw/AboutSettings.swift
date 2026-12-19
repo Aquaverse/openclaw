@@ -14,7 +14,7 @@ struct AboutSettings: View {
                 .accessibilityHidden(true)
 
             VStack(spacing: 5) {
-                Text(verbatim: "AskPepio")
+                Text(verbatim: AppDistribution.current.displayName)
                     .font(.system(size: 24, weight: .bold))
                 Text(String(format: String(localized: "Version %@"), self.build.versionDisplay))
                     .foregroundStyle(.secondary)

@@ -23,7 +23,7 @@ import {
 import { formatUiError, formatUiExternalText } from "../../lib/format-error.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
 import "../../components/modal-dialog.tsx";
-import { isBrandedProduct } from "../../product-branding.ts";
+import { brandProductText, isBrandedProduct } from "../../product-branding.ts";
 import { channelDocsUrl } from "./hub-meta.ts";
 import { renderChannelDetail as ChannelDetail } from "./view.detail.tsx";
 import { renderChannelPairingPrompt, renderChannelPairingQueue } from "./view.pairing.tsx";
@@ -297,9 +297,11 @@ function AvailableRow(params: { channelId: string; props: ChannelsProps }) {
   const description = createMemo(() =>
     params.props.configEdits[params.channelId]
       ? t("channels.config.unsaved")
-      : (plugin()?.description ??
-        resolveChannelDetailLabel(params.props, params.channelId) ??
-        t("channels.hub.guidedSetup")),
+      : brandProductText(
+          plugin()?.description ??
+            resolveChannelDetailLabel(params.props, params.channelId) ??
+            t("channels.hub.guidedSetup"),
+        ),
   );
   return (
     <div class="settings-row channels-item">

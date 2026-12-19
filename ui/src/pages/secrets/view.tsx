@@ -5,8 +5,8 @@ import { DialogHeader } from "../../components/solid/dialog-header.tsx";
 import { Icon } from "../../components/solid/icon.tsx";
 import { InlineAlert } from "../../components/solid/inline-alert.tsx";
 import { Menu } from "../../components/solid/menu.tsx";
-import "../../components/modal-dialog.tsx";
 import { Radio } from "../../components/solid/radio.tsx";
+import "../../components/modal-dialog.tsx";
 import {
   DocsLink,
   SettingsEmpty,
@@ -19,6 +19,7 @@ import {
 import { formatRelativeTimestamp } from "../../lib/reactive/format.ts";
 import { getLocale, t } from "../../lib/reactive/i18n.ts";
 import type { SecretsStoreState } from "../../lib/secrets-store/index.ts";
+import { productIdentityLabel } from "../../product-branding.ts";
 import "../../styles/secrets-store.css";
 import type { JSX as SolidJSX } from "../../types/solid-elements.d.ts";
 import type { SecretsPageState } from "./state.ts";
@@ -93,7 +94,7 @@ function TextAreaField(props: {
 function updatedLabel(entry: SecretStoreEntry): string {
   const relative = formatRelativeTimestamp(entry.updatedAtMs, { fallback: t("common.unknown") });
   return entry.updatedBy
-    ? t("secretsStore.by", { time: relative, name: entry.updatedBy })
+    ? t("secretsStore.by", { time: relative, name: productIdentityLabel(entry.updatedBy) })
     : relative;
 }
 
@@ -110,7 +111,7 @@ function EntryMenu(props: { view: SecretsStoreViewProps; entry: SecretStoreEntry
         lazy
         class="secrets-store__menu"
         placement="bottom-end"
-        label={`${t("secretsStore.actions")}: ${props.entry.name}`}
+        label={`${t("secretsStore.actions")}: ${productIdentityLabel(props.entry.name)}`}
         triggerClass="btn btn--sm btn--ghost secrets-store__menu-trigger"
         triggerAttributes={{ title: t("secretsStore.actions") }}
         trigger={<Icon name="moreHorizontal" />}
@@ -168,20 +169,17 @@ function SecretsTable(props: SecretsStoreViewProps) {
           <div class="secrets-store__list" role="list">
             <For each={props.read()} keyed={(entry) => entry.name}>
               {(entry) => {
+                const label = () => productIdentityLabel(entry().name);
                 const secret = () => entry().kind === "secret";
                 const detail = () => {
                   const item = entry();
                   return item.kind === "env" ? item.value : item.allowedHosts?.join(", ");
                 };
                 return (
-                  <div
-                    class="settings-row secrets-store__row"
-                    role="listitem"
-                    aria-label={entry().name}
-                  >
+                  <div class="settings-row secrets-store__row" role="listitem" aria-label={label()}>
                     <div class="settings-row__text">
-                      <code class="settings-row__title secrets-store__name" title={entry().name}>
-                        {entry().name}
+                      <code class="settings-row__title secrets-store__name" title={label()}>
+                        {label()}
                       </code>
                       <span
                         class={[

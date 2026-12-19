@@ -37,6 +37,7 @@ import { getLocale, registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts
 import { createLayoutMeasurement } from "../../lib/reactive/layout-measurement.ts";
 import { listen } from "../../lib/reactive/listener.ts";
 import { createMediaQuery } from "../../lib/reactive/platform.ts";
+import { productDisplayName } from "../../product-branding.ts";
 import { LOG_LEVELS, type LogEntry, type LogLevel } from "./log-lines.ts";
 
 registerEnglishCatalog(registerLogsEnglish);
@@ -392,6 +393,10 @@ export function LogsView(props: LogsProps) {
   function Row(rowProps: { item: { row: LogRow; index: number; top: number } }) {
     let element: HTMLDivElement;
     const row = createMemo(() => rowProps.item.row);
+    const subsystem = () =>
+      productDisplayName === "Ask Pepio" && row().subsystem === "openclaw.chat"
+        ? "askpepio.chat"
+        : row().subsystem;
     onSettled(() => {
       virtualizer.measureElement(element);
       return () => virtualizer.measureElement(null);
@@ -413,8 +418,8 @@ export function LogsView(props: LogsProps) {
       >
         <div class="log-time">{formatLogTime(row().time, timeFormatter())}</div>
         <div class="log-level">{row().level ?? ""}</div>
-        <div class="log-subsystem" title={row().subsystem ?? undefined}>
-          {row().subsystem ?? ""}
+        <div class="log-subsystem" title={subsystem() ?? undefined}>
+          {subsystem() ?? ""}
         </div>
         <div class="log-message">{row().message ?? row().raw}</div>
       </div>

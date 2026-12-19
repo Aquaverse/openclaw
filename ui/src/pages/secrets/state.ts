@@ -16,6 +16,7 @@ import {
   type SecretsStoreDraft,
   type SecretsStoreState,
 } from "../../lib/secrets-store/index.ts";
+import { productIdentityLabel } from "../../product-branding.ts";
 
 const MAX_VALUE_BYTES = 64 * 1024;
 
@@ -294,7 +295,7 @@ export class SecretsPageState {
       !client ||
       !this.canCall("secrets.store.delete") ||
       !(await showConfirmDialog({
-        title: t("secretsStore.confirmDelete", { name: entry.name }),
+        title: t("secretsStore.confirmDelete", { name: productIdentityLabel(entry.name) }),
         message: t("secretsStore.confirmDeleteMessage"),
         confirmLabel: t("common.delete"),
         danger: true,
@@ -315,7 +316,7 @@ export class SecretsPageState {
     await this.runStoreTask(async (store) => {
       const result = await deleteSecretsStoreEntry(store, entry.name);
       if (result && this.store === store) {
-        this.notice = t("secretsStore.deleted", { name: entry.name });
+        this.notice = t("secretsStore.deleted", { name: productIdentityLabel(entry.name) });
       }
     });
   }

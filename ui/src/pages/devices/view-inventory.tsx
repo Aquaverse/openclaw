@@ -30,6 +30,7 @@ import {
 import type { InventoryRemovalRequest } from "../../lib/nodes/page-operations.ts";
 import { prettifyPlatform } from "../../lib/platform-label.ts";
 import { t, registerEnglishCatalog } from "../../lib/reactive/i18n.ts";
+import { productIdentityLabel } from "../../product-branding.ts";
 import { CapabilityList } from "./capability-list.tsx";
 import { deviceDesktopEnvironment, DeviceEntryActions } from "./entry-actions.tsx";
 import { HostPressure, HostStats } from "./host-stats.tsx";
@@ -308,7 +309,7 @@ function InventoryEntry(props: {
   return (
     <DeviceDisclosure
       deviceId={props.entry.id}
-      name={props.entry.name}
+      name={productIdentityLabel(props.entry.name)}
       meta={entryMeta(props.entry, rowConnected())}
       status={
         <SettingsStatus

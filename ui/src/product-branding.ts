@@ -40,3 +40,38 @@ export function isUpstreamProductLink(href: string): boolean {
       (url.hostname === "github.com" && /^\/openclaw(?:\/|$)/iu.test(url.pathname))),
   );
 }
+
+/** Presentation only. Keep the original name for secret lookups and pairing. */
+export function productIdentityLabel(value: string): string {
+  if (productDisplayName !== "Ask Pepio") {
+    return value;
+  }
+  switch (value) {
+    case "openclaw-macos":
+      return "AskPepio · macOS";
+    case "openclaw-control-ui":
+      return "AskPepio · Web";
+    default:
+      return value.replace(/^OPENCLAW_EMAIL_(?=[A-F0-9]{32}$)/u, "AskPepio Email · ");
+  }
+}
+
+/** Localized static copy only, before user values are interpolated. */
+export function productSettingsCopy(key: string, value: string): string {
+  if (productDisplayName !== "Ask Pepio") {
+    return value;
+  }
+  if (key.startsWith("labsPage.") || key.startsWith("openClawId.")) {
+    return value.replace(/\bclaw\b/giu, "AskPepio");
+  }
+  if (/appearance|theme|lobster|waveHello/i.test(key)) {
+    return value
+      .replaceAll("Santa Claws", "Pepio Holiday")
+      .replace(/\bClawd?\b/gu, "Pepio")
+      .replaceAll("龙虾", "吉祥物")
+      .replaceAll("龍蝦", "吉祥物")
+      .replace(/lobsterdex/giu, "Mascot collection")
+      .replace(/\blobster(s?)\b/giu, "mascot$1");
+  }
+  return value;
+}

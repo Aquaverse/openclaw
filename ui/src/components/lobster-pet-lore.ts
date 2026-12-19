@@ -1,4 +1,5 @@
 import { expectDefined } from "@openclaw/normalization-core";
+import { productDisplayName } from "../product-branding.ts";
 import type { LobsterPetPaletteId } from "./lobster-pet-contract.ts";
 
 type LobsterPaletteLore = {
@@ -26,7 +27,7 @@ const RARE_NAMES: Partial<Record<LobsterPetPaletteId, string>> = {
   leonardodepinchy: "Leonardo DaPinchy",
   shellvis: "Shellvis",
   alexandergrahamshell: "Alexander Graham Shell",
-  santaclaws: "Santa Claws",
+  santaclaws: productDisplayName === "Ask Pepio" ? "Pepio Holiday" : "Santa Claws",
   clawnadian: "Clawnadian",
   clawlombian: "Clawlombian",
   clawtron: "Clawtron",

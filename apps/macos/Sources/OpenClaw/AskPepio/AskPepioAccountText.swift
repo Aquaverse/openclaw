@@ -28,7 +28,11 @@ enum AskPepioAccountText {
         if value.hasPrefix("Cannot reach gateway at "), value.hasSuffix("check that the gateway is running.") {
             return self.string("Could not connect to the local AskPepio Gateway.", language: language)
         }
-        return self.string(branded, language: language)
+        let localized = self.string(branded, language: language)
+        if value == "Reach your claw from anywhere with your own approval, no VPN or shared token." {
+            return localized.replacingOccurrences(of: "your claw", with: "AskPepio")
+        }
+        return localized
     }
 
     static func string(_ english: String, language: String? = nil) -> String {

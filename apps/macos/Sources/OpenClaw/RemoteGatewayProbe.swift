@@ -40,8 +40,17 @@ enum RemoteGatewayAuthIssue: Equatable {
         }
     }
 
+    private static func localized(_ key: String) -> String {
+        let distribution = AppDistribution.current
+        guard distribution.displayName == "Ask Pepio" else { return key }
+        let fallback = distribution.branded(key)
+            .replacingOccurrences(of: "openclaw doctor ", with: "~/.askpepio/bin/openclaw doctor ")
+            .replacingOccurrences(of: "openclaw devices ", with: "~/.askpepio/bin/openclaw devices ")
+        return Bundle.main.localizedString(forKey: key, value: fallback, table: nil)
+    }
+
     var title: String {
-        switch self {
+        let key: String = switch self {
         case .tokenRequired:
             "This gateway requires an auth token"
         case .tokenMismatch:
@@ -55,10 +64,11 @@ enum RemoteGatewayAuthIssue: Equatable {
         case .pairingRequired:
             "This device needs pairing approval"
         }
+        return Self.localized(key)
     }
 
     var body: String {
-        switch self {
+        let key: String = switch self {
         case .tokenRequired:
             "On the gateway host, run `openclaw gateway auth-token --show` in an interactive terminal. "
                 + "Click Change connection and paste its output into Gateway token. "
@@ -82,10 +92,11 @@ enum RemoteGatewayAuthIssue: Equatable {
             "Approve this device from an already-paired OpenClaw client. "
                 + "In your OpenClaw chat, run `/pair approve`, then click **Check connection** again."
         }
+        return Self.localized(key)
     }
 
     var footnote: String? {
-        switch self {
+        let key: String? = switch self {
         case .tokenRequired, .gatewayTokenNotConfigured:
             "No token yet? Generate one on the gateway host with "
                 + "`openclaw doctor --generate-gateway-token`, then set it as `gateway.auth.token`."
@@ -97,10 +108,11 @@ enum RemoteGatewayAuthIssue: Equatable {
         case .tokenMismatch, .passwordRequired:
             nil
         }
+        return key.map(Self.localized)
     }
 
     var statusMessage: String {
-        switch self {
+        let key: String = switch self {
         case .tokenRequired:
             "This gateway requires an auth token. Run openclaw gateway auth-token --show on the gateway host."
         case .tokenMismatch:
@@ -116,6 +128,7 @@ enum RemoteGatewayAuthIssue: Equatable {
             "Pairing required. In an already-paired OpenClaw client, "
                 + "run /pair approve, then check the connection again."
         }
+        return Self.localized(key)
     }
 }
 
