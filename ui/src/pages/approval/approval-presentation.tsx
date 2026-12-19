@@ -6,6 +6,7 @@ import type {
   ApprovalSnapshot,
 } from "../../../../packages/gateway-protocol/src/approval-result-validators.js";
 import { approvalHostLabel, summarizeApprovalScopeLabel } from "../../app/approval-presentation.ts";
+import { googleSearchTitle } from "../../app/approval-title.ts";
 import { controlUiPublicAssetPath } from "../../app/public-assets.ts";
 import { Icon } from "../../components/solid/icon.tsx";
 import { registerApprovalsEnglish } from "../../i18n/locales/en-approvals.ts";
@@ -169,7 +170,8 @@ export function approvalTitle(approval: ApprovalSnapshot, origin: ResolutionOrig
   }
   return approval.status === "pending"
     ? approval.presentation.kind === "plugin"
-      ? approval.presentation.title
+      ? (googleSearchTitle(approval.presentation.pluginId, approval.presentation.title) ??
+        approval.presentation.title)
       : t("approvalPage.execTitle")
     : terminalTitle(approval, origin);
 }

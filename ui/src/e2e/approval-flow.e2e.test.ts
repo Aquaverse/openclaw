@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { Page } from "playwright";
 import { expect, it } from "vitest";
 import { controlUiSessionUrl, installMockGateway } from "../test-helpers/control-ui-e2e.ts";
@@ -29,11 +30,15 @@ function approvalInboxPanel(page: Page) {
 }
 const inlineApproval = (page: Page, id: string) =>
   page.locator(`.chat-inline-approval [data-approval-id="${id}"]`);
-async function openChat(options: Parameters<typeof installMockGateway>[1] = {}) {
+async function openChat(options: Parameters<typeof installMockGateway>[1] = {}, locale = "en") {
   const context = await suite.newBrowserContext({
     viewport: { height: 800, width: 1200 },
   });
   const page = await context.newPage();
+  await page.addInitScript(
+    (language) => localStorage.setItem("openclaw.i18n.locale", language),
+    locale,
+  );
   const gateway = await installMockGateway(page, options);
   await page.goto(controlUiSessionUrl(suite.server.baseUrl, activeSessionKey));
   await gateway.waitForRequest("sessions.list");
@@ -43,6 +48,46 @@ async function openChat(options: Parameters<typeof installMockGateway>[1] = {}) 
 }
 
 suite.define(() => {
+  it.each(["Gmail", "Google Drive"])(
+    "reviews and denies a Chinese Google search for %s",
+    async (service) => {
+      const { page, gateway } = await openChat({ sessionKey: activeSessionKey }, "zh-CN");
+      const id = "plugin:search";
+      const query =
+        service === "Gmail"
+          ? "subject:Report in:inbox " + "from:example.test ".repeat(12) + "newer_than:2d"
+          : "name = 'Report' and trashed = false";
+      await gateway.emitGatewayEvent("plugin.approval.requested", {
+        id,
+        createdAtMs: Date.now(),
+        expiresAtMs: Date.now() + 60000,
+        request: {
+          title: "Search " + service,
+          description: "o***@example.test · ≤ 20",
+          detail: query,
+          pluginId: "google-workspace",
+          agentId: "main",
+          sessionKey: activeSessionKey,
+          allowedDecisions: ["allow-once", "deny"],
+        },
+      });
+      const card = inlineApproval(page, id);
+      await card.waitFor();
+      await card.screenshot({ path: path.join(suite.artifactDir, service + ".png") });
+      expect(await card.textContent()).toContain("搜索 " + service);
+      expect(await card.textContent()).toContain("o***@example.test");
+      if (service === "Gmail") {
+        await card.locator("details summary").first().click();
+      }
+      await card.getByText(query, { exact: false }).waitFor();
+      await card.locator(".exec-approval-actions .btn.danger").click();
+      expect((await gateway.waitForRequest("plugin.approval.resolve")).params).toEqual({
+        id,
+        decision: "deny",
+      });
+    },
+  );
+
   it("renders plugin email approval in the active conversation", async () => {
     const { page, gateway } = await openChat({ sessionKey: activeSessionKey });
     const id = "plugin:imap-email-send";

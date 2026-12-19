@@ -18,6 +18,8 @@ export type PluginHookBeforeToolCallResult = {
   requireApproval?: {
     title: string;
     description: string;
+    /** Reviewer-only context, excluded from channel notifications. */
+    detail?: string;
     scope?: ApprovalScope;
     severity?: "info" | "warning" | "critical";
     timeoutMs?: number;

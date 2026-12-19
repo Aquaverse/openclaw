@@ -1,6 +1,7 @@
 // Control UI modal presents approvals after an explicit operator action.
 import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
 import type { GatewaySessionRow } from "../api/types.ts";
+import { approvalTitle } from "../app/approval-title.ts";
 import type { ExecApprovalDecision, ExecApprovalRequest } from "../app/exec-approval.ts";
 import {
   KEYBOARD_SHORTCUT_COMBOS,
@@ -15,7 +16,6 @@ import {
   readApprovalTime,
 } from "./approval-countdown.tsx";
 import {
-  approvalTitle,
   ApprovalAgentAvatar,
   ExecApprovalCard,
   resolveApprovalDecisions,

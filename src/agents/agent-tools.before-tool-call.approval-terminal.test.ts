@@ -76,7 +76,10 @@ describe("before_tool_call approval terminal reasons", () => {
     mockGetGlobalHookRunner.mockImplementation(() => null);
   });
 
-  const run = async (response: Record<string, unknown>, onResolution: ReturnType<typeof vi.fn>) => {
+  const run = async (
+    response: Record<string, unknown>,
+    onResolution: NonNullable<PluginHookBeforeToolCallResult["requireApproval"]>["onResolution"],
+  ) => {
     hookRunner.runBeforeToolCall.mockResolvedValue({
       requireApproval: {
         title: "Approval",
@@ -91,6 +94,31 @@ describe("before_tool_call approval terminal reasons", () => {
       ctx: { agentId: "main", sessionKey: "main" },
     });
   };
+
+  it.each(["gmail_search", "google_drive_files_list"])(
+    "blocks %s on denial and forwards reviewer-only detail",
+    async (toolName) => {
+      hookRunner.runBeforeToolCall.mockResolvedValue({
+        requireApproval: {
+          title: "Search",
+          description: "o***@example.test",
+          detail: "subject:Report",
+          allowedDecisions: ["allow-once", "deny"],
+        },
+      });
+      mockCallGateway.mockResolvedValueOnce({ id: "search", decision: "deny" });
+      const result = await runBeforeToolCallHook({
+        toolName,
+        params: {},
+        ctx: { agentId: "main", sessionKey: "main" },
+      });
+      expect(result.blocked).toBe(true);
+      expect(mockCallGateway.mock.calls[0]?.[2]).toMatchObject({
+        detail: "subject:Report",
+        allowedDecisions: ["allow-once", "deny"],
+      });
+    },
+  );
 
   it.each([
     {

@@ -4,12 +4,14 @@ import { textResult } from "openclaw/plugin-sdk/tool-results";
 import { projectGmailMessage } from "./gmail-message.js";
 import { downloadGmailAttachment } from "./google-file-transfer.js";
 import {
+  GmailSelectionError,
   gmailApiJson,
   listGmailAccounts,
   resolveGmailCredential,
   selectGmailCredential,
 } from "./oauth.js";
 import { getGmailActionPolicies } from "./policy.js";
+import { searchApproval } from "./tool-utils.js";
 import {
   GMAIL_PERMISSION_SCOPES,
   type GmailAction,
@@ -87,7 +89,10 @@ function gmailActionForTool(toolName: string): GmailAction | undefined {
   }
 }
 
-function approvalForAction(action: GmailAction, params: Record<string, unknown>) {
+function approvalForAction(
+  action: Exclude<GmailAction, "search">,
+  params: Record<string, unknown>,
+) {
   if (action === "send") {
     const recipients = Array.isArray(params.to) ? params.to.join(", ") : "unknown recipients";
     return {
@@ -99,10 +104,9 @@ function approvalForAction(action: GmailAction, params: Record<string, unknown>)
       >,
     };
   }
-  const labels: Record<Exclude<GmailAction, "send">, string> = {
+  const labels: Record<Exclude<GmailAction, "send" | "search">, string> = {
     accessDrafts: "Access Gmail drafts",
     accessLabels: "Access Gmail labels",
-    search: "Search Gmail",
     read: "Read Gmail message",
     draft: "Save Gmail draft",
     manageLabels: "Manage Gmail labels",
@@ -114,10 +118,7 @@ function approvalForAction(action: GmailAction, params: Record<string, unknown>)
     title: labels[action],
     description: `Allow Ask Pepio to ${labels[action].toLowerCase()} with this account?`,
     severity:
-      action === "accessDrafts" ||
-      action === "accessLabels" ||
-      action === "search" ||
-      action === "read"
+      action === "accessDrafts" || action === "accessLabels" || action === "read"
         ? ("info" as const)
         : ("warning" as const),
     allowedDecisions: ["allow-once", "deny"] satisfies Array<
@@ -618,7 +619,15 @@ export function registerGmailTools(api: OpenClawPluginApi) {
       return undefined;
     }
     const params = record(event.params);
-    const credential = await selectGmailCredential(api, params.account);
+    let credential: GmailCredential;
+    try {
+      credential = await selectGmailCredential(api, params.account);
+    } catch (error) {
+      if (error instanceof GmailSelectionError) {
+        return { block: true, blockReason: error.message };
+      }
+      throw error;
+    }
     const decision = (await getGmailActionPolicies(api, credential.accountId))[action];
     if (decision === "deny") {
       return {
@@ -630,6 +639,16 @@ export function registerGmailTools(api: OpenClawPluginApi) {
       };
     }
     if (decision === "ask" && context?.trigger !== "cron") {
+      if (action === "search") {
+        return {
+          requireApproval: searchApproval(
+            "Gmail",
+            credential.email,
+            typeof params.limit === "number" ? params.limit : 20,
+            typeof params.query === "string" ? params.query : "",
+          ),
+        };
+      }
       return { requireApproval: approvalForAction(action, params) };
     }
     return undefined;

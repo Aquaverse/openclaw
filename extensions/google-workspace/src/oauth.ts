@@ -335,13 +335,17 @@ export async function refreshGoogleAccessToken<
   } as T;
 }
 
+export class GmailSelectionError extends Error {}
+
 export async function selectGmailCredential(
   api: OpenClawPluginApi,
   selector: unknown,
 ): Promise<GmailCredential> {
   const credentials = await listGmailCredentials(api);
   if (credentials.length === 0) {
-    throw new Error("No Gmail account is connected. Connect Gmail in Apps & connections.");
+    throw new GmailSelectionError(
+      "No Gmail account is connected. Connect Gmail in Apps & connections.",
+    );
   }
   const query = typeof selector === "string" ? selector.trim().toLowerCase() : "";
   const matches = query
@@ -351,10 +355,12 @@ export async function selectGmailCredential(
     : credentials;
   if (matches.length !== 1) {
     if (matches.length === 0) {
-      throw new Error(`No connected Gmail account matches ${JSON.stringify(selector)}`);
+      throw new GmailSelectionError(
+        "This account is not connected to Gmail. Choose a connected Gmail account or connect it in Apps & connections.",
+      );
     }
-    throw new Error(
-      `Multiple Gmail accounts are connected: ${matches.map((entry) => entry.email).join(", ")}. Choose an account email.`,
+    throw new GmailSelectionError(
+      "Multiple Gmail accounts are connected. Use gmail_accounts to choose an account email.",
     );
   }
   return matches[0]!;

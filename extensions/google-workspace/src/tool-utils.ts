@@ -28,3 +28,20 @@ export function optionalToolString(
 export function externalJsonResult(result: Record<string, unknown>) {
   return textResult(wrapExternalContent(JSON.stringify(result), { source: "unknown" }), result);
 }
+
+export function searchApproval(
+  service: "Gmail" | "Google Drive",
+  email: string,
+  limit: number,
+  query: string,
+) {
+  const at = email.lastIndexOf("@");
+  const account = at > 0 ? email.slice(0, 1) + "***" + email.slice(at) : "***";
+  return {
+    title: "Search " + service,
+    description: account + " · ≤ " + limit,
+    detail: query.trim() || "*",
+    severity: "info" as const,
+    allowedDecisions: ["allow-once", "deny"] satisfies Array<"allow-once" | "deny">,
+  };
+}

@@ -317,6 +317,7 @@ async function requestPluginToolApprovalDecision(
           pluginId: approval.pluginId,
           title: approval.title,
           description: approval.description,
+          ...(approval.detail ? { detail: approval.detail } : {}),
           ...(approval.scope ? { scope: sanitizeApprovalScope(approval.scope) } : {}),
           severity: approval.severity,
           allowedDecisions: approval.allowedDecisions,
@@ -375,6 +376,7 @@ async function requestPluginToolApprovalDecision(
           {
             title: approval.title,
             description: approval.description,
+            ...(approval.detail ? { detail: approval.detail } : {}),
             ...(approval.scope ? { scope: approval.scope } : {}),
             severity: approval.severity,
             allowedDecisions: approval.allowedDecisions,

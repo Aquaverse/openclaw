@@ -370,6 +370,33 @@ suite.define(() => {
     }
   });
 
+  it("localizes the standalone Google search approval", async () => {
+    const pending = pendingPluginApproval("");
+    const surface = await createSurface({
+      pending: {
+        ...pending,
+        presentation: {
+          kind: "plugin",
+          pluginId: "google-workspace",
+          title: "Search Gmail",
+          description: "o***@example.test · ≤ 20",
+          detail: "subject:Report",
+          severity: "info",
+          allowedDecisions: ["allow-once", "deny"],
+        },
+      },
+      viewport: DESKTOP_VIEWPORT,
+    });
+    await surface.page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "zh-CN"));
+    await surface.page.goto(approvalUrl(""));
+    await surface.page.locator("pre").waitFor();
+    const heading = surface.page.locator("#approval-page-title");
+    await heading.waitFor();
+    await surface.page.screenshot({ path: path.join(suite.artifactDir, "standalone.png") });
+    expect(await heading.textContent()).toBe("搜索 Gmail");
+    expect(await surface.page.locator("pre").textContent()).toContain("subject:Report");
+  });
+
   it("renders plugin identity as chips with severity in the status badge", async () => {
     const pending = pendingPluginApproval("");
     const surface = await createSurface({ pending, viewport: DESKTOP_VIEWPORT });

@@ -2,6 +2,7 @@ import { Show, createMemo, createUniqueId, onSettled } from "solid-js";
 import { formatApprovalDisplayPath } from "../../../src/infra/approval-display-paths.ts";
 import { normalizeCommandSpans } from "../../../src/shared/exec-approval-command-spans.ts";
 import { approvalHostLabel, summarizeApprovalScopeLabel } from "../app/approval-presentation.ts";
+import { googleSearchTitle } from "../app/approval-title.ts";
 import type { ExecApprovalRequest, ExecApprovalRequestPayload } from "../app/exec-approval.ts";
 import { t } from "../lib/reactive/i18n.ts";
 import { shortenOpaqueIdRuns } from "../lib/session-display.ts";
@@ -286,15 +287,26 @@ export function MobileExecApprovalBody(props: {
 }
 
 export function renderPluginBody(active: ExecApprovalRequest, variant: "inline" | "modal") {
+  const search = googleSearchTitle(active.pluginId, active.pluginTitle);
+  const detail = active.pluginDetail;
   return (
     <>
-      {" "}
       {active.pluginDescription ? (
         <pre class="exec-approval-command mono">{active.pluginDescription}</pre>
       ) : undefined}
-      {active.pluginDetail ? (
+      {search && detail && detail.length > 160 ? (
+        <details class="exec-approval-details">
+          <summary>
+            {t("execApproval.requestDetails")} · {Array.from(detail).slice(0, 96).join("")}…
+          </summary>
+          <pre class="exec-approval-command mono" dir="ltr">
+            {detail}
+          </pre>
+        </details>
+      ) : detail ? (
         <pre class="exec-approval-command mono" dir="ltr">
-          {active.pluginDetail}
+          {search ? t("execApproval.requestDetails") + " · " : ""}
+          {detail}
         </pre>
       ) : undefined}
       {variant === "modal" && active.request.sessionKey

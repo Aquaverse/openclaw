@@ -1,5 +1,5 @@
-import "../styles/exec-approval-card.css";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
+import "../styles/exec-approval-card.css";
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
 import type { GatewaySessionRow } from "../api/types.ts";
@@ -8,6 +8,7 @@ import {
   formatApprovalDecisionShortcut,
   summarizeApprovalScopeLabel,
 } from "../app/approval-presentation.ts";
+import { approvalTitle, googleSearchTitle } from "../app/approval-title.ts";
 import type { ExecApprovalDecision, ExecApprovalRequest } from "../app/exec-approval.ts";
 import { registerApprovalsEnglish } from "../i18n/locales/en-approvals.ts";
 import { normalizeAgentLabel, resolveAgentTextAvatar } from "../lib/agents/display.ts";
@@ -178,20 +179,15 @@ export function resolveApprovalDecisions(
     : DEFAULT_EXEC_APPROVAL_DECISIONS;
 }
 
-export function approvalTitle(active: ExecApprovalRequest): string {
-  if (active.kind === "exec" && active.request.streamProposal) {
-    return active.request.streamProposal.name;
-  }
-  return active.kind !== "exec"
-    ? (active.pluginTitle ?? t("execApproval.pluginApprovalNeeded"))
-    : t("execApproval.execApprovalNeeded");
-}
-
 export function SidebarApprovalRow(props: SidebarApprovalRowProps) {
   const approval = createMemo(() => props.approval);
   const nowMs = createMemo(() => readApprovalTime(approval().expiresAtMs));
   const expired = () => approval().expiresAtMs <= nowMs();
-  const command = createMemo(() => compactApprovalCommand(approval().request.command));
+  const command = createMemo(() =>
+    compactApprovalCommand(
+      googleSearchTitle(approval().pluginId, approval().pluginTitle) ?? approval().request.command,
+    ),
+  );
   const sessionTitle = createMemo(() => {
     const sessionKey = approval().request.sessionKey?.trim();
     return (

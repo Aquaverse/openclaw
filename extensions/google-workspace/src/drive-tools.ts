@@ -5,10 +5,15 @@ import {
   externalJsonResult,
   optionalToolString,
   requiredToolString,
+  searchApproval,
   toolRecord,
 } from "./tool-utils.js";
 import { driveApiJson } from "./workspace-api.js";
-import { getWorkspaceConnection, resolveWorkspaceCredential } from "./workspace-oauth.js";
+import {
+  getWorkspaceCredential,
+  getWorkspaceConnection,
+  resolveWorkspaceCredential,
+} from "./workspace-oauth.js";
 import { getWorkspaceActionPolicies } from "./workspace-policy.js";
 
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
@@ -40,6 +45,20 @@ const DRIVE_ACTION_LABELS = {
 
 function driveStringLiteral(value: string): string {
   return `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
+}
+
+function driveSearch(params: Record<string, unknown>) {
+  const query = optionalToolString(params.query, "query", 2000);
+  const folderId = optionalToolString(params.folderId, "folderId", 256);
+  return {
+    q: [folderId && driveStringLiteral(folderId) + " in parents", query && "(" + query + ")"]
+      .filter(Boolean)
+      .join(" and "),
+    pageSize:
+      typeof params.pageSize === "number"
+        ? Math.max(1, Math.min(100, Math.trunc(params.pageSize)))
+        : 50,
+  };
 }
 
 async function connectedDriveCredential(api: OpenClawPluginApi) {
@@ -124,21 +143,12 @@ export function registerGoogleDriveTools(api: OpenClawPluginApi) {
           context.assertInvocationCurrent();
           signal?.throwIfAborted();
           const params = toolRecord(input);
-          const query = optionalToolString(params.query, "query", 2000);
-          const folderId = optionalToolString(params.folderId, "folderId", 256);
-          const clauses = [
-            ...(folderId ? [`${driveStringLiteral(folderId)} in parents`] : []),
-            ...(query ? [`(${query})`] : []),
-          ];
+          const { q, pageSize } = driveSearch(params);
           const search = new URLSearchParams({
-            pageSize: String(
-              typeof params.pageSize === "number"
-                ? Math.max(1, Math.min(100, Math.trunc(params.pageSize)))
-                : 50,
-            ),
+            pageSize: String(pageSize),
             spaces: "drive",
             fields: `nextPageToken,incompleteSearch,files(${DRIVE_FILE_FIELDS})`,
-            ...(clauses.length ? { q: clauses.join(" and ") } : {}),
+            ...(q ? { q } : {}),
             ...(typeof params.pageToken === "string" && params.pageToken
               ? { pageToken: params.pageToken }
               : {}),
@@ -526,32 +536,43 @@ export function registerGoogleDriveTools(api: OpenClawPluginApi) {
       | "manageSharing"
       | "deleteFiles"
       | undefined;
-    if (
-      event.toolName === "google_drive_files_list" ||
-      event.toolName === "google_drive_file_get" ||
-      event.toolName === "google_drive_file_download"
-    ) {
-      action = "accessFiles";
-    } else if (event.toolName === "google_drive_permissions_list") {
-      action = "viewSharing";
-    } else if (
-      event.toolName === "google_drive_file_create" ||
-      event.toolName === "google_drive_file_upload"
-    ) {
-      const parentId = optionalToolString(params.parentId, "parentId", 256);
-      action =
-        parentId && (await driveFileIsShared(api, parentId))
-          ? "createSharedFiles"
-          : "createPrivateFiles";
-    } else if (event.toolName === "google_drive_file_update") {
-      const fileId = requiredToolString(params.fileId, "fileId", 256);
-      action = (await driveFileIsShared(api, fileId)) ? "updateSharedFiles" : "updatePrivateFiles";
-    } else if (event.toolName === "google_drive_file_trash") {
-      action = "trashFiles";
-    } else if (event.toolName === "google_drive_permission_create") {
-      action = "manageSharing";
-    } else if (event.toolName === "google_drive_file_delete") {
-      action = "deleteFiles";
+    try {
+      if (
+        event.toolName === "google_drive_files_list" ||
+        event.toolName === "google_drive_file_get" ||
+        event.toolName === "google_drive_file_download"
+      ) {
+        action = "accessFiles";
+      } else if (event.toolName === "google_drive_permissions_list") {
+        action = "viewSharing";
+      } else if (
+        event.toolName === "google_drive_file_create" ||
+        event.toolName === "google_drive_file_upload"
+      ) {
+        const parentId = optionalToolString(params.parentId, "parentId", 256);
+        action =
+          parentId && (await driveFileIsShared(api, parentId))
+            ? "createSharedFiles"
+            : "createPrivateFiles";
+      } else if (event.toolName === "google_drive_file_update") {
+        const fileId = requiredToolString(params.fileId, "fileId", 256);
+        action = (await driveFileIsShared(api, fileId))
+          ? "updateSharedFiles"
+          : "updatePrivateFiles";
+      } else if (event.toolName === "google_drive_file_trash") {
+        action = "trashFiles";
+      } else if (event.toolName === "google_drive_permission_create") {
+        action = "manageSharing";
+      } else if (event.toolName === "google_drive_file_delete") {
+        action = "deleteFiles";
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Google Drive authorization is unavailable.";
+      return {
+        block: true,
+        blockReason: `Google Drive could not check this operation. ${message} Reconnect Google Drive in Apps & connections, then try again.`,
+      };
     }
     if (!action) {
       return undefined;
@@ -565,6 +586,14 @@ export function registerGoogleDriveTools(api: OpenClawPluginApi) {
       };
     }
     if (decision === "ask" && context?.trigger !== "cron") {
+      if (event.toolName === "google_drive_files_list") {
+        const credential = await getWorkspaceCredential(api, "drive");
+        if (!credential) {
+          return { block: true, blockReason: "Connect Google Drive in Apps & connections." };
+        }
+        const { q, pageSize } = driveSearch(params);
+        return { requireApproval: searchApproval("Google Drive", credential.email, pageSize, q) };
+      }
       return {
         requireApproval: {
           title:

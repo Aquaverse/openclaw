@@ -26,6 +26,7 @@ vi.mock("./google-file-transfer.js", () => ({
 
 // mock-isolation: Keep OAuth stores and token refresh outside this tool contract test.
 vi.mock("./workspace-oauth.js", () => ({
+  getWorkspaceCredential: mocks.getWorkspaceConnection,
   getWorkspaceConnection: mocks.getWorkspaceConnection,
   resolveWorkspaceCredential: mocks.resolveWorkspaceCredential,
 }));
@@ -43,7 +44,8 @@ import { registerGoogleDriveTools } from "./drive-tools.js";
 function registeredDriveTools() {
   const registerTool = vi.fn<OpenClawPluginApi["registerTool"]>();
   const on = vi.fn<OpenClawPluginApi["on"]>();
-  registerGoogleDriveTools(createTestPluginApi({ id: "google-workspace", registerTool, on }));
+  const api = createTestPluginApi({ id: "google-workspace", registerTool, on });
+  registerGoogleDriveTools(api);
   const tool = (name: string) => {
     const factory = registerTool.mock.calls.find(([, options]) => options?.name === name)?.[0];
     assert(factory && typeof factory !== "function" && "create" in factory, `missing ${name}`);
@@ -51,7 +53,9 @@ function registeredDriveTools() {
     assert(created && !Array.isArray(created), `expected one ${name} tool`);
     return created;
   };
-  const beforeToolCall = on.mock.calls.find(([name]) => name === "before_tool_call")?.[1];
+  const beforeToolCall = vi
+    .mocked(api.on<"before_tool_call">)
+    .mock.calls.find(([name]) => name === "before_tool_call")?.[1];
   assert(beforeToolCall, "missing before_tool_call hook");
   return { tool, beforeToolCall };
 }
@@ -114,6 +118,7 @@ it("searches for a named folder and lists children through Drive files.list", as
   const [folderRequest, childrenRequest] = mocks.guardedGoogleJson.mock.calls.map(
     ([request]) => new URL(request.url),
   );
+  assert(folderRequest && childrenRequest);
   expect(folderRequest.searchParams.get("q")).toBe(`(${folderQuery})`);
   expect(childrenRequest.searchParams.get("q")).toBe("'folder-from-drive' in parents");
   expect(childrenRequest.searchParams.get("pageSize")).toBe("50");
@@ -125,12 +130,16 @@ it("applies the saved Drive read policy to interactive and cron calls", async ()
   const check = (toolName = "google_drive_files_list", trigger?: "cron") =>
     beforeToolCall(
       { toolName, params: { folderId: "folder-from-drive", fileId: "binary-file" } },
-      trigger ? { toolName, trigger } : undefined,
+      { toolName, trigger },
     );
 
   mocks.decision = "ask";
   await expect(check()).resolves.toMatchObject({
-    requireApproval: { title: "Access Google Drive files" },
+    requireApproval: {
+      title: "Search Google Drive",
+      description: "o***@example.test · ≤ 50",
+      detail: "'folder-from-drive' in parents",
+    },
   });
   await expect(check("google_drive_file_download")).resolves.toMatchObject({
     requireApproval: { title: "Access Google Drive files" },
@@ -144,7 +153,7 @@ it("applies the saved Drive read policy to interactive and cron calls", async ()
         toolName: "google_drive_file_upload",
         params: { sourceMediaId: "inbound-file-id", name: "report.pdf" },
       },
-      undefined,
+      { toolName: "google_drive_file_upload" },
     ),
   ).resolves.toMatchObject({ requireApproval: { title: "Change Google Drive" } });
 
@@ -252,11 +261,50 @@ it("classifies a create destination from its parent instead of caller input", as
 
   const result = await beforeToolCall(
     { toolName: "google_drive_file_create", params: { name: "Shared note", parentId: "team" } },
-    undefined,
+    { toolName: "google_drive_file_create" },
   );
 
   expect(result).toMatchObject({ requireApproval: { title: "Change Google Drive" } });
   expect(mocks.guardedGoogleJson).toHaveBeenCalledWith(
     expect.objectContaining({ url: expect.stringContaining("/drive/v3/files/team?") }),
   );
+});
+
+it("keeps the precise Drive search private until the reviewer decides", async () => {
+  const { beforeToolCall } = registeredDriveTools();
+  mocks.decision = "ask";
+  const query = "name = 'Report' and trashed = false";
+  for (let i = 0; i < 2; i++) {
+    await expect(
+      beforeToolCall(
+        { toolName: "google_drive_files_list", params: { query, pageSize: 20 } },
+        { toolName: "google_drive_files_list" },
+      ),
+    ).resolves.toMatchObject({
+      requireApproval: {
+        title: "Search Google Drive",
+        description: "o***@example.test · ≤ 20",
+        detail: "(" + query + ")",
+        allowedDecisions: ["allow-once", "deny"],
+      },
+    });
+  }
+  expect(mocks.guardedGoogleJson).not.toHaveBeenCalled();
+});
+
+it("maps Drive preflight authorization failures to an actionable block", async () => {
+  const { beforeToolCall } = registeredDriveTools();
+  mocks.resolveWorkspaceCredential.mockRejectedValueOnce(new Error("OAuth refresh failed"));
+  await expect(
+    beforeToolCall(
+      {
+        toolName: "google_drive_file_create",
+        params: { name: "Private folder", parentId: "root" },
+      },
+      undefined,
+    ),
+  ).resolves.toMatchObject({
+    block: true,
+    blockReason: expect.stringContaining("Reconnect Google Drive in Apps & connections"),
+  });
 });
