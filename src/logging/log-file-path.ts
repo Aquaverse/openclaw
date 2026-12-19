@@ -4,7 +4,7 @@ import type { OpenClawConfig } from "../config/types.js";
 import { formatLocalDate, LOG_PREFIX, LOG_SUFFIX } from "./log-file-shared.js";
 import { fileLogTransport } from "./logger-file-transport.js";
 
-const ROLLING_LOG_FILE_RE = /^(openclaw(?:-[a-z0-9-]+)?)-(\d{4}-\d{2}-\d{2})\.log$/u;
+const ROLLING_LOG_FILE_RE = /^(askpepio|openclaw(?:-[a-z0-9-]+)?)-(\d{4}-\d{2}-\d{2})\.log$/u;
 const MAX_LOG_PROFILE_SEGMENT_LENGTH = 220;
 
 function encodeLogProfileSegment(profile: string): string {
@@ -41,6 +41,14 @@ function resolveLogProfileSegment(): string | null {
 export function resolveDefaultRollingLogFileName(): string {
   const date = new Date();
   const profileSegment = resolveLogProfileSegment();
+  // The packaged CLI sets the state directory even without the desktop product label.
+  if (
+    profileSegment === "nexus" &&
+    (process.env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() === "Ask Pepio" ||
+      path.basename(process.env.OPENCLAW_STATE_DIR?.trim() ?? "") === ".askpepio")
+  ) {
+    return `askpepio-${formatLocalDate(date)}${LOG_SUFFIX}`;
+  }
   const profileSuffix = profileSegment ? `-${profileSegment}` : "";
   return `${LOG_PREFIX}${profileSuffix}-${formatLocalDate(date)}${LOG_SUFFIX}`;
 }
@@ -77,9 +85,15 @@ export function resolveRollingLogFilePathForDate(file: string, date: Date): stri
   return path.join(path.dirname(file), `${match[1]}-${formatLocalDate(date)}${LOG_SUFFIX}`);
 }
 
-/** Returns whether two dated rolling paths belong to the same profile family. */
+/** Checks a tail fallback candidate. Only AskPepio may read its pre-upgrade nexus logs. */
 export function isSameRollingLogFileFamily(left: string, right: string): boolean {
   const leftMatch = ROLLING_LOG_FILE_RE.exec(path.basename(left));
   const rightMatch = ROLLING_LOG_FILE_RE.exec(path.basename(right));
-  return Boolean(leftMatch && rightMatch && leftMatch[1] === rightMatch[1]);
+  if (!leftMatch || !rightMatch) {
+    return false;
+  }
+  return (
+    leftMatch[1] === rightMatch[1] ||
+    (leftMatch[1] === "askpepio" && rightMatch[1] === "openclaw-nexus")
+  );
 }

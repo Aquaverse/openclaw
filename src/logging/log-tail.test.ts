@@ -58,6 +58,30 @@ describe("readConfiguredLogTail", () => {
     setLoggerOverride(null);
   });
 
+  it("reads legacy nexus logs until the first AskPepio write, then tails the branded file", async () => {
+    const { readConfiguredLogTail } = await import("./log-tail.js");
+    const dir = path.join(tempDirs.make("pepio-tail-"), ".askpepio");
+    const logs = path.join(dir, "logs");
+    await fs.mkdir(logs, { recursive: true, mode: 0o700 });
+    await fs.writeFile(path.join(logs, "openclaw-nexus-2026-01-01.log"), "legacy\n");
+    await fs.writeFile(path.join(logs, "openclaw-dev-2026-01-02.log"), "other\n");
+    vi.stubEnv("OPENCLAW_PROFILE", "nexus");
+    vi.stubEnv("OPENCLAW_STATE_DIR", dir);
+    vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", undefined);
+    try {
+      setLoggerOverride({ level: "info" });
+      expect((await readConfiguredLogTail()).lines).toEqual(["legacy"]);
+      getChildLogger({ module: "log-tail" }).warn("branded record");
+      await flushLogger();
+      const result = await readConfiguredLogTail();
+      expect(path.dirname(result.file)).toBe(logs);
+      expect(path.basename(result.file)).toMatch(/^askpepio-\d{4}-\d{2}-\d{2}\.log$/);
+      expect(result.lines).toEqual([expect.stringContaining("branded record")]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("tails configured rolling placeholders through the real file logger", async () => {
     const { readConfiguredLogTail } = await import("./log-tail.js");
     const tempDir = tempDirs.make("openclaw-log-tail-");

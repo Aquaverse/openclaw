@@ -57,7 +57,11 @@ export function rotateLogFile(file: string): boolean {
   }
 }
 
-function pruneOldRollingLogs(dir: string): void {
+const ASKPEPIO_DAILY_LOG = /^askpepio-\d{4}-\d{2}-\d{2}(?:\.\d+)?\.log$/u;
+
+function pruneOldRollingLogs(file: string): void {
+  const dir = path.dirname(file);
+  const askPepio = ASKPEPIO_DAILY_LOG.test(path.basename(file));
   try {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     const cutoff = Date.now() - MAX_LOG_AGE_MS;
@@ -65,7 +69,10 @@ function pruneOldRollingLogs(dir: string): void {
       if (!entry.isFile()) {
         continue;
       }
-      if (!entry.name.startsWith(`${LOG_PREFIX}-`) || !entry.name.endsWith(LOG_SUFFIX)) {
+      if (
+        !(entry.name.startsWith(`${LOG_PREFIX}-`) && entry.name.endsWith(LOG_SUFFIX)) &&
+        !(askPepio && ASKPEPIO_DAILY_LOG.test(entry.name))
+      ) {
         continue;
       }
       const fullPath = path.join(dir, entry.name);
@@ -86,7 +93,7 @@ function pruneOldRollingLogs(dir: string): void {
 export function prepareFileLogTarget(file: string, rolling: boolean): void {
   ensureLogDirectorySync(path.dirname(file));
   if (rolling) {
-    pruneOldRollingLogs(path.dirname(file));
+    pruneOldRollingLogs(file);
   }
 }
 

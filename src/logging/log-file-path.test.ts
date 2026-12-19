@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withTempDir } from "../test-utils/temp-dir.js";
@@ -7,6 +8,7 @@ import {
   resolveConfiguredLogFilePath,
   resolveRollingLogFilePathForDate,
 } from "./log-file-path.js";
+import { prepareFileLogTarget } from "./logger-file-io.js";
 
 const date = new Date(2026, 6, 22, 12, 0, 0);
 
@@ -45,6 +47,20 @@ describe("resolveConfiguredLogFilePath", () => {
     }
   });
 
+  it("brands only the AskPepio nexus profile and respects custom paths", async () => {
+    await withTempDir("pepio-log-", async (root) => {
+      vi.stubEnv("OPENCLAW_STATE_DIR", root);
+      vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", undefined);
+      expect(path.basename(await resolveForProfile("nexus"))).toBe("openclaw-nexus-2026-07-22.log");
+      vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", "Ask Pepio");
+      expect(path.basename(await resolveForProfile("nexus"))).toBe("askpepio-2026-07-22.log");
+      expect(await resolveConfiguredLogFilePath({ logging: { file: "custom.log" } })).toBe(
+        "custom.log",
+      );
+      expect(path.basename(await resolveForProfile("dev"))).toBe("openclaw-dev-2026-07-22.log");
+    });
+  });
+
   it("bounds direct environment profiles that exceed the CLI length contract", async () => {
     const first = await resolveForProfile("A".repeat(80));
     const second = await resolveForProfile("B".repeat(80));
@@ -79,6 +95,7 @@ describe("resolveConfiguredLogFilePath", () => {
 });
 
 it.each([
+  ["askpepio-2026-07-22.log", "askpepio-2026-07-23.log"],
   ["openclaw-dev-2026-07-22.log", "openclaw-dev-2026-07-23.log"],
   ["openclaw-YYYY-MM-DD.log", "openclaw-2026-07-23.log"],
 ])("advances %s while preserving its family", (before, after) => {
@@ -101,4 +118,20 @@ it("keeps legacy explicit dated paths rolling without broadening the override co
   expect(isLegacyRollingLogFilePath("openclaw-YYYY-MM-DD.log")).toBe(true);
   expect(isLegacyRollingLogFilePath("openclaw-dev-2026-07-22.log")).toBe(false);
   expect(isLegacyRollingLogFilePath("openclaw-configured.log")).toBe(false);
+});
+
+it("prunes expired AskPepio rolls only for the branded logger and preserves other files", async () => {
+  await withTempDir("pepio-prune-", async (root) => {
+    const old = "askpepio-2026-01-01.1.log";
+    const other = "askpepio-installer-postinstall.log";
+    for (const name of [old, other]) {
+      const file = path.join(root, name);
+      await fs.writeFile(file, "old");
+      await fs.utimes(file, 1, 1);
+    }
+    prepareFileLogTarget(path.join(root, "openclaw-dev-2026-01-03.log"), true);
+    expect(await fs.readdir(root)).toContain(old);
+    prepareFileLogTarget(path.join(root, "askpepio-2026-01-03.log"), true);
+    expect(await fs.readdir(root)).toEqual([other]);
+  });
 });
