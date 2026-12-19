@@ -77,6 +77,25 @@ it.each([
   ).toEqual(headings);
 });
 
+it("offers a direct new-session action when dashboards already exist", () => {
+  const onNavigate = vi.fn();
+  const { container } = mountSolid(() => (
+    <DashboardsView
+      data={routeData([dashboard])}
+      readReady={() => undefined}
+      filters={filters}
+      handlers={{ ...handlers, onNavigate }}
+    />
+  ));
+
+  const button = [...container.querySelectorAll<HTMLButtonElement>("button")].find((item) =>
+    item.textContent?.includes("New session"),
+  );
+  expect(button).not.toBeUndefined();
+  button?.click();
+  expect(onNavigate).toHaveBeenCalledExactlyOnceWith("new-session");
+});
+
 it.each([
   ["gallery", "[data-dashboard-session]", "Release health"],
   ["empty", "[data-dashboards-empty]", "No dashboards yet"],

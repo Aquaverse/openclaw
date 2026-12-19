@@ -28,6 +28,7 @@ const LEGACY_CSS = `
 .nexus-page .nx-notice.ok{color:var(--nx-green)}
 .nexus-page .nx-btn{font:inherit;color:inherit;background:none;border:1px solid color-mix(in srgb,currentColor 28%,transparent);border-radius:6px;padding:1px 10px;cursor:pointer}
 .nexus-page .nx-btn:disabled{opacity:.45;cursor:not-allowed}
+.nexus-page .nx-btn.nx-disabled{opacity:.55;cursor:not-allowed}
 .nexus-page .nx-primary{background:var(--nx-accent);border-color:var(--nx-accent);color:var(--accent-foreground,#fff)}
 .nexus-page .nx-danger{border-color:var(--nx-rose);color:var(--nx-rose)}
 .nexus-page .hint .nx-btn{margin-left:8px}

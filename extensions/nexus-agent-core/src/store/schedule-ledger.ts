@@ -12,6 +12,7 @@ import type { TransactionRunner } from "./kernel.js";
 import { createScheduleCheckOps } from "./schedule-check-ledger.js";
 import { badBlockReasons, createScheduleCommon, toTrigger } from "./schedule-common.js";
 import { createScheduleExpiry, createScheduleFollowHooks } from "./schedule-follow-ledger.js";
+import { markMissedWindow, resumedCoverage } from "./schedule-resume-coverage.js";
 import { createScheduleTriggerOps } from "./schedule-trigger-ledger.js";
 import type { Principal } from "./types.js";
 import type { WorkCommon } from "./work-ledger-common.js";
@@ -443,24 +444,20 @@ export function createScheduleLedger(transaction: TransactionRunner, c: WorkComm
       s.cadence.kind === "once" ? s.cadence.at : nextDueAfter(s.cadence, s.tz, now, s.createdAt);
     if (next === null || (s.cadence.kind === "once" && s.cadence.at <= now)) {
       // A one-time check whose time passed while it was paused is never turned into an immediate task (R-16).
-      patch(
-        owner,
-        s.id,
-        {
-          status: "ended",
-          stop_reason: "missed_window",
-          ended_at: now,
-          pause_source: null,
-          next_due_at: null,
-        },
-        now,
-      );
+      markMissedWindow(patch, owner, s.id, now);
       return { outcome: "missed_window" as const, schedule: fresh(owner, s.id) };
     }
+    const { coverageState, coverageNote } = resumedCoverage(one, owner, s);
     patch(
       owner,
       s.id,
-      { status: "active", pause_source: null, next_due_at: next, coverage_state: "on_plan" },
+      {
+        status: "active",
+        pause_source: null,
+        next_due_at: next,
+        coverage_state: coverageState,
+        coverage_note: coverageNote,
+      },
       now,
     );
     return { outcome: "resumed" as const, schedule: fresh(owner, s.id) };

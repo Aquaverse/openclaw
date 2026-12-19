@@ -189,7 +189,7 @@ function byReasonOrder(a: Reason, b: Reason): number {
 function blockedKindOf(
   reasons: Reason[],
   controls: ControlFact[],
-): "paused" | "reconciling" | "blocked_reason" {
+): "paused" | "follow_up_paused" | "reconciling" | "blocked_reason" {
   const first = reasons[0];
   if (!first) {
     return "blocked_reason";
@@ -199,6 +199,9 @@ function blockedKindOf(
   }
   if (first.code === "paused_by_user") {
     return controls.some((control) => control.reconcileOnly) ? "reconciling" : "paused";
+  }
+  if (first.code === "follow_up_paused") {
+    return "follow_up_paused";
   }
   return "blocked_reason";
 }
@@ -458,7 +461,7 @@ export function deriveWorkState(facts: WorkFacts): WorkState {
   for (const schedule of facts.schedules) {
     if (schedule.status === "paused" || schedule.status === "blocked") {
       blocked.push({
-        code: schedule.status === "paused" ? "paused_by_user" : "prerequisite_missing",
+        code: schedule.status === "paused" ? "follow_up_paused" : "prerequisite_missing",
         objectKind: "schedule",
         objectId: schedule.id,
         actor: schedule.status === "paused" ? "user" : "system",

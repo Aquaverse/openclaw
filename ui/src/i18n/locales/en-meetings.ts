@@ -4,6 +4,8 @@ import { en } from "./en.ts";
 const enMeetings = {
   meetings: {
     emptyTitle: "No meetings yet.",
+    emptyHint: "Set up a meeting source to start capturing transcripts.",
+    noResultsHint: "Try a different search or filter.",
     docs: "Set up meeting transcripts",
     inProgress: "In progress",
     activeNotes:

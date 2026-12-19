@@ -169,9 +169,11 @@ function toneOf(state: WorkState): Tone {
     case "blocked":
       return state.blockedKind === "paused"
         ? "gray"
-        : state.blockedKind === "reconciling"
-          ? "amber"
-          : "rose";
+        : state.blockedKind === "follow_up_paused"
+          ? "gray"
+          : state.blockedKind === "reconciling"
+            ? "amber"
+            : "rose";
     default:
       return "blue";
   }
@@ -189,9 +191,11 @@ function stateLabel(lang: Lang, state: WorkState): string {
     case "blocked":
       return state.blockedKind === "paused"
         ? tr(lang, "work.chip.paused")
-        : state.blockedKind === "reconciling"
-          ? tr(lang, "work.chip.reconciling")
-          : tr(lang, "work.chip.blocked");
+        : state.blockedKind === "follow_up_paused"
+          ? tr(lang, "work.chip.follow_up_paused")
+          : state.blockedKind === "reconciling"
+            ? tr(lang, "work.chip.reconciling")
+            : tr(lang, "work.chip.blocked");
     default:
       return tr(lang, "work.chip.in_progress");
   }
@@ -564,9 +568,11 @@ function detailPane(data: WorksPageData, lang: Lang, base: string, withActions: 
       ? callout(
           state.blockedKind === "paused"
             ? "plain"
-            : state.blockedKind === "reconciling"
-              ? "amber"
-              : "rose",
+            : state.blockedKind === "follow_up_paused"
+              ? "plain"
+              : state.blockedKind === "reconciling"
+                ? "amber"
+                : "rose",
           reasonLines,
         )
       : "";

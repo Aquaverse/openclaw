@@ -225,6 +225,50 @@ describe("follow-up block", () => {
     assert.match(ended, /已结束（这项承诺已取消）/);
   });
 
+  it("shows a non-action state while a manual check is running or cooling down", () => {
+    const running = render(
+      data({
+        triggers: {
+          sc_1: [
+            trigger({
+              source: "manual",
+              turnState: "claimed",
+              plannedAt: NOW,
+            }),
+          ],
+        },
+      }),
+    );
+    assert.match(running, /这项检查正在进行/);
+    assert.doesNotMatch(running, /data-nx-act="fu-check"/);
+
+    const cooling = render(
+      data({
+        schedules: [schedule({ lastManualTriggerAt: NOW - 60_000 })],
+        triggers: { sc_1: [] },
+      }),
+    );
+    assert.match(cooling, /之后才能再次手动检查/);
+    assert.doesNotMatch(cooling, /data-nx-act="fu-check"/);
+  });
+
+  it("does not show draft-only no-start limits after a plan is accepted", () => {
+    const html = render(
+      data({
+        plans: [
+          plan({
+            plan: {
+              ...plan().plan,
+              limits: ["仅保存待确认草案，不启动", "只读，不外发"],
+            },
+          }),
+        ],
+      }),
+    );
+    assert.doesNotMatch(html, /仅保存待确认草案，不启动/);
+    assert.match(html, /只读，不外发/);
+  });
+
   it("a draft is a draft: start / edit / not now, and never 'following up'", () => {
     const html = render(
       data({ plans: [plan({ status: "draft", acceptedAt: null })], schedules: [], triggers: {} }),

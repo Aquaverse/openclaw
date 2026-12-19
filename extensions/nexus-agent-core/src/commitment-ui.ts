@@ -92,10 +92,12 @@ export function renderCommitmentBox(
     ...(c.participantCount
       ? [`<span>${esc(tr(lang, "cm.assist.count", { n: String(c.participantCount) }))}</span>`]
       : []),
-    ...(open
+    ...(open && !c.responsibleSelf
       ? [
           `<span>${esc(tr(lang, `cm.comm.${c.communicationState}` as MsgKey))}</span>`,
-          `<span>${esc(acceptText(lang, c))}</span>`,
+          ...(c.communicationState !== "failed"
+            ? [`<span>${esc(acceptText(lang, c))}</span>`]
+            : []),
         ]
       : []),
   ].join("<span>·</span>");
@@ -115,7 +117,10 @@ export function renderCommitmentBox(
     c.lifecycle === "cancelled" && c.cancelReason
       ? tr(lang, "cm.note.cancelled", { reason: clip(c.cancelReason, 160) })
       : "",
-    open && c.acceptanceState !== "unknown" && c.acceptanceBasis
+    open &&
+    c.communicationState !== "failed" &&
+    c.acceptanceState !== "unknown" &&
+    c.acceptanceBasis
       ? tr(lang, "cm.note.reply", {
           basis: clip(c.acceptanceBasis, 160),
           time: shortTime(c.acceptanceAt, now, lang),
@@ -132,8 +137,9 @@ export function renderCommitmentBox(
         ...(open
           ? [
               ...(joint ? [btn("cm-joint", "cm.btn.joint")] : []),
-              btn("cm-comm", "cm.btn.comm"),
-              btn("cm-accept", "cm.btn.accept"),
+              ...(!c.responsibleSelf && c.communicationState !== "failed"
+                ? [btn("cm-comm", "cm.btn.comm"), btn("cm-accept", "cm.btn.accept")]
+                : []),
               btn("cm-edit", "cm.btn.edit"),
               btn("cm-assist", "cm.btn.assist"),
               btn("cm-resolve", "cm.btn.resolve"),

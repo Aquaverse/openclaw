@@ -666,4 +666,31 @@ describe("schedules in the Work view", () => {
     k.scheduleCancel({ principal: A, scheduleId: a.scheduleId, now: now() });
     assert.ok(!flagsOf(a.workId).some((f) => f.startsWith("coverage_")));
   });
+
+  it("keeps failed check coverage degraded when a schedule is paused and resumed", () => {
+    const a = acceptedPlan();
+    db.prepare(
+      "INSERT INTO schedule_triggers (owner_id, id, schedule_id, schedule_revision, occurrence_key, plan_version, source, planned_at, outcome, task_id, slot_open, turn_state, fail_reason, created_at) VALUES (:owner, :id, :schedule, 1, 'failed', 1, 'scheduled', :planned, 'created', 'task', 0, 'failed', 'turn_not_finished', :created)",
+    ).run({
+      owner: A.ownerId,
+      id: "trigger-failed",
+      schedule: a.scheduleId,
+      planned: now() - 1_000,
+      created: now() - 1_000,
+    });
+    k.schedulePause({ principal: A, scheduleId: a.scheduleId, source: "user", now: now() });
+    k.scheduleResume({
+      principal: A,
+      scheduleId: a.scheduleId,
+      by: "user",
+      dispatchReady: true,
+      now: now(),
+    });
+    assert.equal(get(a.scheduleId).schedule.status, "active");
+    const state = db
+      .prepare("SELECT coverage_state, coverage_note FROM schedules WHERE id = ?")
+      .get(a.scheduleId) as { coverage_state: string; coverage_note: string | null };
+    assert.equal(state.coverage_state, "degraded");
+    assert.equal(state.coverage_note, "check_failed");
+  });
 });

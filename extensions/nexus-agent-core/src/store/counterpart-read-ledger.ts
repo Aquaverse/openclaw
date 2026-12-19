@@ -42,7 +42,7 @@ export function createCounterpartReadOps(deps: CounterpartReadDeps) {
     const rows = all(
       "SELECT responsible_counterpart_id AS id, COUNT(*) AS unresolved, " +
         "SUM(CASE WHEN due_at IS NOT NULL AND due_at < ? THEN 1 ELSE 0 END) AS overdue, " +
-        "SUM(CASE WHEN acceptance_state <> 'accepted' THEN 1 ELSE 0 END) AS pending, MIN(due_at) AS earliest " +
+        "SUM(CASE WHEN acceptance_state <> 'accepted' AND communication_state <> 'failed' THEN 1 ELSE 0 END) AS pending, MIN(due_at) AS earliest " +
         "FROM commitments WHERE owner_id = ? AND responsible_counterpart_id IS NOT NULL AND lifecycle IN ('open','waiting') " +
         (counterpartId ? "AND responsible_counterpart_id = ? " : "") +
         "GROUP BY responsible_counterpart_id",

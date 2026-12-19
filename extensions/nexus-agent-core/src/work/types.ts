@@ -44,6 +44,7 @@ export type ReasonCode =
   | "effect_unknown_needs_reconcile"
   | "quota_exhausted"
   | "paused_by_user"
+  | "follow_up_paused"
   | "incident_hold"
   | "no_branch"
   | "no_follow_up"
@@ -85,7 +86,7 @@ export type WorkFlag =
 export type WorkState = {
   primary: WorkPrimaryState;
   /** R-34: the fourth class is shown by its real first cause, never as a generic "needs you". */
-  blockedKind?: "paused" | "reconciling" | "blocked_reason";
+  blockedKind?: "paused" | "follow_up_paused" | "reconciling" | "blocked_reason";
   flags: WorkFlag[];
   reasons: Reason[];
   nextStep: NextStep;

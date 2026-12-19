@@ -79,6 +79,11 @@ function transcriptSourceLabel(source: TranscriptSessionSummary["source"]) {
     .join(" · ");
 }
 
+function hasEffectiveTranscriptFilters(search: string): boolean {
+  const params = new URLSearchParams(search);
+  return TRANSCRIPT_FILTER_KEYS.some((key) => Boolean(params.get(key)?.trim()));
+}
+
 function ReadError(props: {
   error: unknown;
   retry: () => void;
@@ -267,14 +272,18 @@ function Library(props: TranscriptsViewProps) {
                 <div class="transcripts-notice" role="status">
                   <h2>
                     {t(
-                      TRANSCRIPT_FILTER_KEYS.some((key) =>
-                        new URLSearchParams(props.search).has(key),
-                      )
+                      hasEffectiveTranscriptFilters(props.search)
                         ? "meetings.noResults"
                         : "meetings.emptyTitle",
                     )}
                   </h2>
-                  <p>{t("transcripts.emptyHint")}</p>
+                  <p>
+                    {t(
+                      hasEffectiveTranscriptFilters(props.search)
+                        ? "meetings.noResultsHint"
+                        : "meetings.emptyHint",
+                    )}
+                  </p>
                   <a
                     href="https://docs.openclaw.ai/cli/transcripts"
                     target="_blank"

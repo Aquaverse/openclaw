@@ -638,6 +638,14 @@ export function DashboardsView(props: {
           <Show when={props.data?.result?.sessions.length ? props.data : undefined}>
             {(data) => (
               <div class="dashboards-tools">
+                <button
+                  type="button"
+                  class="btn primary"
+                  onClick={() => props.handlers.onNavigate?.("new-session")}
+                >
+                  <Icon name="plus" />
+                  {t("dashboardsPage.newSession")}
+                </button>
                 <DashboardSearch
                   query={props.filters.query}
                   onQueryChange={(query) => props.handlers.onFilterChange({ query })}

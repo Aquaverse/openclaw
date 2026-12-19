@@ -6,6 +6,7 @@
 import { allMessageKeys, tr, type Lang, type MsgKey } from "./i18n.js";
 import type { Cadence } from "./schedule/cadence.js";
 import {
+  MANUAL_TRIGGER_COOLDOWN_MS,
   stopsAtFirstChange,
   type DelegationPlanRecord,
   type PlanBody,
@@ -244,11 +245,25 @@ function scheduleRow(
   const noteText = coverageNoteText(lang, s.coverageNote);
   const note = noteText ? esc(noteText) : "";
   const history = marker("fu-history", s.id, "nx-btn", esc(tr(lang, "fu.btn.history")));
+  const manualInFlight = triggers.some(
+    (t) =>
+      t.source === "manual" &&
+      t.outcome === "created" &&
+      ["pending", "scheduled", "claimed"].includes(t.turnState),
+  );
+  const cooldownUntil =
+    s.lastManualTriggerAt === null ? null : s.lastManualTriggerAt + MANUAL_TRIGGER_COOLDOWN_MS;
+  const cooldown = cooldownUntil !== null && cooldownUntil > now;
+  const checkAction = manualInFlight
+    ? `<span class="nx-btn nx-disabled" aria-disabled="true">${esc(tr(lang, "fu.check.busy"))}</span>`
+    : cooldown
+      ? `<span class="nx-btn nx-disabled" aria-disabled="true">${esc(tr(lang, "fu.check.cooldown", { time: shortTime(cooldownUntil, now, lang) }))}</span>`
+      : marker("fu-check", s.id, "nx-btn", esc(tr(lang, "fu.btn.check")));
   const actions =
     !withActions || wrapping
       ? ""
       : s.status === "active"
-        ? marker("fu-check", s.id, "nx-btn", esc(tr(lang, "fu.btn.check"))) +
+        ? checkAction +
           marker("fu-pause", s.id, "nx-btn", esc(tr(lang, "fu.btn.pause"))) +
           marker("fu-stop", s.id, "nx-btn nx-danger", esc(tr(lang, "fu.btn.stop")))
         : s.status === "paused"
@@ -362,8 +377,21 @@ function planBox(
     [tr(lang, "fu.k.until"), esc(stopText(lang, body, now, plan.planOwnerType))],
     [tr(lang, "fu.k.notify"), esc(body.notifyText ?? tr(lang, "fu.notifyNone"))],
     [tr(lang, "fu.k.wont"), esc(join(body.wontDo))],
-    ...(body.limits && body.limits.length > 0
-      ? ([[tr(lang, "fu.k.limits"), esc(join(body.limits))]] as const)
+    ...((body.limits ?? []).filter(
+      (limit) => !(plan.status === "accepted" && /不启动|待确认草案/.test(limit)),
+    ).length > 0
+      ? [
+          [
+            tr(lang, "fu.k.limits"),
+            esc(
+              join(
+                (body.limits ?? []).filter(
+                  (limit) => !(plan.status === "accepted" && /不启动|待确认草案/.test(limit)),
+                ),
+              ),
+            ),
+          ] as const,
+        ]
       : []),
   ]);
   const schedules =

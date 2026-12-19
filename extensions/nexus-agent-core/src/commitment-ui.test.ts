@@ -100,6 +100,25 @@ describe("commitment section", () => {
     assert.match(html, /改为仅参考/);
   });
 
+  it("does not ask the owner to tell or await an undefined counterpart", () => {
+    const html = renderCommitmentSection(
+      [line("cm_self", "required", { responsibleSelf: true, responsibleRaw: null })],
+      options,
+    );
+    assert.doesNotMatch(html, /还没告知对方|对方还没回应/);
+    assert.doesNotMatch(html, /data-nx-act="cm-comm"|data-nx-act="cm-accept"/);
+    assert.match(html, /我负责/);
+  });
+
+  it("does not say a failed delivery is waiting for the counterpart", () => {
+    const html = renderCommitmentSection(
+      [line("cm_failed", "required", { communicationState: "failed" })],
+      options,
+    );
+    assert.match(html, /告知没成功/);
+    assert.doesNotMatch(html, /对方还没回应|data-nx-act="cm-accept"/);
+  });
+
   it("calls a hand close by what it is, with the reason, and never verified", () => {
     const html = renderCommitmentSection(
       [

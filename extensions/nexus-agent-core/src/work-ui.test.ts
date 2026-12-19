@@ -432,6 +432,26 @@ describe("work page detail", () => {
     assert.match(html, /data-nx-act="work-resume" data-nx-id="wc_1"/);
   });
 
+  it("keeps a paused follow-up check distinct from a paused Work", () => {
+    const paused = view("w1", "blocked", {
+      state: state("blocked", {
+        blockedKind: "follow_up_paused",
+        reasons: [
+          { code: "follow_up_paused", objectKind: "schedule", objectId: "sc_1", actor: "user" },
+        ],
+      }),
+    });
+    const text = visible(
+      renderWorksPage(
+        page({ counts: counts({ blocked: 1 }), works: [paused], detail: detailOf(paused) }),
+        { lang: "zh", actions: true },
+      ),
+    );
+    assert.match(text, /跟进检查已暂停/);
+    assert.match(text, /你暂停了跟进检查/);
+    assert.doesNotMatch(text, /你暂停了这件事/);
+  });
+
   it("writes an unknown reason or event as itself instead of failing", () => {
     const odd = view("w1", "blocked", {
       state: state("blocked", {
