@@ -145,6 +145,7 @@ function createPersonDialog(ctx: ActionContext): void {
     },
     {
       label: tr(lang, "pp.btn.another"),
+      visible: () => taken !== undefined,
       tone: "danger",
       enabled: () => draft.name.trim() !== "" && taken !== undefined,
       run: save(true),
@@ -280,6 +281,7 @@ function editPersonDialog(ctx: ActionContext): void {
       },
       {
         label: tr(lang, "pp.btn.another"),
+        visible: () => taken !== undefined,
         tone: "danger",
         enabled: () => draft.name.trim() !== "" && anything() && taken !== undefined,
         run: save(true),

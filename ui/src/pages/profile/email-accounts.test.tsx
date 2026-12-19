@@ -7,7 +7,7 @@ import { currentConfigObject } from "../../lib/config/config-state-model.ts";
 import { gatewayHelloForMethods } from "../../test-helpers/gateway-methods.ts";
 import { mountSolid } from "../../test-helpers/mount-solid.ts";
 import { createSolidApplicationContextProvider } from "../../test-helpers/solid-application-context.tsx";
-import { waitForSolid } from "../../test-helpers/solid-settle.ts";
+import { waitForSolid, flush } from "../../test-helpers/solid-settle.ts";
 import { EmailAccounts } from "./email-accounts.tsx";
 import { createConnectedContext } from "./profile-page.test-support.tsx";
 
@@ -20,9 +20,13 @@ function setInput(element: HTMLInputElement, value: string) {
 
 it("tests both mail protocols before storing the password and account config", async () => {
   let testAttempts = 0;
+  let repeat: Promise<void> | undefined;
   const request = vi.fn(async (method: string) => {
     if (method === "email.testConnection") {
       testAttempts += 1;
+      if (repeat) {
+        await repeat;
+      }
       if (testAttempts === 1) {
         throw new Error(
           "IMAP connection to mail.example.com:993 failed: [AUTHENTICATIONFAILED] Invalid username or password",
@@ -89,12 +93,101 @@ it("tests both mail protocols before storing the password and account config", a
     const test = [...view.container.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "Test connection",
     );
+    const inputs = view.container.querySelectorAll<HTMLInputElement>(
+      ".email-account-form label input.settings-input",
+    );
+    const [, user, from, host, port, smtp, smtpPort] = Array.from(inputs);
+    const fill = (field: HTMLInputElement, value: string) => {
+      setInput(field, value);
+      flush();
+    };
+    fill(user!, "custom");
+    fill(email, "qa@example.invalid");
+    expect(user!.value).toBe("custom");
+    expect(from!.value).toBe("qa@example.invalid");
+    fill(from!, "sender@example.invalid");
+    fill(host!, "mail.example.invalid");
+    fill(smtp!, "smtp.example.invalid");
+    fill(port!, "999");
+    fill(smtpPort!, "588");
+    fill(email, "changed@example.invalid");
+    expect(
+      Array.from(inputs)
+        .slice(1, 7)
+        .map((field) => field.value),
+    ).toEqual([
+      "custom",
+      "sender@example.invalid",
+      "mail.example.invalid",
+      "999",
+      "smtp.example.invalid",
+      "588",
+    ]);
+    fill(port!, "993");
+    fill(smtpPort!, "587");
+    fill(email, "qa@example.invalid");
+    for (const [field, values] of [
+      [email, ["bad@@example.invalid"]],
+      [from!, ["bad@@example.invalid", "qa@", "@example.invalid", "qa test@example.invalid"]],
+      [host!, ["https://mail.example.invalid:993", "bad host.invalid"]],
+    ] as const) {
+      const valid = field.value;
+      for (const value of values) {
+        fill(field, value);
+        test!.click();
+        await waitForSolid(() => expect(field.getAttribute("aria-invalid"), value).toBe("true"));
+        expect(testAttempts).toBe(0);
+        fill(field, valid);
+        expect(view.container.querySelector("[role=alert]")).toBeNull();
+      }
+    }
     test!.click();
     await waitForSolid(() =>
       expect(view.container.textContent).toContain(
         "IMAP connection to mail.example.com:993 failed: [AUTHENTICATIONFAILED] Invalid username or password",
       ),
     );
+    expect(testAttempts).toBe(1);
+    expect(request).toHaveBeenCalledWith("email.testConnection", {
+      account: expect.objectContaining({
+        email: "qa@example.invalid",
+        from: "sender@example.invalid",
+        host: "mail.example.invalid",
+        port: 993,
+      }),
+    });
+    for (const [field, value] of [
+      [email, "person@example.com"],
+      [user!, "person"],
+      [from!, "person@example.com"],
+      [host!, "mail.example.com"],
+      [smtp!, "mail.example.com"],
+    ] as const) {
+      fill(field, value);
+    }
+    test!.click();
+    await waitForSolid(() => expect(view.container.textContent).toContain("connections succeeded"));
+    for (const fail of [false, true]) {
+      const pending = Promise.withResolvers<void>();
+      repeat = pending.promise;
+      test!.click();
+      await waitForSolid(() => expect(test!.textContent).toContain("Testing"));
+      expect(test!.disabled).toBe(true);
+      expect(view.container.textContent).not.toContain("connections succeeded");
+      if (fail) {
+        pending.reject(new Error("Server timed out"));
+      } else {
+        pending.resolve();
+      }
+      await waitForSolid(() =>
+        expect(view.container.textContent).toContain(
+          fail ? "Server timed out" : "connections succeeded",
+        ),
+      );
+      expect(test!.disabled).toBe(false);
+    }
+    expect(view.container.textContent).not.toContain("connections succeeded");
+    repeat = undefined;
     test!.click();
     await waitForSolid(() => expect(view.container.textContent).toContain("connections succeeded"));
     const save = [...view.container.querySelectorAll("button")].find(
@@ -129,8 +222,7 @@ it("tests both mail protocols before storing the password and account config", a
     const savedAccount = entries[0]![1] as { password: { id: string } };
     expect(savedAccount.password.id).toMatch(/^OPENCLAW_EMAIL_[A-F0-9]{32}$/u);
     expect(request.mock.calls.map(([method]) => method)).toEqual([
-      "email.testConnection",
-      "email.testConnection",
+      ...Array(5).fill("email.testConnection"),
       "secrets.store.set",
     ]);
   } finally {
@@ -245,6 +337,34 @@ it("loads the Simplified Chinese email account copy", async () => {
   onTestFinished(() => i18n.setLocale("en"));
   await i18n.setLocale("zh-CN");
 
+  const harness = createConnectedContext(vi.fn());
+  harness.emitHello(
+    gatewayHelloForMethods(
+      ["config.get", "config.patch", "email.testConnection", "secrets.store.set"],
+      ["operator.admin"],
+    ),
+  );
+  const provider = createSolidApplicationContextProvider(harness.context);
+  for (const initialAction of [undefined, undefined, "add"] as const) {
+    const view = mountSolid(() => <EmailAccounts initialAction={initialAction} />, {
+      wrapper: provider.wrapper,
+    });
+    try {
+      await waitForSolid(() => expect(view.container.textContent).toContain("定时任务"));
+      if (initialAction) {
+        const cancel = [...view.container.querySelectorAll("button")].find(
+          (button) => button.textContent?.trim() === "取消",
+        );
+        expect(cancel).toBeDefined();
+        cancel!.click();
+        flush();
+      }
+      expect(view.container.textContent).not.toContain("profilePage.email.");
+    } finally {
+      view.unmount();
+    }
+  }
+  expect(i18n.t("profilePage.email.description")).toContain("定时任务");
   expect(i18n.t("profilePage.email.title")).toBe("邮箱账户");
   expect(i18n.t("profilePage.email.testPassed")).toBe("IMAP 和 SMTP 连接成功。");
   expect(i18n.t("profilePage.email.saveFailed")).toBe("无法保存邮箱账户。");

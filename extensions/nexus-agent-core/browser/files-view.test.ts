@@ -306,6 +306,21 @@ describe("files tab", () => {
     expect(dialog.textContent).toContain("Work/report.md");
     expect(dialog.textContent).toContain("找到 1 个文件");
     expect(dialog.textContent).toContain("另有 3 个文件暂时不能按内容搜索");
+    for (const event of ["enter", "click"]) {
+      input.value = "   ";
+      if (event === "enter") {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      } else {
+        buttonByText(dialog, "搜索")!.click();
+      }
+      await flush();
+      expect(dialog.textContent).not.toContain("Work/report.md");
+      expect(dialog.textContent).not.toContain("找到 1 个文件");
+      input.value = "harbor contract";
+      buttonByText(dialog, "搜索")!.click();
+      await flush();
+      expect(dialog.textContent).toContain("Work/report.md");
+    }
     expect(f.writes()).toEqual([]);
   });
 
@@ -978,7 +993,16 @@ describe("files tab", () => {
     click(f.container, 'button[data-nx-act="file-new"]');
     const send = buttonByText(f.dialog(), "上传") as HTMLButtonElement;
     expect(send.disabled).toBe(true);
-    expect(f.dialog().querySelector('input[type="file"]')).not.toBeNull();
+    const picker = f.dialog().querySelector<HTMLInputElement>('input[type="file"]')!;
+    for (const size of [0, 1]) {
+      Object.defineProperty(picker, "files", {
+        configurable: true,
+        value: [new File(["x".repeat(size)], "a.txt")],
+      });
+      picker.dispatchEvent(new Event("change"));
+      expect(send.disabled).toBe(size === 0);
+      expect(f.dialog().textContent?.includes("重新选择")).toBe(size === 0);
+    }
   });
 });
 

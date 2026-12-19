@@ -1,5 +1,15 @@
 import type { JSX } from "@solidjs/web";
-import { createMemo, Errored, isPending, latest, Loading, Match, Show, Switch } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  Errored,
+  isPending,
+  latest,
+  Loading,
+  Match,
+  Show,
+  Switch,
+} from "solid-js";
 import type { GitHubIdentityFacts } from "../../../../packages/gateway-protocol/src/schema/agents-models-skills.js";
 import { ErrorDetails } from "../../components/config-error.tsx";
 import { handleCopyButton } from "../../components/copy-button-state.ts";
@@ -438,6 +448,57 @@ export function GitHubConnectionError(props: {
     >
       <ConnectionErrorRow error={props.error} control={props.control} />
     </Show>
+  );
+}
+
+export function GitHubVerification(
+  props: IdentityProps & { disabled?: boolean; verify?: () => Promise<void> | undefined },
+) {
+  const view = () => props.identity.read();
+  const [attempt, setAttempt] = createSignal<{ completion: Promise<void>; failed: boolean }>();
+  const verify = () => {
+    const completion = props.verify ? props.verify() : props.identity.verify();
+    if (!completion) {
+      return;
+    }
+    setAttempt({ completion, failed: false });
+    void completion.catch(() =>
+      setAttempt((previous) =>
+        previous?.completion === completion ? { completion, failed: true } : previous,
+      ),
+    );
+  };
+  const feedback = () => {
+    const current = attempt();
+    if (!current || current.completion !== view().statusCompletion || view().authorizationActive) {
+      return "";
+    }
+    if (current.failed) {
+      return t("agentTools.githubVerifyFailed");
+    }
+    if (view().loading) {
+      return t("agentTools.githubCheckingNow");
+    }
+    const personal = view().personal;
+    return personal?.state === "connected" &&
+      personal.refreshState !== "expired" &&
+      personal.refreshState !== "failed"
+      ? t("agentTools.githubVerifiedNow")
+      : t("agentTools.githubVerifyLogin");
+  };
+  return (
+    <>
+      <button
+        class="btn btn--sm"
+        disabled={props.disabled || view().loading || view().busy || view().authorizationActive}
+        onClick={verify}
+      >
+        {t("agentTools.githubVerify")}
+      </button>
+      <span role="status" aria-live="polite">
+        {feedback()}
+      </span>
+    </>
   );
 }
 

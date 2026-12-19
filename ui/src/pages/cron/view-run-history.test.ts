@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { CronRunLogEntry } from "../../api/types.ts";
+import { i18n } from "../../i18n/index.ts";
 import {
   createCronViewJob,
   createCronViewRun as createRun,
@@ -192,6 +193,17 @@ describe("cron view run history", () => {
     );
   });
 
+  it("explains silent runs without leaking internal reply markers", async () => {
+    onTestFinished(() => i18n.setLocale("en"));
+    await i18n.setLocale("zh-CN");
+    const container = await renderView({
+      runs: [createRun({ summary: " NO_REPLY ", deliverySuppressionReason: "silent" })],
+    });
+    const entry = getElement(container, ".cron-run-entry", HTMLElement);
+    expect(entry.textContent).toContain("无需回复");
+    expect(entry.textContent).toContain("静默处理");
+    expect(entry.textContent).not.toMatch(/NO_REPLY|\bsilent\b/);
+  });
   it("redacts and escapes server-provided suppression text in run facts", async () => {
     const container = await renderView({
       runs: [

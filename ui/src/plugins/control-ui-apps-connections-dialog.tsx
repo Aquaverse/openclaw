@@ -3,6 +3,7 @@ import { Icon } from "../components/solid/icon.tsx";
 import {
   GitHubConnectionError,
   GitHubConnectionSetup,
+  GitHubVerification,
 } from "../features/github-connections/github-identity-view.tsx";
 import type { createGitHubIdentityView } from "../lib/reactive/domain-github-identity.ts";
 import { t } from "../lib/reactive/i18n.ts";
@@ -87,6 +88,9 @@ export function AppsConnectionsDialog(props: {
         <div class="oc-dialog__body apps-connections__dialog-body">
           {props.current === "github" ? (
             <>
+              {props.github.read().statusReadable ? (
+                <GitHubVerification identity={props.github} />
+              ) : null}
               <GitHubConnectionSetup identity={props.github} />
               <GitHubConnectionError
                 error={props.github.read().error}

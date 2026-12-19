@@ -25,6 +25,7 @@ import { PROFILE_SETTINGS_TARGET_IDS } from "../../pages/config/settings-targets
 import {
   GitHubConnectionError,
   GitHubConnectionSetup,
+  GitHubVerification,
   GitHubDetails,
   GitHubHealth,
   GitHubUnloadedStatus,
@@ -390,9 +391,10 @@ export function GitHubConnections(
     }
   };
   const verify = () => {
-    void personal.verify();
+    const result = personal.verify();
     void system.verify();
     agentIdentities.forEach((identity) => void identity.verify());
+    return result;
   };
   /** The flow opens under the connection it changes, so nothing has to name its purpose. */
   const setupFor = (target: "personal" | "system") => {
@@ -470,7 +472,9 @@ export function GitHubConnections(
           description={t("githubConnections.description")}
           actions={
             <>
-              {view().canRead && (view().profileId || view().canAdmin) ? (
+              {view().canRead && view().profileId ? (
+                <GitHubVerification identity={personal} disabled={view().locked} verify={verify} />
+              ) : view().canRead && view().canAdmin ? (
                 <button class="btn btn--sm" disabled={view().locked} onClick={verify}>
                   {t("agentTools.githubVerify")}
                 </button>

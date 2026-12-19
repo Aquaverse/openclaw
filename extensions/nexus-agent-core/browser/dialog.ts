@@ -6,6 +6,7 @@ export type DialogAction = {
   tone?: "primary" | "danger" | "plain";
   /** Re-checked on every input; a disabled action cannot be clicked. */
   enabled?: () => boolean;
+  visible?: () => boolean;
   /** Resolve to close the dialog; throw to keep it open and show the message. */
   run: () => Promise<void>;
 };
@@ -65,7 +66,8 @@ export function openDialog(options: DialogOptions): () => void {
   const buttons: Array<{ button: HTMLButtonElement; action: DialogAction }> = [];
   const refresh = () => {
     for (const { button, action } of buttons) {
-      button.disabled = busy || (action.enabled ? !action.enabled() : false);
+      button.hidden = action.visible?.() === false;
+      button.disabled = button.hidden || busy || (action.enabled ? !action.enabled() : false);
     }
     cancel.disabled = busy;
     closeX.disabled = busy;

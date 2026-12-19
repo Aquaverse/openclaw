@@ -6,6 +6,11 @@ import { takeControlUiScreenshotFrame } from "../test-helpers/control-ui-e2e-scr
 import { installNativePluginMockGateway } from "../test-helpers/control-ui-plugin-e2e.ts";
 import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
 
+declare global {
+  interface Window {
+    recordDevicePage: (url: string) => Promise<number>;
+  }
+}
 const suite = createControlUiE2eSuite({ name: "Apps and connections GitHub" });
 
 suite.define(() => {
@@ -29,11 +34,7 @@ suite.define(() => {
                         tabId: string;
                       }) => {
                         if (message.type === "open") {
-                          await (
-                            window as Window & {
-                              recordDevicePage: (url: string) => Promise<number>;
-                            }
-                          ).recordDevicePage(message.url);
+                          await window.recordDevicePage(message.url);
                         }
                         return { ok: true, tabId: message.tabId };
                       },
@@ -55,37 +56,46 @@ suite.define(() => {
             presenceUsers: [
               { self: true, id: "11111111-1111-4111-8111-111111111111", name: "Test Person" },
             ],
-            methodResponses: {
-              "users.github.status": {
-                personal: {
-                  state: "unavailable",
-                  generation: "22222222-2222-4222-8222-222222222222",
-                  account: { accountId: 42, login: "saved-octocat" },
-                  accessExpiresAtMs: null,
-                  refreshState: "failed",
-                  pending: null,
-                },
-              },
-            },
+            deferredMethods: ["users.github.status"],
           });
-          await page.goto(
-            new URL(
-              "/plugin?plugin=nexus-agent-core&id=nexus-connections",
-              suite.server.baseUrl,
-            ).toString(),
-          );
-          await gateway.waitForRequest("users.github.status");
-
+          const saved = {
+            state: "unavailable",
+            generation: "22222222-2222-4222-8222-222222222222",
+            account: { accountId: 42, login: "saved-octocat" },
+            accessExpiresAtMs: null,
+            refreshState: "failed",
+            pending: null,
+          };
           const surface = page.locator("openclaw-plugin-apps-connections");
           const card = surface
             .locator(".apps-connections__card")
             .filter({ hasText: "@saved-octocat" });
-          await expect(card.getByText("Needs attention")).toBeVisible();
-          await expect(
-            surface.locator(".apps-connections__row").filter({
-              has: page.getByText("GitHub", { exact: true }),
-            }),
-          ).toHaveCount(0);
+          for (let visit = 0; visit < (host === "mac" ? 5 : 1); visit++) {
+            await page.goto(
+              new URL(
+                "/plugin?plugin=nexus-agent-core&id=nexus-rail&view=dashboard",
+                suite.server.baseUrl,
+              ).toString(),
+            );
+            await page.goto(
+              new URL(
+                "/plugin?plugin=nexus-agent-core&id=nexus-connections",
+                suite.server.baseUrl,
+              ).toString(),
+            );
+            await gateway.waitForRequest("users.github.status");
+
+            await expect(surface).toBeVisible();
+            await expect(surface.locator(".apps-connections__count")).toHaveCount(0);
+            await expect(surface.getByText("GitHub", { exact: true })).toHaveCount(0);
+            await gateway.resolveDeferred("users.github.status", { personal: saved });
+            await expect(card.getByText("Needs attention")).toBeVisible();
+            await expect(
+              surface.locator(".apps-connections__row").filter({
+                has: page.getByText("GitHub", { exact: true }),
+              }),
+            ).toHaveCount(0);
+          }
           if (process.env.OPENCLAW_CAPTURE_UI_PROOF === "1") {
             const frame = await takeControlUiScreenshotFrame(page, surface, [card], {
               animations: "disabled",
@@ -98,6 +108,35 @@ suite.define(() => {
           await card.getByRole("button", { name: "Manage" }).click();
           const dialog = page.getByRole("dialog", { name: "GitHub" });
           await expect(dialog).toBeVisible();
+          const verify = dialog.getByRole("button", { name: "Verify", exact: true });
+          for (const outcome of ["ok", "error", "login"]) {
+            await gateway.deferNext("users.github.status");
+            await verify.click();
+            await expect(verify).toBeDisabled();
+            await expect(
+              dialog.getByRole("status").filter({ hasText: "Verifying GitHub" }),
+            ).toBeVisible();
+            if (outcome === "error") {
+              await gateway.rejectDeferred("users.github.status", { message: "Offline" });
+            } else {
+              await gateway.resolveDeferred("users.github.status", {
+                personal:
+                  outcome === "ok"
+                    ? { ...saved, state: "connected", refreshState: "fresh" }
+                    : saved,
+              });
+            }
+            await expect(
+              dialog.getByText(
+                outcome === "ok"
+                  ? "GitHub verification succeeded."
+                  : outcome === "error"
+                    ? "Could not verify GitHub. Try again."
+                    : "Verification failed. Connect your GitHub account to sign in again.",
+              ),
+            ).toBeVisible();
+            await expect(verify).toBeEnabled();
+          }
           const uri = "https://github.com/login/device";
           await page
             .context()

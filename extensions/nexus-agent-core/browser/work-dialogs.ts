@@ -119,7 +119,12 @@ function impactsOf(lang: Lang, action: ControlAction, reply: ControlReply): Impa
   }
   if (action === "stop_work" || action === "end_partial") {
     for (const task of reply.tasksToCancel ?? []) {
-      out.push({ tone: "stop", text: tr(lang, "work.imp.cancelTask", { title: task.title }) });
+      out.push({
+        tone: "stop",
+        text: tr(lang, action === "end_partial" ? "work.imp.endTask" : "work.imp.cancelTask", {
+          title: task.title,
+        }),
+      });
     }
     if (action === "end_partial") {
       out.push({ tone: "keep", text: tr(lang, "work.imp.partial") });

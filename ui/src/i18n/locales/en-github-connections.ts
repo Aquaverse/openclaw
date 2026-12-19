@@ -68,6 +68,10 @@ const enGitHubConnections = {
   },
   agentTools: {
     githubVerify: "Verify",
+    githubCheckingNow: "Verifying GitHub…",
+    githubVerifiedNow: "GitHub verification succeeded.",
+    githubVerifyLogin: "Verification failed. Connect your GitHub account to sign in again.",
+    githubVerifyFailed: "Could not verify GitHub. Try again.",
     githubConnection: "Gateway connection",
     githubDisconnected: "Disconnected",
     githubAccessRequired: "Access required",

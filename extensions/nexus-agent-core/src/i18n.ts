@@ -431,6 +431,10 @@ const CATALOG = {
   "files.up.title": ["上传文件", "Upload a file"],
   "files.up.pick": ["文件", "File"],
   "files.up.folder": ["文件夹（可选）", "Folder (optional)"],
+  "files.up.empty": [
+    "文件为空（0 B），请重新选择有内容的文件。",
+    "This file is empty (0 B). Choose a non-empty file.",
+  ],
   "files.up.tooBig": [
     "文件超过 {max} 字节，请改用“从本机路径导入”。",
     "The file is larger than {max} bytes; use “Import from a path” instead.",

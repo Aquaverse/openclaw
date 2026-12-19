@@ -113,6 +113,7 @@ function AppsConnectionsSurface(
   const gmail = createGmailConnectionsController(() => props.copy.notConnected);
   const outlookMail = createOutlookMailConnectionsController(() => props.copy.notConnected);
   const googleWorkspace = createGoogleWorkspaceConnectionsController(() => props.copy.notConnected);
+  const [githubInitialized, setGithubInitialized] = createSignal(false);
   let githubClientRevision = 0;
   let githubSnapshot: ApplicationGatewaySnapshot | null = null;
   let firefliesStatusReadId = 0;
@@ -190,6 +191,7 @@ function AppsConnectionsSurface(
       }
       githubSnapshot = snapshot;
       syncPersonalGitHub(github, snapshot, githubClientRevision);
+      setGithubInitialized(true);
     };
     const stopGateway = context.gateway.subscribe((snapshot) => {
       apply(snapshot);
@@ -370,248 +372,263 @@ function AppsConnectionsSurface(
         <div class="apps-connections">
           <SettingsPageHeader title={props.title} subtitle={props.subtitle} stacked />
 
-          <section class="apps-connections__section" aria-labelledby="apps-connections-mine">
-            <div class="apps-connections__section-heading">
-              <h2 id="apps-connections-mine">{props.copy.myConnections}</h2>
-              <span class="apps-connections__count" aria-label={String(connectedCount())}>
-                {connectedCount()}
-              </span>
-            </div>
-            <Show when={disconnectError()} keyed>
-              {(message) => (
-                <InlineAlert tone="danger" role="alert">
-                  {message}
-                </InlineAlert>
-              )}
-            </Show>
-            <Show when={connectedCount() > 0}>
-              <div class="apps-connections__cards">
-                <For each={gmail.accounts()}>
-                  {(account) => (
-                    <ConnectedCard
-                      title={props.copy.gmail}
-                      description={account.email}
-                      icon={<Icon name="mail" />}
-                      status={props.copy.connected}
-                      meta={connectionMeta()}
-                      disconnectAction={props.copy.disconnect}
-                      manageAction={props.copy.manage}
-                      disconnectDisabled={disconnecting() !== null || gmail.busy()}
-                      onDisconnect={() => {
-                        void confirmDisconnect(account.accountId, account.email, () =>
-                          gmail.disconnectAccount(account.accountId),
-                        );
-                      }}
-                      onManage={() => setDialog("gmail")}
-                    />
-                  )}
-                </For>
-                <OutlookMailConnectedCards
-                  controller={outlookMail}
-                  copy={props.copy}
-                  meta={connectionMeta()}
-                  disconnecting={disconnecting() !== null}
-                  confirmDisconnect={confirmDisconnect}
-                  open={setDialog}
-                />
-                <GoogleWorkspaceConnectedCards
-                  controller={googleWorkspace}
-                  copy={props.copy}
-                  meta={connectionMeta()}
-                  disconnecting={disconnecting() !== null}
-                  confirmDisconnect={confirmDisconnect}
-                  open={setDialog}
-                />
-                <For each={emailAccounts()} keyed={(account) => account[0]}>
-                  {(entry) => {
-                    const account = createMemo(() => asOptionalRecord(entry()[1]));
-                    const title = createMemo(() => {
-                      const email = account()?.email;
-                      return typeof email === "string" ? email : entry()[0];
-                    });
-                    const description = createMemo(() => {
-                      const host = account()?.host;
-                      return typeof host === "string" ? host : undefined;
-                    });
-                    return (
+          <Show
+            when={githubInitialized() && (!github.read().loading || personalGitHub())}
+            fallback={<div role="status">{t("common.loading")}</div>}
+          >
+            <section class="apps-connections__section" aria-labelledby="apps-connections-mine">
+              <div class="apps-connections__section-heading">
+                <h2 id="apps-connections-mine">{props.copy.myConnections}</h2>
+                <span class="apps-connections__count" aria-label={String(connectedCount())}>
+                  {connectedCount()}
+                </span>
+              </div>
+              <Show when={disconnectError()} keyed>
+                {(message) => (
+                  <InlineAlert tone="danger" role="alert">
+                    {message}
+                  </InlineAlert>
+                )}
+              </Show>
+              <Show when={connectedCount() > 0}>
+                <div class="apps-connections__cards">
+                  <For each={gmail.accounts()}>
+                    {(account) => (
                       <ConnectedCard
-                        title={title()}
-                        description={description()}
+                        title={props.copy.gmail}
+                        description={account.email}
                         icon={<Icon name="mail" />}
                         status={props.copy.connected}
                         meta={connectionMeta()}
                         disconnectAction={props.copy.disconnect}
                         manageAction={props.copy.manage}
-                        disconnectDisabled={disconnecting() !== null}
+                        disconnectDisabled={disconnecting() !== null || gmail.busy()}
                         onDisconnect={() => {
-                          const [id, value] = entry();
-                          const accountTitle = title();
-                          void confirmDisconnect(id, accountTitle, () =>
-                            removeConfiguredEmailAccount(context, id, value),
+                          void confirmDisconnect(account.accountId, account.email, () =>
+                            gmail.disconnectAccount(account.accountId),
                           );
                         }}
-                        onManage={() => setDialog("email-manage")}
+                        onManage={() => setDialog("gmail")}
                       />
-                    );
-                  }}
-                </For>
-                <Show when={hasPersonalGitHub()}>
-                  <ConnectedCard
-                    title={props.copy.github}
-                    description={githubLogin() ? `@${githubLogin()}` : undefined}
-                    icon={<Icon name="github" />}
-                    status={
-                      githubNeedsAttention() ? props.copy.needsAttention : props.copy.connected
-                    }
-                    needsAttention={githubNeedsAttention()}
+                    )}
+                  </For>
+                  <OutlookMailConnectedCards
+                    controller={outlookMail}
+                    copy={props.copy}
                     meta={connectionMeta()}
-                    disconnectAction={props.copy.disconnect}
-                    manageAction={props.copy.manage}
-                    disconnectDisabled={disconnecting() !== null}
-                    onDisconnect={() =>
-                      void confirmDisconnect("github", props.copy.github, () => github.disconnect())
-                    }
-                    onManage={() => setDialog("github")}
+                    disconnecting={disconnecting() !== null}
+                    confirmDisconnect={confirmDisconnect}
+                    open={setDialog}
                   />
-                </Show>
-                <Show when={firefliesConnected()}>
-                  <ConnectedCard
-                    title={props.copy.fireflies}
-                    description={props.copy.firefliesDescription}
-                    icon={<Icon name="sparkles" />}
-                    status={props.copy.connected}
+                  <GoogleWorkspaceConnectedCards
+                    controller={googleWorkspace}
+                    copy={props.copy}
                     meta={connectionMeta()}
-                    disconnectAction={props.copy.disconnect}
-                    manageAction={props.copy.manage}
-                    disconnectDisabled={
-                      disconnecting() !== null ||
-                      !canCallGatewayMethod(
-                        context.gateway.snapshot,
-                        "mcp.authLogout",
-                        "operator.admin",
-                      )
-                    }
-                    onDisconnect={() =>
-                      void confirmDisconnect("fireflies", props.copy.fireflies, disconnectFireflies)
-                    }
-                    onManage={() => void connectFireflies()}
+                    disconnecting={disconnecting() !== null}
+                    confirmDisconnect={confirmDisconnect}
+                    open={setDialog}
                   />
-                </Show>
-                <For each={connectedChannels()}>
-                  {(channel) => (
+                  <For each={emailAccounts()} keyed={(account) => account[0]}>
+                    {(entry) => {
+                      const account = createMemo(() => asOptionalRecord(entry()[1]));
+                      const title = createMemo(() => {
+                        const email = account()?.email;
+                        return typeof email === "string" ? email : entry()[0];
+                      });
+                      const description = createMemo(() => {
+                        const host = account()?.host;
+                        return typeof host === "string" ? host : undefined;
+                      });
+                      return (
+                        <ConnectedCard
+                          title={title()}
+                          description={description()}
+                          icon={<Icon name="mail" />}
+                          status={props.copy.connected}
+                          meta={connectionMeta()}
+                          disconnectAction={props.copy.disconnect}
+                          manageAction={props.copy.manage}
+                          disconnectDisabled={disconnecting() !== null}
+                          onDisconnect={() => {
+                            const [id, value] = entry();
+                            const accountTitle = title();
+                            void confirmDisconnect(id, accountTitle, () =>
+                              removeConfiguredEmailAccount(context, id, value),
+                            );
+                          }}
+                          onManage={() => setDialog("email-manage")}
+                        />
+                      );
+                    }}
+                  </For>
+                  <Show when={hasPersonalGitHub()}>
                     <ConnectedCard
-                      title={resolveChannelLabel(props.channels, channel)}
-                      description={
-                        channel === "slack"
-                          ? slackUsesPersonalIdentity()
-                            ? props.copy.slackPersonalIdentity
-                            : props.copy.slackBotIdentity
-                          : undefined
-                      }
-                      icon={channelIcon(channel)}
+                      title={props.copy.github}
+                      description={githubLogin() ? `@${githubLogin()}` : undefined}
+                      icon={<Icon name="github" />}
                       status={
-                        resolveChannelHealth(channel, props.channels) === "attention"
-                          ? props.copy.needsAttention
-                          : props.copy.connected
+                        githubNeedsAttention() ? props.copy.needsAttention : props.copy.connected
                       }
+                      needsAttention={githubNeedsAttention()}
                       meta={connectionMeta()}
                       disconnectAction={props.copy.disconnect}
                       manageAction={props.copy.manage}
                       disconnectDisabled={disconnecting() !== null}
-                      onDisconnect={() => props.channels.onDisconnect(channel)}
-                      onManage={() => props.channels.onShowDetail(channel)}
+                      onDisconnect={() =>
+                        void confirmDisconnect("github", props.copy.github, () =>
+                          github.disconnect(),
+                        )
+                      }
+                      onManage={() => setDialog("github")}
                     />
-                  )}
-                </For>
-              </div>
-            </Show>
-          </section>
+                  </Show>
+                  <Show when={firefliesConnected()}>
+                    <ConnectedCard
+                      title={props.copy.fireflies}
+                      description={props.copy.firefliesDescription}
+                      icon={<Icon name="sparkles" />}
+                      status={props.copy.connected}
+                      meta={connectionMeta()}
+                      disconnectAction={props.copy.disconnect}
+                      manageAction={props.copy.manage}
+                      disconnectDisabled={
+                        disconnecting() !== null ||
+                        !canCallGatewayMethod(
+                          context.gateway.snapshot,
+                          "mcp.authLogout",
+                          "operator.admin",
+                        )
+                      }
+                      onDisconnect={() =>
+                        void confirmDisconnect(
+                          "fireflies",
+                          props.copy.fireflies,
+                          disconnectFireflies,
+                        )
+                      }
+                      onManage={() => void connectFireflies()}
+                    />
+                  </Show>
+                  <For each={connectedChannels()}>
+                    {(channel) => (
+                      <ConnectedCard
+                        title={resolveChannelLabel(props.channels, channel)}
+                        description={
+                          channel === "slack"
+                            ? slackUsesPersonalIdentity()
+                              ? props.copy.slackPersonalIdentity
+                              : props.copy.slackBotIdentity
+                            : undefined
+                        }
+                        icon={channelIcon(channel)}
+                        status={
+                          resolveChannelHealth(channel, props.channels) === "attention"
+                            ? props.copy.needsAttention
+                            : props.copy.connected
+                        }
+                        meta={connectionMeta()}
+                        disconnectAction={props.copy.disconnect}
+                        manageAction={props.copy.manage}
+                        disconnectDisabled={disconnecting() !== null}
+                        onDisconnect={() => props.channels.onDisconnect(channel)}
+                        onManage={() => props.channels.onShowDetail(channel)}
+                      />
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </section>
 
-          <section
-            class="apps-connections__section"
-            aria-labelledby="apps-connections-capabilities"
-          >
-            <div class="apps-connections__section-heading">
-              <h2 id="apps-connections-capabilities">{props.copy.capabilities}</h2>
-              <span class="apps-connections__catalog-badge">{props.copy.companyCatalog}</span>
-            </div>
-            <div class="apps-connections__list">
-              <Show when={gmail.available()}>
+            <section
+              class="apps-connections__section"
+              aria-labelledby="apps-connections-capabilities"
+            >
+              <div class="apps-connections__section-heading">
+                <h2 id="apps-connections-capabilities">{props.copy.capabilities}</h2>
+                <span class="apps-connections__catalog-badge">{props.copy.companyCatalog}</span>
+              </div>
+              <div class="apps-connections__list">
+                <Show when={gmail.available()}>
+                  <ConnectionRow
+                    title={props.copy.gmail}
+                    description={props.copy.gmailDescription}
+                    icon={<Icon name="mail" />}
+                    status={props.copy.multipleAccounts}
+                    action={props.copy.add}
+                    onAction={() => setDialog("gmail")}
+                  />
+                </Show>
+                <OutlookMailCatalogRow
+                  controller={outlookMail}
+                  copy={props.copy}
+                  open={setDialog}
+                />
+                <GoogleWorkspaceCatalogRows
+                  controller={googleWorkspace}
+                  copy={props.copy}
+                  open={setDialog}
+                />
                 <ConnectionRow
-                  title={props.copy.gmail}
-                  description={props.copy.gmailDescription}
+                  title={props.copy.mail}
+                  description={props.copy.mailDescription}
                   icon={<Icon name="mail" />}
                   status={props.copy.multipleAccounts}
                   action={props.copy.add}
-                  onAction={() => setDialog("gmail")}
+                  onAction={() => setDialog("email-add")}
                 />
-              </Show>
-              <OutlookMailCatalogRow controller={outlookMail} copy={props.copy} open={setDialog} />
-              <GoogleWorkspaceCatalogRows
-                controller={googleWorkspace}
-                copy={props.copy}
-                open={setDialog}
-              />
-              <ConnectionRow
-                title={props.copy.mail}
-                description={props.copy.mailDescription}
-                icon={<Icon name="mail" />}
-                status={props.copy.multipleAccounts}
-                action={props.copy.add}
-                onAction={() => setDialog("email-add")}
-              />
-              <Show when={!channelSnapshotEntryIsActive(channelSnapshot(), "slack")}>
-                <ConnectionRow
-                  title={props.copy.slack}
-                  description={props.copy.slackDescription}
-                  icon={channelIcon("slack")}
-                  status={props.copy.notConnected}
-                  action={props.copy.connect}
-                  onAction={() => openChannel("slack")}
-                />
-              </Show>
-              <Show when={!hasPersonalGitHub()}>
-                <ConnectionRow
-                  title={props.copy.github}
-                  description={props.copy.githubDescription}
-                  icon={<Icon name="github" />}
-                  status={props.copy.notConnected}
-                  action={props.copy.connect}
-                  onAction={() => setDialog("github")}
-                />
-              </Show>
-              <Show when={!firefliesConnected()}>
-                <ConnectionRow
-                  title={props.copy.fireflies}
-                  description={props.copy.firefliesDescription}
-                  icon={<Icon name="sparkles" />}
-                  status={props.copy.notConnected}
-                  action={props.copy.connect}
-                  onAction={() => void connectFireflies()}
-                />
-              </Show>
-              <Show when={!channelSnapshotEntryIsActive(channelSnapshot(), "whatsapp")}>
-                <ConnectionRow
-                  title={props.copy.whatsapp}
-                  description={props.copy.whatsappDescription}
-                  icon={channelIcon("whatsapp")}
-                  status={props.copy.notConnected}
-                  action={props.copy.connect}
-                  onAction={() => openChannel("whatsapp")}
-                />
-              </Show>
-              <Show when={!channelSnapshotEntryIsActive(channelSnapshot(), "telegram")}>
-                <ConnectionRow
-                  title={props.copy.telegram}
-                  description={props.copy.telegramDescription}
-                  icon={channelIcon("telegram")}
-                  status={props.copy.notConnected}
-                  action={props.copy.connect}
-                  onAction={() => openChannel("telegram")}
-                />
-              </Show>
-            </div>
-          </section>
+                <Show when={!channelSnapshotEntryIsActive(channelSnapshot(), "slack")}>
+                  <ConnectionRow
+                    title={props.copy.slack}
+                    description={props.copy.slackDescription}
+                    icon={channelIcon("slack")}
+                    status={props.copy.notConnected}
+                    action={props.copy.connect}
+                    onAction={() => openChannel("slack")}
+                  />
+                </Show>
+                <Show when={!hasPersonalGitHub()}>
+                  <ConnectionRow
+                    title={props.copy.github}
+                    description={props.copy.githubDescription}
+                    icon={<Icon name="github" />}
+                    status={props.copy.notConnected}
+                    action={props.copy.connect}
+                    onAction={() => setDialog("github")}
+                  />
+                </Show>
+                <Show when={!firefliesConnected()}>
+                  <ConnectionRow
+                    title={props.copy.fireflies}
+                    description={props.copy.firefliesDescription}
+                    icon={<Icon name="sparkles" />}
+                    status={props.copy.notConnected}
+                    action={props.copy.connect}
+                    onAction={() => void connectFireflies()}
+                  />
+                </Show>
+                <Show when={!channelSnapshotEntryIsActive(channelSnapshot(), "whatsapp")}>
+                  <ConnectionRow
+                    title={props.copy.whatsapp}
+                    description={props.copy.whatsappDescription}
+                    icon={channelIcon("whatsapp")}
+                    status={props.copy.notConnected}
+                    action={props.copy.connect}
+                    onAction={() => openChannel("whatsapp")}
+                  />
+                </Show>
+                <Show when={!channelSnapshotEntryIsActive(channelSnapshot(), "telegram")}>
+                  <ConnectionRow
+                    title={props.copy.telegram}
+                    description={props.copy.telegramDescription}
+                    icon={channelIcon("telegram")}
+                    status={props.copy.notConnected}
+                    action={props.copy.connect}
+                    onAction={() => openChannel("telegram")}
+                  />
+                </Show>
+              </div>
+            </section>
+          </Show>
         </div>
       </SettingsPage>
 

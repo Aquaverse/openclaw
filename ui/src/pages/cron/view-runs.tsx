@@ -517,7 +517,12 @@ function Run(props: {
     const text = formatUiExternalText(props.entry.deliveryError);
     return text === error() ? "" : text;
   };
-  const suppressionReason = () => formatUiExternalText(props.entry.deliverySuppressionReason);
+  const summary = () =>
+    props.entry.summary?.trim() === "NO_REPLY" ? t("cron.runEntry.noReply") : props.entry.summary;
+  const suppressionReason = () =>
+    props.entry.deliverySuppressionReason === "silent"
+      ? t("cron.runEntry.silent")
+      : formatUiExternalText(props.entry.deliverySuppressionReason);
   const facts = createMemo(() =>
     [
       duration(),
@@ -606,7 +611,7 @@ function Run(props: {
               ]}
             >
               {props.entry.summary
-                ? flattenMarkdownToPlainText(props.entry.summary)
+                ? flattenMarkdownToPlainText(summary() ?? "")
                 : t("cron.runEntry.noSummary")}
             </div>
           }
@@ -617,7 +622,7 @@ function Run(props: {
               "cron-run-entry__body cron-run-entry__summary chat-text",
               { "cron-run-entry__summary--empty": !props.entry.summary },
             ]}
-            html={toSanitizedMarkdownHtml(props.entry.summary || t("cron.runEntry.noSummary"))}
+            html={toSanitizedMarkdownHtml(summary() || t("cron.runEntry.noSummary"))}
           />
         </Show>
         <Show when={error()}>

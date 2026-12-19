@@ -80,9 +80,11 @@ export function fileUploadDialog(ctx: ActionContext): void {
         if (status) {
           status.className = "error";
           status.textContent =
-            chosen && chosen.size > VAULT_UPLOAD_MAX_BYTES
-              ? tr(ctx.lang, "files.up.tooBig", { max: VAULT_UPLOAD_MAX_BYTES })
-              : "";
+            chosen?.size === 0
+              ? tr(ctx.lang, "files.up.empty")
+              : chosen && chosen.size > VAULT_UPLOAD_MAX_BYTES
+                ? tr(ctx.lang, "files.up.tooBig", { max: VAULT_UPLOAD_MAX_BYTES })
+                : "";
         }
         changed();
       });
@@ -217,9 +219,14 @@ export function fileSearchDialog(ctx: ActionContext): void {
               })}`
             : "");
       };
+      let latest = 0;
       const run = async () => {
+        const request = ++latest;
+        results.replaceChildren();
         const query = input.value.trim();
         if (query === "") {
+          status.textContent = "";
+          go.disabled = false;
           return;
         }
         go.disabled = true;
@@ -227,17 +234,19 @@ export function fileSearchDialog(ctx: ActionContext): void {
         status.textContent = tr(ctx.lang, "files.sr.searching");
         try {
           const reply = await ctx.request<SearchReply>("nexus.vault.search", { query, limit: 50 });
-          if (!ctx.signal.aborted) {
+          if (request === latest && !ctx.signal.aborted) {
             show(reply);
           }
         } catch (error) {
-          if (!ctx.signal.aborted) {
+          if (request === latest && !ctx.signal.aborted) {
             results.replaceChildren();
             status.className = "error";
             status.textContent = ctx.redact(error instanceof Error ? error.message : String(error));
           }
         } finally {
-          go.disabled = false;
+          if (request === latest) {
+            go.disabled = false;
+          }
         }
       };
       go.addEventListener("click", () => void run());

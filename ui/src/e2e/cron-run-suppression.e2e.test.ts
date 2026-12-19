@@ -41,7 +41,7 @@ suite.define(() => {
         delivered: false,
         deliveryStatus: "not-delivered",
         deliverySuppressionReason: "silent",
-        summary: "Polling completed.",
+        summary: "NO_REPLY",
       },
       {
         ts: 3_000,
@@ -106,7 +106,7 @@ suite.define(() => {
               "Not delivered",
             );
             expect(await run.locator(".cron-run-entry__body").textContent()).toContain(
-              "Polling completed.",
+              run === suppressed ? "No reply needed" : "Polling completed.",
             );
           }
           expect(await failedDelivery.textContent()).toContain(
@@ -129,7 +129,7 @@ suite.define(() => {
           // Keep both consumers observable in the original failing run.
           expect
             .soft(await suppressed.textContent(), `${scope} recorded suppression`)
-            .toContain("Delivery suppression: silent");
+            .toContain("Delivery suppression: Silent delivery");
         }
         expect(pageErrors).toEqual([]);
       },

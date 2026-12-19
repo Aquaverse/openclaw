@@ -139,6 +139,7 @@ describe("people page", () => {
     click(f.container, 'button[data-nx-act="pp-new"]');
     const save = () => dialogButton(f.container, "保存");
     const another = () => dialogButton(f.container, "确认是另一个人，仍然保存");
+    assert.ok(another()?.hidden);
     assert.ok(save()?.disabled, "needs a name");
     typeInto(q(f.container, ".nx-dialog input"), "钱经理");
     typeInto(q(f.container, ".nx-dialog input[type=email]"), "q@example.org");
@@ -150,6 +151,7 @@ describe("people page", () => {
     assert.equal(attempts, 1);
     assert.match(q(f.container, ".nx-dialog")?.textContent ?? "", /客户/);
     assert.ok(save()?.disabled);
+    assert.equal(another()?.hidden, false);
     assert.equal(another()?.disabled, false);
     another()?.click();
     await flush();

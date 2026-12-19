@@ -11,10 +11,12 @@ import {
   SettingsValue,
 } from "../../components/solid/settings-ui.tsx";
 import { Switch } from "../../components/solid/switch.tsx";
+import { registerProfileEnglish } from "../../i18n/locales/en-profile.ts";
 import { currentConfigObject } from "../../lib/config/config-state-model.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import { useApplication } from "../../lib/reactive/context.ts";
-import { t } from "../../lib/reactive/i18n.ts";
+import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+registerEnglishCatalog(registerProfileEnglish);
 
 type Draft = {
   id?: string;
@@ -85,11 +87,63 @@ export async function removeConfiguredEmailAccount(
   }
 }
 
+function validMailHost(value: string) {
+  const host = value.trim();
+  if (host.includes(":")) {
+    if (!/^[0-9a-f:.]+$/i.test(host)) {
+      return false;
+    }
+    return URL.canParse("http://[" + host + "]");
+  }
+  if (/^[0-9.]+$/.test(host)) {
+    const parts = host.split(".");
+    return (
+      parts.length === 4 &&
+      parts.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)
+    );
+  }
+  return (
+    host.length <= 253 &&
+    host
+      .split(".")
+      .every((label) => /^[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?$/u.test(label))
+  );
+}
+
+function invalidField(draft: Draft) {
+  for (const key of ["email", "from"] as const) {
+    const [local, domain, extra] = draft[key].trim().split("@");
+    if (
+      !local ||
+      !domain ||
+      extra !== undefined ||
+      !/^[^\s<>(),;:\\"[\].]+(?:\.[^\s<>(),;:\\"[\].]+)*$/u.test(local) ||
+      domain.includes(":") ||
+      !validMailHost(domain)
+    ) {
+      return key;
+    }
+  }
+  for (const key of ["imapHost", "smtpHost"] as const) {
+    if (!validMailHost(draft[key])) {
+      return key;
+    }
+  }
+  return undefined;
+}
+
 function draftAccount(draft: Draft, password: unknown) {
   const imapPort = Number(draft.imapPort);
   const smtpPort = Number(draft.smtpPort);
-  if (!draft.email.includes("@") || !draft.from.includes("@")) {
-    throw new Error(t("profilePage.email.invalidEmail"));
+  const invalid = invalidField(draft);
+  if (invalid) {
+    const hint =
+      invalid === "email" || invalid === "from"
+        ? "profilePage.email.invalidEmail"
+        : "profilePage.email.invalidHost";
+    throw new Error(
+      t("profilePage.email." + (invalid === "email" ? "address" : invalid)) + " — " + t(hint),
+    );
   }
   if (!draft.user.trim() || !draft.imapHost.trim() || !draft.smtpHost.trim()) {
     throw new Error(t("profilePage.email.missingFields"));
@@ -172,18 +226,32 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
   );
   const fingerprint = (value: Draft) =>
     JSON.stringify({ ...value, password: value.password.length });
+  const edited = new Set<keyof Draft>();
   const update = (patch: Partial<Draft>) => {
     const current = draft();
     if (!current) {
       return;
     }
     const next = { ...current, ...patch };
+    for (const key of ["user", "from", "imapHost", "smtpHost"] as const) {
+      if (patch[key] !== undefined) {
+        edited.add(key);
+      }
+    }
     if (patch.email !== undefined && !current.id) {
       const [local, domain] = patch.email.split("@");
-      next.user = local ?? "";
-      next.from = patch.email;
-      next.imapHost = domain ? `mail.${domain}` : "";
-      next.smtpHost = domain ? `mail.${domain}` : "";
+      if (!edited.has("user")) {
+        next.user = local ?? "";
+      }
+      if (!edited.has("from")) {
+        next.from = patch.email;
+      }
+      if (!edited.has("imapHost")) {
+        next.imapHost = domain ? `mail.${domain}` : "";
+      }
+      if (!edited.has("smtpHost")) {
+        next.smtpHost = domain ? `mail.${domain}` : "";
+      }
     }
     setDraft(next);
     setTested(null);
@@ -198,16 +266,21 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
       return;
     }
     try {
+      setTested(null);
       setBusy("test");
       setError(null);
       await client.request("email.testConnection", {
         ...(current.id && current.savedPassword !== undefined ? { accountId: current.id } : {}),
         account: draftAccount(current, current.savedPassword ?? current.password),
       });
-      setTested(fingerprint(current));
+      if (draft() === current) {
+        setTested(fingerprint(current));
+      }
     } catch (cause) {
       setTested(null);
-      setError(formatUiError(cause));
+      if (draft() === current) {
+        setError(formatUiError(cause));
+      }
     } finally {
       setBusy(null);
     }
@@ -309,6 +382,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
               class="btn btn--sm"
               onClick={() => {
                 setPasswordRevealed(false);
+                edited.clear();
                 setDraft(emptyDraft());
               }}
             >
@@ -368,6 +442,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                 <input
                   class="settings-input"
                   type="email"
+                  aria-invalid={error() && invalidField(current()) === "email" ? "true" : undefined}
                   value={current().email}
                   onInput={(event) => update({ email: event.currentTarget.value })}
                 />
@@ -395,6 +470,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                 <input
                   class="settings-input"
                   type="email"
+                  aria-invalid={error() && invalidField(current()) === "from" ? "true" : undefined}
                   value={current().from}
                   onInput={(event) => update({ from: event.currentTarget.value })}
                 />
@@ -403,6 +479,9 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                 {t("profilePage.email.imapHost")}
                 <input
                   class="settings-input"
+                  aria-invalid={
+                    error() && invalidField(current()) === "imapHost" ? "true" : undefined
+                  }
                   value={current().imapHost}
                   onInput={(event) => update({ imapHost: event.currentTarget.value })}
                 />
@@ -420,6 +499,9 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                 {t("profilePage.email.smtpHost")}
                 <input
                   class="settings-input"
+                  aria-invalid={
+                    error() && invalidField(current()) === "smtpHost" ? "true" : undefined
+                  }
                   value={current().smtpHost}
                   onInput={(event) => update({ smtpHost: event.currentTarget.value })}
                 />
@@ -473,9 +555,11 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
               </Show>
               <SettingsValue
                 value={
-                  tested() === fingerprint(current())
-                    ? t("profilePage.email.testPassed")
-                    : t("profilePage.email.testRequired")
+                  busy() === "test"
+                    ? t("profilePage.email.testing")
+                    : tested() === fingerprint(current())
+                      ? t("profilePage.email.testPassed")
+                      : t("profilePage.email.testRequired")
                 }
               />
               <div class="email-account-form__actions">

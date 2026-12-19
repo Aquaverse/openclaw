@@ -119,6 +119,7 @@ vi.mock("../pages/profile/email-accounts.tsx", () => ({
   ),
 }));
 vi.mock("../features/github-connections/github-identity-view.tsx", () => ({
+  GitHubVerification: () => null,
   GitHubConnectionError: () => null,
   GitHubConnectionSetup: (props: { identity: { startAuthorization: () => void } }) => (
     <div data-surface="github">
@@ -310,6 +311,7 @@ it.each(["retained", "remounted"])(
       if (method === "users.github.authorize.poll") {
         return accepted.promise;
       }
+      return undefined;
     });
     gatewayState.snapshot = {
       client: { request: gatewayRequest },
@@ -322,7 +324,7 @@ it.each(["retained", "remounted"])(
     };
     let view = mountConnections();
 
-    rowByTitle(view.container, "GitHub").querySelector("button")?.click();
+    (await vi.waitFor(() => rowByTitle(view.container, "GitHub"))).querySelector("button")?.click();
     await vi.waitFor(() =>
       expect(view.container.querySelector("[data-authorize-github]")).not.toBeNull(),
     );

@@ -314,6 +314,48 @@ describe("work page", () => {
     assert.match(q(f.container, ".nx-notice")?.textContent ?? "", /已新建工作.*准备发布计划/);
   });
 
+  it("distinguishes ending work with partial results from ordinary cancellation", async () => {
+    for (const scenario of ["partial", "follow-up", "stop"]) {
+      const partial = scenario !== "stop";
+      const f = mount(
+        { view: "works" },
+        {
+          "nexus.work.control": (params?: Record<string, unknown>) =>
+            params?.dryRun
+              ? {
+                  outcome: "preview",
+                  action: params.action,
+                  tasksToCancel: [
+                    { id: "t1", title: "查航班", status: "running" },
+                    ...(scenario === "follow-up"
+                      ? [{ id: "t2", title: "续办", status: "queued" }]
+                      : []),
+                  ],
+                }
+              : { outcome: "applied" },
+        },
+      );
+      await flush();
+      click(
+        f.container,
+        partial ? 'button[data-nx-act="work-endpartial"]' : 'button[data-nx-act="work-stop"]',
+      );
+      await flush();
+      assert.match(
+        q(f.container, ".nx-dialog")?.textContent ?? "",
+        partial ? /『查航班』将停止执行/ : /『查航班』将被取消/,
+      );
+      if (scenario === "follow-up") {
+        assert.match(q(f.container, ".nx-dialog")?.textContent ?? "", /『续办』将停止执行/);
+      }
+      dialogButton(f.container, partial ? "以部分结果结束" : "停止")?.click();
+      await flush();
+      assert.match(
+        q(f.container, ".nx-notice")?.textContent ?? "",
+        partial ? /已结束『工作 w1』，保留部分成果/ : /已停止『工作 w1』/,
+      );
+    }
+  });
   it("previews what a pause touches before it asks to confirm, then applies it", async () => {
     const f = mount(
       { view: "works" },

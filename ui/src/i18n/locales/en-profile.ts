@@ -67,6 +67,8 @@ const enProfile = {
       testRequired: "Test both connections before saving.",
       testFirst: "Test the current settings before saving.",
       passwordRequired: "Enter the current password before testing.",
+      invalidHost:
+        "Enter a hostname or IP address without a URL or port. Use the separate port field.",
       invalidEmail: "Enter valid email and From addresses.",
       missingFields: "Username and both server hosts are required.",
       invalidPort: "Ports must be numbers from 1 to 65535.",

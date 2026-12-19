@@ -235,6 +235,10 @@ export const WORK_MESSAGES = {
     "跟进检查『{title}』及它的方案会结束。",
     "The follow-up check “{title}” and its plan end.",
   ],
+  "work.imp.endTask": [
+    "『{title}』将停止执行，已完成的部分会保留。",
+    "“{title}” will stop running. Completed work will be retained.",
+  ],
   "work.imp.cancelTask": ["『{title}』将被取消。", "“{title}” will be cancelled."],
   "work.imp.resume": [
     "只放开这一条暂停；如果还有别的暂停，工作仍保持暂停。",
@@ -272,7 +276,7 @@ export const WORK_MESSAGES = {
   "work.notice.created": ["已新建工作『{title}』", "Created “{title}”"],
   "work.notice.resumed": ["已恢复『{title}』", "Resumed “{title}”"],
   "work.notice.stopped": ["已停止『{title}』", "Stopped “{title}”"],
-  "work.notice.ended": ["已以部分结果结束『{title}』", "Ended “{title}” with a partial result"],
+  "work.notice.ended": ["已结束『{title}』，保留部分成果", "Ended “{title}” with a partial result"],
   "work.notice.reopened": ["已重新打开『{title}』", "Reopened “{title}”"],
   "work.notice.renamed": ["已改标题", "Renamed"],
   "work.notice.hidden": ["已隐藏『{title}』", "Hid “{title}”"],

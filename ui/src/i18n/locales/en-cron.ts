@@ -358,6 +358,8 @@ const enCron = {
       tokens: "{count} Tokens",
       inputOutputTokens: "{input} in / {output} out",
       noSummary: "No summary.",
+      noReply: "No reply needed",
+      silent: "Silent delivery",
       deliverySuppression: "Delivery suppression: {reason}",
       runAt: "Started at",
       conditionCheckFailed: "Condition check failed",
