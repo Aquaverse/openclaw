@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { expect } from "vitest";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { runPluginRegisterSyncInRegistry } from "./loader-module-runtime.js";
 import { createPluginRecord as createLoaderPluginRecord } from "./loader-records.js";
@@ -155,4 +156,12 @@ export function createToolRegistry(
     };
   });
   return registry;
+}
+
+export function expectSingleDiagnosticMessage(
+  diagnostics: Array<{ message: string }>,
+  messageFragment: string,
+) {
+  expect(diagnostics).toHaveLength(1);
+  expect(diagnostics[0]?.message).toContain(messageFragment);
 }

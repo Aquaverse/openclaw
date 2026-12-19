@@ -32,6 +32,7 @@ import {
   createFeishuToolManifest,
   createToolRegistry,
   createXaiToolManifest,
+  expectSingleDiagnosticMessage,
   makeTool,
   type MockRegistryToolEntry,
 } from "./tools.optional.test-helpers.js";
@@ -318,14 +319,6 @@ function expectLoaderSelectedOnlyPluginIds(expectedPluginIds: readonly string[])
     ([params]) => (params as { onlyPluginIds?: string[] }).onlyPluginIds,
   );
   expect(selectedPluginIds).toStrictEqual([expectedPluginIds]);
-}
-
-function expectSingleDiagnosticMessage(
-  diagnostics: Array<{ message: string }>,
-  messageFragment: string,
-) {
-  expect(diagnostics).toHaveLength(1);
-  expect(diagnostics[0]?.message).toContain(messageFragment);
 }
 
 describe("resolvePluginTools optional tools", () => {
@@ -1103,6 +1096,10 @@ describe("resolvePluginTools optional tools", () => {
       try {
         const cold = resolvePluginTools(createResolveToolsParams());
         expect(getPluginToolMeta(cold[0]!)).toMatchObject({ pluginId: "z-first" });
+        expectSingleDiagnosticMessage(
+          full.diagnostics,
+          'plugin tool name conflict (a-later): shared_tool activePlugin=z-first skippedPlugin=a-later activeSource="/tmp/z-first.js" skippedSource="/tmp/a-later.js"',
+        );
         loadOpenClawPluginsMock.mockClear();
         if (binding === "active") {
           setActivePluginRegistry(partial as never, "partial", "gateway-bindable", "/tmp");
@@ -1523,7 +1520,7 @@ describe("resolvePluginTools optional tools", () => {
       } else {
         expectSingleDiagnosticMessage(
           registry.diagnostics,
-          `plugin tool name conflict (multi): ${toolName}`,
+          `plugin tool name conflict (multi): ${toolName} activeOwner=preexisting skippedPlugin=multi`,
         );
       }
     },

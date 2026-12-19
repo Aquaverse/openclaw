@@ -53,6 +53,7 @@ import {
   samePluginToolSource,
 } from "./tool-inspection-state.js";
 import { setPluginToolMeta } from "./tool-metadata.js";
+import { recordToolDiagnostic } from "./tool-registration-diagnostics.js";
 import type { OpenClawPluginToolContext } from "./types.js";
 
 function normalizeDenylist(list?: string[]) {
@@ -291,23 +292,6 @@ function preparePluginToolRegistry(registry: PluginRegistry, snapshot: PluginMet
   return facts;
 }
 
-function recordToolDiagnostic(
-  registry: PluginRegistry,
-  diagnostic: PluginRegistry["diagnostics"][number],
-): void {
-  if (
-    !registry.diagnostics.some(
-      (entry) =>
-        entry.level === diagnostic.level &&
-        entry.pluginId === diagnostic.pluginId &&
-        entry.source === diagnostic.source &&
-        entry.message === diagnostic.message,
-    )
-  ) {
-    registry.diagnostics.push(diagnostic);
-  }
-}
-
 export type PluginToolInspectionScope = Omit<
   Parameters<typeof resolvePluginToolLoadState>[0],
   "preparedRuntime"
@@ -444,7 +428,7 @@ function* resolvePluginToolsFromRegistry(
   // Tracks which plugin registered each tool name so the plugin-id conflict
   // guard below cannot fire against the plugin's own tools (a plugin may
   // register several tools, one of which shares the plugin id, e.g. canvas).
-  const pluginToolOwnersByName = new Map<string, string>();
+  const pluginToolOwnersByName = new Map<string, PluginToolRegistration>();
   const denylist = normalizeDenylist(params.toolDenylist);
   const clientCaps = new Set(params.clientCaps ?? []);
   const preparedRegistry =
@@ -507,14 +491,16 @@ function* resolvePluginToolsFromRegistry(
     owners.delete(pluginId);
     const { registry, tools: registrations } = owner;
     let trustedLocalMediaNames: Set<string> | undefined;
-    const reportError = (entry: PluginToolRegistration, message: string) => {
-      context.logger.error(message);
-      recordToolDiagnostic(registry, {
+    const reportError = (entry: PluginToolRegistration, message: string, once = false) => {
+      const added = recordToolDiagnostic(registry, {
         level: "error",
         pluginId: entry.pluginId,
         source: entry.source,
         message,
       });
+      if (added || !once) {
+        context.logger.error(message);
+      }
     };
     if (registrations.length === 0) {
       recordToolDiagnostic(registry, {
@@ -537,7 +523,7 @@ function* resolvePluginToolsFromRegistry(
       // and other plugins' tools shadow the plugin id.
       if (
         existingNormalized.has(pluginIdKey) &&
-        pluginToolOwnersByName.get(pluginIdKey) !== entry.pluginId
+        pluginToolOwnersByName.get(pluginIdKey)?.pluginId !== entry.pluginId
       ) {
         const message = `plugin id conflicts with core tool name (${entry.pluginId})`;
         if (!params.suppressNameConflicts) {
@@ -714,15 +700,23 @@ function* resolvePluginToolsFromRegistry(
           continue;
         }
         if (existingNormalized.has(normalizedToolName)) {
-          const message = `plugin tool name conflict (${entry.pluginId}): ${name}`;
           if (!params.suppressNameConflicts) {
-            reportError(entry, message);
+            const active = pluginToolOwnersByName.get(normalizedToolName);
+            const message = [
+              `plugin tool name conflict (${entry.pluginId}): ${toolName}`,
+              active ? `activePlugin=${active.pluginId}` : "activeOwner=preexisting",
+              `skippedPlugin=${entry.pluginId}`,
+              ...(active ? [`activeSource=${JSON.stringify(active.source)}`] : []),
+              `skippedSource=${JSON.stringify(entry.source)}`,
+              "resolution=keep_first",
+            ].join(" ");
+            reportError(entry, message, true);
           }
           continue;
         }
         existing.add(name);
         existingNormalized.add(normalizedToolName);
-        pluginToolOwnersByName.set(normalizedToolName, entry.pluginId);
+        pluginToolOwnersByName.set(normalizedToolName, entry);
         const metadata = manifestPlugin?.toolMetadata?.[name];
         setPluginToolMeta(tool, {
           pluginId: entry.pluginId,
