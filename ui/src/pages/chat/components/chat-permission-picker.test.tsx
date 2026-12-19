@@ -84,7 +84,7 @@ it.each(["saved", "failed"])(
     ));
     flush();
     const trigger = container.querySelector<HTMLButtonElement>("[data-chat-permission-select]")!;
-    expect(trigger.textContent?.trim()).toBe("Ask me");
+    expect(trigger.textContent?.trim()).toBe("Default (Ask me)");
     expect(trigger.getAttribute("aria-label")).toBe("Permissions: Default (Ask me)");
     trigger.click();
     const menu = container.querySelector<HTMLElement>('[role="menu"]')!;
@@ -129,7 +129,9 @@ it.each(["saved", "failed"])(
     }
     await waitForSolid(() => expect(menu.matches(":popover-open")).toBe(false));
     expect(trigger.getAttribute("aria-busy")).toBeNull();
-    expect(trigger.textContent?.trim()).toBe(outcome === "failed" ? "Ask me" : "Auto-review");
+    expect(trigger.textContent?.trim()).toBe(
+      outcome === "failed" ? "Default (Ask me)" : "Auto-review",
+    );
   },
 );
 

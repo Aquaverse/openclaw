@@ -366,7 +366,9 @@ export function deriveWorkState(facts: WorkFacts): WorkState {
         objectId: commitment.id,
         actor: "user",
       });
-      nextStep ??= { kind: "decide", objectKind: "commitment", objectId: commitment.id };
+      // A cancelled or manually closed commitment has no pending decision row. Ask the user to
+      // review the recorded result instead of claiming that a decision is waiting.
+      nextStep ??= { kind: "review_result" };
     }
   }
   for (const schedule of facts.schedules) {

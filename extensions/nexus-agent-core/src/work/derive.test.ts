@@ -293,7 +293,7 @@ describe("deriveWorkState", () => {
     assert.equal(state.reasons[0]?.code, "no_follow_up");
     assert.deepEqual(state.nextStep, { kind: "schedule_follow_up" });
   });
-  it("a required commitment the user must look at (cancelled, manually closed, or a failed check) is needs_you with a decide step", () => {
+  it("a required commitment the user must look at (cancelled, manually closed, or a failed check) is needs_you with a result review step", () => {
     const state = deriveWorkState(
       facts({
         tasks: [task("t1", "completed")],
@@ -301,7 +301,7 @@ describe("deriveWorkState", () => {
       }),
     );
     assert.equal(state.primary, "needs_you");
-    assert.deepEqual(state.nextStep, { kind: "decide", objectKind: "commitment", objectId: "c1" });
+    assert.deepEqual(state.nextStep, { kind: "review_result" });
     assert.equal(state.reasons[0]?.objectKind, "commitment");
   });
   it("the same commitment after the user ended the Work with what exists: ended_incomplete, closed by hand", () => {

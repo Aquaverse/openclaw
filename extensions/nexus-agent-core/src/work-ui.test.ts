@@ -361,6 +361,16 @@ describe("work page detail", () => {
     assert.match(visible(asked), /完成标准/);
     assert.match(visible(asked), /补票据 等待补充/);
 
+    const reviewed = view("w-review", "needs_you", {
+      state: state("needs_you", { nextStep: { kind: "review_result" } }),
+    });
+    const reviewedHtml = renderWorksPage(
+      page({ counts: counts({ needs_you: 1 }), works: [reviewed], detail: detailOf(reviewed) }),
+      { lang: "zh" },
+    );
+    assert.match(visible(reviewedHtml), /查看结果/);
+    assert.doesNotMatch(visible(reviewedHtml), /有一件事等你决定/);
+
     const legacy = view("w3", "in_progress", {
       state: state("in_progress"),
       tasks: [

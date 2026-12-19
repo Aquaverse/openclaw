@@ -25,10 +25,12 @@ export const NEXUS_PEOPLE_CSS = `
 .nexus-page .nx-pick-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--nx-line);border-radius:999px;padding:2px 6px 2px 12px;background:var(--nx-soft)}
 .nexus-page .nx-pick-chip button{border:0;background:none;cursor:pointer;color:var(--nx-mute);font:inherit;padding:0 4px}
 .nexus-page .nx-pick-list{border:1px solid var(--nx-line);border-radius:8px;background:var(--nx-panel);max-height:190px;overflow:auto;margin-top:4px}
+.nexus-page .nx-dialog .nx-pick-list{max-height:140px;margin:8px 0 14px}
 .nexus-page .nx-pick-item{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;border:0;background:none;font:inherit;color:inherit;padding:7px 12px;cursor:pointer}
 .nexus-page .nx-pick-item:hover{background:var(--nx-hover)}
 .nexus-page .nx-pick-rel{color:var(--nx-mute);font-size:12px}
 .nexus-page .nx-pick-list .muted{margin:0;padding:7px 12px}
+.nexus-page .nx-dialog .nx-imp{max-height:180px;overflow:auto;margin:14px 0 8px;padding:6px 12px;border:1px solid var(--nx-line);border-radius:8px;background:var(--nx-soft)}
 .nexus-page .nx-checks{display:flex;flex-direction:column;gap:2px;max-height:170px;overflow:auto}
 .nexus-page .nx-check{display:flex;align-items:center;gap:8px;padding:3px 0;cursor:pointer}
 .nx-people .nx-callout p{margin:0 0 8px}
