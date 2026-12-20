@@ -16,7 +16,11 @@ import {
 import { t, registerEnglishCatalog } from "../../../lib/reactive/i18n.ts";
 import { nativeListener } from "../../../lib/solid-native-listener.ts";
 import type { ComposerDictationOwner } from "../composer-dictation.ts";
-import { readMacDictationActive, subscribeMacDictation } from "../composer-mac-dictation.ts";
+import {
+  markMacDictationStarting,
+  readMacDictationActive,
+  subscribeMacDictation,
+} from "../composer-mac-dictation.ts";
 import type { MicrophonePickerProps } from "../composer-microphone-picker.ts";
 import { ComposerContent } from "./chat-composer-content.tsx";
 import type { createChatComposerContext } from "./chat-composer-frame.ts";
@@ -220,7 +224,7 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
           type="button"
           onPointerDown={(event: PointerEvent) => {
             // AppKit may end Dictation before WebKit receives the corresponding click.
-            stopOnClick = nativeActive();
+            stopOnClick = readMacDictationActive();
             if (nativeDictation() && !holding()) {
               event.preventDefault();
             } else {
@@ -240,7 +244,7 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
             const native = nativeDictation();
             if (native) {
               const sendDictation = native.postMessage.bind(native);
-              const stopping = nativeActive() || (event.detail > 0 && stopOnClick);
+              const stopping = readMacDictationActive() || (event.detail > 0 && stopOnClick);
               stopOnClick = false;
               if (stopping) {
                 sendDictation({ type: "stop-dictation", id: menuId });
@@ -255,6 +259,7 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
                   : null;
               if (input && !input.disabled && !input.readOnly) {
                 focusComposerInput(input, { preventScroll: true });
+                markMacDictationStarting();
                 sendDictation({ type: "start-dictation", id: menuId });
               }
               return;

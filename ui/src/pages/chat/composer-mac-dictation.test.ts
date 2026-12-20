@@ -3,11 +3,17 @@ import { createComponent } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanupSolid, mountSolid } from "../../test-helpers/mount-solid.ts";
 import { waitForFast } from "../../test-helpers/wait-for.ts";
+import {
+  createComposerContainer,
+  createComposerProps,
+  renderComposerInto,
+  resetComposerFixture,
+} from "./chat-composer.test-support.ts";
 import { renderComposerVoiceButtonSolid } from "./components/chat-composer-controls.tsx";
 
 let mediaDevicesDescriptor: PropertyDescriptor | undefined;
 
-afterEach(() => {
+afterEach(async () => {
   cleanupSolid();
   document.body.replaceChildren();
   if (mediaDevicesDescriptor) {
@@ -16,7 +22,7 @@ afterEach(() => {
   } else {
     delete (navigator as Navigator & { mediaDevices?: MediaDevices }).mediaDevices;
   }
-  vi.unstubAllGlobals();
+  await resetComposerFixture();
 });
 it("syncs macOS Dictation with both stop controls and keeps the draft", async () => {
   const postMessage = vi.fn();
@@ -48,7 +54,13 @@ it("syncs macOS Dictation with both stop controls and keeps the draft", async ()
     window.dispatchEvent(new CustomEvent("askpepio-dictation", { detail: { active, id: button } }));
   const pressed = (value: boolean) =>
     waitForFast(() => expect(target.getAttribute("aria-pressed")).toBe(String(value)));
+  // AppKit can send only an end notification. A second click must still stop.
+  await pressed(true);
+  target.click();
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "stop-dictation", id });
+  notify(false);
   await pressed(false);
+  target.click();
   notify(true, "other");
   await pressed(true);
   notify(true);
@@ -73,7 +85,7 @@ it("syncs macOS Dictation with both stop controls and keeps the draft", async ()
   await pressed(true);
   notify(false); // macOS blue button at the caret
   await pressed(false);
-  expect(postMessage).toHaveBeenCalledTimes(5);
+  expect(postMessage).toHaveBeenCalledTimes(7);
   expect(input.value).toBe("existing draft");
   expect(getUserMedia).not.toHaveBeenCalled();
 });
@@ -100,16 +112,39 @@ it("keeps native dictation active when the conversation composer is replaced", a
   await waitForFast(() => expect(firstButton.getAttribute("aria-pressed")).toBe("true"));
 
   first.unmount();
-  const second = mountSolid(
-    () => createComponent(renderComposerVoiceButtonSolid, { connected: true }),
-    { container: shell },
+  const history = document.body.appendChild(createComposerContainer());
+  renderComposerInto(
+    history,
+    createComposerProps({
+      sessionKey: "agent:main:dashboard:history",
+      onToggleRealtimeTalk: vi.fn(),
+    }),
   );
-  const secondButton = shell.querySelector("button")!;
+  const historyInput = history.querySelector("textarea")!;
+  const secondButton = history.querySelector<HTMLButtonElement>(
+    ".chat-talk-control button[aria-pressed]",
+  )!;
   await waitForFast(() => expect(secondButton.getAttribute("aria-pressed")).toBe("true"));
   secondButton.click();
   expect(postMessage).toHaveBeenLastCalledWith({
     type: "stop-dictation",
     id: expect.any(String),
   });
-  second.unmount();
+  window.dispatchEvent(
+    new CustomEvent("askpepio-dictation", { detail: { id: firstId, active: false } }),
+  );
+  await waitForFast(() => expect(secondButton.getAttribute("aria-pressed")).toBe("false"));
+  secondButton.click();
+  expect(document.activeElement).toBe(historyInput);
+  const historyId = postMessage.mock.calls.at(-1)?.[0].id;
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "start-dictation", id: historyId });
+  await waitForFast(() =>
+    expect(secondButton.classList.contains("chat-send-btn--dictating")).toBe(true),
+  );
+  secondButton.click();
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "stop-dictation", id: historyId });
+  window.dispatchEvent(
+    new CustomEvent("askpepio-dictation", { detail: { id: historyId, active: false } }),
+  );
+  await waitForFast(() => expect(secondButton.getAttribute("aria-pressed")).toBe("false"));
 });
