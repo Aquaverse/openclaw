@@ -68,7 +68,7 @@ export function createPluginBackgroundRunner(
 }
 
 /** Internal wake signal: subscribing never reopens an instance's call admission. */
-export function createResumeSignal() {
+export function createPluginLifecycleSignal() {
   const listeners = new Set<() => void>();
   return Object.assign(
     (wake: () => void) => {

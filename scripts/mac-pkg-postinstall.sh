@@ -429,6 +429,12 @@ fi
 OPENCLAW_BIN="$PREFIX/bin/openclaw"
 RUNTIME_MARKER="$PREFIX/.installer-runtime-applied"
 REUSE_INSTALLED_RUNTIME=0
+APPLIED_RUNTIME_ID=""
+GATEWAY_SHA=""
+UI_INSTALLER="$APP_PATH/Contents/Resources/openclaw-cli/mac-installer-ui.mjs"
+if [[ -n "$PREPARED_CLI_PACKAGE" && -f "${UI_INSTALLER%/*}/gateway.sha256" ]]; then
+  GATEWAY_SHA="$(/usr/bin/head -n1 "${UI_INSTALLER%/*}/gateway.sha256")"
+fi
 RUNTIME_ID=""
 if [[ -n "$CLI_PACKAGE_TGZ_SHA256" ]]; then
   RUNTIME_ID="${CLI_PACKAGE_TGZ_SHA256}:${NODE_TARBALL_SHA256:-none}"
@@ -663,13 +669,45 @@ if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.pepio" \
   ASKPEPIO_PATH_REPAIR_REQUIRED=1
 fi
 
+GATEWAY_DECISION_REASON="runtime-changed"
+if [[ -z "$RUNTIME_ID" ]]; then
+  GATEWAY_DECISION_REASON="runtime-identity-unavailable"
+elif [[ ! -x "$OPENCLAW_BIN" ]]; then
+  GATEWAY_DECISION_REASON="runtime-missing"
+elif [[ ! -f "$RUNTIME_MARKER" ]]; then
+  GATEWAY_DECISION_REASON="previous-runtime-identity-missing"
+elif [[ "$REUSE_INSTALLED_RUNTIME" == "1" ]]; then
+  GATEWAY_DECISION_REASON="runtime-unchanged"
+elif [[ "${APPLIED_RUNTIME_ID#*:}" != "${RUNTIME_ID#*:}" ]]; then
+  GATEWAY_DECISION_REASON="node-or-wrapper-changed"
+elif [[ "$PRODUCT_IDENTITY_PREFIX" == ai.pepio && "$ASKPEPIO_PATH_REPAIR_REQUIRED" == 0 &&
+        "${PRESERVE_UNKNOWN_AGENT:-0}" != 1 && "$GATEWAY_SHA" =~ ^[a-f0-9]{64}$ &&
+        -n "$NODE_TARBALL_SHA256" && -f "$UI_INSTALLER" &&
+        "$(/usr/bin/sed -n '2p' "$RUNTIME_MARKER")" == "$GATEWAY_SHA" ]]; then
+  UI_START=$SECONDS
+  if run_as_console_user "$PREFIX/tools/node/bin/node" "$UI_INSTALLER" publish "$PREPARED_CLI_PACKAGE" "$PREFIX" "${APPLIED_RUNTIME_ID%%:*}" >>"$LOG_FILE" 2>&1 &&
+     run_as_console_user /bin/bash -c 'printf "%s\n" "$1" > "$2"' _ "$CLI_PACKAGE_TGZ_SHA256" "$PREFIX/.bundled-cli-package.sha256"; then
+    GATEWAY_DECISION_REASON="ui-only"
+    REUSE_INSTALLED_RUNTIME=1
+  else
+    GATEWAY_DECISION_REASON="ui-refresh-failed"
+  fi
+  log "[install] phase=runtime.ui durationSec=$((SECONDS - UI_START)) result=$GATEWAY_DECISION_REASON"
+fi
+if [[ "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "1" ]]; then
+  GATEWAY_DECISION_REASON="profile-path-repair"
+fi
+log "[install] phase=gateway.decision reason=$GATEWAY_DECISION_REASON reuse=$REUSE_INSTALLED_RUNTIME"
+
 if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "1" ]] \
   && /bin/launchctl print "$GATEWAY_SERVICE_TARGET" >/dev/null 2>&1; then
   if [[ "${PRESERVE_UNKNOWN_AGENT:-0}" == 1 ]]; then
+    log "[install] phase=gateway.decision action=preserve reason=unknown-service-owner"
     log "WARN: unverified loaded Gateway; leaving the runtime unchanged."
     exit 0
   fi
   GATEWAY_WAS_LOADED=1
+  log "[install] phase=gateway.decision action=stop reason=$GATEWAY_DECISION_REASON"
   STOP_START=$SECONDS
   log "==> Stopping the running Gateway before replacing its CLI runtime..."
   if [[ -x "$OPENCLAW_BIN" ]] \
@@ -950,9 +988,9 @@ if [[ ( "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PLUGIN_REPAIR_REQUIRED" 
   fi
 fi
 
-if [[ "$REUSE_INSTALLED_RUNTIME" != "1" && "$MIGRATION_OK" == "1" && -n "$RUNTIME_ID" ]]; then
+if [[ ( "$REUSE_INSTALLED_RUNTIME" != "1" || "$GATEWAY_DECISION_REASON" == ui-only ) && "$MIGRATION_OK" == "1" && -n "$RUNTIME_ID" ]]; then
   run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
-      /bin/bash -c 'printf "%s\n" "$1" > "$2"' _ "$RUNTIME_ID" "$RUNTIME_MARKER" >>"$LOG_FILE" 2>&1 \
+      /bin/bash -c 'printf "%s\n" "$1" "$2" > "$3"' _ "$RUNTIME_ID" "$GATEWAY_SHA" "$RUNTIME_MARKER" >>"$LOG_FILE" 2>&1 \
     || log "WARN: could not record the installed runtime marker; a repeat install may redo CLI setup and Doctor."
 fi
 if [[ "$REUSE_INSTALLED_RUNTIME" != "1" && "$MIGRATION_OK" == "1" ]]; then

@@ -511,6 +511,11 @@ else
   cp "$CLI_TGZ" "$APP/Contents/Resources/openclaw-cli/"
   shasum -a 256 "$CLI_TGZ" | awk '{print $1}' \
     > "$APP/Contents/Resources/openclaw-cli/$(basename "$CLI_TGZ").sha256"
+  prepared="$APP/Contents/Resources/runtime/lib/node_modules/openclaw"
+  if [[ "$PRODUCT_FILE_NAME" == AskPepio && -f "$prepared/dist/build-info.json" && -f "$prepared/dist/control-ui/index.html" ]]; then
+    cp "$ROOT_DIR/scripts/lib/mac-installer-ui.mjs" "$APP/Contents/Resources/openclaw-cli/"
+    node "$ROOT_DIR/scripts/lib/mac-installer-ui.mjs" fingerprint "$prepared" > "$APP/Contents/Resources/openclaw-cli/gateway.sha256"
+  fi
   echo "    Bundled $(basename "$CLI_TGZ") ($(du -h "$CLI_TGZ" | cut -f1))"
 fi
 

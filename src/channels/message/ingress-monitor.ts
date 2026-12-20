@@ -694,7 +694,7 @@ export function createChannelIngressMonitor<TRaw, TBody, TStoredPayload, TMetada
       }
       // Fail startup as dead ingress before arming a timer that would repeat the same error.
       ensureQueueAvailable();
-      monitorOwner.start(requestDrain);
+      monitorOwner.start(requestDrain, stopOnAbort);
       params.abortSignal?.addEventListener("abort", stopOnAbort, { once: true });
       running = true;
       unsubscribeSuspension ??= onGatewaySuspendAdmissionChange((phase) => {

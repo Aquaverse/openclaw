@@ -30,7 +30,7 @@ import {
   findPluginCapturedPackage,
   type PluginPackageCapture,
 } from "./plugin-package-metadata-capture.js";
-import { copyPluginRecoveryFiles } from "./plugin-recovery-source-copy.js";
+import { copyPluginRecoveryFiles, forkPluginRecoveryTree } from "./plugin-recovery-source-copy.js";
 import {
   pluginSourceCaptureDirectory,
   resolvePluginSourceCaptureStorage,
@@ -298,7 +298,7 @@ function copyRecoverySource(input: RecoveryInput): PluginRecoverySource {
     );
     let step = steps.next();
     while (!step.done) {
-      fs.cpSync(...step.value);
+      forkPluginRecoveryTree(...step.value);
       step = steps.next();
     }
     if (metrics) {

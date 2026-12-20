@@ -110,6 +110,31 @@ describe("createGatewayControlUiRootLifecycle", () => {
     expect(list).not.toHaveBeenCalled();
   });
 
+  test("reloads a replaced bundled UI without restarting the Gateway", async () => {
+    const dir = await fs.promises.realpath(tempDirs.make("control-ui-update-"));
+    const rootPath = path.join(dir, "control-ui");
+    fs.mkdirSync(rootPath);
+    const index = path.join(rootPath, "index.html");
+    fs.writeFileSync(index, "first");
+    controlUiAssetsMocks.resolveControlUiRootSync.mockReturnValue(rootPath);
+    controlUiAssetsMocks.isPackageProvenControlUiRootSync.mockReturnValue(true);
+    const { lifecycle } = createLifecycle();
+    const root = lifecycle.state;
+    if (root.kind !== "bundled") {
+      throw new Error("Expected bundled root");
+    }
+    root.directoryInode = fs.statSync(rootPath).ino;
+    await expectBody(readControlUiRootAsset(root, "index.html", true), "first");
+    fs.renameSync(rootPath, path.join(dir, "old"));
+    fs.mkdirSync(rootPath);
+    fs.writeFileSync(index, "second");
+    controlUiAssetsMocks.inspectControlUiRootAssets.mockReturnValue(
+      readyAssets(rootPath, "new-digest"),
+    );
+    await expectBody(readControlUiRootAsset(root, "index.html", true), "second");
+    expect(root.publicAssetBuildId).toBe("new-digest");
+  });
+
   test("drops disabled bundled assets without disturbing another root's cache", async () => {
     const rootPath = await fs.promises.realpath(tempDirs.make("control-ui-cache-disable-"));
     fs.mkdirSync(path.join(rootPath, "assets"));

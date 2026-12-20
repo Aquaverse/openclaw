@@ -547,7 +547,7 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     const migration = script.indexOf(
       'if [[ ( "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PLUGIN_REPAIR_REQUIRED" == "1" ) && ( -d "$PREFIX/agents"',
     );
-    const markerWrite = script.indexOf('"$RUNTIME_ID" "$RUNTIME_MARKER"', migration);
+    const markerWrite = script.indexOf('"$RUNTIME_ID" "$GATEWAY_SHA" "$RUNTIME_MARKER"', migration);
 
     expect(markerCheck).toBeGreaterThanOrEqual(0);
     expect(markerCheck).toBeLessThan(install);

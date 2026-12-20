@@ -4,9 +4,14 @@ import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { AsyncWorkScope, trackAsyncWork } from "../shared/async-work-scope.js";
 import { releasePluginCacheInstance, withPluginCache, type PluginCache } from "./plugin-cache.js";
-import { createPluginBackgroundRunner, createResumeSignal } from "./plugin-instance-background.js";
+import {
+  createPluginBackgroundRunner,
+  createPluginLifecycleSignal,
+} from "./plugin-instance-background.js";
 import { createPluginInstanceBindings } from "./plugin-instance-bindings.js";
 import {
+  forcedRetirementError,
+  observePluginCleanup,
   PluginInstanceDrainTimeoutError,
   PluginInstanceUnavailableError,
 } from "./plugin-instance-error.js";
@@ -73,7 +78,8 @@ export class PluginInstance {
   private readonly consumers = new Map<object, PluginInstanceConsumerState>();
   private readonly cleanups = new Map<() => void | Promise<void>, "plugin" | "module">();
   private readonly waiters = new Set<() => void>();
-  readonly onResume = createResumeSignal();
+  readonly onResume = createPluginLifecycleSignal();
+  readonly onRetire = createPluginLifecycleSignal();
   private readonly bindings = createPluginInstanceBindings({
     instance: this,
     enter: (token, run) => this.enter(token, run),
@@ -645,6 +651,7 @@ export class PluginInstance {
             if (this.owner) {
               this.owner.revoked = true;
             }
+            this.onRetire.notify();
             const failures: unknown[] = [];
             let hostFailure: { error: unknown } | undefined;
             const runCleanup = (cleanup: () => void | Promise<void>) =>
@@ -749,27 +756,18 @@ export class PluginInstance {
           return { errors: failures };
         },
       );
-      const settled = physical.then(() => {
-        if (terminalFailures.size) {
-          throw new AggregateError(terminalFailures, `Plugin ${this.pluginId} cleanup failed`);
-        }
-      });
-      void settled.catch(() => {});
+      const settled = observePluginCleanup(this.pluginId, physical, terminalFailures);
       const observed = new Promise<PluginInstanceDisposalResult>((resolve, reject) => {
         const timer = setTimeout(() => {
-          const fact = {
-            activeCallCount: this.calls.size,
-            retainedConsumerCount: this.consumers.size,
-          };
-          this.forcedRetirement = true;
-          // Admitted consumers keep their own authority until the host closes or releases them.
-          this.abortDisposal(work);
-          const error = new PluginInstanceDrainTimeoutError(
-            `Plugin ${this.pluginId} forced retirement after ${SHUTDOWN_TIMEOUT_MS}ms: ${fact.activeCallCount} still-running call(s), ${fact.retainedConsumerCount} retained consumer(s); resource cleanup remains pending.`,
+          const error = forcedRetirementError(
+            this.pluginId,
+            SHUTDOWN_TIMEOUT_MS,
             settled,
-            {},
-            fact,
+            this.calls.size,
+            this.consumers.size,
           );
+          this.forcedRetirement = true;
+          this.abortDisposal(work);
           log.warn(error.message);
           resolve({ errors: [error, ...terminalFailures] });
         }, SHUTDOWN_TIMEOUT_MS);

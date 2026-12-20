@@ -33,6 +33,7 @@ export type ControlUiRootState =
       path: string;
       realPath?: string;
       publicAssetBuildId?: string;
+      directoryInode?: number;
     }
   | { kind: "resolved"; path: string; realPath?: string }
   | { kind: "invalid"; path: string }
@@ -48,6 +49,7 @@ type RootFiles = {
   pending: Map<string, Promise<ControlUiRootAsset | null>>;
   cached: LruCache<{ asset: ControlUiRootAsset; bytes: number }>;
   assetNames?: Promise<Map<string, fs.Dirent> | null>;
+  generation?: number;
 };
 type FileRuntime = {
   pool?: WorkerTaskPool<ControlUiFileRead, ControlUiFileSnapshot | null>;
@@ -97,13 +99,31 @@ export function readControlUiRootAsset(
   const runtime = fileRuntime();
   const owner = rootFiles(runtime, root);
   owner.controller.signal.throwIfAborted();
+  if (
+    root.kind === "bundled" &&
+    root.directoryInode !== undefined &&
+    (fileRel === "index.html" || fileRel === "sw.js")
+  ) {
+    const inode = fs.statSync(root.path, { throwIfNoEntry: false })?.ino;
+    if (inode !== undefined && inode !== root.directoryInode) {
+      const health = inspectControlUiRootAssets(root.path, resolveRuntimeServiceBuildId());
+      if (health.kind !== "ready") {
+        return Promise.resolve(null);
+      }
+      root.directoryInode = inode;
+      root.publicAssetBuildId = health.publicAssetBuildId;
+      owner.generation = (owner.generation ?? 0) + 1;
+      owner.cached.clear();
+      owner.assetNames = undefined;
+    }
+  }
   const preferences =
     root.kind === "bundled" &&
     (fileRel === "sw.js" || fileRel.startsWith("assets/")) &&
     isControlUiCompressibleAsset(fileRel)
       ? encodings
       : (["identity"] as const);
-  const identity = `${preferences.join(",")}:${fileRel}`;
+  const identity = `${owner.generation ?? 0}:${preferences.join(",")}:${fileRel}`;
   const key = `${readBody ? "body" : "metadata"}:${identity}`;
   const bodyKey = `body:${identity}`;
   const cachedKey = owner.cached.peek(bodyKey) ? bodyKey : key;
@@ -297,6 +317,10 @@ function prepareResolvedRootState({
       ? {
           kind: "bundled",
           ...resolvedRoot,
+          directoryInode:
+            process.platform === "darwin"
+              ? fs.statSync(root, { throwIfNoEntry: false })?.ino
+              : undefined,
           publicAssetBuildId,
         }
       : { kind: "resolved", ...resolvedRoot };

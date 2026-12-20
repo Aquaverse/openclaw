@@ -45,6 +45,7 @@ export function createIngressMonitorOwner<TRaw, TBody, TStoredPayload, TMetadata
   };
   let maintenance = rawMaintenance;
   let custody: PluginInstanceConsumer | undefined;
+  let unsubscribeRetire: (() => void) | undefined;
   let unsubscribeResume: (() => void) | undefined;
   type Queue = ChannelIngressQueue<TStoredPayload, TMetadata>;
   let queue: Queue | undefined = typeof suppliedQueue === "function" ? undefined : suppliedQueue;
@@ -117,14 +118,19 @@ export function createIngressMonitorOwner<TRaw, TBody, TStoredPayload, TMetadata
     },
     runPump: (pump: () => Promise<void>) =>
       pluginOwner ? pluginOwner.lifecycle.runInBackgroundContext(pump) : pump(),
-    start: (wake: () => void) => {
+    start: (wake: () => void, stop: () => void) => {
       // A failed lazy queue startup acquires no hold; pause retains the existing one.
       custody ??= pluginOwner?.retainConsumer(undefined, undefined, "custody");
       maintenance = custody ? custody.wrap(rawMaintenance) : rawMaintenance;
+      // Final retirement waits for this hold. Reversible quiescence must keep it.
+      unsubscribeRetire ??= pluginOwner?.onRetire(stop);
       unsubscribeResume ??= pluginOwner?.onResume(wake);
     },
     release: () => {
+      unsubscribeRetire?.();
       unsubscribeResume?.();
+      unsubscribeRetire = undefined;
+      unsubscribeResume = undefined;
       const released = custody;
       custody = undefined;
       released?.release();

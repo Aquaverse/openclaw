@@ -9,6 +9,7 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
     weak var owner: ControlUIDocumentHost?
 
     private var buttonID: String?
+    private var pendingStop: Task<Void, Never>?
 
     static func install(on owner: ControlUIDocumentHost) {
         guard let host = owner.currentURL.host, LoopbackHost.isLoopbackHost(host) else { return }
@@ -40,10 +41,27 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
         let id = body["id"] as? String
         if action == "stop-dictation" {
             guard let id, id == self.buttonID else { return }
-            NSApp.sendAction(NSSelectorFromString("stopDictation:"), to: nil, from: owner.webView)
+            guard self.pendingStop == nil else { return }
+            // The Edit menu's action belongs to NSApplication. A WebKit responder
+            // can consume an untargeted action without ending system Dictation.
+            let delivered = NSApp.sendAction(NSSelectorFromString("stopDictation:"), to: NSApp, from: owner.webView)
+            traceLog("[dictation] phase=stop delivered=\(delivered)")
+            guard self.buttonID == id else { return }
+            self.pendingStop = Task { @MainActor [weak self, weak responder, weak window] in
+                if delivered { try? await Task.sleep(for: .milliseconds(400)) }
+                guard !Task.isCancelled, let self, self.buttonID == id else { return }
+                self.pendingStop = nil
+                guard let window, window.isKeyWindow, let responder, window.firstResponder === responder,
+                      self.owner?.hasCurrentBrowserSession == true,
+                      let context = responder.inputContext else { return }
+                // End only this editor's input session. Do not inject Escape or edit the draft.
+                traceLog("[dictation] phase=stop.inputContext")
+                context.deactivate()
+                if window.firstResponder === responder, window.isKeyWindow { context.activate() }
+            }
             return
         }
-        guard action == "start-dictation" else { return }
+        guard action == "start-dictation", self.pendingStop == nil else { return }
         self.buttonID = id
         if !NSApp.sendAction(NSSelectorFromString("startDictation:"), to: nil, from: owner.webView) {
             self.buttonID = nil
@@ -55,10 +73,16 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
 
     @objc private func didStart(_: Notification) {
         guard self.owner?.webView.window?.isKeyWindow == true else { return }
+        guard self.buttonID != nil else { return }
+        traceLog("[dictation] phase=started")
         self.publish(active: true)
     }
 
     @objc private func didEnd(_: Notification) {
+        guard self.buttonID != nil else { return }
+        self.pendingStop?.cancel()
+        self.pendingStop = nil
+        traceLog("[dictation] phase=ended")
         self.publish(active: false)
         self.buttonID = nil
     }

@@ -127,3 +127,32 @@ export const PluginInstanceDrainTimeoutError = resolveGlobalSingleton(
 );
 
 export type PluginInstanceDrainTimeoutError = InstanceType<typeof PluginInstanceDrainTimeoutError>;
+
+export function forcedRetirementError(
+  pluginId: string,
+  timeoutMs: number,
+  settled: Promise<void>,
+  activeCallCount: number,
+  retainedConsumerCount: number,
+) {
+  return new PluginInstanceDrainTimeoutError(
+    `Plugin ${pluginId} forced retirement after ${timeoutMs}ms: ${activeCallCount} still-running call(s), ${retainedConsumerCount} retained consumer(s); resource cleanup remains pending.`,
+    settled,
+    {},
+    { activeCallCount, retainedConsumerCount },
+  );
+}
+
+export function observePluginCleanup(
+  pluginId: string,
+  physical: Promise<unknown>,
+  terminalFailures: Set<unknown>,
+) {
+  const settled = physical.then(() => {
+    if (terminalFailures.size) {
+      throw new AggregateError(terminalFailures, `Plugin ${pluginId} cleanup failed`);
+    }
+  });
+  void settled.catch(() => {});
+  return settled;
+}

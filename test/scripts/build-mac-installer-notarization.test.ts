@@ -33,6 +33,7 @@ it.runIf(process.platform === "darwin")(
       "lib/mac-node-distribution-cache.sh",
       "lib/mac-notarization-recovery.py",
       "lib/mac-installer-node-runtime.sh",
+      "lib/mac-installer-reinstall.sh",
       "lib/plistbuddy.sh",
       "mac-pkg-postinstall.sh",
       "mac-pkg-preinstall.sh",

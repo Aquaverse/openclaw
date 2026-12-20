@@ -23,6 +23,45 @@ export type PluginRecoveryCaptureInput = PluginRecoveryCopyInput & {
   storage: PluginSourceCaptureStorage;
   directory?: ReturnType<typeof pluginSourceCaptureDirectory.getStore>;
 };
+
+// This hot path forks an already admitted private tree in the preparation worker.
+// Avoid cpSync's repeated path checks per ordinary file. Native references and
+// links still go through the shared recovery filter, as do all Windows junctions.
+export function forkPluginRecoveryTree(...args: Parameters<typeof fs.cpSync>) {
+  const [from, to, options] = args;
+  if (
+    process.platform !== "darwin" ||
+    typeof from !== "string" ||
+    typeof to !== "string" ||
+    !options?.filter
+  ) {
+    fs.cpSync(...args);
+    return;
+  }
+  const pending: [string, string][] = [[from, to]];
+  while (pending.length) {
+    const [source, target] = pending.pop()!;
+    if (!options.filter(source, target)) {
+      continue;
+    }
+    if (target !== to) {
+      fs.mkdirSync(target, { mode: 0o700 });
+    }
+    for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+      const input = path.join(source, entry.name);
+      const output = path.join(target, entry.name);
+      if (entry.isDirectory()) {
+        pending.push([input, output]);
+      } else if (entry.isFile()) {
+        if (options.filter(input, output)) {
+          fs.copyFileSync(input, output, fs.constants.COPYFILE_EXCL);
+        }
+      } else {
+        fs.cpSync(input, output, options);
+      }
+    }
+  }
+}
 /** Sync forks and broker-owned async recovery use the same link and native admission policy. */
 export function* copyPluginRecoveryFiles(
   input: PluginRecoveryCopyInput,

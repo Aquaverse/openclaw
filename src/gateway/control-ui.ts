@@ -433,7 +433,7 @@ export async function handleControlUiHttpRequest(
         basePath,
         terminalEnabled,
         opts?.getRuntimeConfig?.() ?? opts?.config,
-        publicAssetBuildId,
+        isBundledRoot ? rootState.publicAssetBuildId : undefined,
         opts?.sessionEntryPath,
         () =>
           bootstrap?.requestAuth.hasCurrentClientAuthority() !== false &&

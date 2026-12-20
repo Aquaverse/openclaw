@@ -747,7 +747,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
               log.info(
                 `[${id}] starting account (reason: ${optsValue.reason ?? (optsValue.manual ? "manual" : "requested")})`,
               );
-              const runStartAccount = async () => {
+              const startMonitor = async () => {
                 const startedAt = Date.now();
                 try {
                   return await withGatewayNativeApprovalRuntime(
@@ -772,7 +772,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
                 registry,
                 () =>
                   withPluginServiceScheduler(accountContext.scheduler, () =>
-                    runChannelAccountMonitor(registry, registration?.pluginId, runStartAccount),
+                    runChannelAccountMonitor(registry, registration?.pluginId, startMonitor, abort),
                   ),
                 capabilityLease,
               );

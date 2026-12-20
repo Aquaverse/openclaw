@@ -32,6 +32,7 @@ export async function runChannelAccountMonitor<T>(
   registry: PluginRegistry,
   pluginId: string | null | undefined,
   start: () => Promise<T>,
+  controller: AbortController,
 ): Promise<T> {
   const record = registry.plugins.find((entry) => entry.id === pluginId);
   const instance = record && getPluginInstance(record);
@@ -40,9 +41,11 @@ export async function runChannelAccountMonitor<T>(
   }
   // Host-owned monitor custody drains after stop and cannot block replacement admission.
   const consumer = instance?.retainConsumer(undefined, undefined, "custody");
+  const unsubscribe = instance?.onRetire(() => controller.abort());
   try {
     return await (consumer ? consumer.run(start) : start());
   } finally {
+    unsubscribe?.();
     consumer?.release();
   }
 }

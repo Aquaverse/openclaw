@@ -166,6 +166,7 @@ type ComposerVoiceButtonProps = {
 export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) {
   const nativeDictation = () => webKitHostWindow()?.webkit?.messageHandlers?.askPepioDictation;
   const menuId = createUniqueId();
+  let stopOnClick = false;
   const [nativeActive, setNativeActive] = createSignal(false);
   onSettled(() => {
     if (!nativeDictation()) {
@@ -226,6 +227,8 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
           ]}
           type="button"
           onPointerDown={(event: PointerEvent) => {
+            // AppKit may end Dictation before WebKit receives the corresponding click.
+            stopOnClick = nativeActive();
             if (nativeDictation() && !holding()) {
               event.preventDefault();
             } else {
@@ -245,7 +248,9 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
             const native = nativeDictation();
             if (native) {
               const sendDictation = native.postMessage.bind(native);
-              if (nativeActive()) {
+              const stopping = nativeActive() || (event.detail > 0 && stopOnClick);
+              stopOnClick = false;
+              if (stopping) {
                 sendDictation({ type: "stop-dictation", id: menuId });
                 return;
               }

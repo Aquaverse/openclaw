@@ -129,6 +129,26 @@ type DoctorCopyTamper = {
 function installCopyTamper(tamper: DoctorCopyTamper) {
   const copy = fs.cpSync;
   let tampered = false;
+  const alter = (target: string) => {
+    tampered = true;
+    if (tamper.mode === "escaping link") {
+      fs.unlinkSync(target);
+      fs.symlinkSync(tamper.outside, target);
+    } else {
+      fs.writeFileSync(target, "changed");
+    }
+  };
+  const copyFile = fs.copyFileSync;
+  fs.copyFileSync = (from, to, mode) => {
+    copyFile(from, to, mode);
+    if (
+      !tampered &&
+      mode === fs.constants.COPYFILE_EXCL &&
+      path.basename(String(to)) === tamper.basename
+    ) {
+      alter(String(to));
+    }
+  };
   fs.cpSync = (from, to, options) => {
     copy(from, to, options);
     if (tampered) {
@@ -153,13 +173,7 @@ function installCopyTamper(tamper: DoctorCopyTamper) {
     if (!target) {
       throw new Error("fixture copy is missing its payload");
     }
-    tampered = true;
-    if (tamper.mode === "escaping link") {
-      fs.unlinkSync(target);
-      fs.symlinkSync(tamper.outside, target);
-    } else {
-      fs.writeFileSync(target, "changed");
-    }
+    alter(target);
   };
 }
 
