@@ -45,9 +45,10 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
             // The Edit menu's action belongs to NSApplication. A WebKit responder
             // can consume an untargeted action without ending system Dictation.
             let stopSelector = NSSelectorFromString("stopDictation:")
+            let contextStopSelector = NSSelectorFromString("_stopDictation:")
             let delivered = NSApp.sendAction(stopSelector, to: NSApp, from: owner.webView)
-            let contextDelivered = responder.inputContext?.responds(to: stopSelector) == true
-                ? responder.inputContext?.perform(stopSelector, with: owner.webView) != nil
+            let contextDelivered = responder.inputContext?.responds(to: contextStopSelector) == true
+                ? responder.inputContext?.perform(contextStopSelector, with: owner.webView) != nil
                 : false
             traceLog("[dictation] phase=stop delivered=\(delivered) contextDelivered=\(contextDelivered)")
             guard self.buttonID == id else { return }
@@ -60,11 +61,8 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
                       let context = responder.inputContext else { return }
                 // End only this editor's input session. Do not inject Escape or edit the draft.
                 traceLog("[dictation] phase=stop.inputContext")
-                context.deactivate()
-                if context.responds(to: stopSelector) {
-                    _ = context.perform(stopSelector, with: self.owner?.webView)
-                } else {
-                    context.deactivate()
+                if context.responds(to: contextStopSelector) {
+                    _ = context.perform(contextStopSelector, with: self.owner?.webView)
                 }
             }
             return
