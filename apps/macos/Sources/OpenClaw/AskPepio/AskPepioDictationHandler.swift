@@ -40,7 +40,10 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
         guard let body = message.body as? [String: Any], let action = body["type"] as? String else { return }
         let id = body["id"] as? String
         if action == "stop-dictation" {
-            guard let id, id == self.buttonID else { return }
+            // Dictation is owned by this WebView, not by the conversation that
+            // currently renders the button. A route change can therefore send
+            // the stop action with a new button ID.
+            guard self.buttonID != nil else { return }
             guard self.pendingStop == nil else { return }
             // The Edit menu's action belongs to NSApplication. A WebKit responder
             // can consume an untargeted action without ending system Dictation.
@@ -51,10 +54,9 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
                 ? responder.inputContext?.perform(contextStopSelector, with: owner.webView) != nil
                 : false
             traceLog("[dictation] phase=stop delivered=\(delivered) contextDelivered=\(contextDelivered)")
-            guard self.buttonID == id else { return }
             self.pendingStop = Task { @MainActor [weak self, weak responder, weak window] in
                 if delivered { try? await Task.sleep(for: .milliseconds(400)) }
-                guard !Task.isCancelled, let self, self.buttonID == id else { return }
+                guard !Task.isCancelled, let self, self.buttonID != nil else { return }
                 self.pendingStop = nil
                 guard let window, window.isKeyWindow, let responder, window.firstResponder === responder,
                       self.owner?.hasCurrentBrowserSession == true,

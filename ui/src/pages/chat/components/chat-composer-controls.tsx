@@ -16,6 +16,7 @@ import {
 import { t, registerEnglishCatalog } from "../../../lib/reactive/i18n.ts";
 import { nativeListener } from "../../../lib/solid-native-listener.ts";
 import type { ComposerDictationOwner } from "../composer-dictation.ts";
+import { readMacDictationActive, subscribeMacDictation } from "../composer-mac-dictation.ts";
 import type { MicrophonePickerProps } from "../composer-microphone-picker.ts";
 import { ComposerContent } from "./chat-composer-content.tsx";
 import type { createChatComposerContext } from "./chat-composer-frame.ts";
@@ -167,18 +168,9 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
   const nativeDictation = () => webKitHostWindow()?.webkit?.messageHandlers?.askPepioDictation;
   const menuId = createUniqueId();
   let stopOnClick = false;
-  const [nativeActive, setNativeActive] = createSignal(false);
+  const [nativeActive, setNativeActive] = createSignal(readMacDictationActive());
   onSettled(() => {
-    if (!nativeDictation()) {
-      return;
-    }
-    const sync = (event: Event) => {
-      if (event instanceof CustomEvent && event.detail?.id === menuId) {
-        setNativeActive(event.detail.active === true);
-      }
-    };
-    window.addEventListener("askpepio-dictation", sync);
-    return () => window.removeEventListener("askpepio-dictation", sync);
+    return subscribeMacDictation(setNativeActive);
   });
   const active = () => props.readDictation?.()?.active === true;
   const arming = () => props.readDictation?.()?.arming === true;
