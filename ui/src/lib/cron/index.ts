@@ -7,6 +7,7 @@ import { t } from "../../i18n/index.ts";
 import { formatUiError } from "../format-error.ts";
 import { toNumber } from "../format.ts";
 import { parseFailureAlertCooldownMs } from "./decimal.ts";
+import { cronDetailParams } from "./detail-params.ts";
 import { hasUnchangedCronSchedule, buildCronSchedule } from "./form-schedule.ts";
 import {
   hasCronFormErrors,
@@ -389,7 +390,7 @@ async function updateCronJobDefinition(
       return false;
     }
     try {
-      const latestJob = await client.request<CronJob>("cron.get", { id: job.id });
+      const latestJob = await client.request<CronJob>("cron.get", cronDetailParams(job.id));
       if (isCurrent() && ownsEditor()) {
         startCronEdit(state, latestJob);
         state.cronError = t("cron.changedOnGateway");
@@ -441,7 +442,9 @@ export async function runCronJob(state: CronState, jobId: string) {
     try {
       result = await client.request<CronRunResult>("cron.run", { id: jobId, mode: "force" });
     } finally {
-      if (state.cronAwaitingRunAck === ack) state.cronAwaitingRunAck = undefined;
+      if (state.cronAwaitingRunAck === ack) {
+        state.cronAwaitingRunAck = undefined;
+      }
     }
     if (!isCurrent()) {
       return;

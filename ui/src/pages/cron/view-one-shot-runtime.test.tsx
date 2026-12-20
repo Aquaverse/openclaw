@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { i18n } from "../../i18n/index.ts";
 import { formatDateTimeLocal } from "../../lib/cron/form-schedule.ts";
 import { jobToForm } from "../../lib/cron/form.ts";
 import { formatMs } from "../../lib/format.ts";
@@ -50,4 +51,24 @@ it("keeps the configured occurrence while runtime refreshes, pauses, runs, or co
   flush();
   expect(summary()).toContain("Runs once at");
   expect(summary()).not.toContain("No next run scheduled");
+});
+
+it("shows localized local time and default reasoning in a Chinese one-shot form", async () => {
+  onTestFinished(() => i18n.setLocale("en"));
+  await i18n.setLocale("zh-CN");
+  const props = createCronViewProps({
+    createOpen: true,
+    form: { ...DEFAULT_CRON_FORM, scheduleKind: "at", payloadKind: "agentTurn" },
+  });
+  const { container } = mountSolid(() => <CronView {...props} />);
+  await vi.dynamicImportSettled();
+  await waitForSolid(() => {
+    expect(container.querySelector("#cron-schedule-at")?.getAttribute("title")).toContain(
+      "本地时区",
+    );
+    expect(container.querySelector(".cron-tray-input-note")?.textContent).toContain("本地时间");
+    expect(container.textContent).toContain("默认");
+    expect(container.textContent).not.toContain("Default");
+    expect(i18n.t("common.disconnectImpact")).toMatch(/对话.*定时任务.*凭据.*令牌/);
+  });
 });

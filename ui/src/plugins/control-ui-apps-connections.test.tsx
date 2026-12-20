@@ -423,6 +423,9 @@ it("confirms email and GitHub disconnects while retaining their settings actions
   githubActions[0]?.click();
   await vi.waitFor(() => expect(githubDisconnect).toHaveBeenCalledOnce());
   expect(showConfirmation).toHaveBeenCalledTimes(2);
+  expect(showConfirmation).toHaveBeenCalledWith(
+    expect.objectContaining({ message: expect.stringMatching(/scheduled.*credentials.*token/i) }),
+  );
   githubActions[1]?.click();
   await vi.waitFor(() => expect(view.container.textContent).toContain("GitHub account"));
 

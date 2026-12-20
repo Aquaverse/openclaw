@@ -25,7 +25,7 @@ async function optional<T>(read: () => Promise<T>): Promise<T | undefined> {
 export async function loadDashboardView(
   request: NexusRequest,
   features: NexusFeatures,
-  options: { lang?: Lang } = {},
+  options: { lang?: Lang; actions?: boolean } = {},
 ): Promise<NexusView> {
   const lang = options.lang ?? DEFAULT_LANG;
   if (features.works !== true) {
@@ -66,7 +66,7 @@ export async function loadDashboardView(
         counterparts: people?.items ?? [],
         now,
       },
-      { lang, basePath: NAV_BASE },
+      { lang, basePath: NAV_BASE, actions: options.actions === true },
     ),
     model: { ...EMPTY_MODEL, decisions: decisions?.decisions ?? [] },
   };

@@ -7,6 +7,7 @@ import {
   formatMissingOperatorReadScopeMessage,
   isMissingOperatorReadScopeError,
 } from "../gateway-errors.ts";
+import { cronDetailParams } from "./detail-params.ts";
 import { cronLookupMessage } from "./run-feedback.ts";
 import type { CronFormState, CronState } from "./types.ts";
 
@@ -188,7 +189,7 @@ export async function loadCronStatus(
   const ownsSelectedJob = () =>
     isCurrent() && request.selectedJob === selectedJob && state.cronEditingJob === selectedJob;
   const selectedJobRead = selectedJob
-    ? client.request<CronJob>("cron.get", { id: selectedJob.id }).then(
+    ? client.request<CronJob>("cron.get", cronDetailParams(selectedJob.id)).then(
         (fresh) => {
           if (ownsSelectedJob() && fresh.id === selectedJob.id) {
             // Runtime refresh must not replace the editor's saved definition or dirty form.

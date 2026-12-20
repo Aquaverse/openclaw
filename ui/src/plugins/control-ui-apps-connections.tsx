@@ -340,7 +340,7 @@ function AppsConnectionsSurface(
     const label = props.copy.disconnect.replace(/…$/u, "");
     const confirmed = await showConfirmDialog({
       title: `${label} ${title}?`,
-      message: `${label} ${title}`,
+      message: t("common.disconnectImpact"),
       confirmLabel: label,
       cancelLabel: t("common.cancel"),
     });

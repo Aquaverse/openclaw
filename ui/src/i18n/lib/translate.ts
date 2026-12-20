@@ -259,7 +259,9 @@ class I18nManager {
     const keys = key.split(".");
     let value = this.lookupActive(keys);
     if (value === undefined && this.locale !== DEFAULT_LOCALE) {
-      value = lookupTranslation(this.translations[DEFAULT_LOCALE], keys);
+      value =
+        chineseFallbacks[this.locale]?.[key] ??
+        lookupTranslation(this.translations[DEFAULT_LOCALE], keys);
     }
 
     if (typeof value !== "string") {
@@ -276,6 +278,26 @@ class I18nManager {
     return brandProductText(copy);
   }
 }
+
+// Canonical translations take precedence as soon as the locale refresh supplies them.
+const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
+  "zh-CN": {
+    "cron.form.localTime": "本地时间",
+    "cron.form.dateTimeHelp": "请按本地时区输入日期和时间。",
+    "common.disconnectImpact":
+      "重新连接前，依赖此连接的对话操作和定时任务可能失败。断开会移除本地访问权限，共用凭据可能保留。如需撤销授权令牌，请前往服务商的安全设置。",
+    "common.disconnectChannelImpact":
+      "将移除此渠道所有账号的本地配置。依赖此渠道的对话操作和定时任务可能失败。外部凭据和令牌可能仍然有效，请在服务商的安全设置中撤销授权。",
+  },
+  "zh-TW": {
+    "cron.form.localTime": "本機時間",
+    "cron.form.dateTimeHelp": "請按本機時區輸入日期和時間。",
+    "common.disconnectImpact":
+      "重新連線前，依賴此連線的對話操作和排程任務可能失敗。中斷連線會移除本機存取權限，共用憑證可能保留。如需撤銷授權權杖，請前往服務商的安全設定。",
+    "common.disconnectChannelImpact":
+      "將移除此頻道所有帳號的本機設定。依賴此頻道的對話操作和排程任務可能失敗。外部憑證和權杖可能仍然有效，請在服務商的安全設定中撤銷授權。",
+  },
+};
 
 export const i18n = new I18nManager();
 export const t = (key: string, params?: Record<string, string>) => i18n.t(key, params);

@@ -1,12 +1,11 @@
 // The Dashboard of the Control UI (design: docs/nexus/apps/nexus-ea-prototype, S01). It observes and points: the greeting,
 // the six numbers, what waits for a decision, what is blocked or overdue, what changed last, and the people who have
-// something waiting. Every number and row is a link to the page that acts on it, so no
-// write ever starts here. Plain functions, no DOM: the module sanitises this markup against its allow-list.
+// something waiting. New work uses the same action as the workbench. Plain functions, no DOM: the module sanitises this markup against its allow-list.
 import type { CounterpartSummary } from "./counterpart/types.js";
 import { DEFAULT_LANG, tr, type Lang, type MsgKey } from "./i18n.js";
 import type { DecisionRecord } from "./store/decision-types.js";
 import type { WorkView } from "./store/work-facts.js";
-import { shortTime } from "./ui-kit.js";
+import { marker, shortTime } from "./ui-kit.js";
 import { clip, esc } from "./ui-render.js";
 import { deadlineOf, type WorkCounts } from "./work-ui.js";
 
@@ -22,6 +21,7 @@ export type DashboardData = {
 };
 
 export type DashboardOptions = {
+  actions?: boolean;
   lang?: Lang;
   /** Placeholder link base the module rewrites into host navigation. */
   basePath?: string;
@@ -311,7 +311,12 @@ export function renderDashboard(data: DashboardData, options: DashboardOptions =
     `<div class="ea-head"><div class="ea-head-txt">` +
     `<h1>${esc(tr(lang, greetingKey(now)))}</h1>` +
     `<p class="ea-sub">${esc(summary)}</p></div>` +
+    `<div class="ea-head-actions">` +
+    (options.actions
+      ? marker("work-new", undefined, "ea-btn", esc(tr(lang, "work.ctl.create")))
+      : "") +
     `<a class="ea-btn primary" href="${href(bag.base, "/works")}">${esc(tr(lang, "dash.openWorkbench"))}</a>` +
+    `</div>` +
     `</div>` +
     kpis +
     `<div class="ea-grid"><div class="ea-col">${decisionBlock}${attentionBlock}${recentBlock}</div>` +

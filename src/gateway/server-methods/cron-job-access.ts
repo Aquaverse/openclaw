@@ -4,6 +4,8 @@ import {
   errorShape,
   GatewayErrorDetailCodes,
 } from "../../../packages/gateway-protocol/src/index.js";
+import { readSetupAutomationIds } from "../../askpepio/automation-visibility.js";
+import { isManagedMaintenanceJob } from "../../cron/maintenance-job.js";
 import { cronJobUsesToolRuntime } from "../../cron/tools-allow.js";
 import type { CronJob, CronJobPatch } from "../../cron/types.js";
 import {
@@ -206,6 +208,10 @@ export function scopedCronJobHandler<P extends CronJobIdParams>(
       return;
     }
     const visibilityRead = createCronSessionVisibility(client, context);
+    const setupIds =
+      method === "cron.get" && "userJobsOnly" in params && params.userJobsOnly === true
+        ? await readSetupAutomationIds(context)
+        : undefined;
     const loaded = await context.cron.readJob(jobId);
     const prepareVisibility = scope.checkVisibility && visibilityRead.resolve() !== undefined;
     if (prepareVisibility) {
@@ -219,6 +225,7 @@ export function scopedCronJobHandler<P extends CronJobIdParams>(
     const visibility = scope.checkVisibility ? visibilityRead.resolve() : undefined;
     if (
       !job ||
+      (setupIds && (setupIds.has(jobId) || isManagedMaintenanceJob(job))) ||
       (isHumanCronMutation(method) && !canHumanManageCronJob(client, job)) ||
       (scope.checkVisibility &&
         !(method === "cron.get" && isHumanCronJobOwner(client, job)) &&

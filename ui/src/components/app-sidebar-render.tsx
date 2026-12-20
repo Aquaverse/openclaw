@@ -20,7 +20,7 @@ import { resolveAgentAvatarUrl } from "../lib/avatar.ts";
 import { resolveTrustedAvatarUrl } from "../lib/identity-avatar.ts";
 import { KEYBOARD_SHORTCUT_COMBOS } from "../lib/keyboard-shortcut-contract.ts";
 import { shouldHandleNavigationClick } from "../lib/navigation-click.ts";
-import { projectGateway } from "../lib/reactive/application.ts";
+import { projectGateway, projectOverlays } from "../lib/reactive/application.ts";
 import { useApplication } from "../lib/reactive/context.ts";
 import { elementRef } from "../lib/reactive/element-ref.ts";
 import { t } from "../lib/reactive/i18n.ts";
@@ -417,6 +417,7 @@ function renderSidebarWorkspaceHeader(host: AppSidebarRenderHost): SolidJSX.Elem
 export function renderAppSidebarFooterBar(host: AppSidebarRenderHost): SolidJSX.Element {
   const context = useApplication();
   const profileGateway = projectGateway(context.gateway);
+  const approvals = productShellPolicy.showInbox ? undefined : projectOverlays(context.overlays);
   const home = () => host.visibleHomeSession(host.expandedAgentId());
   const connectionStatus = () => host.connectionStatus;
   const selfUser = createMemo(() => {
@@ -569,9 +570,11 @@ export function renderAppSidebarFooterBar(host: AppSidebarRenderHost): SolidJSX.
             </button>
           </openclaw-tooltip>
         </Show>
-        <Show when={productShellPolicy.showInbox}>
+        <Show when={productShellPolicy.showInbox || approvals?.read().approvalQueue.length}>
           <SidebarAttention
-            cachedCount={host.sidebarSnapshot?.issuesCount}
+            cachedCount={
+              productShellPolicy.showInbox ? host.sidebarSnapshot?.issuesCount : undefined
+            }
             activeRouteId={host.activeRouteId}
             onNavigate={host.onNavigate}
             watchUpdateProgress={host.watchUpdateProgress}

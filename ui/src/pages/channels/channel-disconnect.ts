@@ -21,7 +21,7 @@ export async function disconnectChannel(params: {
     params.props.connectionActionCopy?.disconnect.replace(/…$/u, "") ?? t("common.remove");
   const confirmed = await showConfirmDialog({
     title: `${disconnectLabel} ${channel}?`,
-    message: `${t("common.remove")} ${channel}`,
+    message: t("common.disconnectChannelImpact"),
     confirmLabel: disconnectLabel,
     cancelLabel: t("common.cancel"),
   });

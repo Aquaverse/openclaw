@@ -211,11 +211,34 @@ async function withCronHistory(
 }
 
 describe("cron.runs session visibility", () => {
+  it("hides a maintenance job on a personal deep link without disabling it", () =>
+    withCronHistory(async ({ cron, query, jobId, owner }) => {
+      await cron.update(jobId, {
+        payload: { kind: "agentTurn", message: "__openclaw_memory_core_light_sleep__" },
+      });
+      const original = cron.getJob(jobId);
+      expectNotFound(await query({ jobId, userJobsOnly: true }, owner, "cron.get"), jobId);
+      expectReply(
+        await query({ id: jobId }, owner, "cron.get"),
+        expect.objectContaining({ id: jobId }),
+      );
+      expect(cron.getJob(jobId)).toEqual(original);
+    }));
+
   it("omits the setup job from personal inventory and history without deleting its runs", () =>
     withCronHistory(async ({ jobId, storePath, query, owner }) => {
+      expectReply(
+        await query({ id: jobId, userJobsOnly: true }, owner, "cron.get"),
+        expect.objectContaining({ id: jobId }),
+      );
       runOpenClawStateWriteTransaction(({ db }) => {
         recordDefaultProactiveJobInDatabase(db, cronStoreKey(storePath), "main", jobId, Date.now());
       });
+      expectNotFound(await query({ id: jobId, userJobsOnly: true }, owner, "cron.get"), jobId);
+      expectReply(
+        await query({ id: jobId }, owner, "cron.get"),
+        expect.objectContaining({ id: jobId }),
+      );
       expectReply(
         await query({ scope: "all", userJobsOnly: true }, owner),
         expect.objectContaining({ entries: [], total: 0 }),

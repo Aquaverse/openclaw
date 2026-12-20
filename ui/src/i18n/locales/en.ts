@@ -427,6 +427,10 @@ const startupEnglish = {
     resizeMessageWidth: "Resize message width",
     delete: "Delete",
     remove: "Remove",
+    disconnectImpact:
+      "Conversations and scheduled tasks that use this connection may fail until you reconnect. Local access is removed, but shared credentials may remain. To revoke authorization tokens, check the provider’s security settings.",
+    disconnectChannelImpact:
+      "This removes the channel configuration for all its accounts. Conversations and scheduled tasks that use it may fail. External credentials and tokens may remain active. Revoke them in the provider’s security settings.",
     dismiss: "Dismiss",
     dismissAndDontShowAgain: "Dismiss and don't show again",
     unselect: "Unselect",

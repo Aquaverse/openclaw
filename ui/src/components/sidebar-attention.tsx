@@ -14,6 +14,7 @@ import { listen } from "../lib/reactive/listener.ts";
 import { createScrollStateRef } from "../lib/reactive/scroll-state.ts";
 import { defineSolidBridge, type SolidBridgeElement } from "../lib/solid-bridge.ts";
 import { showToast } from "../lib/toast.ts";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import "../styles/sidebar-attention-floating.css";
 import { createApprovalDecisionPresentation } from "./approval-decision-presentation.ts";
 import { CUSTODIAN_PANEL_TOGGLE_EVENT } from "./panel-toggle-contract.ts";
@@ -71,7 +72,12 @@ function renderSidebarAttentionContent(props: SidebarAttentionProps, host: HTMLE
   let panelFocus: SidebarAttentionFocus | null = null;
   let panelGeneration = 0;
   let disposed = false;
-  const count = createMemo(() => props.cachedCount ?? sidebarInboxTabCounts(attention.read()).all);
+  const entries = createMemo(() =>
+    productShellPolicy.showInbox
+      ? attention.read()
+      : attention.read().filter((entry) => entry.type === "approval"),
+  );
+  const count = createMemo(() => props.cachedCount ?? sidebarInboxTabCounts(entries()).all);
   const label = createMemo(() =>
     t(count() === 1 ? "attention.issueCount" : "attention.issueCountPlural", {
       count: String(count()),
@@ -351,7 +357,7 @@ function renderSidebarAttentionContent(props: SidebarAttentionProps, host: HTMLE
       <Show when={panelOpen()}>
         <Loading>
           <Panel
-            entries={attention.read()}
+            entries={entries()}
             approvalPending={approvalDecision.deciding()}
             onApprovalDecision={(event, id, decision) => void decideApproval(event, id, decision)}
             onClose={() => closePanel(true)}

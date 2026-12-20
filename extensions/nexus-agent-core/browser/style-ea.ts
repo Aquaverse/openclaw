@@ -7,8 +7,9 @@ export const NEXUS_EA_CSS = `
 .ea-head-txt{flex:1;min-width:0}
 .nexus-page .ea-head h1{font-size:28px;font-weight:650;letter-spacing:-.02em;margin:0;line-height:1.3}
 .ea-sub{color:var(--nx-sub);font-size:14px;margin:4px 0 0}
-.nexus-page a.ea-btn{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:8px;border:1px solid var(--nx-line-strong);background:var(--nx-panel);color:var(--nx-text);font-size:14px;text-decoration:none;white-space:nowrap;box-sizing:border-box;box-shadow:var(--nx-shadow-card)}
-.nexus-page a.ea-btn:hover{border-color:var(--nx-line-strong);background:var(--nx-hover)}
+.ea-head-actions{display:flex;flex-wrap:wrap;gap:8px}
+.nexus-page .ea-btn{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:8px;border:1px solid var(--nx-line-strong);background:var(--nx-panel);color:var(--nx-text);font-size:14px;text-decoration:none;white-space:nowrap;box-sizing:border-box;box-shadow:var(--nx-shadow-card)}
+.nexus-page .ea-btn:hover{border-color:var(--nx-line-strong);background:var(--nx-hover)}
 .nexus-page a.ea-btn.primary{background:var(--nx-text);color:var(--nx-panel);border-color:var(--nx-text)}
 .ea-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:24px}
 .nexus-page a.ea-kpi{position:relative;display:flex;flex-direction:column;gap:3px;padding:14px 16px;border-radius:12px;background:var(--nx-panel);border:1px solid var(--nx-line);text-decoration:none;color:var(--nx-text);min-width:0;box-sizing:border-box;box-shadow:var(--nx-shadow-card)}

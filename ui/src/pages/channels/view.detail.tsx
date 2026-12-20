@@ -332,10 +332,12 @@ export function renderChannelDetail(params: {
         <openclaw-modal-actions class="oc-dialog__footer channels-detail__footer">
           <ChannelConfigStatus channelId={params.channelId} props={params.props} />
           <Show
-            when={channelSnapshotEntryIsActive(
-              params.props.channels.channelsSnapshot,
-              params.channelId,
-            )}
+            when={
+              channelSnapshotEntryIsActive(
+                params.props.channels.channelsSnapshot,
+                params.channelId,
+              ) && params.props.connectionActionCopy?.disconnect !== undefined
+            }
           >
             <button
               type="button"

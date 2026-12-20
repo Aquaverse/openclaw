@@ -117,7 +117,7 @@ export async function loadView(
   const lang = options.lang ?? DEFAULT_LANG;
   switch (route.view) {
     case "dashboard":
-      return loadDashboardView(request, features, { lang });
+      return loadDashboardView(request, features, { lang, actions });
     case "works":
     case "work":
       return loadWorksView(request, route, {

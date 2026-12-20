@@ -2,6 +2,7 @@ import { createCronExecutionId } from "../../../../src/cron/run-id.js";
 import type { CronJob } from "../../api/types.ts";
 import { gatewayPresentationScope } from "../../app/gateway-presentation-scope.ts";
 import type { ApplicationGateway } from "../../app/gateway.ts";
+import { cronDetailParams } from "../../lib/cron/detail-params.ts";
 import { cronLookupMessage } from "../../lib/cron/run-feedback.ts";
 import type { CronState } from "../../lib/cron/types.ts";
 import { formatUiError } from "../../lib/format-error.ts";
@@ -53,7 +54,7 @@ export function createCronRouteSelection() {
     const ownsSelection = () => isCurrent() && selection.target === target;
     try {
       // A filtered inventory cannot resolve an exact link or a resumed selection.
-      const job = await state.client.request<CronJob>("cron.get", { id: target.jobId });
+      const job = await state.client.request<CronJob>("cron.get", cronDetailParams(target.jobId));
       if (ownsSelection()) {
         apply(job, target.runId);
       }
@@ -61,9 +62,11 @@ export function createCronRouteSelection() {
       if (ownsSelection()) {
         selection.target = null;
         const unavailable = cronLookupMessage(error);
-        if (unavailable && state.onJobUnavailable)
+        if (unavailable && state.onJobUnavailable) {
           state.onJobUnavailable(unavailable, target.jobId, target.runId);
-        else state.cronError = unavailable ?? formatUiError(error);
+        } else {
+          state.cronError = unavailable ?? formatUiError(error);
+        }
       }
     }
   }
