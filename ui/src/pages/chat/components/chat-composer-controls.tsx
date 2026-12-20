@@ -214,7 +214,7 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
         <button
           class={[
             "chat-send-btn",
-            active()
+            nativeActive() || active()
               ? "chat-send-btn--dictating"
               : [
                   "chat-send-btn--voice",

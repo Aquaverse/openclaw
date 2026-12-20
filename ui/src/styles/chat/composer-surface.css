@@ -974,6 +974,11 @@
   box-shadow: none;
 }
 
+.agent-chat__input .chat-send-btn.chat-send-btn--dictating {
+  background: #007aff;
+  color: #fff;
+}
+
 /* The accent owner pairs every interactive fill with its readable ink. */
 .agent-chat__input
   .chat-send-btn:hover:not(:disabled, .chat-send-btn--voice, .chat-send-btn--stop) {
@@ -1133,8 +1138,8 @@
 }
 
 .agent-chat__input .chat-send-btn.chat-send-btn--dictating:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 16%, transparent);
-  color: var(--text-strong);
+  background: #007aff;
+  color: #fff;
 }
 
 .chat-send-btn--dictating > svg {
