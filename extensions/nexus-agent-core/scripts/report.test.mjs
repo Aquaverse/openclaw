@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { report, html, csv } from "../skills/operations-report/report.mjs";
+import { visiblePosts } from "../skills/operations-report/visible-posts.mjs";
+import { weekly } from "../skills/operations-report/weekly.mjs";
+const date = "2026-12-20";
+const accounts = ["a", "b", "c", "d"].map((handle) => ({
+  handle,
+  coverage: handle === "c" ? "403" : "complete",
+  off: handle === "d",
+}));
+const post = (name, i, type, views) => ({
+  handle: name,
+  url: "https://x.com/" + name + "/status/" + i,
+  at: "2026-12-19T16:00:00Z",
+  capturedAt: "2026-12-20T08:00:00Z",
+  type,
+  views,
+});
+test("per-account thresholds, separate shortfalls and unknown coverage", () => {
+  const posts = [
+    ...["original", "original", "quote", "comment", "comment", "comment", "comment"].map(
+      (type, i) => post("a", i, type, i < 4 ? 100 : 99),
+    ),
+    ...["original", "quote", "comment", "comment", "reply"].map((type, i) =>
+      post("b", 10 + i, type, i === 0 ? 301 : 0),
+    ),
+  ];
+  const { summary, detail } = report({
+    date,
+    accounts,
+    posts: [...posts, { ...posts[0], url: posts[0].url + "?s=1" }],
+  });
+  assert.equal(detail.length, 12);
+  assert.deepEqual(
+    summary.map((x) => [x.publish, x.comment, x.viewsPassed, x.ownPosts, x.status]),
+    [
+      [3, 4, 4, 7, "达标"],
+      [2, 2, 1, 5, "有缺口"],
+      [null, null, null, null, "待核"],
+      [0, 0, 0, 0, "休班"],
+    ],
+  );
+  assert.equal(summary[1].publishGap, 1);
+  assert.equal(summary[1].commentGap, 1);
+  assert.equal(detail[0].featured, false);
+  assert.equal(detail[7].featured, true);
+});
+test("rejects foreign posts, dates, formula injection and unsupported attribution", () => {
+  const p = post("a", 5, "original", 300);
+  const result = report({
+    date,
+    accounts,
+    posts: [
+      { ...p, text: '=1,"中文"\n<script>' },
+      { ...p, handle: "b" },
+      { ...p, at: "2026-12-20T16:00:00Z" },
+    ],
+    funnel: [
+      { landing: 200, signup: 40, wallet: 20 },
+      { landing: 240, signup: 24, wallet: 6 },
+    ],
+  });
+  assert.equal(result.review.length, 2);
+  assert.equal(result.detail[0].featured, false);
+  assert.deepEqual(
+    result.conversion.map((x) => [x.signupPercent, x.walletPercent, x.attribution]),
+    [
+      [20, 50, "来源待核"],
+      [10, 25, "来源待核"],
+    ],
+  );
+  assert.ok(csv(result.detail).includes(`'=1,""中文""`));
+  assert.ok(!html(result).includes("<script>"));
+});
+
+test("ambiguous owners and unverifiable observations never create staff gaps", () => {
+  const { summary } = report({
+    date,
+    accounts,
+    posts: [post("a", 1, "original", 200), post("b", 1, "original", 200)],
+  });
+  assert.deepEqual(
+    summary.slice(0, 2).map((a) => a.status),
+    ["待核", "待核"],
+  );
+  assert.equal(
+    report({ date, accounts, posts: [{ ...post("a", 1, "reply", 1), capturedAt: null }] })
+      .summary[0].publishGap,
+    null,
+  );
+});
+
+test("capture only the profile's visible cards without guessing rounded metrics", (t) => {
+  const card = (name) => ({
+    querySelector(selector) {
+      if (selector.startsWith("time")) {
+        return {
+          dateTime: "2026-12-20T08:00:00Z",
+          closest: () => ({ getAttribute: () => "/" + name + "/status/123" }),
+        };
+      }
+      if (selector.includes("analytics")) {
+        return { textContent: "1.3K" };
+      }
+      if (selector.includes("like")) {
+        return { textContent: "1,234" };
+      }
+    },
+  });
+  globalThis.location = new URL("https://x.com/example/with_replies");
+  globalThis.document = { querySelectorAll: () => [card("example"), card("other")] };
+  t.after(() => {
+    delete globalThis.location;
+    delete globalThis.document;
+  });
+  const result = visiblePosts();
+  assert.equal(result.coverage, "partial");
+  assert.equal(result.cards.length, 1);
+  assert.equal(result.cards[0].likes, 1234);
+  assert.equal(result.cards[0].views, null);
+});
+test("only the local editor allows changes; analysis is escaped", () => {
+  const r = report({ date, accounts, posts: [], analysis: "<img src=x>" });
+  assert.ok(html(r, true).includes("reviewed-report.html"));
+  assert.ok(!html(r).includes("<script"));
+  assert.ok(html(r, true).includes("&lt;img"));
+});
+test("weekly totals cannot cancel daily gaps, missing days, or another account", () => {
+  const days = Array.from({ length: 7 }, (_, i) => ({
+    date: "2026-12-" + (14 + i),
+    summary: [
+      {
+        handle: "a",
+        status: i === 0 ? "有缺口" : "达标",
+        publish: i === 0 ? 2 : 4,
+        comment: 3,
+        ownPosts: 7,
+        viewsPassed: 5,
+        previousFollowers: 100,
+        previousAt: "2026-12-" + (13 + i) + "T08:00:00Z",
+        snapshotAt: "2026-12-" + (14 + i) + "T08:00:00Z",
+        followers: 150,
+        change: 1,
+      },
+    ],
+  }));
+  assert.equal(weekly(days)[0].growth, 50);
+  assert.equal(weekly(days)[0].status, "有缺口");
+  assert.equal(weekly(days.slice(1))[0].status, "待核");
+  assert.throws(() => weekly([...days, days[0]]));
+  days[6].summary[0].snapshotAt = "2026-12-20T09:00:00Z";
+  assert.equal(weekly(days)[0].growth, null);
+});
+test("three external actions yield one responsive relationship and no internal credits", () => {
+  const action = {
+    handle: "a",
+    target: "visitor",
+    targetFollowers: 8000,
+    related: true,
+    at: "2026-12-20T08:00:00Z",
+    targetUrl: "https://x.com/visitor/status/22",
+    responseUrl: "https://x.com/visitor/status/25",
+  };
+  const actions = ["like", "share", "bookmark"].map((kind) => Object.assign({}, action, { kind }));
+  const { relations } = report({
+    date,
+    accounts,
+    posts: [],
+    interactions: [
+      ...actions,
+      action,
+      { ...action, target: "b", targetUrl: "https://x.com/b/status/33" },
+      { ...action, targetFollowers: 20000, target: "big", targetUrl: "https://x.com/big/status/1" },
+    ],
+  });
+  assert.equal(relations.length, 1);
+  assert.equal(relations[0].actions, 3);
+  assert.equal(relations[0].responseUrl, action.responseUrl);
+});
+test("link an existing report, draft once per new symptom, and require a real search", () => {
+  const wallet = { project: "example", step: "wallet", symptom: "连接转圈", source: "feedback#1" };
+  const signup = {
+    project: "example",
+    step: "signup",
+    symptom: "收不到邮件",
+    source: "feedback#2",
+    owner: "QA",
+    priority: "P1",
+  };
+  const input = {
+    date,
+    accounts,
+    posts: [],
+    feedback: [wallet, signup, { ...signup, source: "feedback#3" }],
+  };
+  const result = report({
+    ...input,
+    checkedProjects: ["example"],
+    issues: [{ ...wallet, id: "T-33", state: "open" }],
+  });
+  assert.equal(result.tracking.length, 2);
+  assert.equal(result.tracking[0].issue, "T-33");
+  assert.equal(result.tracking[1].status, "草稿");
+  assert.equal(result.tracking[1].owner, "QA");
+  assert.ok(result.tracking[1].source.includes("feedback#3"));
+  assert.equal(report(input).tracking[1].status, "未核对现有问题");
+});
