@@ -117,14 +117,17 @@ export function resolveCronPreflightCandidates(params: {
   agentId: string;
   provider: string;
   model: string;
+  workspaceFallbacks?: string[];
   useSubagentFallbacks?: boolean;
   inheritDefaultFallbacksForAgentStringModel?: boolean;
   sessionModelOverrideSource?: "auto" | "user";
 }): ModelCandidate[] {
-  const fallbacksOverride = resolveCronFallbacksOverride({
-    ...params,
-    selectedModel: { provider: params.provider, model: params.model },
-  });
+  const fallbacksOverride =
+    params.workspaceFallbacks ??
+    resolveCronFallbacksOverride({
+      ...params,
+      selectedModel: { provider: params.provider, model: params.model },
+    });
   return resolveModelCandidateChain({
     cfg: params.cfg,
     agentId: params.agentId,
@@ -153,7 +156,9 @@ export async function resolveCronPreflight(
       continue;
     }
     const modelFallbacksOverride =
-      candidate.provider !== params.provider || candidate.model !== params.model
+      candidate.provider !== params.provider ||
+      candidate.model !== params.model ||
+      params.workspaceFallbacks !== undefined
         ? preflightCandidates
             .slice(index + 1)
             .map((remaining) => `${remaining.provider}/${remaining.model}`)

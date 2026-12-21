@@ -365,7 +365,38 @@ export async function sendEmail(
       },
       raw,
     }),
-  );
+  ).catch((error: unknown) => {
+    const failure = asOptionalRecord(error);
+    if (failure?.code === "EAUTH" || failure?.responseCode === 535) {
+      throw new Error(
+        "SMTP authentication failed. Check the SMTP username and app password in Email settings before retrying.",
+      );
+    }
+    if (isGreetingTimeout(error)) {
+      throw new Error(
+        "SMTP greeting timed out before sending. Check the SMTP server, port and TLS settings.",
+      );
+    }
+    if (
+      failure?.code === "EENVELOPE" ||
+      (typeof failure?.responseCode === "number" && failure.responseCode >= 400)
+    ) {
+      throw new Error(
+        "SMTP rejected the message. Check the sender, recipient and server policy before retrying.",
+      );
+    }
+    if (
+      ["ETIMEDOUT", "ECONNRESET", "EPIPE", "ESOCKET", "ECONNECTION"].includes(
+        String(failure?.code),
+      ) ||
+      failure?.command === "DATA"
+    ) {
+      throw new Error(
+        "SMTP delivery status unknown. Do not resend automatically. Check the server delivery log or confirm with the recipient first.",
+      );
+    }
+    throw error;
+  });
 
   const sent = {
     delivery: "sent" as const,

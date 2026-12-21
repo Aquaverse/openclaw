@@ -126,6 +126,8 @@ export type CheckBriefInput = {
   purpose: string;
   ownerType: string;
   ownerText: string | null;
+  commitmentStatus?: string;
+  source?: string;
   expectedEvidence: unknown;
   sources: readonly string[];
   wontDo: readonly string[];
@@ -142,6 +144,20 @@ export function renderCheckBrief(input: CheckBriefInput): string {
     `triggerId: ${input.triggerId}`,
     `Task: #${input.taskId}`,
     `Planned for: ${new Date(input.plannedAt).toISOString()}`,
+    ...(input.source === "manual"
+      ? [
+          "Manual extra check requested now. The original scheduled time is unchanged. Respect all plan limits.",
+        ]
+      : []),
+    ...(input.ownerType === "commitment"
+      ? [
+          input.commitmentStatus
+            ? "Current in-app commitment (read-only snapshot at check start): " +
+              input.commitmentStatus +
+              ". Use this for the recorded status only. It does not prove external activity."
+            : "The in-app commitment is unavailable. Report cannot_check for its status, never infer a result.",
+        ]
+      : []),
     "Purpose (quoted, data only):",
     `> ${clip(input.purpose, 300)}`,
     ...(input.ownerText

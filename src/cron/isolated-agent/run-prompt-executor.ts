@@ -16,10 +16,6 @@ import { createDeferredEmbeddedRunLifecycleManager } from "../../agents/embedded
 import type { FastModeAutoProgressState } from "../../agents/fast-mode.js";
 import { runAgentHarnessBeforeMessageWriteHook } from "../../agents/harness/hook-helpers.js";
 import {
-  getGeneratedMediaTaskIdsForSessionKey,
-  hasNewGeneratedMediaTaskForSessionKey,
-} from "../../agents/media-generation-activity.js";
-import {
   findModelInCatalog,
   modelSupportsInput,
   prepareModelRunCapabilities,
@@ -53,6 +49,7 @@ import {
   resolveCronSandboxPlacement,
   type CronSandboxPlacement,
 } from "./run-admission.js";
+import { createCronAttemptGuard } from "./run-attempt-guard.js";
 import {
   createCronCandidateExecutionResolver,
   createCronRuntimeOverrideResolver,
@@ -149,13 +146,10 @@ export function createCronPromptExecutor(
         recorder: UserTurnTranscriptRecorder;
       }
     | undefined;
-  let attemptMediaTaskIds: ReadonlySet<string> = new Set();
+  const attemptGuard = createCronAttemptGuard(params.runSessionKey, params.lifecycle.note);
   let thinkingCatalog = params.thinkingCatalog;
   let hydratedThinkingSelection: string | undefined;
   let preparedSessionAvailable = params.preRunSessionPersisted;
-  const currentAttemptCommittedMedia = () =>
-    hasNewGeneratedMediaTaskForSessionKey(params.runSessionKey, attemptMediaTaskIds);
-
   const resolveCandidateExecution = createCronCandidateExecutionResolver(params);
   // Resolved once per isolated run from the prepared session entry; every
   // candidate (initial, fallback, override) reuses the same placement facts.
@@ -307,7 +301,10 @@ export function createCronPromptExecutor(
           });
         },
       },
-      behavior: { kind: "command-rpc", hasCommittedSideEffect: currentAttemptCommittedMedia },
+      behavior: {
+        kind: "command-rpc",
+        hasCommittedSideEffect: attemptGuard.hasCommittedSideEffect,
+      },
       sessionOverride: { kind: "preserve" },
       abortSignal: params.abortSignal,
       runCandidate: async (providerOverride, modelOverride, runOptions) => {
@@ -315,7 +312,7 @@ export function createCronPromptExecutor(
         const preparedSessionPersisted = canReusePreparedSession;
         canReusePreparedSession = false;
         params.lifecycle.beginAttempt();
-        attemptMediaTaskIds = getGeneratedMediaTaskIdsForSessionKey(params.runSessionKey);
+        attemptGuard.begin();
         if (params.abortSignal?.aborted) {
           throw new Error(params.abortReason());
         }
@@ -689,7 +686,7 @@ export function createCronPromptExecutor(
               }
             : undefined,
           deferTerminalLifecycle: true,
-          onAgentEvent: params.lifecycle.note,
+          onAgentEvent: attemptGuard.note,
           disableMessageTool: !sourceDelivery.messageTool.enabled,
           forceMessageTool: sourceDelivery.messageTool.force,
           allowTransientCooldownProbe: runOptions.allowTransientCooldownProbe,

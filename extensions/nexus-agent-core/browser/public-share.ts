@@ -3,7 +3,7 @@ import type { VaultFileRecord } from "../src/store/vault-types.js";
 import { vaultDisplayName } from "../src/vault-ui.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
-import { sharesChanged } from "./share-status.ts";
+import { needsShareLogin, sharesChanged } from "./share-status.ts";
 
 type Status = { available: boolean; item?: { id: string; url: string; expiresAt: string | null } };
 export async function openPublicShare(
@@ -19,7 +19,8 @@ export async function openPublicShare(
       ...(shareId === undefined ? {} : { shareId }),
       ...(action === "publish" ? { name: file.displayName, contentHash: file.contentHash } : {}),
     });
-  const failed = tr(ctx.lang, "shares.failed");
+  const failed = (error?: unknown) =>
+    tr(ctx.lang, needsShareLogin(error) ? "shares.signIn" : "shares.failed");
   const show = ({ item }: Status) => {
     if (ctx.signal.aborted) {
       return;
@@ -63,8 +64,8 @@ export async function openPublicShare(
                   try {
                     await request("revoke", item.id);
                     sharesChanged();
-                  } catch {
-                    throw new Error(failed);
+                  } catch (error) {
+                    throw new Error(failed(error), { cause: error });
                   }
                   (ctx.notify ?? ctx.changed)({
                     ok: true,
@@ -81,12 +82,12 @@ export async function openPublicShare(
             try {
               const next = await request("publish", item?.id ?? null);
               if (!next.item) {
-                throw new Error(failed);
+                throw new Error(failed());
               }
               sharesChanged();
               show(next);
-            } catch {
-              throw new Error(failed);
+            } catch (error) {
+              throw new Error(failed(error), { cause: error });
             }
           },
         },
@@ -136,10 +137,10 @@ export async function openPublicShare(
     } else {
       local();
     }
-  } catch {
+  } catch (error) {
     if (!closed && !ctx.signal.aborted) {
       dismiss();
-      (ctx.notify ?? ctx.changed)({ ok: false, text: failed });
+      (ctx.notify ?? ctx.changed)({ ok: false, text: failed(error) });
     }
   }
 }

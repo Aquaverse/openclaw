@@ -376,6 +376,14 @@ export const FOLLOW_MESSAGES = {
     "The plan and all its checks stop; past check records stay.",
   ],
   "fu.dlg.endDo": ["结束方案", "End plan"],
+  "fu.check.scheduledOnly": [
+    "计划限制了额外检查。请等待原定时间，或修改计划后再试。",
+    "This plan restricts extra checks. Wait for the scheduled time or revise the plan.",
+  ],
+  "fu.check.sourceMissing": [
+    "无法读取关联承诺。请确认承诺仍存在且当前账号可以访问。",
+    "Check that the linked commitment still exists and is accessible to this account.",
+  ],
   "fu.dlg.checkTitle": ["立即检查一次", "Check now"],
   "fu.dlg.checkBody": [
     "现在就额外检查一次，结果记录在这一项检查下面。它不会改动原来的检查时间；同一项检查每 {minutes} 分钟只能手动检查一次，这一次正在进行时也不能再点。",

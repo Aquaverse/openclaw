@@ -317,3 +317,15 @@ it("distinguishes a missing mailbox from an inaccessible mailbox", async () => {
   await expect(search()).rejects.toThrow(/cannot open mailbox/i);
   expect(imap.search).not.toHaveBeenCalled();
 });
+it.each([
+  [{ code: "EAUTH", responseCode: 535 }, /authentication failed/i],
+  [{ code: "EENVELOPE", responseCode: 550 }, /rejected.*recipient/i],
+  [{ code: "ETIMEDOUT", command: "DATA" }, /unknown.*do not resend/i],
+] as const)("classifies SMTP failure without resending %j", async (failure, expected) => {
+  smtp.sendMail.mockRejectedValueOnce(Object.assign(new Error("private diagnostics"), failure));
+  await expect(
+    sendEmail(account(), { to: ["recipient@example.com"], subject: "Status", text: "Ready" }),
+  ).rejects.toThrow(expected);
+  expect(smtp.sendMail).toHaveBeenCalledOnce();
+  expect(imap.append).not.toHaveBeenCalled();
+});

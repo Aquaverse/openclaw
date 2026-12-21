@@ -64,6 +64,12 @@ it("starts the managed scheduler only after the workspace is unlocked and its ke
         });
         await expect(service.cron.start()).rejects.toThrow("Waiting for the AskPepio account");
         await unlink(marker);
+        const { hasWorkspaceCronCredential } = await import("../askpepio/workspace-cron.js");
+        const legacy = structuredClone(cfg);
+        delete legacy.models?.providers?.vllm?.apiKey;
+        expect(await hasWorkspaceCronCredential(legacy)).toBe(false);
+        legacy.auth = { profiles: { "vllm:manual": { provider: "vllm", mode: "api_key" } } };
+        expect(await hasWorkspaceCronCredential(legacy)).toBe(true);
         await service.cron.start();
         expect((await service.cron.status()).enabled).toBe(true);
         const job = await service.cron.add({

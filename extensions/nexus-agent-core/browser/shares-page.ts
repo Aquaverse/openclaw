@@ -1,7 +1,7 @@
 import type { ControlUiView } from "openclaw/plugin-sdk/control-ui";
 import { resolveLang, tr } from "../src/i18n.js";
 import { openDialog } from "./dialog.ts";
-import { sharesChanged } from "./share-status.ts";
+import { needsShareLogin, sharesChanged } from "./share-status.ts";
 import { NEXUS_CSS } from "./style.ts";
 
 type Share = {
@@ -147,8 +147,11 @@ export const mountShares: ControlUiView = (container, initial) => {
                       action: "revoke",
                       id: item.id,
                     });
-                  } catch {
-                    throw new Error(tr(lang, "shares.revokeError"));
+                  } catch (error) {
+                    throw new Error(
+                      tr(lang, needsShareLogin(error) ? "shares.signIn" : "shares.revokeError"),
+                      { cause: error },
+                    );
                   }
                   if (signal.aborted) {
                     return;
@@ -167,9 +170,12 @@ export const mountShares: ControlUiView = (container, initial) => {
         row.append(info, actions);
         main.append(row);
       }
-    } catch {
+    } catch (error) {
       if (!signal.aborted) {
-        message.textContent = tr(lang, "shares.loadError");
+        message.textContent = tr(
+          lang,
+          needsShareLogin(error) ? "shares.signIn" : "shares.loadError",
+        );
       }
     }
   }

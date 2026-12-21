@@ -323,11 +323,11 @@ async function resolveCronRunPreparation(params: CronRunPreparationParams) {
       }
 
       const resolvedModelSelection = await resolveCronModelSelection({
+        job: input.job,
         cfg: runtimeCfg,
         owner: modelOwner,
         agentConfigOverride,
         sessionEntry: cronSession.sessionEntry,
-        payloadModel: input.job.payload.kind === "agentTurn" ? input.job.payload.model : undefined,
         isGmailHook,
         agentId,
         agentDir,
@@ -360,6 +360,7 @@ async function resolveCronRunPreparation(params: CronRunPreparationParams) {
         agentId: modelOwner.agentId,
         provider: resolvedModelSelection.provider,
         model: resolvedModelSelection.model,
+        workspaceFallbacks: resolvedModelSelection.workspaceFallbacks,
         useSubagentFallbacks,
         inheritDefaultFallbacksForAgentStringModel,
         sessionModelOverrideSource,

@@ -27,6 +27,7 @@ import {
   resolveSubagentModelConfigSelectionResult,
   type ResolvedPublishedModelCatalogOwner,
 } from "./run-model-selection.runtime.js";
+import { workspaceCronModels } from "./workspace-model-route.js";
 
 const CRON_THINKING_HYDRATION_WAIT_MS = 5_000;
 
@@ -48,6 +49,7 @@ type ResolveCronModelSelectionParams = {
   agentConfigOverride?: Pick<AgentConfig, "model" | "subagents" | "runtime">;
   sessionEntry: CronSessionModelOverrides;
   payloadModel?: string;
+  job?: Parameters<typeof workspaceCronModels>[1];
   isGmailHook: boolean;
   agentId?: string;
   agentDir: string;
@@ -64,6 +66,7 @@ type ResolveCronModelSelectionResult =
       useSubagentFallbacks: boolean;
       inheritDefaultFallbacksForAgentStringModel: boolean;
       configuredProfileId?: string;
+      workspaceFallbacks?: string[];
       cfgWithAgentDefaults: OpenClawConfig;
       owner: CronModelSelectionOwner;
     }
@@ -291,10 +294,32 @@ export async function resolveCronModelSelection(
       : undefined;
   };
 
-  const payloadSelection = override(
-    typeof params.payloadModel === "string" ? params.payloadModel.trim() : undefined,
-    "payload",
-  );
+  const workspaceModels =
+    params.job?.inferenceBinding && !params.isGmailHook
+      ? workspaceCronModels(
+          params.cfg,
+          params.job,
+          (await import("../../askpepio/browser-login.js")).activeWorkspaceModelEndpoint(),
+        )
+      : undefined;
+  if (workspaceModels) {
+    const allowed = workspaceModels.filter((raw) => {
+      const resolved = resolveAllowedModelRefCore({ ...selectionParams, raw });
+      return !("error" in resolved) && resolved.ref.provider + "/" + resolved.ref.model === raw;
+    });
+    const selected = override(allowed[0], "payload");
+    if (!selected?.ok) {
+      return {
+        ok: false,
+        error:
+          "No permitted workspace model is available. Refresh the model list and check the automation account.",
+      };
+    }
+    return { ...selected, workspaceFallbacks: allowed.slice(1, 2) };
+  }
+  const payloadModel =
+    params.job?.payload.kind === "agentTurn" ? params.job.payload.model : params.payloadModel;
+  const payloadSelection = override(payloadModel?.trim(), "payload");
   if (payloadSelection) {
     return payloadSelection;
   }

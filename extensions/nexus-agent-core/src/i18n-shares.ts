@@ -43,6 +43,10 @@ export const SHARE_MESSAGES = {
   "shares.check": ["正在查询分享链接…", "Checking for a shared link…"],
   "shares.publish": ["创建公开链接", "Publish link"],
   "shares.update": ["更新原链接", "Update link"],
+  "shares.signIn": [
+    "分享授权已失效，请重新登录 Ask Pepio 后再试。",
+    "Sharing authorization expired. Sign in to Ask Pepio again.",
+  ],
   "shares.failed": [
     "分享失败，请检查登录状态、文件大小和分享服务后重试。",
     "Sharing failed. Check sign-in, file size and service availability.",

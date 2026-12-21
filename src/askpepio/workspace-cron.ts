@@ -17,13 +17,24 @@ import { activeWorkspaceModelEndpoint } from "./browser-login.js";
 
 export async function hasWorkspaceCronCredential(cfg: OpenClawConfig): Promise<boolean> {
   const endpoint = activeWorkspaceModelEndpoint()?.replace(/\/+$/, "");
-  if (!endpoint) return false;
+  if (!endpoint) {
+    return false;
+  }
   for (const [id, provider] of Object.entries(cfg.models?.providers ?? {})) {
-    if (provider.baseUrl.replace(/\/+$/, "") !== endpoint || provider.apiKey !== id + ":manual")
+    const profileId = id + ":manual";
+    const profile = cfg.auth?.profiles?.[profileId];
+    const legacyProfile =
+      provider.apiKey === undefined && profile?.provider === id && profile.mode === "api_key";
+    if (
+      provider.baseUrl.replace(/\/+$/, "") !== endpoint ||
+      (provider.apiKey !== profileId && !legacyProfile)
+    ) {
       continue;
-    const credential = await findPersistedAuthProfileCredentialAsync({ profileId: id + ":manual" });
-    if (credential?.type === "api_key" && credential.provider === id && credential.key?.trim())
+    }
+    const credential = await findPersistedAuthProfileCredentialAsync({ profileId });
+    if (credential?.type === "api_key" && credential.provider === id && credential.key?.trim()) {
       return true;
+    }
   }
   return false;
 }
@@ -112,8 +123,9 @@ export async function repairWorkspaceCronAccounts(
     if (
       !(receipt?.phase === "complete" && row.id === receipt.jobId) &&
       row.declarationKey !== dreamingDeclaration
-    )
+    ) {
       continue;
+    }
     try {
       const job = await cron.readJob(row.id);
       if (
@@ -124,8 +136,9 @@ export async function repairWorkspaceCronAccounts(
         job.payload.kind !== "agentTurn" ||
         (job.payload.model && job.payload.model !== workspaceRef) ||
         resolveCronJobEffectiveAgentId(job, tryResolveAmbientOwnerAgentId(cfg)) !== "main"
-      )
+      ) {
         continue;
+      }
       const payloadModel = job.payload.model;
       const revision = resolveCronJobConfigRevision(job);
       const { initialSessionEntry } = await prepareCronInferenceDiagnosticSession({
@@ -139,21 +152,25 @@ export async function repairWorkspaceCronAccounts(
           (initialSessionEntry.modelOverride !== workspaceModel.model ||
             (initialSessionEntry.providerOverride &&
               initialSessionEntry.providerOverride !== workspaceModel.provider)))
-      )
+      ) {
         continue;
+      }
       await withWorkspaceBinding(
         cfg,
         "main",
         initialSessionEntry,
         async (inferenceBinding, commitGuard, modelOverride) => {
-          if (!inferenceBinding) return;
+          if (!inferenceBinding) {
+            return;
+          }
           const previous = job.inferenceBinding;
           if (
             previous?.authorizationId === inferenceBinding.authorizationId &&
             previous.profileId === inferenceBinding.profileId &&
             (!modelOverride || payloadModel === modelOverride)
-          )
+          ) {
             return;
+          }
           // Only a changed credential justifies rearming a failure-stopped job.
           // An unchanged binding must not reset the scheduler's failure limit on every restart.
           const resume = !job.enabled && job.state.autoDisabled?.reason === "consecutive-failures";
@@ -164,8 +181,9 @@ export async function repairWorkspaceCronAccounts(
               ...(modelOverride ? { payload: { kind: "agentTurn", model: modelOverride } } : {}),
             },
             (current) => {
-              if (revision !== resolveCronJobConfigRevision(current))
+              if (revision !== resolveCronJobConfigRevision(current)) {
                 throw new Error("Automation changed during account setup");
+              }
             },
             { inferenceBinding, commitGuard },
           );

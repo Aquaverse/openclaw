@@ -69,6 +69,12 @@ type Item = {
   expiresAt: string | null;
 };
 export type Session = NonNullable<ReturnType<typeof shareSession>>;
+export class ShareSignInRequired extends Error {
+  constructor() {
+    super("Sign in to manage shares");
+  }
+}
+
 export async function shareRequest(
   session: Session,
   method: "GET" | "PUT" | "POST" | "DELETE" | "PATCH",
@@ -85,29 +91,53 @@ export async function shareRequest(
     current.authorization !== session.authorization ||
     current.origin !== session.origin
   ) {
-    throw new Error("Sign in again");
+    throw new ShareSignInRequired();
   }
-  const response = await fetch(session.origin + "/v1/shares" + (id ? "/" + id : ""), {
-    method,
-    redirect: "error",
-    signal: AbortSignal.timeout(30000),
-    headers: {
-      authorization: session.authorization,
-      ...(permission ? { "X-Share-Grant": permission } : {}),
-      ...(upload
-        ? {
-            "Content-Type": "application/octet-stream",
-            "X-Share-Name": encodeURIComponent(upload.name),
-            "X-Share-Source": upload.source,
-            ...(upload.job ? { "X-Share-Job": upload.job } : {}),
-            ...(upload.grant ? { "X-Share-Grant": upload.grant } : {}),
-          }
+  const send = (authorization: string) =>
+    fetch(session.origin + "/v1/shares" + (id ? "/" + id : ""), {
+      method,
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+      headers: {
+        authorization,
+        ...(permission ? { "X-Share-Grant": permission } : {}),
+        ...(upload
+          ? {
+              "Content-Type": "application/octet-stream",
+              "X-Share-Name": encodeURIComponent(upload.name),
+              "X-Share-Source": upload.source,
+              ...(upload.job ? { "X-Share-Job": upload.job } : {}),
+              ...(upload.grant ? { "X-Share-Grant": upload.grant } : {}),
+            }
+          : {}),
+      },
+      ...(upload && (method === "POST" || method === "PUT")
+        ? { body: new Uint8Array(upload.bytes) }
         : {}),
-    },
-    ...(upload && (method === "POST" || method === "PUT")
-      ? { body: new Uint8Array(upload.bytes) }
-      : {}),
-  });
+    });
+  const checkOwner = () => {
+    const active = shareSession();
+    if (
+      !active ||
+      active.binding !== session.binding ||
+      active.origin !== session.origin ||
+      active.authorization.split(":")[0] !== session.authorization.split(":")[0]
+    ) {
+      throw new ShareSignInRequired();
+    }
+    return active;
+  };
+  let response = await send(session.authorization);
+  if (response.status === 401 && method === "GET") {
+    const active = checkOwner();
+    // Only retry a read when a concurrent native refresh actually replaced this proof.
+    if (active.authorization !== session.authorization) {
+      response = await send(active.authorization);
+    }
+  }
+  if (response.status === 401) {
+    throw new ShareSignInRequired();
+  }
   if (!response.ok) {
     // Another publisher can win between list and create, including at the quota boundary.
     if (method === "POST" && upload && (response.status === 409 || response.status === 413)) {
@@ -123,6 +153,7 @@ export async function shareRequest(
     return { items: [], limit: null };
   }
   const value: unknown = await response.json();
+  checkOwner();
   const rows: Item[] = Array.isArray(value) ? value : [value];
   const items = rows.map(({ id: shareId, source, name, path: route, jobId, expiresAt }) => {
     if (!/^\/share\/[a-zA-Z0-9_-]{43}$/.test(route)) {

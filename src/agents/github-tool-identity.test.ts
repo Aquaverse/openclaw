@@ -250,6 +250,25 @@ describe("GitHub tool identity", () => {
     },
   );
 
+  it.each(["empty scopes", "expired access"])(
+    "does not report available for managed OAuth with %s",
+    async (reason) => {
+      await writeProfile(profilePath(), "managed-token");
+      run.mockImplementation(async () => commandResult());
+      oauthMocks.inspect.mockReturnValue({
+        state: "valid",
+        record: {
+          profileId,
+          accessExpiresAtMs: reason === "expired access" ? 1 : Date.now() + 60000,
+          refreshExpiresAtMs: Date.now() + 120000,
+          scopes: reason === "empty scopes" ? [] : ["repo"],
+        },
+      });
+      const status = await statusFor({ tools: { github: { profileId, kind: "oauth" } } });
+      expect(status.effective.credentialState).toBe("configured_unavailable");
+    },
+  );
+
   it("reports a GitHub rate limit without exposing command diagnostics", async () => {
     vi.mocked(fetch).mockResolvedValue(
       new Response("private diagnostics", {

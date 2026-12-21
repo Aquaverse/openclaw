@@ -5,7 +5,12 @@ import path from "node:path";
 import { definePluginEntry } from "./api.js";
 import { NEXUS_CLI_DESCRIPTOR, registerNexusDataCli } from "./src/data-cli.js";
 import { registerPublicShare } from "./src/public-share-tool.js";
-import { sessionShares, shareRequest, shareSession } from "./src/public-share.js";
+import {
+  ShareSignInRequired,
+  sessionShares,
+  shareRequest,
+  shareSession,
+} from "./src/public-share.js";
 import { createCrashWindowHook } from "./src/spikes/crash-window.js";
 import { getSharedSpikeRecorder, readObservationFile } from "./src/spikes/recorder.js";
 import { runSpike, type SpikeRunParams } from "./src/spikes/runner.js";
@@ -171,8 +176,11 @@ export default definePluginEntry({
           } else {
             respond(false, undefined, { code: "INVALID_REQUEST", message: "Invalid share action" });
           }
-        } catch {
-          respond(false, undefined, { code: "UNAVAILABLE", message: "Share request failed" });
+        } catch (error) {
+          respond(false, undefined, {
+            code: "UNAVAILABLE",
+            message: error instanceof ShareSignInRequired ? error.message : "Share request failed",
+          });
         }
       },
       { scope: "operator.write" },

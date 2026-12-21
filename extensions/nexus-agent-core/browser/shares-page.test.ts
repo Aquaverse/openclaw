@@ -66,8 +66,19 @@ it("discards late results when changing chats and removes expired links", async 
     await vi.advanceTimersByTimeAsync(0);
     expect(root.textContent).toContain("Shared · 1 · B.txt");
     expect(root.textContent).not.toContain("A.txt");
+    host.request.mockRejectedValueOnce(new Error("network"));
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(root.textContent).toContain("Shared · 1 · B.txt");
     root.querySelector<HTMLButtonElement>("details > button")?.click();
     expect(host.navigation.openPage).toHaveBeenCalledWith({ id: "nexus-shares" });
+    host.request.mockRejectedValueOnce(new Error("Sign in to manage shares"));
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(root.textContent).toBe("");
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(root.textContent).toContain("B.txt");
     await vi.advanceTimersByTimeAsync(500);
     expect(root.textContent).toBe("");
   } finally {

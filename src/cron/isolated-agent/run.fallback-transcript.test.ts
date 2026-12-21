@@ -24,143 +24,162 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("continues one cron user turn when the primary times out after provider dispatch", () =>
-  withOpenClawTestState({ label: "cron-fallback-transcript" }, async (state) => {
-    await mkdir(state.agentDir(), { recursive: true });
-    await writeFile(
-      path.join(state.agentDir(), "settings.json"),
-      JSON.stringify({ retry: { provider: { maxRetries: 0 } } }),
-    );
-    const config = createEmbeddedAgentRunnerOpenAiConfig(["primary", "backup"]);
-    config.plugins = { enabled: false };
-    const models = expectDefined(config.models, "model fixture");
-    models.providers = {
-      "mock-openai": {
-        ...expectDefined(models.providers?.openai, "provider fixture"),
-        apiKey: undefined,
-        baseUrl: "http://127.0.0.1:44080/v1",
-        timeoutSeconds: 2,
-        request: { allowPrivateNetwork: true },
-      },
-    };
-    models.catalogRefresh = { enabled: false };
-    config.auth = {
-      profiles: { "mock-openai:cron-fixture": { provider: "mock-openai", mode: "api_key" } },
-      order: { "mock-openai": ["mock-openai:cron-fixture"] },
-    };
-    const modelConfig = (): AgentModelEntryConfig => ({
-      agentRuntime: { id: "openclaw" },
-      params: { transport: "sse", openaiWsWarmup: false },
-    });
-    config.agents = {
-      entries: { main: { agentDir: state.agentDir(), workspace: state.workspaceDir } },
-      defaults: {
-        workspace: state.workspaceDir,
-        model: { primary: "mock-openai/primary", fallbacks: ["mock-openai/backup"] },
-        models: { "mock-openai/primary": modelConfig(), "mock-openai/backup": modelConfig() },
-      },
-    };
-    setRuntimeConfigSnapshot(config);
-    await persistAuthProfileBatch({
-      stateDir: state.stateDir,
-      profiles: [
-        {
-          profileId: "mock-openai:cron-fixture",
-          credential: { type: "api_key", provider: "mock-openai", key: "synthetic-cron-key" },
-        },
-      ],
-    });
-    const inferenceBinding = expectDefined(
-      await captureCronInferenceBinding({ cfg: config, agentId: "main" }),
-      "stored inference account",
-    );
-    const requests: string[] = [];
-    const timeoutAdvances: ReturnType<typeof vi.advanceTimersByTimeAsync>[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, options) => {
-      const request = new Request(_url, options);
-      expect(request.headers.get("authorization")).toBe("Bearer synthetic-cron-key");
-      const body = JSON.parse(await request.text()) as { model: string };
-      requests.push(body.model);
-      if (body.model !== "primary") {
-        return providerResponse({
-          api: "openai-responses",
-          model: body.model,
-          id: "fallback-response",
-          messageId: "fallback-message",
-          text: "Fallback report",
-          calls: [],
-        }).response;
+it.each([false, true])(
+  "continues one cron user turn when the primary times out after provider dispatch (workspace=%s)",
+  (workspace) =>
+    withOpenClawTestState({ label: "cron-fallback-transcript" }, async (state) => {
+      await mkdir(state.agentDir(), { recursive: true });
+      await writeFile(
+        path.join(state.agentDir(), "settings.json"),
+        JSON.stringify({ retry: { provider: { maxRetries: 0 } } }),
+      );
+      const profileId = workspace ? "mock-openai:manual" : "mock-openai:cron-fixture";
+      if (workspace) {
+        vi.spyOn(
+          await import("../../askpepio/browser-login.js"),
+          "activeWorkspaceModelEndpoint",
+        ).mockReturnValue("http://127.0.0.1:44080/v1");
       }
-      const { signal } = request;
-      return await new Promise<Response>((_resolve, reject) => {
-        const abort = () => {
-          vi.useRealTimers();
-          reject(toErrorObject(signal.reason, "request aborted"));
-        };
-        signal.addEventListener("abort", abort, { once: true });
-        if (signal.aborted) {
-          abort();
-        }
-        const advance = vi.advanceTimersByTimeAsync(2_001);
-        advance.catch(reject);
-        timeoutAdvances.push(advance);
+      const config = createEmbeddedAgentRunnerOpenAiConfig(["primary", "backup"]);
+      config.plugins = { enabled: false };
+      const models = expectDefined(config.models, "model fixture");
+      models.providers = {
+        "mock-openai": {
+          ...expectDefined(models.providers?.openai, "provider fixture"),
+          apiKey: workspace ? profileId : undefined,
+          baseUrl: "http://127.0.0.1:44080/v1",
+          timeoutSeconds: 2,
+          request: { allowPrivateNetwork: true },
+        },
+      };
+      models.catalogRefresh = { enabled: false };
+      config.auth = {
+        profiles: { [profileId]: { provider: "mock-openai", mode: "api_key" } },
+        order: { "mock-openai": [profileId] },
+      };
+      const modelConfig = (): AgentModelEntryConfig => ({
+        agentRuntime: { id: "openclaw" },
+        params: { transport: "sse", openaiWsWarmup: false },
       });
-    });
-    const message = "Reply exactly Fallback report";
-    const result = await runCronIsolatedAgentTurn({
-      occurrence: TEST_SCHEDULED_OCCURRENCE,
-      cfg: config,
-      onExecutionPhase: ({ phase, model }) => {
-        if (phase === "model_call_started" && model === "primary") {
-          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      config.agents = {
+        entries: { main: { agentDir: state.agentDir(), workspace: state.workspaceDir } },
+        defaults: {
+          workspace: state.workspaceDir,
+          model: {
+            primary: "mock-openai/primary",
+            fallbacks: workspace ? [] : ["mock-openai/backup"],
+          },
+          models: { "mock-openai/primary": modelConfig(), "mock-openai/backup": modelConfig() },
+        },
+      };
+      setRuntimeConfigSnapshot(config);
+      await persistAuthProfileBatch({
+        stateDir: state.stateDir,
+        profiles: [
+          {
+            profileId,
+            credential: { type: "api_key", provider: "mock-openai", key: "synthetic-cron-key" },
+          },
+        ],
+      });
+      const inferenceBinding = expectDefined(
+        await captureCronInferenceBinding({ cfg: config, agentId: "main" }),
+        "stored inference account",
+      );
+      const requests: string[] = [];
+      const timeoutAdvances: ReturnType<typeof vi.advanceTimersByTimeAsync>[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, options) => {
+        const request = new Request(_url, options);
+        expect(request.headers.get("authorization")).toBe("Bearer synthetic-cron-key");
+        const body = JSON.parse(await request.text()) as { model: string };
+        requests.push(body.model);
+        if (body.model !== "primary") {
+          return providerResponse({
+            api: "openai-responses",
+            model: body.model,
+            id: "fallback-response",
+            messageId: "fallback-message",
+            text: "Fallback report",
+            calls: [],
+          }).response;
         }
-      },
-      deps: {},
-      deliveryAttemptFence: null,
-      agentId: "main",
-      sessionKey: "cron:fallback-transcript",
-      message,
-      job: {
-        ...createDueIsolatedJob({ id: "fallback-transcript", nowMs: 1, nextRunAtMs: 1 }),
-        inferenceBinding,
-        name: "Fallback transcript proof",
-        enabled: false,
-        schedule: { kind: "every", everyMs: 3_600_000 },
-        wakeMode: "now",
-        payload: { kind: "agentTurn", message, timeoutSeconds: 120, toolsAllow: [] },
-        state: {},
-      },
-    });
+        const { signal } = request;
+        return await new Promise<Response>((_resolve, reject) => {
+          const abort = () => {
+            vi.useRealTimers();
+            reject(toErrorObject(signal.reason, "request aborted"));
+          };
+          signal.addEventListener("abort", abort, { once: true });
+          if (signal.aborted) {
+            abort();
+          }
+          const advance = vi.advanceTimersByTimeAsync(2_001);
+          advance.catch(reject);
+          timeoutAdvances.push(advance);
+        });
+      });
+      const message = "Reply exactly Fallback report";
+      const result = await runCronIsolatedAgentTurn({
+        occurrence: TEST_SCHEDULED_OCCURRENCE,
+        cfg: config,
+        onExecutionPhase: ({ phase, model }) => {
+          if (phase === "model_call_started" && model === "primary") {
+            vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+          }
+        },
+        deps: {},
+        deliveryAttemptFence: null,
+        agentId: "main",
+        sessionKey: "cron:fallback-transcript",
+        message,
+        job: {
+          ...createDueIsolatedJob({ id: "fallback-transcript", nowMs: 1, nextRunAtMs: 1 }),
+          inferenceBinding,
+          name: "Fallback transcript proof",
+          enabled: false,
+          schedule: { kind: "every", everyMs: 3_600_000 },
+          wakeMode: "now",
+          payload: {
+            kind: "agentTurn",
+            message,
+            ...(workspace ? { model: "mock-openai/removed" } : {}),
+            timeoutSeconds: 120,
+            toolsAllow: [],
+          },
+          state: {},
+        },
+      });
 
-    await Promise.all(timeoutAdvances);
-    vi.useRealTimers();
-    expect(result, JSON.stringify({ result, requests })).toMatchObject({
-      status: "ok",
-      outputText: "Fallback report",
-    });
-    expect(requests).toEqual(["primary", "backup"]);
-    const messages = await readTranscriptMessages({
-      sessionId: result.sessionId!,
-      sessionKey: result.sessionKey!,
-      storePath: path.join(state.agentDir(), "openclaw-agent.sqlite"),
-    });
-    const userMessages = messages.filter((entry) => entry.role === "user");
-    expect(userMessages).toHaveLength(1);
-    expect(userMessages[0]).not.toHaveProperty("display", false);
-    expect(messages.map(readModelFallbackNotice).filter(Boolean)).toMatchObject([
-      {
-        kind: "model-fallback",
-        fromModel: "mock-openai/primary",
-        toModel: "mock-openai/backup",
-        reason: "timeout",
-      },
-    ]);
-    expect(
-      messages.filter(
-        (entry) =>
-          entry.role === "assistant" &&
-          entry.stopReason === "stop" &&
-          !readModelFallbackNotice(entry),
-      ),
-    ).toHaveLength(1);
-  }));
+      await Promise.all(timeoutAdvances);
+      vi.useRealTimers();
+      expect(result, JSON.stringify({ result, requests })).toMatchObject({
+        status: "ok",
+        outputText: "Fallback report",
+      });
+      expect(requests).toEqual(["primary", "backup"]);
+      const messages = await readTranscriptMessages({
+        sessionId: result.sessionId!,
+        sessionKey: result.sessionKey!,
+        storePath: path.join(state.agentDir(), "openclaw-agent.sqlite"),
+      });
+      const userMessages = messages.filter((entry) => entry.role === "user");
+      expect(userMessages).toHaveLength(1);
+      expect(userMessages[0]).not.toHaveProperty("display", false);
+      expect(messages.map(readModelFallbackNotice).filter(Boolean)).toMatchObject([
+        {
+          kind: "model-fallback",
+          fromModel: "mock-openai/primary",
+          toModel: "mock-openai/backup",
+          reason: "timeout",
+        },
+      ]);
+      expect(
+        messages.filter(
+          (entry) =>
+            entry.role === "assistant" &&
+            entry.stopReason === "stop" &&
+            !readModelFallbackNotice(entry),
+        ),
+      ).toHaveLength(1);
+    }),
+);

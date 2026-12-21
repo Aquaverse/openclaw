@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  ControlUiGitHubError,
+  formatControlUiGitHubPreviewError,
   fetchGitHubApi,
   fetchGitHubJson,
   fetchGitHubJsonPage,
@@ -260,4 +262,18 @@ it("updates supplied 304 pagination metadata while retaining omitted metadata", 
   expect(second.value).toBe(first.value);
   expect(second.link).toBe('<next>; rel="next"');
   expect(third.link).toBe(second.link);
+});
+it("gives safe access guidance for a hidden or missing repository", () => {
+  expect(
+    formatControlUiGitHubPreviewError(new ControlUiGitHubError(404, "missing")).message,
+  ).toMatch(/reconnect.*repository access/i);
+});
+it("backs off repeated failed reads of the same URL for this credential only", async () => {
+  const { fetcher, request } = setup();
+  fetcher.mockRejectedValueOnce(new TypeError("offline"));
+  await expect(request(publicRepo, "a")).rejects.toThrow();
+  await expect(request(publicRepo, "a")).rejects.toThrow();
+  await request(publicRepo, "b");
+  await request(publicRepo + "/issues", "a");
+  expect(fetcher).toHaveBeenCalledTimes(3);
 });

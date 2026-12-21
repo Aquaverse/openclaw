@@ -1,12 +1,29 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
-import type { CronJob } from "../types.js";
+import { createPluginMetadataSnapshotFixture } from "../../plugins/plugin-metadata.test-support.js";
+import type { CronJob, CronStoredJob } from "../types.js";
+import { resolveCronModelSelection } from "./model-selection.js";
+import { createCronAttemptGuard } from "./run-attempt-guard.js";
 import {
   prepareCronModelResolveInput,
   resolveCronFallbacksOverride,
   resolveCronPreflightCandidates,
 } from "./run-fallback-policy.js";
+import { workspaceCronModels } from "./workspace-model-route.js";
 
+vi.mock("../../askpepio/browser-login.js", () => ({
+  activeWorkspaceModelEndpoint: () => "https://models.example.com/v1",
+}));
+it("blocks replay after a mail tool starts even when its reply is lost", () => {
+  const guard = createCronAttemptGuard("agent:main:cron:fixture", vi.fn());
+  guard.begin();
+  expect(guard.hasCommittedSideEffect()).toBe(false);
+  guard.note({
+    stream: "tool",
+    data: { phase: "start", name: "send_email" },
+  });
+  expect(guard.hasCommittedSideEffect()).toBe(true);
+});
 it.each([undefined, "cron", "event"] as const)(
   "classifies model routing as %s only from the trusted caller, not the hook session key",
   async (trigger) => {
@@ -224,4 +241,87 @@ it("plans the full configured candidate chain for cron preflight", () => {
       routeResolution: "resolved",
     },
   ]);
+});
+
+it("uses the current workspace default and just one same-key alternative even after a saved model disappears", async () => {
+  const job: CronStoredJob = makeJob({ model: "vllm/removed" });
+  job.inferenceBinding = {
+    version: 1,
+    provider: "vllm",
+    profileId: "vllm:manual",
+    authorizationId: "fixture",
+    authRequirement: "api-key",
+    source: "auto",
+  };
+  const endpoint = "https://models.example.com/v1";
+  const cfg: OpenClawConfig = {
+    ...makeConfig(["other/foreign"], "vllm/current"),
+    models: {
+      providers: {
+        vllm: {
+          baseUrl: endpoint,
+          apiKey: "vllm:manual",
+          models: ["current", "second", "third"].map((id) => ({
+            id,
+            name: id,
+            input: ["text"],
+            reasoning: false,
+            maxTokens: 1024,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          })),
+        },
+      },
+    },
+  };
+  const select = () =>
+    resolveCronModelSelection({
+      cfg,
+      job,
+      sessionEntry: {},
+      isGmailHook: false,
+      agentDir: "/tmp/fixture",
+      workspaceDir: "/tmp/fixture",
+      owner: {
+        agentId: "main",
+        agentDir: "/tmp/fixture",
+        workspaceDir: "/tmp/fixture",
+        config: cfg,
+        modelCatalog: {
+          entries: ["current", "second", "third"].map((id) => ({ id, provider: "vllm", name: id })),
+          routeVariants: [],
+        },
+        metadataSnapshot: createPluginMetadataSnapshotFixture(),
+      },
+    });
+  const selection = await select();
+  expect(selection).toMatchObject({
+    ok: true,
+    model: "current",
+    workspaceFallbacks: ["vllm/second"],
+  });
+  const refs = workspaceCronModels(cfg, job, endpoint);
+  expect(refs).toEqual(["vllm/current", "vllm/second", "vllm/third"]);
+  const options = {
+    cfg,
+    job,
+    agentId: "main",
+    provider: "vllm",
+    model: "current",
+    workspaceFallbacks: refs?.slice(1, 2),
+  };
+  expect(resolveCronPreflightCandidates(options).map((x) => x.model)).toEqual([
+    "current",
+    "second",
+  ]);
+  expect(workspaceCronModels(cfg, job, "https://different.example.com")).toBeUndefined();
+  cfg.models?.providers?.vllm?.models.shift();
+  expect(await select()).toMatchObject({
+    ok: true,
+    model: "second",
+    workspaceFallbacks: ["vllm/third"],
+  });
+  cfg.models?.providers?.vllm?.models.splice(0);
+  expect(await select()).toMatchObject({ ok: false });
+  job.inferenceBinding.profileId = "vllm:other";
+  expect(workspaceCronModels(cfg, job, endpoint)).toBeUndefined();
 });

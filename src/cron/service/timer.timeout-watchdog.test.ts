@@ -577,3 +577,41 @@ it("re-arms the pre-execution watchdog when a fallback runner returns to setup (
   expect(sendCronFailureAlert).toHaveBeenCalledOnce();
   expect(sendCronFailureAlert.mock.calls[0]?.[0].payload.text).toContain("Cause: timeout");
 });
+
+it("records one confirmed delivery when a delayed model finishes inside the job budget", async () => {
+  resetActiveCronTaskRunsForTests();
+  const job = agentJob("in-budget-response", 2);
+  job.delivery = { mode: "announce", channel: "telegram", to: "test-channel" };
+  const model = createDeferred<string>();
+  const started = createDeferred<void>();
+  const channel = vi.fn(async (_target: string | undefined, _text: string) => true);
+  const { state, advance, jobState } = await fixture(job, {
+    runIsolatedAgentJob: async ({ job: current, onExecutionStarted, abortSignal }) => {
+      onExecutionStarted?.({ ...attribution(job.id), phase: "model_call_started" });
+      started.resolve();
+      const summary = await model.promise;
+      abortSignal?.throwIfAborted();
+      const delivered = await channel(current.delivery?.to, summary);
+      return { status: "ok", summary, delivered, deliveryAttempted: true };
+    },
+  });
+  const timer = onTimer(state);
+  try {
+    await started.promise;
+    await advance(1500);
+    expect(channel).not.toHaveBeenCalled();
+    model.resolve("delayed report");
+    await timer;
+    expect(channel.mock.calls).toEqual([["test-channel", "delayed report"]]);
+    expect(jobState()).toMatchObject({
+      lastStatus: "ok",
+      lastDelivered: true,
+      lastDeliveryStatus: "delivered",
+    });
+    expect(readCronRunRecordsForTests(job.id)).toMatchObject([{ status: "succeeded" }]);
+  } finally {
+    model.resolve("cleanup");
+    await drain(timer);
+    stop(state);
+  }
+});

@@ -378,3 +378,17 @@ describe("bot-native-command-menu sync lifecycle", () => {
     }
   });
 });
+
+it("recovers an interrupted menu publication once and only caches a complete sync", async () => {
+  const { sync, setMyCommands } = createMenu();
+  const failure = Object.assign(new Error("connection failed"), {
+    code: "UND_ERR_CONNECT_TIMEOUT",
+  });
+  setMyCommands.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+  await sync([makeCommand()]);
+  expect(setMyCommands).toHaveBeenCalledTimes(2);
+  await sync([makeCommand()]);
+  expect(setMyCommands).toHaveBeenCalledTimes(4);
+  await sync([makeCommand()]);
+  expect(setMyCommands).toHaveBeenCalledTimes(4);
+});

@@ -433,6 +433,10 @@ function checkRefusal(lang: Lang, reply: { outcome?: string; retryAt?: number })
         : "";
       return tr(lang, "fu.check.cooldown", { time });
     }
+    case "scheduled_only":
+      return tr(lang, "fu.check.scheduledOnly");
+    case "source_missing":
+      return tr(lang, "fu.check.sourceMissing");
     case "slot_busy":
       return tr(lang, "fu.check.busy");
     case "host_unavailable":

@@ -159,6 +159,22 @@ it("requires one approval per publication and permits only the assigned live job
     expect(vault.service.read).not.toHaveBeenCalled();
     expect((await sessionShares(session, "agent:main:main", vault)).items).toHaveLength(1);
     expect((await sessionShares(session, "agent:main:other", vault)).items).toEqual([]);
+    const calls = fetcher.mock.calls.length;
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await expect(shareRequest(session, "GET")).rejects.toThrow("Sign in");
+    expect(fetcher).toHaveBeenCalledTimes(calls + 1);
+    fetcher.mockImplementationOnce(async () => {
+      writeFileSync(owner, binding.replace("a".repeat(64), "d".repeat(64)));
+      return new Response(null, { status: 401 });
+    });
+    expect((await shareRequest(session, "GET")).items).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledTimes(calls + 3);
+    writeFileSync(owner, binding);
+    fetcher.mockImplementationOnce(async () => {
+      writeFileSync(owner, binding.replace("b".repeat(64), "c".repeat(64)));
+      return Response.json([row]);
+    });
+    await expect(shareRequest(session, "GET")).rejects.toThrow("Sign in");
     writeFileSync(owner, binding.replace("b".repeat(64), "c".repeat(64)));
     await expect(shareRequest(session, "GET")).rejects.toThrow("Sign in");
   } finally {

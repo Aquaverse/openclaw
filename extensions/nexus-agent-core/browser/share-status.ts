@@ -2,6 +2,9 @@ import type { ControlUiAccessory, ControlUiHost } from "openclaw/plugin-sdk/cont
 import { resolveLang, tr, type Lang } from "../src/i18n.js";
 import type { Listing } from "./shares-page.ts";
 
+export function needsShareLogin(error: unknown) {
+  return error instanceof Error && error.message.includes("Sign in to manage shares");
+}
 export const SHARES_PAGE = "nexus-shares";
 
 // Invalidate other mounted views without broadcasting account data or public URLs.
@@ -17,10 +20,24 @@ function observe(
 ) {
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let last: Listing["items"] = [];
+  const display = () => {
+    clearTimeout(timer);
+    const now = Date.now();
+    last = last.filter((item) => !item.expiresAt || Date.parse(item.expiresAt) > now);
+    render(last);
+    const expiry = Math.min(
+      ...last.map((item) => (item.expiresAt ? Date.parse(item.expiresAt) : Infinity)),
+    );
+    if (Number.isFinite(expiry)) {
+      timer = setTimeout(display, Math.min(expiry - now, 2147483647));
+    }
+  };
   const refresh = async () => {
     const request = ++generation;
     if (!host.connection.connected || !host.connection.canWrite) {
-      render([]);
+      last = [];
+      display();
       return;
     }
     try {
@@ -31,25 +48,13 @@ function observe(
       if (request !== generation) {
         return;
       }
-      const display = () => {
-        if (request !== generation) {
-          return;
-        }
-        const now = Date.now();
-        const current = items.filter((item) => !item.expiresAt || Date.parse(item.expiresAt) > now);
-        render(current);
-        const expiry = Math.min(
-          ...current.map((item) => (item.expiresAt ? Date.parse(item.expiresAt) : Infinity)),
-        );
-        clearTimeout(timer);
-        if (Number.isFinite(expiry)) {
-          timer = setTimeout(display, Math.min(expiry - now, 2147483647));
-        }
-      };
+      last = items;
       display();
-    } catch {
-      if (request === generation) {
-        render([]);
+    } catch (error) {
+      // Keep unexpired badges on network errors only.
+      if (request === generation && needsShareLogin(error)) {
+        last = [];
+        display();
       }
     }
   };

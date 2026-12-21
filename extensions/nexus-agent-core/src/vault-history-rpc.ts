@@ -1,7 +1,7 @@
 // Gateway RPC for one file's bytes and history: reading (the current or an older version), the stored versions, and the tasks
 // that hold it as evidence. Split from vault-rpc.ts to keep that file small; the shared helpers arrive through `ctx` so the two files do not import each other at runtime.
 import type { GatewayRequestHandlerOptions } from "openclaw/plugin-sdk/gateway-runtime";
-import { shareVaultFile } from "./public-share.js";
+import { ShareSignInRequired, shareVaultFile } from "./public-share.js";
 import type { Principal } from "./store/types.js";
 import type { VaultIngestOutcome, VaultService, VaultStore } from "./vault/vault-service.js";
 
@@ -53,7 +53,14 @@ export function createVaultHistoryRpcEntries(ctx: VaultHistoryRpcContext) {
       guarded(async ({ principal, params, respond }) => {
         const fileId = needFileId(params, respond);
         if (fileId) {
-          respond(true, await shareVaultFile(service, principal, fileId, params));
+          try {
+            respond(true, await shareVaultFile(service, principal, fileId, params));
+          } catch (error) {
+            if (!(error instanceof ShareSignInRequired)) {
+              throw error;
+            }
+            respond(false, undefined, { code: "UNAVAILABLE", message: error.message });
+          }
         }
       }),
       "operator.write",

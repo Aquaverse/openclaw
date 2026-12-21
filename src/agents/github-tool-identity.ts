@@ -264,7 +264,15 @@ async function resolveGitHubIdentityFacts(
       : identity.config.kind === "oauth"
         ? "managed-oauth"
         : "managed-pat",
-    credentialState,
+    credentialState:
+      credentialState === "available" &&
+      managed &&
+      identity.config.kind === "oauth" &&
+      (!oauthRecord?.scopes?.length ||
+        oauthRecord.accessExpiresAtMs <= Date.now() ||
+        ["expired", "failed", "unavailable"].includes(refreshState))
+        ? "configured_unavailable"
+        : credentialState,
     account: account ? { login: account.login } : null,
     gitAuthor: author,
     evidence: account

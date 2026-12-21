@@ -18,6 +18,7 @@ import {
   resolveTelegramMenuRemoteOwner,
 } from "./bot-native-command-menu-state.js";
 import { normalizeTelegramCommandName, TELEGRAM_COMMAND_NAME_PATTERN } from "./command-config.js";
+import { isSafeToRetrySendError } from "./network-errors.js";
 
 const TELEGRAM_MAX_COMMANDS = 100;
 const TELEGRAM_TOTAL_COMMAND_TEXT_BUDGET = 5700;
@@ -331,9 +332,14 @@ async function applyTelegramMenuCommandsForScopes(params: {
       shouldLog,
       fn: () => {
         if (commands) {
-          return options
-            ? bot.api.setMyCommands(commands, options)
-            : bot.api.setMyCommands(commands);
+          const publish = () =>
+            options ? bot.api.setMyCommands(commands, options) : bot.api.setMyCommands(commands);
+          return publish().catch((error: unknown) => {
+            if (!isSafeToRetrySendError(error)) {
+              throw error;
+            }
+            return publish();
+          });
         }
         return options ? bot.api.deleteMyCommands(options) : bot.api.deleteMyCommands();
       },

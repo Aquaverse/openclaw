@@ -95,7 +95,7 @@ export class ControlUiGitHubError extends Error {
 
 class ControlUiGitHubTransportError extends ControlUiGitHubError {
   constructor(message: string) {
-    super(502, message, { retryable: true });
+    super(502, message, { retryable: true, retryAtMs: Date.now() + 10000 });
   }
 }
 
@@ -133,7 +133,7 @@ export function formatControlUiGitHubPreviewError(error: unknown): {
         // The shared server credential must not reveal whether a private repository exists.
         return {
           message:
-            "GitHub item is unavailable or not public (HTTP 404). Open the link on GitHub to check access.",
+            "GitHub could not find this item or confirm access (HTTP 404). Check the link. For private content, reconnect GitHub and verify repository access for this account. Public-only readers cannot access private repositories.",
           retryable: false,
         };
       case 429: {
@@ -313,6 +313,11 @@ export async function fetchGitHubApi(
     callerSignal?.throwIfAborted();
     identity?.signal?.throwIfAborted();
     const resource = githubApiResource(url, baseUrl, graphqlUrl);
+    const readKey = graphql ? undefined : credentialScope + ":read:" + url.href;
+    const previousFailure = readKey && activeGitHubCooldown(cooldowns, readKey);
+    if (previousFailure) {
+      throw previousFailure;
+    }
     const sharedCooldown = activeGitHubCooldown(cooldowns, `${credentialScope}:*`);
     const resourceCooldown = activeGitHubCooldown(cooldowns, `${credentialScope}:${resource}`);
     const cooldown =
@@ -349,9 +354,15 @@ export async function fetchGitHubApi(
       identity?.signal?.throwIfAborted();
       identity?.assertSelected();
       const timedOut = signal.aborted || (error instanceof Error && error.name === "TimeoutError");
-      throw new ControlUiGitHubTransportError(
+      callerSignal?.throwIfAborted();
+      const failure = new ControlUiGitHubTransportError(
         timedOut ? "GitHub request timed out" : "Could not reach GitHub",
       );
+      if (readKey) {
+        cooldowns.set(readKey, failure);
+        pruneMapToMaxSize(cooldowns, GITHUB_QUOTA_CACHE_LIMIT);
+      }
+      throw failure;
     }
     if (isGitHubRateLimitResponse(response)) {
       const retained = retainGitHubCooldown(
