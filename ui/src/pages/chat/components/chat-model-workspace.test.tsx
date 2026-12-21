@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { brandProductText } from "../../../product-branding.ts";
 import { installModelPickerLayout } from "../../../test-helpers/model-picker-layout.ts";
 import { flush } from "../../../test-helpers/solid-settle.ts";
 import {
@@ -23,13 +24,19 @@ it.each([true, false])(
     if (managed) {
       document.documentElement.dataset.askpepioAccount = "true";
     }
-    const { container } = mountModelPicker({ modelOptions: [modelOption("fixture", "current")] });
+    const { container } = mountModelPicker({
+      modelOptions: [
+        modelOption("fixture", "current", { agentRuntimeId: "openclaw", agentRuntime: "openclaw" }),
+      ],
+    });
     const trigger = container.querySelector<HTMLElement>("[data-chat-model-select]")!;
     expect(request).not.toHaveBeenCalled();
     trigger.click();
     flush();
     await waitForModelMenu(container);
-    expect(container.querySelector("[data-chat-model-option]")).not.toBeNull();
+    expect(
+      container.querySelector("[data-chat-model-option]")?.getAttribute("aria-label"),
+    ).toContain(brandProductText("OpenClaw"));
     if (managed) {
       expect(request).toHaveBeenCalledWith(
         "/__askpepio/models/refresh",

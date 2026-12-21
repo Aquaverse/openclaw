@@ -480,6 +480,8 @@ describe("command palette people mentions", () => {
       if (change !== "reconnect" && change !== "destination") {
         expect(f.palette.isOpen).toBe(false);
         await openPalette(f.palette);
+        pressKey(f.input, "Tab", { cancelable: true });
+        await f.palette.updateComplete;
       }
       f.input.focus();
       await f.replace("@new");

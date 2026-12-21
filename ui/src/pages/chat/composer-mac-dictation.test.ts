@@ -54,6 +54,11 @@ it("syncs macOS Dictation with both stop controls and keeps the draft", async ()
     window.dispatchEvent(new CustomEvent("askpepio-dictation", { detail: { active, id: button } }));
   const pressed = (value: boolean) =>
     waitForFast(() => expect(target.getAttribute("aria-pressed")).toBe(String(value)));
+  await waitForFast(() => expect(target.getAttribute("aria-busy")).toBe("true"));
+  window.dispatchEvent(
+    new CustomEvent("askpepio-dictation", { detail: { id, active: true, starting: true } }),
+  );
+  expect(target.querySelector(".btn__spinner")).not.toBeNull();
   // AppKit can send only an end notification. A second click must still stop.
   await pressed(true);
   target.click();
@@ -62,6 +67,7 @@ it("syncs macOS Dictation with both stop controls and keeps the draft", async ()
   await pressed(false);
   target.click();
   notify(true, "other");
+  await waitForFast(() => expect(target.hasAttribute("aria-busy")).toBe(false));
   await pressed(true);
   notify(true);
   await pressed(true);

@@ -18,7 +18,7 @@ import { nativeListener } from "../../../lib/solid-native-listener.ts";
 import type { ComposerDictationOwner } from "../composer-dictation.ts";
 import {
   markMacDictationStarting,
-  readMacDictationActive,
+  readMacDictationState,
   subscribeMacDictation,
 } from "../composer-mac-dictation.ts";
 import type { MicrophonePickerProps } from "../composer-microphone-picker.ts";
@@ -172,9 +172,18 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
   const nativeDictation = () => webKitHostWindow()?.webkit?.messageHandlers?.askPepioDictation;
   const menuId = createUniqueId();
   let stopOnClick = false;
-  const [nativeActive, setNativeActive] = createSignal(readMacDictationActive());
+  let picker!: HTMLDivElement;
+  const [nativeState, setNativeState] = createSignal(readMacDictationState());
+  const nativeActive = () => nativeState() !== "idle";
+  const nativeStarting = () => nativeState() === "starting";
+  const editor = (button: EventTarget | null) =>
+    button instanceof HTMLElement
+      ? button
+          .closest(".agent-chat__composer-shell")
+          ?.querySelector<HTMLTextAreaElement>("textarea[data-composer-mentions]")
+      : null;
   onSettled(() => {
-    return subscribeMacDictation(setNativeActive);
+    return subscribeMacDictation(setNativeState);
   });
   const active = () => props.readDictation?.()?.active === true;
   const arming = () => props.readDictation?.()?.arming === true;
@@ -183,11 +192,13 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
   const startsDictationDirectly = () =>
     props.readDictation !== undefined && props.onToggleVoice === undefined;
   const label = () =>
-    nativeActive() || active()
-      ? t("chat.composer.dictationStopAndKeep")
-      : nativeDictation()
-        ? "macOS · " + t("chat.composer.dictationCapability")
-        : (props.idleLabel ?? t("chat.composer.startVoiceInput"));
+    nativeStarting()
+      ? t("chat.composer.dictationStarting") + " · " + t("chat.composer.dictationStopAndKeep")
+      : nativeActive() || active()
+        ? t("chat.composer.dictationStopAndKeep")
+        : nativeDictation()
+          ? "macOS · " + t("chat.composer.dictationCapability")
+          : (props.idleLabel ?? t("chat.composer.startVoiceInput"));
   const tooltip = () =>
     !nativeDictation() &&
     props.readDictation &&
@@ -224,9 +235,16 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
           type="button"
           onPointerDown={(event: PointerEvent) => {
             // AppKit may end Dictation before WebKit receives the corresponding click.
-            stopOnClick = readMacDictationActive();
+            stopOnClick = readMacDictationState() !== "idle";
             if (nativeDictation() && !holding()) {
               event.preventDefault();
+              // Give AppKit time to activate the editor before the click requests audio.
+              if (!stopOnClick && event.button === 0) {
+                const input = editor(event.currentTarget);
+                if (input && !input.disabled && !input.readOnly) {
+                  focusComposerInput(input, { preventScroll: true });
+                }
+              }
             } else {
               props.onDictationPointerDown?.(event);
             }
@@ -244,21 +262,18 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
             const native = nativeDictation();
             if (native) {
               const sendDictation = native.postMessage.bind(native);
-              const stopping = readMacDictationActive() || (event.detail > 0 && stopOnClick);
+              const stopping =
+                readMacDictationState() !== "idle" || (event.detail > 0 && stopOnClick);
               stopOnClick = false;
               if (stopping) {
                 sendDictation({ type: "stop-dictation", id: menuId });
                 return;
               }
-              const button = event.currentTarget;
-              const input =
-                button instanceof HTMLElement
-                  ? button
-                      .closest(".agent-chat__composer-shell")
-                      ?.querySelector<HTMLTextAreaElement>("textarea[data-composer-mentions]")
-                  : null;
+              const input = editor(event.currentTarget);
               if (input && !input.disabled && !input.readOnly) {
-                focusComposerInput(input, { preventScroll: true });
+                if (input.ownerDocument.activeElement !== input) {
+                  focusComposerInput(input, { preventScroll: true });
+                }
                 markMacDictationStarting();
                 sendDictation({ type: "start-dictation", id: menuId });
               }
@@ -284,11 +299,14 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
               props.disabled ||
               (!props.readDictation && Boolean(props.submitDisabledReason)))
           }
+          aria-busy={nativeStarting() ? "true" : undefined}
           aria-pressed={nativeDictation() ? (nativeActive() ? "true" : "false") : undefined}
           aria-disabled={finalizing() ? "true" : "false"}
           aria-label={label()}
         >
-          {active() ? (
+          {nativeStarting() ? (
+            <span class="btn__spinner" aria-hidden="true" />
+          ) : nativeActive() || active() ? (
             <Icon name="stop" />
           ) : (
             <>
@@ -303,44 +321,56 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
           props.gatewayDictationReady ||
           props.gatewayTalkReady ||
           props.openTranscriptionSettings ? (
-            <Menu
-              id={`mac-dictation-${menuId}`}
-              placement="top-end"
-              label={t("chat.composer.microphoneInput")}
-              triggerClass="chat-talk-input-picker__trigger"
-              trigger={<Icon name="chevronDown" />}
-              items={[
-                ...(props.gatewayDictationReady
-                  ? [
-                      {
-                        id: "dictate",
-                        label: "Gateway · " + t("chat.composer.dictationCapability"),
-                      },
-                    ]
-                  : []),
-                ...(props.gatewayTalkReady && props.onToggleVoice
-                  ? [{ id: "talk", label: t("chat.composer.realtimeTalkCapability") }]
-                  : []),
-                ...(props.openTranscriptionSettings
-                  ? [
-                      {
-                        id: "settings",
-                        label: t("chat.composer.dictationCapability") + " · " + t("nav.settings"),
-                      },
-                    ]
-                  : []),
-              ]}
-              onSelect={(item) => {
-                if (item.id === "dictate") {
-                  props.onDirectDictationStart?.();
-                  props.readDictation?.()?.startDirect();
-                } else if (item.id === "talk") {
-                  props.onToggleVoice?.();
-                } else {
-                  props.openTranscriptionSettings?.();
-                }
+            <div
+              ref={(element) => {
+                picker = element;
               }}
-            />
+              class="chat-talk-input-picker"
+            >
+              <Menu
+                onOpenChange={(open) => {
+                  picker.toggleAttribute("open", open);
+                }}
+                panelClass="chat-talk-input-picker__menu"
+                pointerFocus="trigger"
+                id={`mac-dictation-${menuId}`}
+                placement="top-end"
+                label={t("chat.composer.microphoneInput")}
+                triggerClass="chat-talk-input-picker__trigger"
+                trigger={<Icon name="chevronDown" />}
+                items={[
+                  ...(props.gatewayDictationReady
+                    ? [
+                        {
+                          id: "dictate",
+                          label: "Gateway · " + t("chat.composer.dictationCapability"),
+                        },
+                      ]
+                    : []),
+                  ...(props.gatewayTalkReady && props.onToggleVoice
+                    ? [{ id: "talk", label: t("chat.composer.realtimeTalkCapability") }]
+                    : []),
+                  ...(props.openTranscriptionSettings
+                    ? [
+                        {
+                          id: "settings",
+                          label: t("chat.composer.dictationCapability") + " · " + t("nav.settings"),
+                        },
+                      ]
+                    : []),
+                ]}
+                onSelect={(item) => {
+                  if (item.id === "dictate") {
+                    props.onDirectDictationStart?.();
+                    props.readDictation?.()?.startDirect();
+                  } else if (item.id === "talk") {
+                    props.onToggleVoice?.();
+                  } else {
+                    props.openTranscriptionSettings?.();
+                  }
+                }}
+              />
+            </div>
           ) : null
         ) : (
           props.microphonePicker

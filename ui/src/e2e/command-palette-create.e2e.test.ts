@@ -53,10 +53,11 @@ suite.define(() => {
     { width: 1280, colorScheme: "dark", reducedMotion: "no-preference" },
     { width: 390, colorScheme: "light", reducedMotion: "reduce" },
   ] as const)(
-    "switches Search and Compose in place and remembers the chosen mode at $width px",
+    "switches Search and Compose in place and reopens in Search at $width px",
     async (options) => {
       await suite.withPage(
         {
+          locale: "en-US",
           colorScheme: options.colorScheme,
           reducedMotion: options.reducedMotion,
           viewport: { width: options.width, height: 900 },
@@ -137,11 +138,12 @@ suite.define(() => {
           await expect
             .poll(() =>
               palette
-                .getByRole("tab", { name: "Compose", exact: true })
+                .getByRole("tab", { name: "Search", exact: true })
                 .getAttribute("aria-selected"),
             )
             .toBe("true");
           const composeTab = palette.getByRole("tab", { name: "Compose", exact: true });
+          await composeTab.click();
           await composeTab.focus();
           await composeTab.press("ArrowLeft");
           const searchTab = palette.getByRole("tab", { name: "Search", exact: true });
@@ -363,6 +365,7 @@ suite.define(() => {
           await page.keyboard.press("ControlOrMeta+K");
           await input.waitFor({ state: "visible" });
           expect(await input.inputValue()).toBe("");
+          await input.press("Tab");
           await expect.poll(() => start.isEnabled()).toBe(false);
           await input.press("ControlOrMeta+Enter");
           expect(await gateway.getRequests("sessions.create")).toHaveLength(1);

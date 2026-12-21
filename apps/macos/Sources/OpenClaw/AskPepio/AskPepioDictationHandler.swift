@@ -11,6 +11,7 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
     private weak var inputContext: NSTextInputContext?
     private var buttonID: String?
     private var pendingStart: Task<Void, Never>?
+    private var requestedAt: TimeInterval?
     private var stopRequested = false
     private var pendingStop: Task<Void, Never>?
 
@@ -103,6 +104,7 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
         // AppKit may accept startDictation: in that state but insert nowhere.
         context.activate()
         traceLog("[dictation] phase=inputContext.activate")
+        self.requestedAt = ProcessInfo.processInfo.systemUptime
         let delivered = NSApp.sendAction(NSSelectorFromString("startDictation:"), to: nil, from: owner.webView)
         traceLog("[dictation] phase=start.request delivered=\(delivered)")
         if !delivered {
@@ -110,7 +112,7 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
             let alert = NSAlert()
             alert.messageText = AskPepioAccountText.string("Enable Dictation in System Settings → Keyboard, then try again.")
             alert.beginSheetModal(for: window)
-        } else if self.buttonID != nil {
+        } else if self.buttonID != nil, self.requestedAt != nil {
             // Some cycles deliver only DidEnd. Keep the stop control available until then.
             self.publish(active: true, id: id)
         }
@@ -142,7 +144,9 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
         guard self.owner?.webView.window?.isKeyWindow == true, self.pendingStart == nil,
               self.owner?.hasCurrentBrowserSession == true, let id = self.buttonID else { return }
         self.inputContext = self.editorContext ?? self.inputContext
-        traceLog("[dictation] phase=started stopRequested=\(self.stopRequested)")
+        let elapsed = self.requestedAt.map { Int((ProcessInfo.processInfo.systemUptime - $0) * 1000) }
+        self.requestedAt = nil
+        traceLog("[dictation] phase=started stopRequested=\(self.stopRequested) requestMs=\(elapsed ?? -1)")
         if self.stopRequested {
             self.stop()
             return
@@ -159,6 +163,7 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
         guard let id = self.buttonID else { return }
         self.pendingStart?.cancel()
         self.pendingStart = nil
+        self.requestedAt = nil
         self.stopRequested = false
         self.inputContext = nil
         self.pendingStop?.cancel()
@@ -172,7 +177,7 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
         guard let owner, owner.hasCurrentBrowserSession else { return }
         let script = """
         window.dispatchEvent(new CustomEvent("askpepio-dictation", {
-          detail: { id: \(WebViewJavaScriptSupport.jsValue(id)), active: \(active) }
+          detail: { id: \(WebViewJavaScriptSupport.jsValue(id)), active: \(active), starting: \(self.requestedAt != nil) }
         }));
         """
         owner.webView.evaluateJavaScript(

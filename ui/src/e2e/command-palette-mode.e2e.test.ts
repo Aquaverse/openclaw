@@ -52,7 +52,7 @@ suite.define(() => {
       expect(await input.getAttribute("placeholder")).toMatch(/Search/);
     });
   });
-  it("remembers explicit mode choices across reloads without saving automatic switches", async () => {
+  it("opens Search even after a previous Compose preference and automatic switches", async () => {
     await suite.withPage({ locale: "en-US" }, async ({ page }) => {
       await installMockGateway(page, scenario());
       const { palette, input } = await openFromForeground(page, suite.server.baseUrl);
@@ -61,6 +61,9 @@ suite.define(() => {
       await input.press("Tab");
       await expect.poll(() => selected("Compose")).toBe("true");
       await input.press("Escape");
+      await page.evaluate(() =>
+        localStorage.setItem("openclaw.command-palette.mode.v1", "compose"),
+      );
       await page.reload();
       await page.locator(".agent-chat__composer-combobox textarea:visible").waitFor();
       const held = await holdModuleResponse(
@@ -73,12 +76,12 @@ suite.define(() => {
         const cold = page.locator(".cmd-palette-stack");
         await expect
           .poll(() =>
-            cold.getByRole("tab", { name: "Compose", exact: true }).getAttribute("aria-selected"),
+            cold.getByRole("tab", { name: "Search", exact: true }).getAttribute("aria-selected"),
           )
           .toBe("true");
         held.release();
         await input.waitFor({ state: "visible" });
-        await expect.poll(() => selected("Compose")).toBe("true");
+        await expect.poll(() => selected("Search")).toBe("true");
         await palette.getByRole("tab", { name: "Search", exact: true }).click();
         await input.fill(
           "A long prompt that automatically moves into Compose without changing the chosen Search preference.",

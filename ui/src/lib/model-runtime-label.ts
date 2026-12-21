@@ -3,6 +3,7 @@ import type { GatewayCompletionRouteSchema } from "../../../packages/gateway-pro
 import { resolveModelRuntimeRoute } from "../../../src/shared/model-runtime-route.js";
 import { t } from "../i18n/index.ts";
 import { registerModelControlsEnglish } from "../i18n/locales/en-model-controls.ts";
+import { brandProductText } from "../product-branding.ts";
 
 registerModelControlsEnglish();
 
@@ -14,7 +15,7 @@ const AGENT_RUNTIME_LABELS = new Map([
   ["codex", "Codex"],
   ["codex-cli", "Codex"],
   ["google-gemini-cli", "Gemini CLI"],
-  ["openclaw", "OpenClaw"],
+  ["openclaw", brandProductText("OpenClaw")],
 ]);
 
 function formatAgentRuntimeLabel(id: string): string {
@@ -37,8 +38,8 @@ export function formatModelRuntimeLabel(
   const route = resolveModelRuntimeRoute(provider, runtimeId);
   if (route) {
     return {
-      label: translate(`chat.modelControls.routes.${route}.label`),
-      detail: translate(`chat.modelControls.routes.${route}.detail`),
+      label: brandProductText(translate(`chat.modelControls.routes.${route}.label`)),
+      detail: brandProductText(translate(`chat.modelControls.routes.${route}.detail`)),
     };
   }
   return runtimeId ? { label: formatAgentRuntimeLabel(runtimeId) } : undefined;
@@ -54,9 +55,9 @@ export function formatCompletionRoute(
   if (!route) {
     return undefined;
   }
-  const params = { runtime: route.label };
+  const params = { runtime: brandProductText(route.label) };
   return {
-    label: t(`chat.modelControls.completionRoutes.${route.kind}.label`, params),
-    detail: t(`chat.modelControls.completionRoutes.${route.kind}.detail`, params),
+    label: brandProductText(t(`chat.modelControls.completionRoutes.${route.kind}.label`, params)),
+    detail: brandProductText(t(`chat.modelControls.completionRoutes.${route.kind}.detail`, params)),
   };
 }

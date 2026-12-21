@@ -1,8 +1,4 @@
-import { getSafeLocalStorage } from "../local-storage.ts";
 import type { CommandPaletteMode, CommandPaletteOpenInput } from "./command-palette-contract.ts";
-
-// This browser preference stores only the explicit mode, never the draft or files.
-const MODE_STORAGE_KEY = "openclaw.command-palette.mode.v1";
 
 // Text this long, or on more than one line, reads as a prompt rather than a search.
 const PROMPT_ENTER_CHARS = 60;
@@ -25,7 +21,7 @@ type ModeHooks = {
 /** Which mode shows, which one the person chose, and when a draft moves between them. */
 export class CommandPaletteModes {
   current: CommandPaletteMode = "search";
-  // Reopening returns to the mode the person last chose, never to an automatic switch.
+  // Keep an explicit choice only for handoff within the current opening.
   private chosen: CommandPaletteMode = "search";
   // Compose was entered by a long draft or a file; an emptied draft returns to Search.
   private automatic = false;
@@ -36,18 +32,8 @@ export class CommandPaletteModes {
 
   /** An entry point that names a mode is a choice; a retained file or draft may still move it. */
   open(input: Pick<CommandPaletteOpenInput, "mode" | "submitRequested"> = {}) {
-    try {
-      const saved = getSafeLocalStorage()?.getItem(MODE_STORAGE_KEY);
-      if (saved === "search" || saved === "compose") {
-        this.chosen = saved;
-      }
-    } catch {
-      // Storage may be disabled; keep the choice for this window.
-    }
-    if (input.mode) {
-      this.chosen = input.mode;
-      this.keepSearch = input.mode === "search" && this.hooks.draft().prompt;
-    }
+    this.chosen = input.mode ?? "search";
+    this.keepSearch = input.mode === "search" && this.hooks.draft().prompt;
     this.current = input.mode ?? (input.submitRequested ? "compose" : this.chosen);
     this.automatic = false;
     this.follow();
@@ -76,11 +62,6 @@ export class CommandPaletteModes {
     }
     if (choice) {
       this.chosen = mode;
-      try {
-        getSafeLocalStorage()?.setItem(MODE_STORAGE_KEY, mode);
-      } catch {
-        // Mode switching still works when browser storage is unavailable.
-      }
       this.keepSearch = mode === "search" && this.hooks.draft().prompt;
     }
     this.automatic = !choice && mode === "compose";
