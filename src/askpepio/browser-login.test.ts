@@ -148,6 +148,17 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     } finally {
       clock.mockRestore();
     }
+    const refresh = origin + "/__askpepio/models/refresh";
+    expect((await request(refresh, { method: "POST", headers })).status).toBe(204);
+    expect(
+      (
+        await request(refresh, {
+          method: "POST",
+          headers: { cookie, origin: "https://other.invalid" },
+        })
+      ).status,
+    ).toBe(403);
+    expect((await request(refresh, { headers })).status).toBe(403);
     const browserLogout = origin + "/__askpepio/logout";
     expect(
       (await request(browserLogout, { headers, method: "HEAD" })).headers.get("X-AskPepio-Logout"),
@@ -199,6 +210,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     });
     expect(oldTab.headers.get("cache-control")).toBe("no-store");
     expect(await oldTab.text()).toContain("Send code");
+    expect((await request(refresh, { method: "POST", headers })).status).toBe(403);
     const staleLogout = await request(browserLogout, {
       method: "POST",
       headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },

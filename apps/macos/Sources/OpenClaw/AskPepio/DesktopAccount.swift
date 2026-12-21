@@ -291,9 +291,13 @@ enum DesktopAccount {
         }
         var fieldsToWrite = [userID, secret, email]
         if let refresh, let origin = try? AskPepioAccounts().origin {
-            var seed = Data("askpepio-share-v1:".utf8)
-            seed.append(contentsOf: SHA256.hash(data: Data(refresh.utf8)))
-            fieldsToWrite += [origin.absoluteString, SHA256.hash(data: seed).map { String(format: "%02x", $0) }.joined()]
+            let digest = SHA256.hash(data: Data(refresh.utf8))
+            func proof(_ domain: String) -> String {
+                var seed = Data(domain.utf8)
+                seed.append(contentsOf: digest)
+                return SHA256.hash(data: seed).map { String(format: "%02x", $0) }.joined()
+            }
+            fieldsToWrite += [origin.absoluteString, proof("askpepio-share-v1:"), proof("askpepio-models-v1:")]
         }
         let updated = fieldsToWrite.joined(separator: "\n")
         if updated != previous { try Data(updated.utf8).write(to: owner, options: .atomic) }

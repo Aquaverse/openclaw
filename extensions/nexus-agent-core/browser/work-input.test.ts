@@ -43,6 +43,36 @@ describe("work input", () => {
       { canWrite },
     );
   }
+  it("offers optional context for legacy tasks without inventing a question or picking another task", async () => {
+    const legacy = { ...waitingTask, summary: null, phase: "running", superseded: false };
+    const f = waitingWork({
+      "nexus.work.get": work("w1", {
+        tasks: [
+          { ...legacy, id: "t2", title: "机票" },
+          { ...legacy, title: "邮件" },
+          { ...legacy, id: "old", superseded: true },
+        ],
+        links: [],
+        events: [],
+        controls: [],
+      }),
+      "nexus.task.get": { task: legacy, workId: "w1", pendingDecisions: [] },
+    });
+    await flush();
+    assert.equal(f.container.querySelectorAll('[data-nx-act="work-input"]').length, 2);
+    assert.ok(!f.container.querySelector(".nx-ask")?.textContent?.includes("需要你补充"));
+    click(f.container, '[data-nx-act="work-input"][data-nx-id="t1"]');
+    const box = f.container.querySelector<HTMLTextAreaElement>(".nx-dialog textarea")!;
+    box.value = "修改邮件标题";
+    box.dispatchEvent(new Event("input"));
+    dialogButton(f.container, "提交并继续")!.click();
+    await flush();
+    assert.deepEqual(f.opened, [{ id: origin }]);
+    assert.match(
+      String(f.calls.find((c) => c.method === "chat.send")?.params?.message),
+      /t1.*修改邮件标题/s,
+    );
+  });
   it("opens the source without sending and submits a clarification only to that conversation", async () => {
     const f = waitingWork();
     await flush();

@@ -357,6 +357,19 @@ describe("command palette people mentions", () => {
     expect(f.palette.isOpen).toBe(true);
   });
 
+  it("only associates the active mode with the focused panel for macOS accessibility", async () => {
+    const f = await mount();
+    await f.append("Keep the draft");
+    for (const mode of ["compose", "search", "compose"]) {
+      await f.palette.updateComplete;
+      const tabs = f.palette.querySelectorAll('[role="tab"][aria-controls="cmd-palette-panel"]');
+      expect(Array.from(tabs, (tab) => tab.id)).toEqual(["cmd-palette-tab-" + mode]);
+      expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+      expect(f.input.value).toBe("Keep the draft");
+      await f.key("Tab");
+    }
+  });
+
   it("explains a blocked Search submission without losing the draft or changing mode", async () => {
     const f = await mount(undefined, ["operator.read"]);
     await f.key("Tab");

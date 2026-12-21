@@ -110,6 +110,7 @@ export const WORK_MESSAGES = {
   "work.sec.feed": ["动态", "Activity"],
   "work.ring.steps": ["步", "steps"],
   "work.ask.decide": ["需要你决定", "Needs your decision"],
+  "work.input.optional": ["可补充信息", "Optional information"],
   "work.input.reply": ["补充信息", "Add information"],
   "work.input.source": ["查看原始对话", "View original chat"],
   "work.input.submit": ["提交并继续", "Submit and continue"],

@@ -41,7 +41,8 @@ export function CommandPaletteDock(props: {
         items={(["search", "compose"] as const).map((mode) => ({
           value: mode,
           id: `cmd-palette-tab-${mode}`,
-          panelId: "cmd-palette-panel",
+          // WebKit selects every tab controlling the panel that contains the focused input.
+          panelId: props.mode === mode ? "cmd-palette-panel" : undefined,
           className: "cmd-palette__mode",
           disabled: props.disabled,
           label: (

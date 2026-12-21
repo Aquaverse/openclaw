@@ -3,7 +3,6 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import {
   existsSync,
   readFileSync,
-  realpathSync,
   watch,
   type FSWatcher,
   renameSync,
@@ -27,38 +26,23 @@ import {
   renewBrowserSession,
   type BrowserSession,
 } from "./browser-session.js";
+import { desktopResourcesInfo } from "./desktop-resources.js";
 
 const loginPath = "/__askpepio/login";
+const refreshPath = "/__askpepio/models/refresh";
 const logoutPath = "/__askpepio/logout";
 let signingOut = false;
-const runtimeRoot = path.resolve(path.dirname(process.execPath), "../..");
-// PKG Node lives under tools. The app seeds Bun as runtime/<build>/bin/bun
-// and launchd uses runtime/service/bun. Only follow this profile's runtime link.
-function desktopResources() {
-  if (process.platform !== "darwin") {
-    return runtimeRoot;
-  }
-  const bin = path.dirname(process.execPath);
-  const root = path.basename(bin) === "service" ? path.dirname(bin) : runtimeRoot;
-  if (
-    path.basename(root) !== "tools" &&
-    (path.basename(root) !== "runtime" || root !== path.join(resolveStateDir(), "runtime"))
-  ) {
-    return runtimeRoot;
-  }
-  const link = path.join(root, "askpepio-app-resources");
-  return existsSync(link) ? realpathSync(link) : runtimeRoot;
-}
-const resources = desktopResources();
-const bundled =
-  path.basename(resources) === "Resources" && path.basename(path.dirname(resources)) === "Contents";
+const { resources, bundled } = desktopResourcesInfo();
 const originFile = path.join(resources, "askpepio-accounts.url");
 const configured =
   process.env.ASK_PEPIO_ACCOUNTS_BASE_URL?.trim() ||
   (bundled && existsSync(originFile) ? readFileSync(originFile, "utf8").trim() : "");
 const directory = configured ? path.join(resolveStateDir(), "desktop-account") : "";
 let watcher: FSWatcher | undefined;
-let owner: { id: string; secret: string; email: string } | null | undefined;
+let owner:
+  | { id: string; secret: string; email: string; service?: string; modelsProof?: string }
+  | null
+  | undefined;
 const workspaceListeners = new Set<() => void>();
 
 export function onWorkspaceLogout(stop: () => void) {
@@ -101,14 +85,16 @@ function currentOwner() {
       owner = null;
       return owner;
     }
-    const [id = "", secret = "", email = ""] = readFileSync(
+    const [id = "", secret = "", email = "", service, , modelsProof] = readFileSync(
       path.join(directory, "browser-owner"),
       "utf8",
     )
       .trim()
       .split("\n");
     owner =
-      /^[0-9a-f-]{36}$/.test(id) && /^[0-9a-f]{64}$/.test(secret) ? { id, secret, email } : null;
+      /^[0-9a-f-]{36}$/.test(id) && /^[0-9a-f]{64}$/.test(secret)
+        ? { id, secret, email, service, modelsProof }
+        : null;
   } catch {
     owner = watcher ? null : undefined;
   }
@@ -394,6 +380,7 @@ export async function handleAskPepioBrowser(
   if (
     login ||
     pathname === logoutPath ||
+    pathname === refreshPath ||
     req.headers["sec-fetch-mode"] === "navigate" ||
     req.headers.accept?.includes("text/html")
   ) {
@@ -445,6 +432,31 @@ export async function handleAskPepioBrowser(
         }
       }
     }
+  }
+  if (pathname === refreshPath) {
+    res.setHeader("Cache-Control", "no-store");
+    if (startup || !authenticated || req.method !== "POST" || req.headers.origin !== origin) {
+      res.writeHead(403).end();
+      return true;
+    }
+    const current = captureWorkspaceLogin();
+    const target = activeWorkspaceModelEndpoint();
+    try {
+      const active = currentOwner();
+      if (target && active && current()) {
+        const { refreshWorkspaceModels } = await import("./workspace-model-catalog.js");
+        await refreshWorkspaceModels(target, current, {
+          accounts: configured,
+          owner: active,
+          grant: typeof grant === "boolean" ? undefined : grant,
+        });
+      }
+      res.writeHead(204).end();
+    } catch {
+      console.warn("[AskPepio] Model refresh failed; retaining the current catalog.");
+      res.writeHead(503).end();
+    }
+    return true;
   }
   if (pathname === logoutPath) {
     if (startup || !authenticated) {

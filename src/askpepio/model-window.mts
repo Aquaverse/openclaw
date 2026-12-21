@@ -10,14 +10,20 @@ export async function discoverManagedWindow(target: string, key: string): Promis
   };
   async function rows(url: string): Promise<Record<string, unknown>[]> {
     const response = await fetch(url, options);
-    if (!response.ok) throw Error("Model discovery failed");
+    if (!response.ok) {
+      throw new Error("Model discovery failed");
+    }
     const body = await response.json();
-    return Array.isArray(body?.data) ? body.data : [];
+    return body && typeof body === "object" && "data" in body && Array.isArray(body.data)
+      ? body.data
+      : [];
   }
   const positive = (value: unknown): value is number =>
     typeof value === "number" && Number.isSafeInteger(value) && value > 0;
   const entry = (await rows(target + "/models")).find((row) => row?.id === managedModel);
-  if (!entry) throw Error("Managed model missing from catalog");
+  if (!entry) {
+    throw new Error("Managed model missing from catalog");
+  }
   const info = entry.model_info;
   const listed = [
     entry.max_input_tokens,
@@ -28,7 +34,9 @@ export async function discoverManagedWindow(target: string, key: string): Promis
     entry.context_length,
     entry.max_model_len,
   ].find(positive);
-  if (listed) return listed;
+  if (listed) {
+    return listed;
+  }
   const groups = await rows(
     target.replace(/\/v1$/, "") +
       "/model_group/info?model_group=" +
@@ -36,4 +44,18 @@ export async function discoverManagedWindow(target: string, key: string): Promis
   );
   const group = groups.find((row) => row?.model_group === managedModel);
   return positive(group?.max_input_tokens) ? group.max_input_tokens : offlineWindow;
+}
+
+// Login and live discovery replace only the account provider's allowlist.
+export function accountModelPicker<T extends object>(
+  provider: string,
+  ids: string[],
+  entries: Record<string, T>,
+) {
+  const prefix = provider + "/";
+  const others = Object.entries(entries).filter(([ref]) => !ref.startsWith(prefix));
+  return Object.fromEntries([
+    ...others,
+    ...ids.map((id) => [prefix + id, entries[prefix + id] ?? {}] as const),
+  ]);
 }

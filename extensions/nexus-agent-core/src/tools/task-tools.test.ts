@@ -47,10 +47,11 @@ describe("task tools", () => {
     (prefix) => `${prefix}_${(counter += 1).toString().padStart(4, "0")}`,
   );
   const owner: Principal = { ownerId: "local" };
-  const make = (sessionKey: string, principal: Principal | null = owner) => {
+  const make = (sessionKey: string, principal: Principal | null = owner, worksEnabled = false) => {
     const tools = createTaskTools(
       {
         getStore: async () => store,
+        worksEnabled,
         ledger,
         events,
         resolvePrincipal: () => principal ?? undefined,
@@ -333,6 +334,45 @@ describe("task tools", () => {
     assert.equal(
       (await nobody("nexus_task_reserve", { kind: "flight_booking" })).code,
       "no_principal",
+    );
+  });
+  it("requires a question when requesting clarification and resumes the same work after a reply", async () => {
+    const call = make("agent:main:clarify", owner, true);
+    const kind = "clarification_test";
+    const reserved = await call("nexus_task_reserve", { kind });
+    const created = await call("nexus_task_create", {
+      kind,
+      title: "确认地点",
+      goal: { want: "地点" },
+      operationToken: reserved.operationToken,
+    });
+    assert.equal(created.created, true);
+    const { taskId, workId } = created;
+    assert.ok(typeof workId === "string");
+    const view = () => kernel.workGet({ principal: owner, workId, now: clock, eventLimit: 10 });
+    assert.equal(view()?.state.primary, "in_progress");
+    for (const summary of [undefined, "  "]) {
+      const result = await call("nexus_task_update", { taskId, status: "clarifying", summary });
+      assert.equal(result.code, "invalid_summary");
+    }
+    const asked = await call("nexus_task_update", {
+      taskId,
+      status: "clarifying",
+      summary: "请确认地点",
+    });
+    assert.equal(asked.updated, true);
+    assert.equal(view()?.state.primary, "needs_you");
+    assert.equal(view()?.tasks[0]?.summary, "请确认地点");
+    const resumed = await call("nexus_task_update", {
+      taskId,
+      status: "planning",
+      summary: "地点已确认",
+    });
+    assert.equal(resumed.updated, true);
+    assert.equal(view()?.state.primary, "in_progress");
+    assert.deepEqual(
+      view()?.tasks.map((t) => t.id),
+      [taskId],
     );
   });
 });

@@ -20,7 +20,7 @@ import {
   type Tone,
 } from "./ui-kit.js";
 import { clip, esc } from "./ui-render.js";
-import { workInput, renderInputCard, type WorkInput } from "./work-input.js";
+import { workInputs, renderInputCard, type WorkInput } from "./work-input.js";
 import type { NextStep, WorkPrimaryState, WorkState } from "./work/types.js";
 
 export type WorkLinkLine = {
@@ -66,7 +66,7 @@ export type WorkDetail = WorkView & {
 
 /** The facts the action dialogs are built from (never from the clicked markup). */
 export type WorkActionModel = {
-  input?: WorkInput;
+  inputs: WorkInput[];
   id: string;
   title: string;
   revision: number;
@@ -78,7 +78,7 @@ export type WorkActionModel = {
 
 export function workActionModel(detail: WorkDetail): WorkActionModel {
   return {
-    input: workInput(detail),
+    inputs: workInputs(detail),
     id: detail.work.id,
     title: detail.work.title,
     revision: detail.work.revision,
@@ -322,7 +322,7 @@ function renderRow(
   // A waiting decision is the most useful line a row can carry: it says what the person is asked, not that they are asked.
   const asked =
     view.state.primary === "needs_you" ? pendingFor(view, data.decisions)[0]?.question : undefined;
-  const input = workInput(view)?.question;
+  const input = view.state.primary === "needs_you" ? workInputs(view)[0]?.question : undefined;
   const line = asked ? clip(asked, 80) : input ? clip(input, 80) : statusLine(lang, view, data.now);
   const state = view.state.primary;
   const deadline = deadlineOf(view, data.decisions);
@@ -503,10 +503,13 @@ function askCard(
       `<div class="nx-acts">${withActions ? marker("decision", first.id, "nx-pb", esc(tr(lang, "work.ask.open"))) : ""}${until}${more}</div></div>`
     );
   }
+  const inputs = workInputs(detail);
   if (state.primary !== "needs_you" || state.nextStep.kind === "none") {
-    return "";
+    return inputs
+      .map((entry) => renderInputCard(lang, entry.title, entry, withActions, false))
+      .join("");
   }
-  const input = workInput(detail);
+  const input = inputs[0];
   const text = input?.question ?? nextStepText(lang, state.nextStep, data.now);
   return renderInputCard(lang, text, input, withActions, state.nextStep.kind === "provide_input");
 }

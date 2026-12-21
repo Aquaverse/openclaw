@@ -105,6 +105,13 @@ struct AskPepioAccountRestartTests {
         #expect(!a.canResume(in: dir, current: a, now: now))
         try DesktopAccount.unlockManagedModel(in: dir, user: a.user, email: a.email)
         #expect(a.canResume(in: dir, current: a, now: now))
+        let binding = dir.appendingPathComponent("browser-owner")
+        let original = try String(contentsOf: binding, encoding: .utf8)
+        let shared = original + "\nhttps://accounts.invalid\n" + String(repeating: "a", count: 64)
+        try Data(shared.utf8).write(to: binding)
+        #expect(a.canResume(in: dir, current: a, now: now))
+        try Data((shared + "\n" + String(repeating: "b", count: 64)).utf8).write(to: binding)
+        #expect(a.canResume(in: dir, current: a, now: now))
         #expect(!a.canResume(in: dir, current: a, now: now + 86400))
         var rotated = a
         rotated.token = "new"

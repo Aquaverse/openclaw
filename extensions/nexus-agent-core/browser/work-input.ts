@@ -6,7 +6,7 @@ import { field, note } from "./goal-dom.ts";
 
 export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: boolean) {
   const work = ctx.model().work;
-  const input = work?.input;
+  const input = work?.inputs.find((entry) => entry.taskId === taskId);
   const { sessions, lang } = ctx;
   const changed = tr(lang, "work.input.changed");
   const missing = tr(lang, "work.input.missing");
@@ -20,12 +20,12 @@ export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: 
   }
   const current = () => {
     const selected = ctx.model().work;
+    const active = selected?.inputs.find((entry) => entry.taskId === taskId);
     return (
       !ctx.signal.aborted &&
       selected?.id === work.id &&
-      selected.input?.taskId === taskId &&
-      selected.input.ownerId === input.ownerId &&
-      selected.input.question === input.question
+      active?.ownerId === input.ownerId &&
+      active.question === input.question
     );
   };
   const resolve = async () => {
@@ -45,7 +45,7 @@ export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: 
       detail.task.ownerId !== input.ownerId ||
       (!sourceOnly &&
         (detail.task.status !== "clarifying" ||
-          detail.task.summary?.trim() !== input.question ||
+          (detail.task.summary?.trim() ?? "") !== input.question ||
           detail.pendingDecisions?.length))
     ) {
       throw new Error(changed);
@@ -89,8 +89,8 @@ export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: 
     title: tr(lang, "work.input.reply"),
     cancelLabel: tr(lang, "btn.cancel"),
     build(body, refresh) {
-      note(body, work.title);
-      body.append(field(input.question, box));
+      note(body, input.question ? work.title : input.title);
+      body.append(field(input.question || tr(lang, "work.input.reply"), box));
       note(body, tr(lang, "work.input.hint"));
       box.addEventListener("input", () => {
         idempotencyKey = undefined;

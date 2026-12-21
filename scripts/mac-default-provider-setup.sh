@@ -129,7 +129,7 @@ import fs from "node:fs";
 const providers = JSON.parse(fs.readFileSync(0, "utf8"));
 const target = String(process.argv[1] || "").trim().replace(/\/+$/, "");
 import { pathToFileURL } from "node:url";
-const { managedModel, offlineWindow, discoverManagedWindow } = await import(pathToFileURL(process.argv[3]).href);
+const { managedModel, offlineWindow, discoverManagedWindow, accountModelPicker } = await import(pathToFileURL(process.argv[3]).href);
 const endpoint = (model, provider) => String(model.baseUrl || provider.baseUrl || "").trim().replace(/\/+$/, "");
 // Merge the picker, model limits and capabilities in a single config commit.
 const batch = [];
@@ -143,10 +143,7 @@ if (process.argv[4]) {
     throw Error("Invalid account model catalog");
   }
   const entries = JSON.parse(process.argv[7]);
-  const prefix = providerId + "/";
-  const other = Object.entries(entries).filter(([ref]) => !ref.startsWith(prefix));
-  const picker = ids.map(id => [prefix + id, entries[prefix + id] ?? {}]);
-  batch.push({path: "agents.defaults.models", value: Object.fromEntries([...other, ...picker])});
+  batch.push({path: "agents.defaults.models", value: accountModelPicker(providerId, ids, entries)});
   const existing = new Map(provider.models.map(model => [model.id, model]));
   provider.models = ids.map(id => {
     const entry = existing.get(id) ?? {id, name:id};

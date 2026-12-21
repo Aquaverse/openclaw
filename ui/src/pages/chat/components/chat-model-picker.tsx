@@ -116,6 +116,18 @@ function ModelPickerPopover(params: ChatModelPickerParams) {
       resetModelSearch(target);
       return;
     }
+    // Keep the published choices interactive. The Gateway publishes changes through
+    // chat.metadata.changed, just like model updates made from Settings.
+    if (document.documentElement.dataset.askpepioAccount === "true") {
+      void fetch("/__askpepio/models/refresh", {
+        method: "POST",
+        credentials: "same-origin",
+        redirect: "error",
+        cache: "no-store",
+      }).catch(() => {
+        /* A later open retries without clearing the current catalog. */
+      });
+    }
     void params.onOpen?.();
     search.focusOnOpen();
   }, "top");

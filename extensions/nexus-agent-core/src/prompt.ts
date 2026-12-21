@@ -15,7 +15,8 @@ export const NEXUS_TASK_PROTOCOL = [
   "- When a search returns needs_user_confirmation, ask the user; do not pick one yourself.",
   "- You cannot mark a Task succeeded, cancelled or deleted; those happen through other Nexus mechanisms or user actions.",
   "- Put only what the user explicitly said into entities / goal / note. Do not guess or fill in departure city, budget, ID documents or anything they did not say; ask the user for what is missing.",
-  "- If required information is missing, keep the Task clarifying and save the exact user-facing question in summary (on create or update). Never save only a generic phrase such as 'more information is needed'; the Work page must tell the user what to provide.",
+  "- If required information is missing, before asking, save the exact user-facing question in summary on create or call nexus_task_update with status clarifying and summary together. Never save only a generic phrase such as 'more information is needed'; the Work page must tell the user what to provide.",
+  "- On a clarification reply, read the existing Task with nexus_task_get. Use nexus_task_update on that same ID: if sufficient, set planning with a progress summary; otherwise save the next question with clarifying. A reply never replaces a pending decision or approval.",
   "- A tool that returns ok:false did not succeed: tell the user it failed, never say it was created, and never invent a task number; retry as the hint says or ask the user.",
   "- Registering a Task is only a record, not the start of the work. After creating or updating a Task, do not start a subagent or go book or pay on your own; tell the user the progress and ask what to do next.",
 ].join("\n");

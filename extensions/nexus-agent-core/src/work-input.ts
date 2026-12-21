@@ -3,18 +3,36 @@ import type { WorkView } from "./store/work-facts.js";
 import { marker } from "./ui-kit.js";
 import { esc } from "./ui-render.js";
 
-export type WorkInput = { taskId: string; ownerId: string; question: string };
+export type WorkInput = { taskId: string; ownerId: string; question: string; title: string };
 
-export function workInput(view: WorkView): WorkInput | undefined {
-  const step = view.state.nextStep;
-  if (view.state.primary !== "needs_you" || step.kind !== "provide_input") {
-    return;
+export function workInputs(view: WorkView): WorkInput[] {
+  const { primary, nextStep } = view.state;
+  if (view.terminal || view.work.lifecycle !== "live") {
+    return [];
   }
-  const task = view.tasks.find(
-    (t) => t.id === step.objectId && !t.superseded && t.phase === "waiting_input",
-  );
-  const question = task?.summary?.trim();
-  return task && question ? { taskId: task.id, ownerId: view.work.ownerId, question } : undefined;
+  return view.tasks.flatMap((task) => {
+    if (task.superseded) {
+      return [];
+    }
+    const question = task.summary?.trim() ?? "";
+    // New and imported tasks may both start in clarifying with no question.
+    // They accept context without counting as a request for user input.
+    const optional =
+      primary === "in_progress" &&
+      nextStep.kind === "none" &&
+      task.status === "clarifying" &&
+      task.phase === "running" &&
+      !question;
+    const requested =
+      primary === "needs_you" &&
+      nextStep.kind === "provide_input" &&
+      nextStep.objectId === task.id &&
+      task.phase === "waiting_input" &&
+      question;
+    return optional || requested
+      ? [{ taskId: task.id, ownerId: view.work.ownerId, question, title: task.title }]
+      : [];
+  });
 }
 
 export function renderInputCard(
@@ -32,5 +50,5 @@ export function renderInputCard(
         marker("work-source", input.taskId, "nx-btn", esc(tr(lang, "work.input.source"))),
       ].join("")
     : "";
-  return `<div class="nx-ask"><p class="nx-lab">${esc(tr(lang, needsInput ? "work.ask.input" : "work.ask.other"))}</p><p class="nx-askt">${esc(text)}</p>${buttons ? `<div class="nx-acts">${buttons}</div>` : ""}</div>`;
+  return `<div class="nx-ask"><p class="nx-lab">${esc(tr(lang, needsInput ? "work.ask.input" : input ? "work.input.optional" : "work.ask.other"))}</p><p class="nx-askt">${esc(text)}</p>${buttons ? `<div class="nx-acts">${buttons}</div>` : ""}</div>`;
 }

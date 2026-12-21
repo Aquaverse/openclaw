@@ -463,7 +463,12 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
         title: Type.Optional(Type.String()),
         goal: Type.Optional(objectSchema("Replaces the goal.")),
         entities: Type.Optional(objectSchema("Replaces the entities.")),
-        summary: Type.Optional(Type.String({ description: "One-line progress summary." })),
+        summary: Type.Optional(
+          Type.String({
+            description:
+              "When setting clarifying, include the exact question here. When the answer is sufficient, set planning and replace the question with current progress.",
+          }),
+        ),
         status: Type.Optional(
           Type.Union(
             [
@@ -518,6 +523,9 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
               return fail("invalid_status", "status must be a string.");
             }
             patch.status = params.status as NonNullable<typeof patch.status>;
+          }
+          if (patch.status === "clarifying" && !patch.summary?.trim()) {
+            return fail("invalid_summary", "Set summary to the exact question when clarifying.");
           }
           const result = await store.update({
             principal,
