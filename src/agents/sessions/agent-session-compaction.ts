@@ -3,6 +3,7 @@ import { parseCompactionDetails } from "../../../packages/agent-core/src/harness
 import { InvalidSummaryOutputError } from "../../../packages/agent-core/src/harness/types.js";
 import { withSessionTranscriptWriteAssertion } from "../../config/sessions/transcript-write-context.js";
 import type { AssistantMessage, ModelRequestHeaders } from "../../llm/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MAX_OVERFLOW_COMPACTION_ATTEMPTS } from "../agent-compaction-constants.js";
 import { buildCoreCompactionInstructions } from "../agent-hooks/compaction-instructions.js";
 import { setCompactionSafeguardCancellation } from "../agent-hooks/compaction-safeguard-runtime.js";
@@ -41,6 +42,7 @@ import {
   type PreparedSessionCompactionWork,
 } from "./compaction/prepared-work.js";
 import {
+  messageWindowSettings,
   commitSessionCompactionSummary,
   createCompactionRequestBudget,
   estimateCompactedRequestTokens,
@@ -568,8 +570,10 @@ export abstract class AgentSessionCompaction extends AgentSessionInspection {
     return { status: "completed", result: completedCompaction, tokensAfter };
   }
 
+  private attemptedMessageCompaction = false;
+
   protected async checkCompaction(
-    assistantMessage: AssistantMessage,
+    assistantMessage: AssistantMessage | undefined,
     skipAbortedCheck = true,
     requestBudget?: CompactionRequestBudget,
   ): Promise<boolean> {
@@ -578,38 +582,33 @@ export abstract class AgentSessionCompaction extends AgentSessionInspection {
       return false;
     }
 
-    if (skipAbortedCheck && assistantMessage.stopReason === "aborted") {
+    if (skipAbortedCheck && assistantMessage?.stopReason === "aborted") {
       return false;
     }
 
     const contextWindow = this.model?.contextWindow ?? 0;
-
-    // Skip overflow check if the message came from a different model.
-    // This handles the case where user switched from a smaller-context model (e.g. opus)
-    // to a larger-context model (e.g. codex) - the overflow error from the old model
-    // shouldn't trigger compaction for the new model.
-    const sameModel =
-      this.model &&
-      assistantMessage.provider === this.model.provider &&
-      assistantMessage.model === this.model.id;
-
-    // Skip compaction checks if this assistant message is older than the latest
-    // compaction boundary. This prevents a stale pre-compaction usage/error
-    // from retriggering compaction on the first prompt after compaction.
     const compactionEntry = getLatestCompactionEntry(this.sessionManager.getBranch());
-    const assistantIsFromBeforeCompaction =
-      compactionEntry !== null &&
-      assistantMessage.timestamp <= new Date(compactionEntry.timestamp).getTime();
-    if (assistantIsFromBeforeCompaction) {
-      return false;
+    // Ignore stale usage/errors but still evaluate the active (post-summary) history.
+    const current =
+      assistantMessage &&
+      (!compactionEntry || assistantMessage.timestamp > Date.parse(compactionEntry.timestamp))
+        ? assistantMessage
+        : undefined;
+    const sameModel =
+      current &&
+      this.model &&
+      current.provider === this.model.provider &&
+      current.model === this.model.id;
+    if (!skipAbortedCheck) {
+      this.attemptedMessageCompaction = false;
     }
 
     // Case 1: Overflow - an unsuccessful response needs compact-and-retry recovery.
     // Successful high-usage responses fall through to threshold maintenance below.
     if (
       sameModel &&
-      (assistantMessage.stopReason === "error" || assistantMessage.stopReason === "length") &&
-      isContextOverflow(assistantMessage, contextWindow)
+      (current.stopReason === "error" || current.stopReason === "length") &&
+      isContextOverflow(current, contextWindow)
     ) {
       if (this.contextOverflowRecoveryOwner === "caller") {
         return false;
@@ -639,24 +638,38 @@ export abstract class AgentSessionCompaction extends AgentSessionInspection {
       return false;
     }
 
+    const threshold = this.messageCompactionThreshold;
+    const incoming = !skipAbortedCheck && !requestBudget?.pendingUserIdempotencyKey ? 1 : 0;
+    if (threshold && this.agent.state.messages.length + incoming >= threshold) {
+      // A failed preflight must not immediately repeat at agent_end.
+      if (this.attemptedMessageCompaction) {
+        return false;
+      }
+      this.attemptedMessageCompaction = true;
+      return await this.runAutoCompaction("threshold", false, requestBudget, threshold);
+    }
+    if (!current) {
+      return false;
+    }
+
     // For error messages (no usage data), estimate from last successful response.
     // This ensures sessions that hit persistent API errors (e.g. 529) can still compact.
     let contextTokens: number;
-    if (assistantMessage.stopReason === "error") {
+    if (current.stopReason === "error") {
       const messages = this.agent.state.messages;
       const estimate = estimateContextTokens(messages);
       if (estimate.lastUsageIndex === null) {
         return false;
       }
       contextTokens = estimate.tokens;
-    } else if (assistantMessage.usage.contextUsage?.state === "unavailable") {
+    } else if (current.usage.contextUsage?.state === "unavailable") {
       const estimatedContextTokens = this.getContextUsage()?.tokens;
       if (estimatedContextTokens == null) {
         return false;
       }
       contextTokens = estimatedContextTokens;
     } else {
-      contextTokens = calculateContextTokens(assistantMessage.usage);
+      contextTokens = calculateContextTokens(current.usage);
     }
     if (shouldCompact(contextTokens, contextWindow, settings)) {
       return await this.runAutoCompaction("threshold", false, requestBudget);
@@ -668,7 +681,11 @@ export abstract class AgentSessionCompaction extends AgentSessionInspection {
     reason: Exclude<CompactionReason, "manual">,
     willRetry: boolean,
     requestBudget?: CompactionRequestBudget,
+    messageThreshold?: number,
   ): Promise<boolean> {
+    const started = Date.now();
+    const before = this.agent.state.messages.length;
+    let status = "failed";
     const settings = this.settingsManager.getCompactionSettings();
     const contextWindow = this.model?.contextWindow;
 
@@ -693,9 +710,12 @@ export abstract class AgentSessionCompaction extends AgentSessionInspection {
             : undefined),
         ...(willRetry ? { requestState: "unresolved" as const } : {}),
         summaryOutputPolicy: "retry-invalid-once",
-        settings,
+        settings: messageThreshold
+          ? messageWindowSettings(settings, this.agent.state.messages, messageThreshold)
+          : settings,
         signal: abortController.signal,
       });
+      status = outcome.status;
       if (outcome.status !== "completed") {
         this.emit({ type: "compaction_end", reason, itemId, outcome });
         return false;
@@ -737,6 +757,9 @@ export abstract class AgentSessionCompaction extends AgentSessionInspection {
       });
       return false;
     } finally {
+      createSubsystemLogger("agents/session").info(
+        `auto-compaction trigger=${messageThreshold ? "messages" : reason} status=${abortController.signal.aborted ? "aborted" : status} before=${before} after=${this.agent.state.messages.length} durationMs=${Date.now() - started}`,
+      );
       if (this.autoCompactionAbortController === abortController) {
         this.autoCompactionAbortController = undefined;
       }

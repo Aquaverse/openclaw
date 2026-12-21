@@ -22,6 +22,7 @@ import { sanitizeCompactionReplayMessages } from "../../compaction-replay.js";
 import { resolveUserTimezone } from "../../date-time.js";
 import { bootstrapHarnessContextEngine } from "../../harness/context-engine-lifecycle.js";
 import { relocateCurrentRuntimeContextCarrierToTail } from "../../internal-runtime-context.js";
+import { managedMessageThreshold } from "../../managed-message-limit.js";
 import type { AgentMessage } from "../../runtime/index.js";
 import { guardSessionManager } from "../../session-tool-result-guard-wrapper.js";
 import type { AgentSession } from "../../sessions/agent-session.js";
@@ -113,7 +114,11 @@ export async function prepareEmbeddedAttemptAgentSession(input: {
     attempt.compactionForbidden || attempt.operation === "settled-tool-finalization";
   // Native request compaction and the SDK guard share the checkpoint prohibition.
   const compactionEnabled = !compactionForbidden && settingsManager.getCompactionEnabled();
+  const messageCompactionThreshold = compactionEnabled
+    ? managedMessageThreshold(attempt)
+    : undefined;
   applyAgentAutoCompactionGuard({
+    messageCompactionThreshold,
     settingsManager,
     contextEngineInfo: input.activeContextEngineInfo,
     compactionMode: resolveEffectiveCompactionMode(attempt.config),
@@ -221,6 +226,7 @@ export async function prepareEmbeddedAttemptAgentSession(input: {
   });
   // Publish ownership before post-construction hooks. Outer cleanup must dispose
   // the session if prompt or terminal-hook installation fails.
+  activeSession.messageCompactionThreshold = messageCompactionThreshold;
   input.onSessionCreated(activeSession);
   const setActiveSessionSystemPrompt = (nextSystemPrompt: string) => {
     input.onSystemPromptChanged(nextSystemPrompt);

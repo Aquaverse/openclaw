@@ -14,6 +14,7 @@ import {
   estimateVariableRequestTokens,
   type FixedRequestTokenPressure,
 } from "../context-token-pressure.js";
+import type { SettingsManager } from "../settings-manager.js";
 import type { CompactionRequestBudget } from "./preparation.types.js";
 
 const log = createSubsystemLogger("agents/session");
@@ -227,5 +228,22 @@ export function resolveCompactionRetentionBudget(
         ? Math.min(maxTokens, budget.contextWindow - budget.fixedTokens - budget.pendingTokens)
         : maxTokens,
     reserveTokens: summaryTokens,
+  };
+}
+
+// Token-only retention can keep every short message. Aim for half a window
+// while leaving turn boundaries and pending tool pairs to the normal cut planner.
+export function messageWindowSettings(
+  settings: ReturnType<SettingsManager["getCompactionSettings"]>,
+  messages: AgentMessage[],
+  threshold: number,
+) {
+  const recent = messages.slice(-Math.floor(threshold / 2));
+  return {
+    ...settings,
+    keepRecentTokens: Math.min(
+      settings.keepRecentTokens,
+      Math.max(1, estimateCompactionHistoryTokens(recent)),
+    ),
   };
 }

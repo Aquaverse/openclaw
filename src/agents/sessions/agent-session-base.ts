@@ -721,8 +721,10 @@ export abstract class AgentSessionBase {
 
   protected abstract isRetryableError(message: AssistantMessage): boolean;
   protected abstract prepareRetry(message: AssistantMessage): Promise<boolean>;
+  /** Scoped to the active provider attempt, never persisted with the session. */
+  messageCompactionThreshold?: number;
   protected abstract checkCompaction(
-    assistantMessage: AssistantMessage,
+    assistantMessage: AssistantMessage | undefined,
     skipAbortedCheck?: boolean,
     requestBudget?: CompactionRequestBudget,
   ): Promise<boolean>;

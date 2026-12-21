@@ -107,12 +107,15 @@ export function applyAgentAutoCompactionGuard(params: {
   compactionMode?: AgentCompactionMode;
   silentOverflowProneProvider?: boolean;
   compactionForbidden?: boolean;
+  messageCompactionThreshold?: number;
 }): void {
   // Leave compaction with its selected owner so prompt-time runtime compaction
   // cannot rewrite the transcript before OpenClaw's provider call.
   const disable =
     params.contextEngineInfo?.ownsCompaction === true ||
-    params.compactionMode === "safeguard" ||
+    // Managed message limits require pre-dispatch checkpoints. The registered
+    // session_before_compact safeguard still owns summary generation.
+    (params.compactionMode === "safeguard" && !params.messageCompactionThreshold) ||
     params.silentOverflowProneProvider === true ||
     params.compactionForbidden === true;
   if (disable) {

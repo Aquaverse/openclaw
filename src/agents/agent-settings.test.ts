@@ -8,6 +8,7 @@ import {
   isSilentOverflowProneModel,
   resolveEffectiveCompactionMode,
 } from "./agent-settings.js";
+import { managedMessageThreshold } from "./managed-message-limit.js";
 import { SettingsManager } from "./sessions/settings-manager.js";
 
 function compactionConfig(compaction: AgentCompactionConfig) {
@@ -230,3 +231,39 @@ describe("applyAgentAutoCompactionGuard", () => {
     expect(setCompactionEnabled).not.toHaveBeenCalled();
   });
 });
+
+it.each([true, false])(
+  "keeps safeguard checkpoints for managed message limits only (managed=%s)",
+  (managed) => {
+    const model = { id: "example", api: "openai-completions" as const };
+    const messageCompactionThreshold = managedMessageThreshold({
+      provider: "vllm",
+      model,
+      config: {
+        models: {
+          providers: {
+            vllm: {
+              baseUrl: "https://example.test/v1",
+              models: [
+                {
+                  ...model,
+                  name: "Example",
+                  params: { supportsPiiReplace: managed },
+                  input: ["text"],
+                  reasoning: false,
+                  contextWindow: 128000,
+                  maxTokens: 4096,
+                  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+    expect(messageCompactionThreshold).toBe(managed ? 450 : undefined);
+    const settingsManager = SettingsManager.inMemory();
+    applyGuard({ settingsManager, compactionMode: "safeguard", messageCompactionThreshold });
+    expect(settingsManager.getCompactionEnabled()).toBe(managed);
+  },
+);

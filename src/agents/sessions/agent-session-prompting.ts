@@ -337,7 +337,7 @@ export abstract class AgentSessionPrompting extends AgentSessionBase {
       const persistedUserIdempotencyKey = options?.persistedUserIdempotencyKey;
       const contextWindow = this.model.contextWindow;
       const lastAssistant = this.findLastAssistantMessage();
-      if (lastAssistant) {
+      if (lastAssistant || this.messageCompactionThreshold) {
         const pendingQueuedContextMessages = resolvePendingRuntimeContextReplay({
           messages: this.agent.state.messages,
           pendingContextMessages: this.pendingNextTurnMessages,
