@@ -161,7 +161,7 @@ export async function prepareDevWebAccount(options: {
     const server = createServer((req, res) => {
       void handleRequest(req, res);
     });
-    async function handleRequest(req: IncomingMessage, res: ServerResponse) {
+    const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
       try {
         const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
         if (
@@ -227,7 +227,7 @@ export async function prepareDevWebAccount(options: {
         }
         res.end();
       }
-    }
+    };
     const stop = () => {
       server.close();
       server.closeAllConnections();

@@ -1,69 +1,59 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
+import { findPersistedAuthProfileCredentialAsync } from "../agents/auth-profiles.js";
 import { resolveDefaultModelMaxTokens } from "../agents/defaults.js";
 import { readConfigFileSnapshot } from "../config/io.js";
 import { mutateConfigFile } from "../config/mutate.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
-import { accountModelPicker } from "./model-window.mjs";
+import type { ConfigFileSnapshot } from "../config/types.openclaw.js";
+import { readResponseWithLimit } from "../infra/http-body.js";
+import { fetchWithSsrFGuard } from "../infra/net/fetch-guard.js";
+import { accountModelPicker, modelContextWindow } from "./model-window.mjs";
 
 function positive(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
-type ModelSession = {
-  accounts: string;
-  owner: { id: string; service?: string; modelsProof?: string };
-  grant?: { browser_refresh_token: string };
-};
-
-export async function listModels({ accounts, owner, grant }: ModelSession) {
-  const url = new URL("/v1/gateway/models", accounts);
-  if (url.protocol !== "https:") {
-    throw new Error("Invalid account service");
+async function listModels(endpoint: string, key: string, signal?: AbortSignal) {
+  const url = new URL(endpoint);
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+    throw new Error("Invalid workspace model endpoint");
   }
-  let proof = owner.modelsProof;
-  if (grant) {
-    const digest = createHash("sha256")
-      .update(Buffer.from([255]))
-      .update("browser\0")
-      .update(grant.browser_refresh_token)
-      .digest();
-    proof = createHash("sha256").update("askpepio-models-v1:").update(digest).digest("hex");
-  } else if (!owner.service || new URL(owner.service).origin !== url.origin) {
-    throw new Error("Account service mismatch");
-  }
-  if (!proof || !/^[a-f0-9]{64}$/.test(proof)) {
-    throw new Error("Missing catalog authorization");
-  }
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { Authorization: "Models " + owner.id + ":" + proof },
-    redirect: "error",
-    cache: "no-store",
-    signal: AbortSignal.timeout(5000),
+  url.pathname =
+    url.pathname.replace(/\/+$/, "") + (url.pathname.endsWith("/v1") ? "/models" : "/v1/models");
+  const { response, release } = await fetchWithSsrFGuard({
+    url: url.href,
+    requireHttps: true,
+    maxRedirects: 0,
+    timeoutMs: 15000,
+    capture: false,
+    signal,
+    init: { method: "GET", headers: { Authorization: "Bearer " + key }, cache: "no-store" },
   });
-  if (!response.ok) {
-    throw new Error("Account model discovery failed");
+  let body: unknown;
+  try {
+    if (!response.ok) {
+      throw new Error("Model discovery failed");
+    }
+    body = JSON.parse((await readResponseWithLimit(response, 4 * 1024 * 1024)).toString("utf8"));
+  } finally {
+    await release();
   }
-  const body: unknown = await response.json();
-  if (
-    !isRecord(body) ||
-    body.ap_user_id !== owner.id ||
-    !Array.isArray(body.models) ||
-    !body.models.length
-  ) {
-    throw new Error("Empty account catalog");
+  if (!isRecord(body) || !Array.isArray(body.data) || !body.data.length) {
+    throw new Error("Empty model catalog");
   }
   const rows = new Map<string, { contextWindow?: number; maxTokens?: number }>();
-  for (const id of body.models) {
-    if (typeof id !== "string" || !id || id.trim() !== id) {
-      throw new Error("Invalid account model ID");
+  for (const row of body.data) {
+    if (!isRecord(row) || typeof row.id !== "string" || !row.id || row.id.trim() !== row.id) {
+      throw new Error("Invalid model ID");
     }
-    const limits = isRecord(body.model_configurations) ? body.model_configurations[id] : undefined;
-    rows.set(id, {
-      contextWindow: isRecord(limits) ? positive(limits.max_input_tokens) : undefined,
-      maxTokens: isRecord(limits) ? positive(limits.max_output_tokens) : undefined,
+    if (rows.has(row.id)) {
+      continue;
+    }
+    const info = isRecord(row.model_info) ? row.model_info : undefined;
+    rows.set(row.id, {
+      contextWindow: modelContextWindow(row),
+      maxTokens: positive(row.max_output_tokens) ?? positive(info?.max_output_tokens),
     });
   }
   return rows;
@@ -72,32 +62,39 @@ export async function listModels({ accounts, owner, grant }: ModelSession) {
 export async function refreshWorkspaceModels(
   target: string,
   current: () => boolean,
-  session: ModelSession,
+  options?: { snapshot?: ConfigFileSnapshot; signal?: AbortSignal },
 ) {
   if (!current()) {
-    return;
+    return false;
   }
   const endpoint = target.trim().replace(/\/+$/, "");
-  const snapshot = await readConfigFileSnapshot();
+  const snapshot = options?.snapshot ?? (await readConfigFileSnapshot());
   if (!snapshot.valid || !snapshot.hash || !current()) {
-    return;
+    return false;
   }
   const cfg = snapshot.sourceConfig;
   // Update only the provider managed by account login.
   const matches = Object.entries(cfg.models?.providers ?? {}).filter(
     ([id, provider]) =>
       provider.baseUrl.replace(/\/+$/, "") === endpoint &&
-      provider.apiKey === id + ":manual" &&
+      (provider.apiKey ?? id + ":manual") === id + ":manual" &&
       cfg.auth?.profiles?.[id + ":manual"]?.provider === id,
   );
   const match = matches[0];
   if (!match || matches.length !== 1) {
-    return;
+    return false;
   }
   const [id, provider] = match;
-  const rows = await listModels(session);
+  const credential = await findPersistedAuthProfileCredentialAsync({ profileId: id + ":manual" });
+  if (credential?.type !== "api_key" || credential.provider !== id || !credential.key?.trim()) {
+    throw new Error("Missing workspace model credential");
+  }
   if (!current()) {
-    return;
+    return false;
+  }
+  const rows = await listModels(endpoint, credential.key.trim(), options?.signal);
+  if (!current()) {
+    return false;
   }
   const existing = new Map(provider.models.map((row) => [row.id, row]));
   const ids = [...rows.keys()];
@@ -130,7 +127,7 @@ export async function refreshWorkspaceModels(
     isDeepStrictEqual(models, provider.models) &&
     isDeepStrictEqual(picker, defaults?.models)
   ) {
-    return;
+    return false;
   }
   const assertCurrent = () => {
     if (!current()) {
@@ -139,7 +136,9 @@ export async function refreshWorkspaceModels(
   };
   await mutateConfigFile({
     baseHash: snapshot.hash,
-    afterWrite: { mode: "auto" },
+    afterWrite: options?.snapshot
+      ? { mode: "none", reason: "Gateway startup loads the updated catalog" }
+      : { mode: "auto" },
     writeOptions: { beforeCommit: assertCurrent },
     mutate(draft) {
       assertCurrent();
@@ -157,4 +156,5 @@ export async function refreshWorkspaceModels(
       }
     },
   });
+  return true;
 }

@@ -1,8 +1,25 @@
 // Also shipped standalone for the installer's Node/Bun setup script.
 export const managedModel = "gpt-6.1-sol";
-export const offlineWindow = 256_000;
 
-export async function discoverManagedWindow(target: string, key: string): Promise<number> {
+export function modelContextWindow(entry: Record<string, unknown>) {
+  const positive = (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+  const info = entry.model_info;
+  return [
+    entry.max_input_tokens,
+    info && typeof info === "object" && "max_input_tokens" in info
+      ? info.max_input_tokens
+      : undefined,
+    entry.context_window,
+    entry.context_length,
+    entry.max_model_len,
+  ].find(positive);
+}
+
+export async function discoverManagedWindow(
+  target: string,
+  key: string,
+): Promise<number | undefined> {
   const options = {
     headers: { Authorization: `Bearer ${key}` },
     redirect: "error" as const,
@@ -18,22 +35,11 @@ export async function discoverManagedWindow(target: string, key: string): Promis
       ? body.data
       : [];
   }
-  const positive = (value: unknown): value is number =>
-    typeof value === "number" && Number.isSafeInteger(value) && value > 0;
   const entry = (await rows(target + "/models")).find((row) => row?.id === managedModel);
   if (!entry) {
     throw new Error("Managed model missing from catalog");
   }
-  const info = entry.model_info;
-  const listed = [
-    entry.max_input_tokens,
-    info && typeof info === "object" && "max_input_tokens" in info
-      ? info.max_input_tokens
-      : undefined,
-    entry.context_window,
-    entry.context_length,
-    entry.max_model_len,
-  ].find(positive);
+  const listed = modelContextWindow(entry);
   if (listed) {
     return listed;
   }
@@ -43,7 +49,7 @@ export async function discoverManagedWindow(target: string, key: string): Promis
       encodeURIComponent(managedModel),
   );
   const group = groups.find((row) => row?.model_group === managedModel);
-  return positive(group?.max_input_tokens) ? group.max_input_tokens : offlineWindow;
+  return group ? modelContextWindow(group) : undefined;
 }
 
 // Login and live discovery replace only the account provider's allowlist.

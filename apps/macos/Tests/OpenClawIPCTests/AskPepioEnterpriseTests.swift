@@ -13,6 +13,19 @@ struct AskPepioEnterpriseTests {
         #expect(throws: AskPepioAccounts.Failure.self) { try AskPepioAccounts.deviceID(in: root) }
     }
 
+    @Test func heartbeatRetriesOnlyAuthenticationFailures() {
+        var retries = EnterpriseInstance.HeartbeatRetries()
+        let offline = URLError(.notConnectedToInternet)
+        #expect(retries.delay(after: offline, renewing: false) == 60)
+        #expect(retries.delay(after: AskPepioAccounts.Failure.rejected(401), renewing: false) == 2)
+        #expect(retries.delay(after: offline, renewing: true) == 4)
+        #expect(retries.delay(after: AskPepioAccounts.Failure.rejected(403), renewing: false) == 8)
+        #expect(retries.delay(after: offline, renewing: true) == nil)
+        retries = .init()
+        #expect(retries.delay(after: AskPepioAccounts.Failure.rejected(503), renewing: false) == 60)
+        #expect(retries.delay(after: offline, renewing: true) == 2)
+    }
+
     @MainActor @Test func onlyUserRunsAreReported() throws {
         func report(_ action: String, _ user: Bool, _ status: String) -> [String: String]? {
             EnterpriseInstance.RunEvent(userAutomation: user, jobId: "fixture", action: action,

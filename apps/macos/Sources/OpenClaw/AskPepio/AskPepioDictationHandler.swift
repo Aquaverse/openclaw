@@ -126,7 +126,9 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
         self.pendingStop = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled, let self else { return }
-            self.pendingStop = nil
+            defer {
+                if !Task.isCancelled { self.pendingStop = nil }
+            }
             guard let owner = self.owner, owner.webView.window?.isKeyWindow == true,
                   owner.hasCurrentBrowserSession, self.buttonID != nil else { return }
             let selector = NSSelectorFromString("_stopDictation:")
@@ -137,6 +139,13 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
                 traceLog("[dictation] phase=stop.retry")
                 NSApp.sendAction(NSSelectorFromString("stopDictation:"), to: NSApp, from: owner.webView)
             }
+            // AppKit can accept both actions without sending either lifecycle event.
+            // Give a late start time to arrive. Never infer an end for confirmed dictation.
+            guard self.requestedAt != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, self.stopRequested, self.requestedAt != nil else { return }
+            traceLog("[dictation] phase=stop.unconfirmed")
+            self.finish()
         }
     }
 
@@ -148,6 +157,8 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
         self.requestedAt = nil
         traceLog("[dictation] phase=started stopRequested=\(self.stopRequested) requestMs=\(elapsed ?? -1)")
         if self.stopRequested {
+            self.pendingStop?.cancel()
+            self.pendingStop = nil
             self.stop()
             return
         }

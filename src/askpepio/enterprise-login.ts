@@ -72,7 +72,8 @@ export async function submitLogin(
     {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(15000),
+      // The first device login may provision the Virtual Key before returning a claim.
+      signal: AbortSignal.timeout(startup && challenge ? 90000 : 15000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
         challenge

@@ -47,10 +47,7 @@ const configured =
   (bundled && existsSync(originFile) ? readFileSync(originFile, "utf8").trim() : "");
 const directory = configured ? path.join(resolveStateDir(), "desktop-account") : "";
 let watcher: FSWatcher | undefined;
-let owner:
-  | { id: string; secret: string; email: string; service?: string; modelsProof?: string }
-  | null
-  | undefined;
+let owner: { id: string; secret: string; email: string } | null | undefined;
 const workspaceListeners = new Set<() => void>();
 
 export function onWorkspaceLogout(stop: () => void) {
@@ -93,16 +90,14 @@ function currentOwner() {
       owner = null;
       return owner;
     }
-    const [id = "", secret = "", email = "", service, , modelsProof] = readFileSync(
+    const [id = "", secret = "", email = ""] = readFileSync(
       path.join(directory, "browser-owner"),
       "utf8",
     )
       .trim()
       .split("\n");
     owner =
-      /^[0-9a-f-]{36}$/.test(id) && /^[0-9a-f]{64}$/.test(secret)
-        ? { id, secret, email, service, modelsProof }
-        : null;
+      /^[0-9a-f-]{36}$/.test(id) && /^[0-9a-f]{64}$/.test(secret) ? { id, secret, email } : null;
   } catch {
     owner = watcher ? null : undefined;
   }
@@ -405,14 +400,9 @@ export async function handleAskPepioBrowser(
     const current = captureWorkspaceLogin();
     const target = activeWorkspaceModelEndpoint();
     try {
-      const active = currentOwner();
-      if (target && active && current()) {
+      if (target && current()) {
         const { refreshWorkspaceModels } = await import("./workspace-model-catalog.js");
-        await refreshWorkspaceModels(target, current, {
-          accounts: configured,
-          owner: active,
-          grant: typeof grant === "boolean" ? undefined : grant,
-        });
+        await refreshWorkspaceModels(target, current);
       }
       res.writeHead(204).end();
     } catch {

@@ -29,6 +29,26 @@ enum EnterpriseInstance {
         let nextHeartbeatSeconds: Int?
     }
 
+    struct HeartbeatRetries {
+        private(set) var count = 0
+
+        mutating func delay(after error: Error, renewing: Bool) -> Int? {
+            switch error {
+            case AskPepioAccounts.Failure.rejected(401), AskPepioAccounts.Failure.rejected(403):
+                break
+            default:
+                // A missed status update alone says nothing about the user's credentials.
+                if !renewing {
+                    self.count = 0
+                    return 60
+                }
+            }
+            guard self.count < 3 else { return nil }
+            self.count += 1
+            return 1 << self.count
+        }
+    }
+
     static func observe() async {
         let directory = DesktopAccount.loginDirectory(.current)
         guard let client = try? AskPepioAccounts(), let initial = try? DesktopAccount.session(),
@@ -36,13 +56,24 @@ enum EnterpriseInstance {
         let tasks = Task { await self.observeTasks(client: client, instance: instance, device: device) }
         defer { tasks.cancel() }
         var sequence: Int64 = 0
+        var retries = HeartbeatRetries()
+        var rejectedToken: String?
         while !Task.isCancelled {
             var delay = 60
+            var renewing = false
+            var attemptedToken: String?
             do {
                 guard let current = try DesktopAccount.session(), current.instanceID == instance,
                       current.ownsUnlockedWorkspace(in: directory) else { return }
-                let session = try await DesktopAccount.authorizedSession(client: client)
-                guard session.instanceID == instance, session.ownsUnlockedWorkspace(in: directory) else { return }
+                guard current.user == initial.user, current.refreshToken == initial.refreshToken else { return }
+                attemptedToken = current.token
+                renewing = current.needsRefresh || current.token == rejectedToken
+                let session = try await DesktopAccount.authorizedSession(client: client, rejectedToken: rejectedToken)
+                renewing = false
+                attemptedToken = session.token
+                rejectedToken = nil
+                guard !Task.isCancelled, session.instanceID == instance, session.user == initial.user,
+                      session.ownsUnlockedWorkspace(in: directory) else { return }
                 sequence = max(sequence + 1, Int64(Date().timeIntervalSince1970 * 1000))
                 let fields: [String: Any] = [
                     "device_id": device, "seq": sequence,
@@ -57,13 +88,33 @@ enum EnterpriseInstance {
                 decoder.keyDecodingStrategy = .convertFromSnakeCase
                 let response = try decoder.decode(Response.self, from: data)
                 if response.state == "revoked" {
-                    guard try DesktopAccount.session()?.token == session.token else { return }
+                    guard !Task.isCancelled, try DesktopAccount.session()?.token == session.token else { return }
                     try await DesktopAccount.signOutAndReturnToLogin(receipt: response.logoutReceipt)
                     return
                 }
+                retries = HeartbeatRetries()
                 delay = max(10, min(300, response.nextHeartbeatSeconds ?? 60))
             } catch {
-                traceLog("[enterprise] heartbeat failed")
+                guard !Task.isCancelled else { return }
+                guard let next = retries.delay(after: error, renewing: renewing) else {
+                    guard let current = try? DesktopAccount.session(), current.instanceID == instance,
+                          current.user == initial.user, current.token == attemptedToken,
+                          current.ownsUnlockedWorkspace(in: directory) else { return }
+                    traceLog("[enterprise] phase=heartbeat.relogin retries=3")
+                    do {
+                        try await DesktopAccount.signOutAndReturnToLogin()
+                    } catch {
+                        traceLog("[enterprise] phase=heartbeat.relogin.failed")
+                    }
+                    return
+                }
+                delay = next
+                if retries.count > 0 {
+                    rejectedToken = attemptedToken
+                    traceLog("[enterprise] phase=heartbeat.retry attempt=\(retries.count) delaySeconds=\(next)")
+                } else {
+                    traceLog("[enterprise] heartbeat failed")
+                }
             }
             try? await Task.sleep(for: .seconds(delay))
         }

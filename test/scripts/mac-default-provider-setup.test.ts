@@ -183,7 +183,7 @@ exit 9
   it.each([
     { listing: 922000, group: undefined, expected: 922000 },
     { listing: undefined, group: 96000, expected: 96000 },
-    { listing: undefined, group: undefined, expected: 256000 },
+    { listing: undefined, group: undefined, expected: 128000 },
     { listing: undefined, group: undefined, expected: 128000, keyless: true },
   ])(
     "syncs endpoint capabilities with model limits $listing / $group",

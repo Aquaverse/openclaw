@@ -163,6 +163,13 @@ it.each([false, true])(
         access_refresh_left_days: 0,
       }),
     );
+    const pending = Promise.withResolvers<void>();
+    if (enterprise) {
+      service.mockImplementationOnce(async () => {
+        pending.resolve();
+        return Response.json({ claim: "pending", retry_after_seconds: 1 }, { status: 202 });
+      });
+    }
     vi.stubGlobal("fetch", service);
     vi.doMock("../commands/control-ui-handoff.js", () => ({
       issueControlUiBrowserHandoff: async () => ({ browserUrl: "http://localhost/#fixture" }),
@@ -199,11 +206,19 @@ it.each([false, true])(
       await once(idle, "connect");
       const probe = await request(origin + "/startupz");
       expect(probe.status).toBe(503);
-      const response = await request(origin + "/__askpepio/login", {
+      const submission = request(origin + "/__askpepio/login", {
         method: "POST",
         headers: { origin },
         body: new URLSearchParams({ challenge: "fixture", code: "123456" }),
       });
+      if (enterprise) {
+        await pending.promise;
+        expect((await request(origin + "/startupz")).status).toBe(503);
+        await expect(
+          readFile(path.join(root, "desktop-account", "dev-session")),
+        ).rejects.toMatchObject({ code: "ENOENT" });
+      }
+      const response = await submission;
       expect(await response.text()).toContain("data-workspace");
       expect(response.headers.has("Set-Cookie")).toBe(true);
       expect((await handoff).OPENCLAW_STATE_DIR).toBe(root);
@@ -214,7 +229,7 @@ it.each([false, true])(
         expect.stringMatching(/^[a-f0-9]{64}$/),
       ]);
       expect(record).not.toContain("fixture");
-      expect(service).toHaveBeenCalledTimes(1);
+      expect(service).toHaveBeenCalledTimes(enterprise ? 2 : 1);
       if (enterprise) {
         expect(await readFile(path.join(root, "desktop-account", "device-id"), "utf8")).toBe(
           await readFile(path.join(root, "device-id"), "utf8"),

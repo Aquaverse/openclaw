@@ -129,7 +129,7 @@ import fs from "node:fs";
 const providers = JSON.parse(fs.readFileSync(0, "utf8"));
 const target = String(process.argv[1] || "").trim().replace(/\/+$/, "");
 import { pathToFileURL } from "node:url";
-const { managedModel, offlineWindow, discoverManagedWindow, accountModelPicker } = await import(pathToFileURL(process.argv[3]).href);
+const { managedModel, discoverManagedWindow, accountModelPicker } = await import(pathToFileURL(process.argv[3]).href);
 const endpoint = (model, provider) => String(model.baseUrl || provider.baseUrl || "").trim().replace(/\/+$/, "");
 // Merge the picker, model limits and capabilities in a single config commit.
 const batch = [];
@@ -160,12 +160,12 @@ async function readManagedWindow() {
   }
   if (catalog) {
     const limit = catalog.model_configurations?.[managedModel]?.max_input_tokens;
-    return Number.isSafeInteger(limit) && limit > 0 ? limit : offlineWindow;
+    return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
   }
   const key = fs.readFileSync(keyFile, "utf8").trim();
   return discoverManagedWindow(target, key).catch(() => {
-    console.error("Model window discovery unavailable; using 256k.");
-    return offlineWindow;
+    console.error("Model window discovery unavailable; retaining existing limits.");
+    return undefined;
   });
 }
 const reported = await readManagedWindow();
@@ -188,9 +188,6 @@ for (const [providerId, provider] of Object.entries(providers || {})) {
     const next = { ...model };
     if (effective === target && model.id === managedModel) {
       if (reported) next.contextWindow = reported;
-      else if (model.contextWindow == null) {
-        next.contextWindow = offlineWindow;
-      }
     }
     if (Object.keys(params).length > 0) {
       next.params = params;

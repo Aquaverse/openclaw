@@ -172,7 +172,6 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
   const nativeDictation = () => webKitHostWindow()?.webkit?.messageHandlers?.askPepioDictation;
   const menuId = createUniqueId();
   let stopOnClick = false;
-  let picker!: HTMLDivElement;
   const [nativeState, setNativeState] = createSignal(readMacDictationState());
   const nativeActive = () => nativeState() !== "idle";
   const nativeStarting = () => nativeState() === "starting";
@@ -321,16 +320,8 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
           props.gatewayDictationReady ||
           props.gatewayTalkReady ||
           props.openTranscriptionSettings ? (
-            <div
-              ref={(element) => {
-                picker = element;
-              }}
-              class="chat-talk-input-picker"
-            >
+            <div class="chat-talk-input-picker chat-talk-input-picker--mac">
               <Menu
-                onOpenChange={(open) => {
-                  picker.toggleAttribute("open", open);
-                }}
                 panelClass="chat-talk-input-picker__menu"
                 pointerFocus="trigger"
                 id={`mac-dictation-${menuId}`}

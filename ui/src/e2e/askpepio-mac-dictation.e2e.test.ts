@@ -26,8 +26,14 @@ suite.define(() => {
       });
       await page.goto(controlUiSessionUrl(suite.server.baseUrl, key));
       const voice = page.locator(".chat-send-btn--voice").first();
-      await voice.hover();
+      await voice.waitFor();
       const mic = page.locator(".chat-talk-input-picker__trigger").first();
+      const bounds = await mic.boundingBox();
+      const voiceBounds = await voice.boundingBox();
+      expect(bounds!.width).toBeGreaterThan(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(voiceBounds!.x);
+      expect(await mic.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("auto");
+      await voice.hover();
       await mic.click({ timeout: 3000 });
       await page.mouse.move(0, 0);
       await expect.poll(() => mic.getAttribute("aria-expanded")).toBe("true");

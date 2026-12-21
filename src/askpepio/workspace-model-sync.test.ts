@@ -10,35 +10,28 @@ import { syncWorkspaceModelWindow, type WorkspaceModelRefresh } from "./workspac
 
 const login = vi.hoisted(() => ({ active: true, owner: "" }));
 vi.mock("./browser-login.js", () => ({
-  workspaceCatalogSession: () => ({
-    accounts: "https://accounts.example.test",
-    owner: {
-      id: login.owner,
-      service: "https://accounts.example.test",
-      modelsProof: login.owner.repeat(64),
-    },
-  }),
   captureWorkspaceLogin: () => () => login.active,
   activeWorkspaceModelEndpoint: () => "https://models.example.invalid/v1",
 }));
 
-it("resumes each workspace with its scoped catalog proof and restores the reported window after an offline startup", async () => {
+it("discovers each workspace with its own Virtual Key and keeps its last catalog offline", async () => {
   const states = await Promise.all(
     ["one", "two"].map((id) => mkdtemp(path.join(os.tmpdir(), "askpepio-model-" + id))),
   );
   let online = true;
   const fetchModel = vi.fn(async (_url: URL, options: RequestInit) => {
-    expect(_url.href).toBe("https://accounts.example.test/v1/gateway/models");
+    expect(String(_url)).toBe("https://models.example.invalid/v1/models");
     expect(new Headers(options.headers).get("authorization")).toBe(
-      "Models " + login.owner + ":" + login.owner.repeat(64),
+      "Bearer synthetic-" + login.owner,
     );
     if (!online) {
       throw new TypeError("offline");
     }
     return Response.json({
-      ap_user_id: login.owner,
-      models: ["gpt-6.1-sol"],
-      model_configurations: { "gpt-6.1-sol": { max_input_tokens: 922000 } },
+      data: [
+        { id: "gpt-6.1-sol", model_info: { max_input_tokens: 922000 } },
+        { id: "second-" + login.owner, max_input_tokens: 64000 },
+      ],
     });
   });
   vi.stubGlobal("fetch", fetchModel);
@@ -59,7 +52,7 @@ it("resumes each workspace with its scoped catalog proof and restores the report
               vllm: {
                 api: "openai-completions",
                 baseUrl: "https://models.example.invalid/v1",
-                apiKey: "vllm:manual",
+                ...(i === 0 ? { apiKey: "vllm:manual" } : {}),
                 models: [
                   { id: "gpt-6.1-sol", name: "Managed", contextWindow: 128000, maxTokens: 8192 },
                 ],
@@ -94,9 +87,7 @@ it("resumes each workspace with its scoped catalog proof and restores the report
       fetchModel.mockImplementationOnce(async () => {
         login.active = false;
         return Response.json({
-          ap_user_id: login.owner,
-          models: ["gpt-6.1-sol"],
-          model_configurations: { "gpt-6.1-sol": { max_input_tokens: 333333 } },
+          data: [{ id: "gpt-6.1-sol", max_input_tokens: 333333 }],
         });
       });
       await run(controller.signal);
@@ -108,14 +99,20 @@ it("resumes each workspace with its scoped catalog proof and restores the report
       expect(
         JSON.parse(await readFile(file, "utf8")).models.providers.vllm.models[0].contextWindow,
       ).toBe(922000);
-      for (const expected of [256000, 922000]) {
-        online = expected !== 256000;
+      const saved = await readFile(file, "utf8");
+      expect(
+        JSON.parse(saved).models.providers.vllm.models.map((row: { id: string }) => row.id),
+      ).toEqual(["gpt-6.1-sol", "second-" + i]);
+      for (const available of [false, true]) {
+        online = available;
         expect(
           await syncWorkspaceModelWindow(await readConfigFileSnapshot(), { warn: vi.fn() }),
-        ).toBe(true);
-        expect(
-          JSON.parse(await readFile(file, "utf8")).models.providers.vllm.models[0],
-        ).toMatchObject({ contextWindow: expected, maxTokens: 8192 });
+        ).toBe(false);
+        expect(await readFile(file, "utf8")).toBe(saved);
+        expect(JSON.parse(saved).models.providers.vllm.models[0]).toMatchObject({
+          contextWindow: 922000,
+          maxTokens: 8192,
+        });
       }
       expect(
         await syncWorkspaceModelWindow(await readConfigFileSnapshot(), { warn: vi.fn() }),

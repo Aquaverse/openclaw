@@ -26,7 +26,7 @@ enum DesktopAccount {
         }
 
         func renewed(using client: AskPepioAccounts) async throws -> Self {
-            guard self.needsRefresh, let refreshToken else { return self }
+            guard let refreshToken else { return self }
             let access = try await client.refresh(refreshToken)
             var result = self
             result.token = access.accessToken
@@ -228,9 +228,11 @@ enum DesktopAccount {
     // Concurrent account requests share the same rotation and Keychain write.
     @MainActor private static var renewal: (token: String, task: Task<Session, Error>)?
 
-    @MainActor static func authorizedSession(client: AskPepioAccounts) async throws -> Session {
+    @MainActor static func authorizedSession(
+        client: AskPepioAccounts, rejectedToken: String? = nil) async throws -> Session
+    {
         guard let current = try self.session() else { throw Failure.identity }
-        guard current.needsRefresh else { return current }
+        guard current.needsRefresh || (current.token == rejectedToken && current.refreshToken != nil) else { return current }
         if let renewal, renewal.token == current.token { return try await renewal.task.value }
         let task = Task { @MainActor in
             let next = try await current.renewed(using: client)

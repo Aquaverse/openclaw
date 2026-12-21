@@ -832,9 +832,11 @@
 }
 
 /* Focus, open, and captured-hold states reveal immediately so hover dwell never
-   delays keyboard access or lets the mic and chevron reflow mid-gesture. */
+   delays keyboard access or lets the mic and chevron reflow mid-gesture.
+   macOS accessibility clicks target the resting box before hover expands it. */
 .chat-talk-control--holding .chat-talk-input-picker,
 .chat-talk-control:has(:focus-visible) .chat-talk-input-picker,
+.chat-talk-input-picker--mac,
 .chat-talk-input-picker[open] {
   width: var(--chat-microphone-picker-width);
   transition: none;
@@ -896,6 +898,7 @@
    restored pointer focus while still holding the reveal for a keyboard user. */
 .chat-talk-control--holding .chat-talk-input-picker__trigger,
 .chat-talk-control:has(:focus-visible) .chat-talk-input-picker__trigger,
+.chat-talk-input-picker--mac .chat-talk-input-picker__trigger,
 .chat-talk-input-picker[open] .chat-talk-input-picker__trigger {
   opacity: 1;
   transition: none;

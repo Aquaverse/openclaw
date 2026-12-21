@@ -15,6 +15,7 @@ it("uses one device for the claim and browser verification without replaying the
     )
     .mockResolvedValueOnce(Response.json({ instance_id: "one" }))
     .mockResolvedValueOnce(Response.json({ ap_user_id: "fixture" }));
+  const deadlines = vi.spyOn(AbortSignal, "timeout");
   vi.stubGlobal("fetch", request);
   try {
     expect(await deviceId(root, false)).toBeUndefined();
@@ -31,9 +32,11 @@ it("uses one device for the claim and browser verification without replaying the
       ["/v1/auth/login/result", { device_id: device, claim: "pending" }],
       ["/v1/auth/browser/verify", { device_id: device, challenge_id: "fixture", code: "012345" }],
     ]);
+    expect(deadlines.mock.calls.map(([ms]) => ms)).toEqual([90000, 90000, 15000]);
     await writeFile(path.join(root, "device-id"), "not-a-device");
     await expect(deviceId(root, true)).rejects.toThrow("Invalid installation");
   } finally {
+    deadlines.mockRestore();
     vi.unstubAllGlobals();
     await rm(root, { recursive: true, force: true });
   }
