@@ -3,6 +3,39 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioEnterpriseTests {
+    @Test func localizedOrganizationLogin() {
+        for (key, chinese) in [
+            ("Organization", "企业"),
+            ("Choose an organization", "请选择企业"),
+            ("Choose your organization, then enter the code.", "请选择要登录的企业，再输入验证码。"),
+            ("This email does not have sign-in access. Check the address or contact your administrator.",
+             "该邮箱暂无登录权限。请检查邮箱地址，如需开通权限，请联系企业管理员。"),
+        ] {
+            #expect(AskPepioAccountText.string(key, language: "zh-Hans-CN") == chinese)
+            #expect(AskPepioAccountText.string(key, language: "en-US") == key)
+        }
+    }
+
+    @Test func organizationIsConfirmedOnlyAfterCodeIssuance() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let id = UUID()
+        let issued = UUID()
+        func read(_ json: String) throws -> AskPepioAccounts.Challenge {
+            try decoder.decode(AskPepioAccounts.Challenge.self, from: Data(json.utf8))
+        }
+        let single = try read(#"{"challenge_id":"\#(issued)","organizations":[{"org_id":"\#(id)","name":"Alpha"}]}"#)
+        #expect(single.confirmedOrganization?.orgId == id)
+        #expect(single.confirmedOrganization?.name == "Alpha")
+        let multiple = try read(#"{"challenge_id":"\#(issued)","organizations":[{"name":"Alpha","ticket":"a"},{"name":"Beta","ticket":"b"}]}"#)
+        #expect(multiple.challengeId == issued)
+        #expect(multiple.confirmedOrganization == nil)
+        #expect(multiple.organizations?.compactMap(\.ticket) == ["a", "b"])
+        let legacy = try read(#"{"challenge_id":"\#(issued)"}"#)
+        #expect(legacy.confirmedOrganization == nil)
+        #expect(legacy.challengeId == issued)
+    }
+
     @Test func installationIdentitySurvivesSwitches() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

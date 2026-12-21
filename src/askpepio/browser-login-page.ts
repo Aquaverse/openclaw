@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ServerResponse } from "node:http";
+import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { browserAccountCopy, type AccountLanguage } from "./browser-account-copy.js";
 import { invisibleCodeCharacters } from "./enterprise-login.js";
 
@@ -60,6 +61,34 @@ export function loginPage(
 <main><h1>${title}</h1>${content}<script>${script}</script></main></html>`);
 }
 
+export function organizationControl(lang: AccountLanguage, organizations: unknown) {
+  if (!Array.isArray(organizations) || !organizations.length) {
+    return "";
+  }
+  const copy = browserAccountCopy[lang];
+  if (organizations.length === 1) {
+    const org: unknown = organizations[0];
+    if (!isRecord(org) || typeof org.name !== "string") {
+      throw new Error("Invalid organization");
+    }
+    const id = typeof org.org_id === "string" ? org.org_id : "";
+    return `<p style="overflow-wrap:anywhere">${copy.organization} · <strong title="${escape(id)}">${escape(org.name)}</strong></p>`;
+  }
+  const options = organizations.map((org: unknown) => {
+    if (
+      !isRecord(org) ||
+      typeof org.ticket !== "string" ||
+      !org.ticket ||
+      typeof org.name !== "string"
+    ) {
+      throw new Error("Invalid organization choice");
+    }
+    return `<option value="${escape(org.ticket)}">${escape(org.name)}</option>`;
+  });
+  return `<label>${copy.organization}<select name="organization_ticket" required style="width:100%;font:inherit;padding:10px;margin: .6rem 0 1rem">
+    <option value="" disabled selected>${copy.chooseOrganization}</option>${options.join("")}</select></label>`;
+}
+
 export function form(
   lang: AccountLanguage,
   res: ServerResponse,
@@ -68,14 +97,18 @@ export function form(
   error = "",
   status = 200,
   dev = false,
+  organizations?: unknown,
+  retryTicket?: string | null,
 ) {
   const copy = browserAccountCopy[lang];
   loginPage(
     lang,
     res,
     status,
-    `<p>${challenge ? copy.sent : dev ? copy.devIntro : copy.ownerIntro}</p>${error ? '<p role="alert">' + escape(error) + "</p>" : ""}
-<form method="post" action="${loginPath}"><input type="hidden" name="next" value="${escape(next)}">
+    `<p>${challenge ? copy.sent : dev ? copy.devIntro : copy.ownerIntro}${challenge && Array.isArray(organizations) && organizations.length > 1 ? " " + copy.chooseBeforeLogin : ""}</p>${error ? '<p role="alert">' + escape(error) + "</p>" : ""}
+<form method="post" action="${loginPath}?lang=${lang}"><input type="hidden" name="next" value="${escape(next)}">
+${challenge ? organizationControl(lang, organizations) : ""}
+${challenge && retryTicket ? `<input type="hidden" name="organization_ticket" value="${escape(retryTicket)}">` : ""}
 ${challenge ? '<input type="hidden" name="challenge" value="' + escape(challenge) + '"><label>' + copy.otp + '<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required autofocus></label>' : "<label>" + copy.email + '<input type="email" name="email" autocomplete="email" required autofocus></label>'}
 <button>${challenge ? copy.submit : copy.send}</button></form>${challenge ? '<p><a href="' + escape(next) + '">' + copy.resend + "</a></p>" : ""}`,
   );

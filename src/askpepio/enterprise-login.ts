@@ -79,6 +79,7 @@ export async function submitLogin(
         challenge
           ? {
               challenge_id: challenge,
+              organization_ticket: fields.get("organization_ticket") || undefined,
               device_id: device,
               code: fields.get("code")?.replace(invisibleCodeCharacters, ""),
               ...(startup ? { browser_session: true } : {}),
@@ -86,6 +87,7 @@ export async function submitLogin(
           : {
               email: fields.get("email"),
               language: lang,
+              organization_selection: "login",
               organization_ticket: fields.get("organization_ticket") ?? undefined,
             },
       ),

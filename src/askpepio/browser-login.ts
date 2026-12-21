@@ -23,6 +23,7 @@ import {
   escape,
   form,
   loginPage,
+  organizationControl,
   loginPath,
   waitForGateway,
   waitForLogin,
@@ -599,41 +600,48 @@ export async function handleAskPepioBrowser(
     if (!response.ok) {
       const errors: Record<number, string> = {
         401: copy.expired,
-        403: challenge ? copy.forbidden : copy.domainDenied,
+        403:
+          challenge && !fields.has("organization_ticket") && !startup
+            ? copy.forbidden
+            : copy.accessDenied,
         422: challenge ? copy.expired : copy.emailInvalid,
         429: copy.rate,
         503: challenge ? copy.failed : copy.deliveryFailed,
       };
       const message = errors[response.status] ?? copy.failed;
-      form(lang, res, next, challenge, message, response.status, Boolean(startup));
+      form(
+        lang,
+        res,
+        next,
+        challenge,
+        message,
+        response.status,
+        Boolean(startup),
+        undefined,
+        fields.get("organization_ticket"),
+      );
       return true;
     }
     const data: unknown = await response.json();
     if (!isRecord(data)) {
       throw new Error("Invalid verification response");
     }
+    if (!challenge && typeof data.challenge_id === "string") {
+      form(lang, res, next, data.challenge_id, "", 200, Boolean(startup), data.organizations);
+      return true;
+    }
+    // Compatibility with servers that issue a challenge only after a choice.
     if (!challenge && Array.isArray(data.organizations) && data.organizations.length > 1) {
-      const options = data.organizations.map((org: unknown) => {
-        if (!isRecord(org) || typeof org.ticket !== "string" || typeof org.name !== "string") {
-          throw new Error("Invalid organization choice");
-        }
-        return `<option value="${escape(org.ticket)}">${escape(org.name)}</option>`;
-      });
       loginPage(
         lang,
         res,
         200,
-        `<form method="post" action="${loginPath}">
+        `<form method="post" action="${loginPath}?lang=${lang}">
         <input type="hidden" name="next" value="${escape(next)}">
         <input type="hidden" name="email" value="${escape(fields.get("email") ?? "")}">
-        <label>${copy.chooseOrganization}<select name="organization_ticket" required autofocus style="width:100%;font:inherit;padding:10px">
-        <option value="" disabled selected>${copy.chooseOrganization}</option>${options.join("")}</select></label>
+        ${organizationControl(lang, data.organizations)}
         <button>${copy.send}</button></form><p><a href="${escape(next)}">${copy.changeEmail}</a></p>`,
       );
-      return true;
-    }
-    if (!challenge && typeof data.challenge_id === "string") {
-      form(lang, res, next, data.challenge_id, "", 200, Boolean(startup));
       return true;
     }
     const session = readBrowserSession(data);
@@ -680,7 +688,17 @@ export async function handleAskPepioBrowser(
     );
     res.writeHead(303, { Location: next, "Cache-Control": "no-store" }).end();
   } catch {
-    form(lang, res, next, challenge, copy.offline, 503, Boolean(startup));
+    form(
+      lang,
+      res,
+      next,
+      challenge,
+      copy.offline,
+      503,
+      Boolean(startup),
+      undefined,
+      fields.get("organization_ticket"),
+    );
   }
   return true;
 }

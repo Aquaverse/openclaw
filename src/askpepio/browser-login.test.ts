@@ -119,17 +119,15 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       expect(await response.text()).toContain(sent);
       expect(globalThis.fetch).toHaveBeenLastCalledWith(
         new URL("/v1/auth/code", "https://accounts.example.test"),
-        expect.objectContaining({ body: JSON.stringify({ email: "user@example.org", language }) }),
+        expect.objectContaining({
+          body: JSON.stringify({
+            email: "user@example.org",
+            language,
+            organization_selection: "login",
+          }),
+        }),
       );
     }
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
-      Response.json({
-        organizations: [
-          { name: "Org <A>", ticket: "one" },
-          { name: "Org B", ticket: "two" },
-        ],
-      }),
-    );
     const choose = (ticket?: string) =>
       request(loginUrl, {
         method: "POST",
@@ -139,15 +137,111 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
           ...(ticket ? { organization_ticket: ticket } : {}),
         }),
       });
+    for (const [locale, label, hint, deniedText] of [
+      ["zh-CN", "请选择企业", "请选择要登录的企业，再输入验证码。", "请联系企业管理员"],
+      [
+        "en",
+        "Choose an organization",
+        "Choose your organization, then enter the code.",
+        "contact your administrator",
+      ],
+    ]) {
+      const url = loginUrl + "?lang=" + locale;
+      const page = await (await request(url)).text();
+      expect(page).toContain('action="/__askpepio/login?lang=' + locale + '"');
+      const post = () =>
+        request(url, {
+          method: "POST",
+          headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ email: "user@example.org" }),
+        });
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+        Response.json({
+          challenge_id: randomUUID(),
+          organizations: [
+            { name: "Alpha", ticket: "a" },
+            { name: "Beta", ticket: "b" },
+          ],
+        }),
+      );
+      const html = await (await post()).text();
+      expect(html).toContain(label);
+      expect(html).toContain(hint);
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, { status: 403 }));
+      expect(await (await post()).text()).toContain(deniedText);
+    }
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      Response.json({
+        organizations: [
+          { org_name: "Org <A>", org_id: "a", name: "Org <A>", ticket: "one" },
+          { name: "Org B", ticket: "two" },
+        ],
+      }),
+    );
+    const initialCalls = vi.mocked(globalThis.fetch).mock.calls.length;
     const picker = await (await choose()).text();
+    expect(globalThis.fetch).toHaveBeenCalledTimes(initialCalls + 1);
     expect(picker).toContain('option value="" disabled selected');
     expect(picker).toContain("Org &lt;A&gt;");
     expect(picker).not.toContain('<input name="code"');
-    expect(await (await choose("two")).text()).toContain('<input name="code"');
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      Response.json({
+        challenge_id: randomUUID(),
+        organizations: [{ org_id: "b", name: "Org B", org_name: "Org B" }],
+      }),
+    );
+    const selected = await (await choose("two")).text();
+    expect(selected).toContain('<input name="code"');
+    expect(selected).toContain("Org B");
+    expect(selected).not.toContain("<select");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(initialCalls + 2);
     expect(globalThis.fetch).toHaveBeenLastCalledWith(
       new URL("/v1/auth/code", "https://accounts.example.test"),
       expect.objectContaining({ body: expect.stringContaining('"organization_ticket":"two"') }),
     );
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      Response.json({
+        challenge_id: randomUUID(),
+        organizations: [{ org_id: "solo", name: "Solo <Team>", org_name: "Solo <Team>" }],
+      }),
+    );
+    const single = await (await choose()).text();
+    expect(single).toContain("Solo &lt;Team&gt;");
+    expect(single).not.toContain("<select");
+    expect(single).toContain('<input name="code"');
+    expect(globalThis.fetch).toHaveBeenCalledTimes(initialCalls + 3);
+    expect(
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.some(([url]) => String(url).endsWith("/organizations")),
+    ).toBe(false);
+    const challenge = randomUUID();
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      Response.json({
+        challenge_id: challenge,
+        organizations: [
+          { org_id: "a", name: "Alpha", ticket: "first" },
+          { org_id: "b", name: "Beta", ticket: "second" },
+        ],
+      }),
+    );
+    const combined = await (await choose()).text();
+    expect(combined).toContain('option value="" disabled selected');
+    expect(combined).toContain('<input name="code"');
+    expect(combined).toContain('value="second">Beta');
+    expect(globalThis.fetch).toHaveBeenCalledTimes(initialCalls + 4);
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, { status: 401 }));
+    const retry = await request(loginUrl, {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ challenge, code: "000000", organization_ticket: "second" }),
+    });
+    expect(await retry.text()).toContain('name="organization_ticket" value="second"');
+    expect(globalThis.fetch).toHaveBeenLastCalledWith(
+      new URL("/v1/auth/browser/verify", "https://accounts.example.test"),
+      expect.objectContaining({ body: expect.stringContaining('"organization_ticket":"second"') }),
+    );
+    expect(globalThis.fetch).toHaveBeenCalledTimes(initialCalls + 5);
     const denied = await verify();
     expect(denied.statusCode).toBe(403);
     const denial = await text(denied);

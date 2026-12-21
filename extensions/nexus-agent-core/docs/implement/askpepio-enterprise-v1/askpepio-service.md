@@ -35,25 +35,20 @@
 1. 域名精确匹配规范化后的 @ 右侧，子域需单独添加。按现有邮箱规范化逻辑处理大小写和空白，域名转 IDNA，不折叠点号或加号。企业管理员直接添加允许登录的域名，如 `sding.me` 或 `@sding.me`，保存为 `sding.me`。多企业可以分别允许同一邮箱登录。
 2. 输入按换行、逗号或分号分隔的完整邮箱，先预览有效、重复、无效和已禁用行，再幂等导入有效项。禁用或移除产生显式拒绝，重复导入和域名命中均不能覆盖。显式恢复需重新确认权限。删除域名时预览受影响成员，撤销仅靠该域名获得的资格，精确授权继续有效。
 3. 统一判定顺序为企业已启用且同步完成 → 成员没有显式拒绝 → 精确允许或域名匹配。保存名单立即生效，不发邮件、不生成激活链接、不预发 Key。仅当员工主动申请登录时发送验证码。新用户首次验证通过后创建成员，首次成功登录后记录登录时间。保存准入来源，不能把域名准入自动变为永久精确允许。
-4. 保留发码间隔、邮箱和 IP 限流以及默认十分钟验证码。按邮箱全局累计，不因切换组织重置。查询组织另设防枚举限流，只返回公开简称和短时随机选择票据，不返回内部 ID、人员信息或是否已登录。登录前展示名单仍有邮箱关联泄露风险，异常查询加挑战或限流。
+4. 保留发码间隔、邮箱和 IP 限流以及默认十分钟验证码。按邮箱全局累计，不因切换组织重置。企业发现另有限流。发码时返回企业标识和名称会暴露邮箱与企业的关联，只展示该邮箱当前可加入的企业，不返回其他成员、登录状态或凭据。
 
-拟扩展现有接口，示例均为虚构值。选择票据绑定规范化邮箱、企业、用途和有效期，服务端保存摘要。修改邮箱后旧选择作废。
+桌面端和开发网页版在同一次请求中发码并取得企业列表。以下为多企业示例，标识和票据均为示意值。
 
 ```http
-POST /v1/auth/organizations
-{"email":"lee@example.com"}
-
-200
-{"choices":[{"label":"甲公司","choice":"opaque-a"},{"label":"乙公司","choice":"opaque-b"}],"expires_in":300}
-
 POST /v1/auth/code
-{"email":"lee@example.com","choice":"opaque-b"}
+{"email":"lee@example.com","organization_selection":"login"}
 
 200
-{"challenge_id":"challenge-uuid","expires_in":600}
+{"challenge_id":"challenge-uuid","organizations":[{"org_id":"uuid-a","org_name":"甲公司","name":"甲公司","ticket":"ticket-a"},{"org_id":"uuid-b","org_name":"乙公司","name":"乙公司","ticket":"ticket-b"}]}
 ```
 
-- 零候选提示联系管理员，一个候选明确显示并默认选中，多个必须主动选。发码重新校验票据与准入，验证码邮件标明企业。挑战绑定邮箱、企业和登录用途，不能在验证时替换企业。发码后以挑战自身有效期为准。
+- 企业模式下零候选拒绝发码。单企业直接绑定挑战，显示名称，无需选择。多企业在验证码页手动选择，不默认选中。提交到 `/v1/auth/login` 或 `/v1/auth/browser/verify` 时一并传 `organization_ticket`。服务端校验票据与本次挑战、企业的绑定，并按挑战邮箱复查准入。切换邮箱需重新发码。
+- 新客户端无需调用 `/v1/auth/organizations`。未声明 `organization_selection: "login"` 的旧客户端仍可在多企业时先选择再发码。非企业模式沿用原响应。
 - `POST /v1/auth/login` 携带原验证字段及 challenge_id、device_id（安装 UUID）。原子消费验证码，再检查企业及成员，创建或复用成员，按成员开通远端身份，按实例幂等绑定 Key。开通未完成时返回 202 和短时、一次性领取用的随机凭证，查询 `POST /v1/auth/login/result` 须校验领取凭证及原登录绑定的 device_id，UUID 单独无效，成功后即失效。未成功不得签发可用会话。登录完成一次返回原 token、key_action、key_id、按需返回的 virtual_key、模型目录及 org_id、org_name、ap_user_id、instance_id、agent_id，缓存命中规则见[设备 Key 契约](summary.md#device-usage)，禁止响应缓存。
 - `/v1/auth/browser/verify` 和 `/v1/auth/browser/refresh` 返回企业和成员身份，不返回推理 Key。正式浏览器只能匹配当前桌面身份。纯开发首次登录由本机服务端使用完整登录契约。
 - `/v1/auth/session`、`/v1/auth/refresh`、`/v1/gateway/credentials`、`/v1/audit/contexts` 每次从会话解析成员、企业及实例，重查有效性。沿用现有产品令牌 TTL。身份变化必须重新验证，不支持凭旧 refresh token 换企业。
@@ -62,16 +57,16 @@ POST /v1/auth/code
 
 在现有 003 后新增迁移，分开存放扩表、回填、约束收紧。沿用 askpepio schema、创建和更新时间及更新触发器，不改已部署迁移。按现有约定不新增外键，业务事务校验依赖，唯一索引防并发重复，后台核对孤立关系。
 
-| 表或变更                                                          | 关键约束                                                                                                                                                                                               |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| platform_admins、admin_org_roles、admin_sessions、bootstrap_state | 单 root 部分唯一索引，管理员与组织授权唯一，管理员与员工会话分表                                                                                                                                       |
-| organizations、teams                                              | 增远端 ID 唯一映射、状态、同步版本，Team 必须属于所选企业                                                                                                                                              |
-| admission_domains、admission_emails                               | 企业内按规范化域名或邮箱唯一，允许名单可在 users 创建前存在                                                                                                                                            |
-| employees、employee_contacts                                      | 企业内规范化邮箱唯一，employee_id 从添加邮箱到首次登录保持稳定，开通前 member_id 可空。姓名、岗位和首次登录时间归员工档案。联系方式归企业和员工，不可用作认证                                          |
+| 表或变更                                                          | 关键约束                                                                                                                                                                                                                                            |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| platform_admins、admin_org_roles、admin_sessions、bootstrap_state | 单 root 部分唯一索引，管理员与组织授权唯一，管理员与员工会话分表                                                                                                                                                                                    |
+| organizations、teams                                              | 增远端 ID 唯一映射、状态、同步版本，Team 必须属于所选企业                                                                                                                                                                                           |
+| admission_domains、admission_emails                               | 企业内按规范化域名或邮箱唯一，允许名单可在 users 创建前存在                                                                                                                                                                                         |
+| employees、employee_contacts                                      | 企业内规范化邮箱唯一，employee_id 从添加邮箱到首次登录保持稳定，开通前 member_id 可空。姓名、岗位和首次登录时间归员工档案。联系方式归企业和员工，不可用作认证                                                                                       |
 | users、memberships                                                | 保留 users.email 全局唯一和原 (org_id,user_id) 唯一关系，新增全局唯一 member_id（作为 LiteLLM `user_id` 且置空 `user_email`，在全局 `LiteLLM_UserTable` 上实现按企业物理隔离用户）、成员状态和可空 team_id。旧 admin 角色迁移到独立管理员授权并复核 |
-| challenges、sessions、key_bindings                                | 挑战绑定企业和用途，会话绑定成员及实例。移除 user_id 单列主键，key_id 全局唯一，按 (org_id, member_id, instance_id) 限制一个当前绑定，含待开通或普通退出暂停的绑定。保留历史版本、密文、状态及封禁原因 |
-| instances、managed_agents、audit_contexts                         | 有效实例按 (org_id, member_id, device_id) 唯一，记录状态和最后心跳。Agent 绑定实例及成员，审计上下文保留当时组织和成员                                                                                 |
-| sync_jobs、admin_events、activity_buckets、task_runs              | 同步按业务操作 ID 唯一，按企业及时间索引。运行按成员、实例、run_id 去重，只传状态和时间                                                                                                                |
+| challenges、sessions、key_bindings                                | 挑战绑定企业和用途，会话绑定成员及实例。移除 user_id 单列主键，key_id 全局唯一，按 (org_id, member_id, instance_id) 限制一个当前绑定，含待开通或普通退出暂停的绑定。保留历史版本、密文、状态及封禁原因                                              |
+| instances、managed_agents、audit_contexts                         | 有效实例按 (org_id, member_id, device_id) 唯一，记录状态和最后心跳。Agent 绑定实例及成员，审计上下文保留当时组织和成员                                                                                                                              |
+| sync_jobs、admin_events、activity_buckets、task_runs              | 同步按业务操作 ID 唯一，按企业及时间索引。运行按成员、实例、run_id 去重，只传状态和时间                                                                                                                                                             |
 
 <a id="sdingme"></a>
 

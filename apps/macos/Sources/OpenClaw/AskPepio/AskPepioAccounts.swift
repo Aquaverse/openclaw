@@ -32,16 +32,25 @@ struct AskPepioAccounts {
 
     struct Organization: Decodable {
         let name: String
-        let ticket: String
+        let orgId: UUID?
+        let ticket: String?
     }
 
     struct Challenge: Decodable {
         let challengeId: UUID?
         let organizations: [Organization]?
+
+        var confirmedOrganization: Organization? {
+            guard self.challengeId != nil, self.organizations?.count == 1 else { return nil }
+            return self.organizations?.first
+        }
     }
     private final class RedirectPolicy: NSObject, URLSessionTaskDelegate {
         func urlSession(_: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
-            guard task.originalRequest?.url?.lastPathComponent == "session" else { return }
+            guard let path = task.originalRequest?.url?.path,
+                  ["code", "login", "login/result", "session", "refresh"].contains(where: { path.hasSuffix("/v1/auth/" + $0) })
+            else { return }
+            let operation = task.originalRequest?.url?.lastPathComponent ?? "unknown"
             func ms(_ start: Date?, _ end: Date?) -> String {
                 guard let start, let end else { return "na" }
                 return String(Int(max(0, end.timeIntervalSince(start) * 1000)))
@@ -49,7 +58,7 @@ struct AskPepioAccounts {
             for (index, t) in metrics.transactionMetrics.enumerated() {
                 // connectEnd includes TLS. Stop the transport timer at the start of the handshake.
                 let fields = [
-                    "attempt=\(index + 1)", "reused=\(t.isReusedConnection)",
+                    "operation=\(operation)", "attempt=\(index + 1)", "reused=\(t.isReusedConnection)",
                     "dnsMs=\(ms(t.domainLookupStartDate, t.domainLookupEndDate))",
                     "connectMs=\(ms(t.connectStartDate, t.secureConnectionStartDate ?? t.connectEndDate))",
                     "tlsMs=\(ms(t.secureConnectionStartDate, t.secureConnectionEndDate))",
@@ -93,11 +102,12 @@ struct AskPepioAccounts {
 
     func requestCode(email: String, ticket: String?) async throws -> Challenge {
         var fields = ["email": email, "language": AskPepioAccountText.resolvedLanguage()]
+        fields["organization_selection"] = "login"
         fields["organization_ticket"] = ticket
         return try await self.decode(Challenge.self, path: "v1/auth/code", fields: fields)
     }
 
-    func login(challenge: UUID, code: String) async throws -> Login {
+    func login(challenge: UUID, code: String, ticket: String?) async throws -> Login {
         struct Pending: Decodable {
             let claim: String?
             let retryAfterSeconds: Int?
@@ -105,9 +115,9 @@ struct AskPepioAccounts {
         let device = try Self.deviceID()
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        var data = try await self.post(path: "v1/auth/login", fields: [
-            "challenge_id": challenge.uuidString, "code": code, "device_id": device,
-        ], token: nil)
+        var fields = ["challenge_id": challenge.uuidString, "code": code, "device_id": device]
+        fields["organization_ticket"] = ticket
+        var data = try await self.post(path: "v1/auth/login", fields: fields, token: nil)
         let deadline = ContinuousClock.now.advanced(by: .seconds(90))
         while true {
             let pending = try decoder.decode(Pending.self, from: data)

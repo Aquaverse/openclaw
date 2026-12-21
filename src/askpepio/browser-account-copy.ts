@@ -1,6 +1,8 @@
 export const browserAccountCopy = {
   en: {
+    organization: "Organization",
     chooseOrganization: "Choose an organization",
+    chooseBeforeLogin: "Choose your organization, then enter the code.",
     changeEmail: "Change email",
     loginTitle: "Sign in to AskPepio",
     devIntro:
@@ -10,7 +12,8 @@ export const browserAccountCopy = {
     sent: "We sent a sign-in code. Check your email.",
     emailInvalid: "Check the email address and try again.",
     deliveryFailed: "Could not send the code. Try again later.",
-    domainDenied: "This email domain is not allowed to sign in.",
+    accessDenied:
+      "This email does not have sign-in access. Check the address or contact your administrator.",
     email: "Email",
     submit: "Sign in",
     send: "Send code",
@@ -44,7 +47,9 @@ export const browserAccountCopy = {
     offline: "Cannot reach the account service. Try again later.",
   },
   "zh-CN": {
+    organization: "企业",
     chooseOrganization: "请选择企业",
+    chooseBeforeLogin: "请选择要登录的企业，再输入验证码。",
     changeEmail: "更换邮箱",
     loginTitle: "登录 AskPepio",
     devIntro: "使用邮箱登录开发环境。第一个验证的账号将保留已有的开发数据，其他账号使用独立空间。",
@@ -53,7 +58,7 @@ export const browserAccountCopy = {
     sent: "验证码已发送，请查看邮箱。",
     emailInvalid: "请检查邮箱地址后重试。",
     deliveryFailed: "验证码发送失败，请稍后重试。",
-    domainDenied: "该邮箱域名未开放登录。",
+    accessDenied: "该邮箱暂无登录权限。请检查邮箱地址，如需开通权限，请联系企业管理员。",
     email: "邮箱",
     submit: "登录",
     send: "发送验证码",

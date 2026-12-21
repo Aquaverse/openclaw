@@ -13,7 +13,7 @@
 "Sign in with an email code" = "邮箱验证码登录";
 "Switch accounts" = "切换账号";
 "The code is incorrect or has expired. Request a new code." = "验证码已失效或输入有误，请重新获取。";
-"This email domain is not allowed to sign in." = "该邮箱域名未开放登录。";
+"This email does not have sign-in access. Check the address or contact your administrator." = "该邮箱暂无登录权限。请检查邮箱地址，如需开通权限，请联系企业管理员。";
 "Check the email address and verification code." = "请检查邮箱地址和验证码格式。";
 "Too many requests. Try again later." = "请求过于频繁，请稍后再试。";
 "The account service is temporarily unavailable. Request a new code later or contact your administrator." = "账号服务暂时无法完成请求，请稍后重新获取验证码或联系管理员。";
@@ -50,4 +50,5 @@
 "Reach your claw from anywhere with your own approval, no VPN or shared token." = "经你授权后，可从其他设备远程访问，无需 VPN 或共享令牌。";
 
 "Organization" = "企业";
+"Choose your organization, then enter the code." = "请选择要登录的企业，再输入验证码。";
 "Choose an organization" = "请选择企业";
