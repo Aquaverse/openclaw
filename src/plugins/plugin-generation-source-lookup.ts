@@ -438,6 +438,38 @@ function retainRecoverySource(
   };
 }
 
+/** Move a private worker directory once. The receiving artifact owns cleanup after handoff. */
+export function createGenerationCaptureOwner(
+  capture: ReturnType<typeof createPluginSourceCapture>,
+  retained: PluginSourceCustodyFork | undefined,
+  transferable: boolean,
+  clear: () => void,
+) {
+  let owner: Pick<PluginRecoverySource, "dispose" | "disposeAsync"> | undefined =
+    retained?.source ?? capture;
+  return {
+    transfer:
+      transferable && !retained
+        ? (input: RecoveryInput) => {
+            if (!owner) {
+              throw new Error("Plugin source capture has already been transferred");
+            }
+            const source = retainRecoverySource(input, capture);
+            owner = undefined;
+            return source;
+          }
+        : undefined,
+    dispose() {
+      owner?.dispose();
+      clear();
+    },
+    async disposeAsync() {
+      await owner?.disposeAsync();
+      clear();
+    },
+  };
+}
+
 /** Resolves captured source identities and gives recovery its own copy of their bytes. */
 export function createPluginGenerationSourceLookup({
   rootDir,
@@ -449,6 +481,7 @@ export function createPluginGenerationSourceLookup({
   hardlinkedSources,
   assertModuleAvailable,
   captureNativeRecovery,
+  transfer,
 }: {
   rootDir: string;
   sourceRoot: string;
@@ -459,6 +492,7 @@ export function createPluginGenerationSourceLookup({
   hardlinkedSources: ReadonlySet<string>;
   assertModuleAvailable: (filename: string) => void;
   captureNativeRecovery?: () => PluginNativeRecovery;
+  transfer?: (input: RecoveryInput) => PluginRecoverySource;
 }) {
   const resolveCaptured = (source: string) => {
     const captured = getCapturedSource(capturedPaths, rootDir, sourceRoot, source);
@@ -504,9 +538,14 @@ export function createPluginGenerationSourceLookup({
       assertModuleAvailable(captured);
       return captured;
     }),
-    captureRecoverySource: markPluginSourceCaptureOperation(() =>
-      copyRecoverySource(recoveryInput()),
-    ),
+    captureRecoverySource: markPluginSourceCaptureOperation(() => {
+      const input = recoveryInput();
+      // A fresh worker artifact has exactly one consumer. Keep native reference
+      // validation and any recovery or shared-seed copies on the normal fork path.
+      return transfer && !input.native?.references.size
+        ? transfer(input)
+        : copyRecoverySource(input);
+    }),
     captureRecoverySourceAsync: markPluginSourceCaptureOperation(() =>
       copyRecoverySourceAsync(recoveryInput()),
     ),

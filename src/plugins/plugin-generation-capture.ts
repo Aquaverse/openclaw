@@ -20,6 +20,7 @@ import { createPluginGenerationReceipt } from "./plugin-generation-receipt.js";
 import { createPluginGenerationReferenceCapture } from "./plugin-generation-reference-capture.js";
 import {
   createPluginGenerationSourceLookup,
+  createGenerationCaptureOwner,
   createPluginSourceFacts,
   markPluginSourceCaptureOperation,
   type PluginSourceCustodyFork,
@@ -101,7 +102,7 @@ export function* createPluginGenerationArtifactSteps(
   dependencyLookupBoundary?: Parameters<typeof createPluginDependencyResolver>[0],
   bundledReloadSource?: BundledPluginReloadSource,
   retained?: PluginSourceCustodyFork,
-  captureForCustody = false,
+  captureForCustody: boolean | "transfer" = false,
   sourceOnly = false,
   resolveFrozenInput?: (filename: string) => string,
   failureCleanup: "capture" | "caller" = "capture",
@@ -150,7 +151,7 @@ export function* createPluginGenerationArtifactSteps(
   const executionSources = new Map(retained?.executionSources);
   const sourceFacts = createPluginSourceFacts(
     dependencyLookupBoundary,
-    captureForCustody || sourceOnly,
+    Boolean(captureForCustody) || sourceOnly,
     executionAliases,
     executionSources,
   );
@@ -630,8 +631,14 @@ export function* createPluginGenerationArtifactSteps(
       inspectedModules,
       capturedDirectories,
     ];
-    const clearCaptures = () => captures.forEach((capture) => capture.clear());
+    const owner = createGenerationCaptureOwner(
+      sourceCapture,
+      retained,
+      captureForCustody === "transfer",
+      () => captures.forEach((capture) => capture.clear()),
+    );
     const sourceLookup = createPluginGenerationSourceLookup({
+      transfer: owner.transfer,
       rootDir,
       sourceRoot,
       capturedRoot: root,
@@ -688,11 +695,8 @@ export function* createPluginGenerationArtifactSteps(
         packages,
         directory,
       }),
-      dispose: () => {
-        (retained?.source ?? sourceCapture).dispose();
-        clearCaptures();
-      },
-      disposeAsync: () => (retained?.source ?? sourceCapture).disposeAsync().then(clearCaptures),
+      dispose: owner.dispose,
+      disposeAsync: owner.disposeAsync,
     };
   } catch (error) {
     if (failureCleanup === "capture") {

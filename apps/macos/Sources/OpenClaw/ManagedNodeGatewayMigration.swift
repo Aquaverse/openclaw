@@ -358,23 +358,27 @@ enum ManagedNodeGatewayMigration {
               GatewayLaunchAgentManager.isManagedNode(executable, stateDirectory: profile.stateDirectoryURL())
         else { return nil }
         let state = profile.stateDirectoryURL()
-        let pin = try await GatewayLaunchAgentManager.runtimePinRecord(stateDirectory: state, profile: profile)
-        if pin?.status == .migrationPending { return nil }
-        guard pin == nil else {
-            throw Failure(message: "Gateway runtime intent changed while its service was absent; it was preserved.")
-        }
+        // resumedServiceCLI captured the exact absent definition and generated environment.
+        // Recheck that authority after all awaits. Never reuse a reading across dispatches.
         let port = GatewayEnvironment.gatewayPort()
         guard await PortGuardian.shared.describe(port: port) == nil else { return nil }
-        guard try await GatewayLaunchAgentManager.serviceIsConfirmedAbsent(installedCLI: cli) else {
+        let observation = try await GatewayLaunchAgentManager.runtimeInspection(stateDirectory: state, profile: profile)
+        if observation.runtimeIntent.status == .migrationPending { return nil }
+        guard observation.pinRecord == nil else {
+            throw Failure(message: "Gateway runtime intent changed while its service was absent; it was preserved.")
+        }
+        let absent: Bool
+        if let observed = observation.absent {
+            absent = observed
+        } else {
+            // Older CLIs report only the pin, so still inspect the service independently.
+            absent = try await GatewayLaunchAgentManager.serviceIsConfirmedAbsent(installedCLI: cli)
+        }
+        guard absent else {
             throw Failure(message: "The Gateway service is still loaded; its existing owner was preserved.")
         }
-        let custody = try await self.captureServiceCustody(profile: profile, requireService: false)
-        guard custody.definition.plist == nil, custody.runtimePin == nil else {
-            throw Failure(message: "Gateway service ownership changed during Resume; it was preserved.")
-        }
         let version = try await self.installedVersion(cli: cli, profile: profile)
-        guard try await self.captureServiceCustody(profile: profile, requireService: false) == custody,
-              GatewayLaunchAgentManager.serviceUpdateAuthorityError(for: cli) == nil
+        guard GatewayLaunchAgentManager.serviceUpdateAuthorityError(for: cli) == nil
         else { throw Failure(message: "The retained Node installation changed during inspection; retry.") }
         return Candidate(cli: cli, snapshot: nil, version: version, port: port, allowUnconfigured: false)
     }

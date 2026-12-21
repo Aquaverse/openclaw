@@ -24,6 +24,8 @@ import {
   withAgentDatabaseStartupAdmission,
 } from "../state/agent-database-startup.js";
 import * as deletionJournal from "../state/agent-deletion-journal.read.js";
+import { prepareOpenClawAgentDatabaseRegistrySnapshotRead } from "../state/openclaw-agent-db-registry-listing.js";
+import { useRegistrationFixture } from "../state/openclaw-agent-registration.test-support.js";
 import { gatewayRequest } from "./request-frame.test-support.js";
 import { createRequestGatewayMethodRegistry, handleGatewayRequest } from "./server-methods.js";
 import { authorizeGatewayRequestPreDispatch } from "./server-methods/request-authorization.js";
@@ -256,6 +258,48 @@ it.each([
     });
   },
 );
+
+const registrationFixture = useRegistrationFixture();
+
+it("restarts a startup session read after registry ownership settles without replaying dispatch", async () => {
+  const fixture = registrationFixture.createFixture();
+  const registration = fixture.capture();
+  registration.begin();
+  let conflict: unknown;
+  try {
+    const snapshot = prepareOpenClawAgentDatabaseRegistrySnapshotRead(
+      { env: fixture.env },
+      () => false,
+    );
+    snapshot.assertCurrent();
+  } catch (error) {
+    conflict = error;
+  } finally {
+    registration.finish();
+  }
+  expect(conflict).toMatchObject({ name: "AgentDatabaseRegistryChangedError" });
+  await withPendingStartupInspection(async ({ dispatch, complete }) => {
+    vi.spyOn(sqliteTarget, "prepareSqliteTargetFromSessionStorePath").mockRejectedValueOnce(
+      conflict,
+    );
+    const handler = vi.fn<GatewayRequestHandler>(({ respond }) =>
+      respond(true, { read: "committed" }),
+    );
+    const response = vi.fn();
+    const reading = dispatch(
+      gatewayRequest("startup-read", "sessions.describe", { key: "agent:main:startup" }),
+      response,
+      { "sessions.describe": handler },
+    );
+    void reading.catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(handler).not.toHaveBeenCalled();
+    complete();
+    await reading;
+    expect(handler).toHaveBeenCalledOnce();
+    expect(response).toHaveBeenCalledExactlyOnceWith(true, { read: "committed" });
+  });
+});
 
 it("dispatches broad lists while an agent remains in startup preparation", async () => {
   await withPendingStartupInspection(async ({ dispatch }) => {

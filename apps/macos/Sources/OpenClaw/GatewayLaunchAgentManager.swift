@@ -679,56 +679,30 @@ extension GatewayLaunchAgentManager {
     static let runtimePinSelectionChanged = "Gateway service or runtime pin changed before installation. " +
         "The newer selection was preserved; inspect it before retrying."
 
-    struct RuntimeIntent: Decodable, Equatable, Sendable {
-        enum Status: String, Decodable, Sendable { case known, migrationPending }
-
-        struct Pin: Decodable, Equatable, Sendable {
-            let runtime: String
-            let path: String
-        }
-
-        let status: Status
-        let revision: String?
-        let stored: Bool?
-        let definition: String?
-        let pin: Pin?
-        let nextStep: String?
-    }
-
-    private struct RuntimeIntentStatus: Decodable {
-        struct Service: Decodable {
-            let runtimeIntent: RuntimeIntent
-        }
-
-        let service: Service
-    }
-
     private static func inspectRuntimeIntent(
         invocation: DaemonInvocation,
-        timeout: Double = Self.startupMigrationTolerance) async throws -> RuntimeIntent
+        timeout: Double = Self.startupMigrationTolerance) async throws -> RuntimeIntentStatus.Service
     {
         let observation = await self.executeDaemonCommand(
             ["status", "--runtime-intent-only", "--json"], invocation: invocation, timeout: timeout, quiet: true)
         guard case let .success(payload?) = observation else {
             throw GatewayHostingError(message: Self.runtimePinSelectionChanged)
         }
-        switch try? JSONDecoder().decode(RuntimeIntentStatus.self, from: payload).service.runtimeIntent {
-        case let intent? where intent.status == .known && intent.revision != nil && intent.stored != nil: return intent
-        case let intent? where intent.status == .migrationPending: return intent
-        default: throw GatewayHostingError(message: self.runtimePinSelectionChanged)
+        guard let service = try? JSONDecoder().decode(RuntimeIntentStatus.self, from: payload).service else {
+            throw GatewayHostingError(message: self.runtimePinSelectionChanged)
         }
+        let intent = service.runtimeIntent
+        guard intent.status == .migrationPending || (intent.revision != nil && intent.stored != nil) else {
+            throw GatewayHostingError(message: self.runtimePinSelectionChanged)
+        }
+        return service
     }
 
-    static func hasRuntimePin(stateDirectory: URL, profile: AppProfile) async throws -> Bool {
-        try await self.runtimePinRecord(stateDirectory: stateDirectory, profile: profile) != nil
-    }
-
-    static func runtimePinRecord(stateDirectory: URL, profile: AppProfile) async throws -> RuntimeIntent? {
+    static func runtimeInspection(stateDirectory: URL, profile: AppProfile) async throws -> RuntimeIntentStatus.Service {
         let runtime = BundledRuntime.isBundledApp ? try BundledRuntime.resolve(bundle: .main) : nil
         let invocation = await self.daemonInvocation(
             runtime: runtime, profile: profile, stateDirectory: stateDirectory)
-        let intent = try await self.inspectRuntimeIntent(invocation: invocation)
-        return intent.status == .migrationPending || intent.stored == true ? intent : nil
+        return try await self.inspectRuntimeIntent(invocation: invocation)
     }
 
     private struct DaemonInvocation {
@@ -830,7 +804,7 @@ extension GatewayLaunchAgentManager {
         let invocation = await self.daemonInvocation(runtime: runtime, installedCLI: selectedCLI)
         if args.first == "install", invocation.supportsExpectedRuntimePin {
             let intent: RuntimeIntent
-            do { intent = try await self.inspectRuntimeIntent(invocation: invocation, timeout: timeout) } catch {
+            do { intent = try await self.inspectRuntimeIntent(invocation: invocation, timeout: timeout).runtimeIntent } catch {
                 return .failure(error.localizedDescription)
             }
             if intent.status == .known {
@@ -919,7 +893,8 @@ extension GatewayLaunchAgentManager {
         let response = await ShellExecutor.runDetailed(
             command: command, cwd: nil, env: invocation.environment, timeout: timeout, beforeSpawn: beforeSpawn)
         let action = args.first.flatMap { ["install", "start", "stop", "status", "uninstall"].contains($0) ? $0 : nil }
-        await AskPepioLaunchTiming.span("gateway.daemon.\(action ?? "other")", from: start, "ok=\(response.success)")
+        await AskPepioLaunchTiming.span("gateway.daemon.\(action ?? "other")", from: start,
+            "ok=\(response.success) intentOnly=\(args.contains("--runtime-intent-only"))")
         if let error = response.preflightError { return .failure(error) }
         let parsed = JSONObjectExtractionSupport.extract(from: response.stdout)
             ?? JSONObjectExtractionSupport.extract(from: response.stderr)

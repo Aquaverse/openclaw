@@ -46,6 +46,28 @@ export function activateGatewayAgentDatabaseStartup(params: {
   log: { info: (message: string) => void; warn: (message: string) => void };
 }): void {
   const broker = getSpawnBroker();
+  // Load code during plugin acquisition, never credentials or account data.
+  // Opening stores and publishing models still require the attached registry.
+  const loadPublicationModules = () =>
+    Promise.all([
+      import("../agents/prepared-model-runtime.js"),
+      import("../agents/prepared-model-runtime.configured.js"),
+      import("../secrets/runtime.js"),
+      import("../agents/auth-profiles/runtime-snapshots.js"),
+    ]);
+  const waiting = params.admission?.observation.hasPendingAgents;
+  const started = performance.now();
+  const publicationModules = waiting ? loadPublicationModules() : undefined;
+  if (publicationModules) {
+    // A cancelled startup may never consume the imports. Publication observes any failure.
+    void publicationModules.then(
+      () =>
+        params.log.info(
+          `startup phase: sessions.publication-imports ${Math.round(performance.now() - started)}ms`,
+        ),
+      () => params.log.warn("Session publication imports failed during startup"),
+    );
+  }
   const createPreparationGuard = (
     agentId: string,
     paths: readonly string[],
@@ -179,12 +201,7 @@ export function activateGatewayAgentDatabaseStartup(params: {
             refreshActiveSecretsRuntimeSnapshotForConfig,
           },
           { clearRuntimeAuthProfileStoreSnapshotAtDatabasePath },
-        ] = await Promise.all([
-          import("../agents/prepared-model-runtime.js"),
-          import("../agents/prepared-model-runtime.configured.js"),
-          import("../secrets/runtime.js"),
-          import("../agents/auth-profiles/runtime-snapshots.js"),
-        ]);
+        ] = await (publicationModules ?? loadPublicationModules());
         assertCurrent();
         const beforeConfig = params.getConfig();
         assertAgentDatabaseConfiguration(beforeConfig, agentId, paths, env);

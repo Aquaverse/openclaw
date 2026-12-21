@@ -96,9 +96,21 @@ describe("runDaemonStatus", () => {
 
     expect(defaultRuntime.writeJson).toHaveBeenCalledWith({
       cli: projection.cli,
-      service: projection.runtimeIntent,
+      service: { ...projection.runtimeIntent, absent: true },
     });
     expect(projectDaemonRuntimeStatus).toHaveBeenCalledWith({ deep: true, ...localService });
+    for (const state of [
+      { command: {}, loadState: { status: "not-loaded" } },
+      { command: null, loadState: { status: "loaded" } },
+      { command: null, loadState: { status: "unknown" } },
+    ]) {
+      readDaemonServiceStatus.mockResolvedValueOnce({ service: {}, state });
+      await runDaemonStatus({ ...statusOptions, json: true, runtimeIntentOnly: true });
+      expect(defaultRuntime.writeJson).toHaveBeenLastCalledWith({
+        cli: projection.cli,
+        service: { ...projection.runtimeIntent, absent: false },
+      });
+    }
     expect(gatherDaemonStatus).not.toHaveBeenCalled();
     expect(printDaemonStatus).not.toHaveBeenCalled();
     expect(defaultRuntime.exit).not.toHaveBeenCalled();

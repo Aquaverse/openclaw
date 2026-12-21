@@ -44,7 +44,17 @@ export async function runDaemonStatus(opts: DaemonStatusOptions) {
       const { service, state } = await readDaemonServiceStatus({ env: process.env });
       const projection = await projectDaemonRuntimeStatus({ deep: true, service, state });
       signal?.throwIfAborted();
-      defaultRuntime.writeJson({ cli: projection.cli, service: projection.runtimeIntent });
+      // The same inspection that read runtime intent also knows service ownership.
+      // A stopped job with a retained command is not absent.
+      const absent =
+        state.loadState.status === "not-loaded" &&
+        state.command === null &&
+        !state.inspectionFailed &&
+        !state.inspectionReason;
+      defaultRuntime.writeJson({
+        cli: projection.cli,
+        service: { ...projection.runtimeIntent, absent },
+      });
       return;
     }
     const [{ gatherDaemonStatus }, { printDaemonStatus }] = await Promise.all([

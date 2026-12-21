@@ -405,7 +405,9 @@ function createPreparationSession(
                         undefined,
                         command.bundledReloadSource,
                         retained,
-                        true,
+                        retained || command.retainSourceCustody || command.bundledReloadSource
+                          ? true
+                          : "transfer",
                       ),
                 );
               } catch (error) {

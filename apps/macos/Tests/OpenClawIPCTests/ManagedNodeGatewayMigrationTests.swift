@@ -175,7 +175,7 @@ struct ManagedNodeGatewayMigrationTests {
                 }
                 GatewayLaunchAgentManager
                     .setTestingDaemonStatusPayload(
-                        #"{"ok":true,"service":{"loaded":false,"runtimeIntent":{"status":"known","stored":false,"revision":"absent"}}}"#)
+                        #"{"ok":true,"service":{"absent":true,"loaded":false,"runtimeIntent":{"status":"known","stored":false,"revision":"absent"}}}"#)
                 GatewayLaunchAgentManager.clearTestingDaemonCommandCalls()
                 defer {
                     GatewayLaunchAgentManager.setTestingDisableLaunchAgentMarkerURL(nil)
@@ -193,6 +193,13 @@ struct ManagedNodeGatewayMigrationTests {
                 let receiptBytes = AppDefaults.standard.data(forKey: postAppUpdateReceiptKey)
                 #expect(try await GatewayLaunchAgentManager.runtimePinRecord(
                     stateDirectory: state, profile: .current) == nil)
+                if change == "unchanged" {
+                    GatewayLaunchAgentManager.clearTestingDaemonCommandCalls()
+                    let captured = try await ManagedNodeGatewayMigration.candidate(
+                        onboardingSeen: true, installPolicy: "exact", gatewayUpdateChannel: nil, retainedCLI: resumedCLI)
+                    #expect(captured == candidate)
+                    #expect(GatewayLaunchAgentManager.testingDaemonCommandCallsSnapshot().count == 1)
+                }
                 var checks = 0
                 let operations = ManagedNodeGatewayMigration.liveOperations(
                     checkCurrent: {
@@ -219,7 +226,8 @@ struct ManagedNodeGatewayMigrationTests {
                 if change == "unchanged" {
                     try await operations.resumeNode(candidate)
                     let command = try String(contentsOf: sentinel, encoding: .utf8)
-                    #expect(command.contains("gateway install --port 29871 --runtime node"))
+                    let port = AppProfile.current.isActive ? GatewayEnvironment.gatewayPort() : 29871
+                    #expect(command.contains("gateway install --port \(port) --runtime node"))
                     #expect(!command.contains("--restore-service-cli"))
                 } else {
                     await #expect(throws: (any Error).self) { try await operations.resumeNode(candidate) }

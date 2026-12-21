@@ -9,12 +9,7 @@ import {
   GATEWAY_STARTUP_RETRY_AFTER_MS,
 } from "../../../packages/gateway-protocol/src/startup-unavailable.js";
 import { raceWithTimeout } from "../../../packages/retry/src/index.js";
-import { listAgentIds, tryResolveAmbientOwnerAgentId } from "../../agents/agent-scope-config.js";
 import { captureGatewayToolCallerAssertion } from "../../agents/tools/gateway-caller-context.js";
-import { resolveSessionStoreCompatibilityAgentId } from "../../config/legacy.default-agent-owner.js";
-import { resolveSessionStorePathCore } from "../../config/sessions/paths.js";
-import { prepareSqliteTargetFromSessionStorePath } from "../../config/sessions/session-sqlite-target.js";
-import { isPerAgentSessionStoreConfig } from "../../config/sessions/session-store-config.js";
 import type { InternalSessionEntry } from "../../config/sessions/types.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import type { PluginRegistry } from "../../plugins/registry-types.js";
@@ -28,6 +23,7 @@ import {
   readAgentDatabaseAdmissionRefusal,
   readAgentDatabaseReadAdmissionRefusal,
 } from "../../state/agent-database-admission.js";
+import { isAgentDatabaseRegistryChangedError } from "../../state/openclaw-agent-db-registry-listing.js";
 import type { ExpectedProfileBinding } from "../expected-profile.js";
 import type { GatewayMethodRegistryView } from "../methods/descriptor.js";
 import { isNamedOperatorRoleEnforcementEnabled } from "../operator-role-enforcement.js";
@@ -57,10 +53,14 @@ import {
 } from "../session-sharing-target-input.js";
 import { isGatewayAdmin, SessionMutationAuthorizationChangedError } from "../session-sharing.js";
 import type { SessionSubscribePhase } from "../slow-request-diagnostics.js";
-import { resolveAgentIdOrRespondError } from "./agent-id-shared.js";
 import { gatewayRouterUploadPolicyError } from "./core-handlers.js";
 import { authorizeAuthenticatedProfileForMethod } from "./gateway-client-identity.js";
 import { authorizeGatewayMethod } from "./method-authorization.js";
+import {
+  startupReadAgents,
+  prepareStartupReadAgents,
+  prepareStartupStoreAgents,
+} from "./startup-session-targets.js";
 import type {
   GatewayRequestContext,
   GatewayRequestOptions,
@@ -126,98 +126,76 @@ function startupWriteRefusal(agents: string[]) {
   );
 }
 
-function startupReadAgents(method: string, requestParams: unknown, cfg: OpenClawConfig) {
-  const refusals = listAgentDatabaseAdmissionRefusals();
-  const targets = resolveDirectSessionTargets(method, requestParams);
-  if (targets.length > 0) {
-    return targets.flatMap((target) => {
-      const resolved = resolveRequestedSessionAgentId(
-        cfg,
-        target.sessionKey,
-        target.agentId,
-        "read",
-      );
-      return resolved.ok
-        ? [resolved.agentId]
-        : refusals
-            .filter((refusal) => refusal === resolved.error.details)
-            .map(({ agentId }) => agentId);
-    });
-  }
-  const agentId = readSessionSharingStringParam(requestParams, "agentId");
-  if (method === "models.list") {
-    const resolved = resolveAgentIdOrRespondError({
-      rawAgentId: agentId ?? tryResolveAmbientOwnerAgentId(cfg),
-      cfg,
-      respond: () => {},
-    });
-    return resolved ? [resolved.agentId] : [];
-  }
-  return agentId ? [agentId] : listAgentIds(cfg);
-}
-
-async function prepareStartupReadAgents(
-  method: string,
-  requestParams: unknown,
-  cfg: OpenClawConfig,
-  signal: AbortSignal,
-) {
-  const agents = startupReadAgents(method, requestParams, cfg);
-  if (method === "models.list" && !readSessionSharingStringParam(requestParams, "sessionKey")) {
-    return agents;
-  }
-  return prepareStartupAgentTargets(agents, cfg, signal);
-}
-
-async function prepareStartupAgentTargets(
-  agents: string[],
-  cfg: OpenClawConfig,
-  signal: AbortSignal,
-) {
-  return [...new Set([...agents, ...(await prepareStartupStoreAgents(agents, cfg, signal))])];
-}
-
-async function prepareStartupStoreAgents(
-  agents: string[],
-  cfg: OpenClawConfig,
-  signal: AbortSignal,
-) {
-  const targets = await Promise.all(
-    agents.map((agentId) =>
-      prepareSqliteTargetFromSessionStorePath(
-        resolveSessionStorePathCore(cfg.session?.store, { agentId }),
-        {
-          agentId,
-          defaultAgentId: isPerAgentSessionStoreConfig(cfg.session?.store)
-            ? agentId
-            : resolveSessionStoreCompatibilityAgentId(cfg),
-        },
-        signal,
-      ),
-    ),
-  );
-  return [...new Set(targets.flatMap(({ agentId }) => agentId ?? []))];
-}
-
 /** Applies the router-owned authorization fence before any transport or typed dispatch. */
-export async function authorizeGatewayRequestPreDispatch(params: {
-  method: string;
-  requestParams: unknown;
-  client: GatewayRequestOptions["client"];
-  context: GatewayRequestContext;
-  methodRegistry: GatewayMethodRegistryView;
-  expectedProfileBinding?: ExpectedProfileBinding;
-  hasCurrentClientAuthority?: () => boolean;
-  signal?: AbortSignal;
-  assertInvocationCurrent?: () => void;
-  assertPreparationCurrent?: () => void;
-  controllerInput?: SessionControllerInput;
-  markSessionSubscribePhase?: (phase: SessionSubscribePhase) => void;
-  consumeSessionTurn?: {
-    target: { sessionKey: string; agentId?: string; sessionId: string };
-    consume: (entry: InternalSessionEntry) => unknown;
-  };
-}): Promise<{
+export async function authorizeGatewayRequestPreDispatch(
+  params: Parameters<typeof authorizeOnce>[0],
+) {
+  const startup = params.context.agentDatabaseStartup;
+  if (
+    (params.method !== "sessions.resolve" && params.method !== "sessions.describe") ||
+    !startup?.hasPendingAgents ||
+    params.consumeSessionTurn
+  ) {
+    return authorizeOnce(params);
+  }
+  const deadline = performance.now() + STARTUP_READ_WAIT_MS;
+  try {
+    return await authorizeOnce(params, deadline);
+  } catch (error) {
+    // Read admission can precede registration of the writable database. Wait for
+    // that owner once, then recapture authorization. No handler has run yet.
+    if (!isAgentDatabaseRegistryChangedError(error) || performance.now() >= deadline) {
+      throw error;
+    }
+    const signal = AbortSignal.any(
+      [params.signal, params.client?.connectionSignal, getAsyncWorkSignal()].filter(
+        (value): value is AbortSignal => value !== undefined,
+      ),
+    );
+    signal.throwIfAborted();
+    const targets = startupReadAgents(
+      params.method,
+      params.requestParams,
+      params.context.getRuntimeConfig(),
+    );
+    await raceWithTimeout(
+      async () => {
+        await Promise.all(
+          targets.map((agentId) => startup.waitForAgentPreparation(agentId, { signal })),
+        );
+      },
+      Math.max(1, deadline - performance.now()),
+      () => {
+        throw error;
+      },
+      { signal, ref: false },
+    );
+    signal.throwIfAborted();
+    return authorizeOnce(params, deadline);
+  }
+}
+
+async function authorizeOnce(
+  params: {
+    method: string;
+    requestParams: unknown;
+    client: GatewayRequestOptions["client"];
+    context: GatewayRequestContext;
+    methodRegistry: GatewayMethodRegistryView;
+    expectedProfileBinding?: ExpectedProfileBinding;
+    hasCurrentClientAuthority?: () => boolean;
+    signal?: AbortSignal;
+    assertInvocationCurrent?: () => void;
+    assertPreparationCurrent?: () => void;
+    controllerInput?: SessionControllerInput;
+    markSessionSubscribePhase?: (phase: SessionSubscribePhase) => void;
+    consumeSessionTurn?: {
+      target: { sessionKey: string; agentId?: string; sessionId: string };
+      consume: (entry: InternalSessionEntry) => unknown;
+    };
+  },
+  initialReadDeadline?: number,
+): Promise<{
   error: ErrorShape | null;
   sessionScope?: SessionOperatorScope;
   sessionMutationAuthorization?: SessionMutationAuthorization;
@@ -228,8 +206,8 @@ export async function authorizeGatewayRequestPreDispatch(params: {
   const signal = params.methodRegistry.isObservation(params.method)
     ? getAsyncWorkSignal()
     : undefined;
+  let startupReadDeadline = initialReadDeadline;
   let startupReadSignal: AbortSignal | undefined;
-  let startupReadDeadline: number | undefined;
   let startupReadResult: { cfg: OpenClawConfig; agents?: string[]; timedOut: boolean } | undefined;
   signal?.throwIfAborted();
   if (params.context.ensureSessionRowProjection) {
