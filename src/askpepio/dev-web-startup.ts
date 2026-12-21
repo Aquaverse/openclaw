@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { parseEnv, promisify } from "node:util";
@@ -12,6 +12,7 @@ import {
   selectDevWorkspace,
 } from "./dev-account-storage.js";
 import { seedDevWorkspaceFeatures } from "./dev-workspace-features.js";
+import { validateDeviceCredential } from "./device-login.js";
 
 async function activateWorkspace(
   login: Record<string, unknown>,
@@ -22,6 +23,7 @@ async function activateWorkspace(
   provider: string,
   signal: AbortSignal,
 ) {
+  validateDeviceCredential(login);
   const id = login.ap_user_id;
   const key = login.virtual_key;
   const models = login.models;
@@ -110,8 +112,8 @@ export async function prepareDevWebAccount(options: {
   const settings: Record<string, string | undefined> = await readFile(
     path.join(cwd, "installer.env"),
     "utf8",
-  ).then(parseEnv, (error) => {
-    if (error.code === "ENOENT") {
+  ).then(parseEnv, (error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return {};
     }
     throw error;
@@ -140,12 +142,13 @@ export async function prepareDevWebAccount(options: {
   let activating = false;
   let selected: NodeJS.ProcessEnv | undefined;
   await new Promise<void>((resolve, reject) => {
-    const server = createServer(async (req, res) => {
+    const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
       try {
         const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
         if (
           !(await handleAskPepioBrowser(req, res, pathname, {
             accounts,
+            deviceRoot: legacy,
             activate: async (login, origin) => {
               if (activating) {
                 throw new Error("另一个登录正在准备开发空间。");
@@ -177,8 +180,8 @@ export async function prepareDevWebAccount(options: {
                 );
                 throw new Error("Could not prepare development workspace");
               } finally {
-                // Only the model credential is needed after this one-time local sign-in.
-                if (typeof login.refresh_token === "string") {
+                // Logging out a successfully installed device would pause its new key.
+                if (typeof login.refresh_token === "string" && (!selected || !login.instance_id)) {
                   await fetch(new URL("/v1/auth/logout", accounts), {
                     method: "POST",
                     redirect: "error",
@@ -205,6 +208,9 @@ export async function prepareDevWebAccount(options: {
         }
         res.end();
       }
+    };
+    const server = createServer((req, res) => {
+      void handleRequest(req, res);
     });
     const stop = () => {
       server.close();

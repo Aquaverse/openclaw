@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { TLSSocket } from "node:tls";
 import { parseEnv } from "node:util";
@@ -27,6 +28,7 @@ import {
   renewBrowserSession,
   type BrowserSession,
 } from "./browser-session.js";
+import { verifyDeviceCode } from "./device-login.js";
 
 const loginPath = "/__askpepio/login";
 const logoutPath = "/__askpepio/logout";
@@ -353,6 +355,7 @@ export async function handleAskPepioBrowser(
   pathname: string,
   startup?: {
     accounts: string;
+    deviceRoot: string;
     activate: (
       login: Record<string, unknown>,
       origin: string,
@@ -635,27 +638,24 @@ export async function handleAskPepioBrowser(
     if (accounts.protocol !== "https:") {
       throw new Error("Invalid accounts origin");
     }
-    const response = await fetch(
-      new URL(
-        challenge ? (startup ? "/v1/auth/login" : "/v1/auth/browser/verify") : "/v1/auth/code",
-        accounts,
-      ),
-      {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(15000),
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          challenge
-            ? {
-                challenge_id: challenge,
-                code: fields.get("code")?.replace(invisibleCodeCharacters, ""),
-                ...(startup ? { browser_session: true } : {}),
-              }
-            : { email: fields.get("email"), language: lang },
-        ),
-      },
-    );
+    const response = challenge
+      ? await verifyDeviceCode(
+          accounts,
+          startup?.deviceRoot ??
+            (bundled
+              ? path.join(os.homedir(), ".askpepio")
+              : process.env.ASKPEPIO_DEV_DEVICE_ROOT || resolveStateDir()),
+          challenge,
+          fields.get("code")?.replace(invisibleCodeCharacters, "") ?? "",
+          Boolean(startup),
+        )
+      : await fetch(new URL("/v1/auth/code", accounts), {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(15000),
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: fields.get("email"), language: lang }),
+        });
     if (!response.ok) {
       const errors: Record<number, string> = {
         401: copy.expired,

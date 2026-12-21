@@ -3,6 +3,18 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioAccountRestartTests {
+    @Test func installationIdentitySurvivesSignInAndRejectsCorruptedState() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let device = try AskPepioAccounts.deviceID(in: root)
+        #expect(device.uuid.6 >> 4 == 4)
+        #expect(try AskPepioAccounts.deviceID(in: root) == device)
+        try Data("invalid".utf8).write(to: root.appendingPathComponent("device-id"))
+        #expect(throws: AskPepioAccounts.Failure.self) {
+            try AskPepioAccounts.deviceID(in: root)
+        }
+    }
+
     @MainActor @Test func `current PKG service survives obsolete seed only within its workspace`() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

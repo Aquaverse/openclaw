@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
@@ -8,6 +8,7 @@ import { expect, it, vi } from "vitest";
 import { openNodeSqliteDatabase } from "../infra/node-sqlite.js";
 import { rememberDevWorkspace, selectDevWorkspace } from "./dev-account-storage.js";
 import { prepareDevWebAccount, runDevWebAccounts } from "./dev-web-startup.js";
+import { readOrCreateDeviceId, validateDeviceCredential } from "./device-login.js";
 
 it("keeps the existing dev data with exactly one verified user and reopens each user's own state", async () => {
   const legacy = await mkdtemp(path.join(os.tmpdir(), "askpepio-dev-"));
@@ -146,18 +147,32 @@ it("hands the verified browser off even with an unused browser preconnection", a
   const accounts = "https://accounts.example.test";
   const request = globalThis.fetch;
   const user = randomUUID();
-  vi.stubGlobal("fetch", async () =>
-    Response.json({
+  const sent: { path: string; device: string; claim?: string }[] = [];
+  vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+    if (typeof init.body !== "string") {
+      throw new Error("Expected a JSON request");
+    }
+    const body = JSON.parse(init.body);
+    sent.push({ path: url.pathname, device: body.device_id, claim: body.claim });
+    if (url.pathname === "/v1/auth/login") {
+      return Response.json({ claim: "test-claim", retry_after_seconds: 1 }, { status: 202 });
+    }
+    return Response.json({
       ap_user_id: user,
       email: "dev@example.org",
+      instance_id: randomUUID(),
+      binding_version: 1,
+      key_action: "install",
+      key_id: createHash("sha256").update("fixture").digest("hex"),
       virtual_key: "fixture",
       models: ["fixture"],
+      refresh_token: "desktop",
       browser_refresh_token: "fixture",
       access_expires_at: null,
       refresh_expires_at: null,
       access_refresh_left_days: 0,
-    }),
-  );
+    });
+  });
   vi.doMock("../commands/control-ui-handoff.js", () => ({
     issueControlUiBrowserHandoff: async () => ({ browserUrl: "http://localhost/#fixture" }),
   }));
@@ -201,6 +216,12 @@ it("hands the verified browser off even with an unused browser preconnection", a
     expect(await response.text()).toContain("data-workspace");
     expect(response.headers.has("Set-Cookie")).toBe(true);
     expect((await handoff).OPENCLAW_STATE_DIR).toBe(root);
+    const device = (await readFile(path.join(root, "device-id"), "utf8")).trim();
+    expect(device).toMatch(/^[a-f0-9-]{36}$/);
+    expect(sent).toEqual([
+      { path: "/v1/auth/login", device, claim: undefined },
+      { path: "/v1/auth/login/result", device, claim: "test-claim" },
+    ]);
     const record = await readFile(path.join(root, "desktop-account", "browser-owner"), "utf8");
     expect(record.split("\n").slice(3)).toEqual([
       accounts,
@@ -277,3 +298,34 @@ it("restores the Nexus sidebar for an existing isolated account without importin
     await rm(root, { recursive: true, force: true });
   }
 }, 30000);
+
+it("keeps the installation identity across concurrent sign-ins and fails closed on corrupt state", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "askpepio-device-"));
+  try {
+    const ids = await Promise.all(Array.from({ length: 8 }, () => readOrCreateDeviceId(root)));
+    expect(new Set(ids).size).toBe(1);
+    expect(await readOrCreateDeviceId(root)).toBe(ids[0]);
+    await writeFile(path.join(root, "device-id"), "invalid");
+    await expect(readOrCreateDeviceId(root)).rejects.toThrow("Invalid AskPepio installation ID");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("rejects a mismatched device key before updating the active profile", () => {
+  const legacy = { virtual_key: "existing" };
+  expect(() => validateDeviceCredential(legacy)).not.toThrow();
+  expect(() => validateDeviceCredential({ ...legacy, instance_id: randomUUID() })).not.toThrow();
+  expect(() => validateDeviceCredential({ ...legacy, key_id: "incomplete" })).toThrow(
+    "Invalid device credential",
+  );
+  expect(() =>
+    validateDeviceCredential({
+      ...legacy,
+      instance_id: randomUUID(),
+      key_action: "install",
+      binding_version: 1,
+      key_id: createHash("sha256").update("another").digest("hex"),
+    }),
+  ).toThrow("Invalid device credential");
+});

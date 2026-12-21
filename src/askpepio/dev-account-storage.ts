@@ -138,6 +138,7 @@ export async function selectDevWorkspace(legacy: string, user: string, env: Node
 function workspaceEnvironment(env: NodeJS.ProcessEnv, state: string, relative: string) {
   const next = { ...env };
   if (relative !== ".") {
+    next.ASKPEPIO_DEV_DEVICE_ROOT = env.OPENCLAW_STATE_DIR;
     next.OPENCLAW_STATE_DIR = state;
     next.OPENCLAW_CONFIG_PATH = path.join(state, "openclaw.json");
     next.OPENCLAW_WORKSPACE_DIR = path.join(state, "workspace");
@@ -177,7 +178,7 @@ export function rememberDevWorkspace(
 export function restoreDevWorkspace(legacy: string, accounts: string, env: NodeJS.ProcessEnv) {
   const file = path.join(legacy, "desktop-account", "accounts.sqlite");
   if (!existsSync(file)) {
-    return;
+    return undefined;
   }
   const db = openNodeSqliteDatabase(file, { readOnly: true });
   try {
@@ -186,7 +187,7 @@ export function restoreDevWorkspace(legacy: string, accounts: string, env: NodeJ
         .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dev_active_workspace'")
         .get()
     ) {
-      return;
+      return undefined;
     }
     const row = db
       .prepare(`SELECT ap_user_id, state_path, secret_hash
@@ -194,19 +195,19 @@ export function restoreDevWorkspace(legacy: string, accounts: string, env: NodeJ
       WHERE singleton=1 AND accounts_url=?`)
       .get(accounts);
     if (!row || typeof row.ap_user_id !== "string" || !userIdPattern.test(row.ap_user_id)) {
-      return;
+      return undefined;
     }
     const relative = row.state_path;
     if (
       typeof relative !== "string" ||
       (relative !== "." && relative !== "accounts/" + row.ap_user_id)
     ) {
-      return;
+      return undefined;
     }
     const state = path.join(legacy, relative);
     const record = path.join(state, "desktop-account", "browser-owner");
     if (!existsSync(record)) {
-      return;
+      return undefined;
     }
     const [id, secret] = readFileSync(record, "utf8").trim().split("\n");
     if (
@@ -214,7 +215,7 @@ export function restoreDevWorkspace(legacy: string, accounts: string, env: NodeJ
       !secret ||
       createHash("sha256").update(secret).digest("hex") !== row.secret_hash
     ) {
-      return;
+      return undefined;
     }
     return workspaceEnvironment(env, state, relative);
   } finally {

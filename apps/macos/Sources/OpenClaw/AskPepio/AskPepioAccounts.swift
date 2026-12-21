@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Wire client for the local desktop sign-in owner. Session and inference credentials have separate types.
@@ -18,6 +19,18 @@ struct AskPepioAccounts {
         let modelConfigurations: [String: ModelLimits]?
         let models: [String]
         let virtualKey: String
+        let keyId: String?
+        let keyAction: String?
+        let instanceId: UUID?
+        let bindingVersion: Int?
+
+        func validateCredential() throws {
+            // Legacy mode can register an instance while still returning a shared key.
+            guard self.keyId != nil || self.keyAction != nil || self.bindingVersion != nil else { return }
+            let digest = SHA256.hash(data: Data(self.virtualKey.utf8)).map { String(format: "%02x", $0) }.joined()
+            guard self.instanceId != nil, self.keyAction == "install", self.keyId == digest,
+                  (self.bindingVersion ?? 0) > 0 else { throw Failure.transport }
+        }
     }
 
     struct AuditContext: Decodable {
@@ -28,6 +41,32 @@ struct AskPepioAccounts {
     }
 
     private struct Challenge: Decodable { let challengeId: UUID }
+    private struct Pending: Decodable {
+        let claim: String
+        let retryAfterSeconds: Int
+    }
+
+    static func deviceID(in root: URL) throws -> UUID {
+        let file = root.appendingPathComponent("device-id")
+        let manager = FileManager.default
+        if !manager.fileExists(atPath: file.path) {
+            try manager.createDirectory(at: root, withIntermediateDirectories: true,
+                                        attributes: [.posixPermissions: 0o700])
+            let pending = root.appendingPathComponent(".device-id-" + UUID().uuidString)
+            let contents = Data(UUID().uuidString.lowercased().utf8)
+            guard manager.createFile(atPath: pending.path, contents: contents,
+                                     attributes: [.posixPermissions: 0o600]) else { throw Failure.configuration }
+            defer { try? manager.removeItem(at: pending) }
+            do {
+                try manager.linkItem(at: pending, to: file)
+            } catch CocoaError.fileWriteFileExists {}
+        }
+        let text = try String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let id = UUID(uuidString: text), id.uuid.6 >> 4 == 4, id.uuid.8 >> 6 == 2 else {
+            throw Failure.configuration
+        }
+        return id
+    }
     private final class RedirectPolicy: NSObject, URLSessionTaskDelegate {
         func urlSession(_: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
             guard task.originalRequest?.url?.lastPathComponent == "session" else { return }
@@ -87,7 +126,27 @@ struct AskPepioAccounts {
     }
 
     func login(challenge: UUID, code: String) async throws -> Login {
-        try await self.decode(Login.self, path: "v1/auth/login", fields: ["challenge_id": challenge.uuidString, "code": code])
+        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".askpepio")
+        let device = try Self.deviceID(in: root).uuidString.lowercased()
+        var fields = ["challenge_id": challenge.uuidString, "code": code, "device_id": device]
+        var path = "v1/auth/login"
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        for _ in 0..<30 {
+            try Task.checkCancellation()
+            let (data, status) = try await self.post(path: path, fields: fields, token: nil)
+            if status == 200 {
+                let login = try decoder.decode(Login.self, from: data)
+                try login.validateCredential()
+                return login
+            }
+            guard status == 202 else { throw Failure.transport }
+            let pending = try decoder.decode(Pending.self, from: data)
+            fields = ["claim": pending.claim, "device_id": device]
+            path = "v1/auth/login/result"
+            try await Task.sleep(for: .seconds(min(10, max(1, pending.retryAfterSeconds))))
+        }
+        throw Failure.transport
     }
 
     struct Access: Decodable {
@@ -114,13 +173,13 @@ struct AskPepioAccounts {
     private func decode<T: Decodable>(
         _: T.Type, path: String, fields: [String: String] = [:], token: String? = nil) async throws -> T
     {
-        let data = try await self.post(path: path, fields: fields, token: token)
+        let (data, _) = try await self.post(path: path, fields: fields, token: token)
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(T.self, from: data)
     }
 
-    private func post(path: String, fields: [String: String], token: String?) async throws -> Data {
+    private func post(path: String, fields: [String: String], token: String?) async throws -> (Data, Int) {
         var request = URLRequest(url: self.origin.appendingPathComponent(path))
         request.timeoutInterval = path == "v1/auth/logout" ? 5 : 60
         request.httpMethod = "POST"
@@ -132,6 +191,6 @@ struct AskPepioAccounts {
         let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw Failure.transport }
         guard (200..<300).contains(response.statusCode) else { throw Failure.rejected(response.statusCode) }
-        return data
+        return (data, response.statusCode)
     }
 }
