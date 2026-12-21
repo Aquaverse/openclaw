@@ -2,6 +2,7 @@
 // Control UI module sanitises this markup against an allow-list, so every clickable thing is a link to a route or a
 // `<button data-nx-act data-nx-id>` marker, and every value goes through `esc`. Plain functions with no DOM and no SDK.
 // States are written in words (the enum values never reach the screen) and every text is a catalog key.
+
 import { renderCommitmentSection, type CommitmentLine } from "./commitment-ui.js";
 import { renderFollowSection, type FollowUpData } from "./follow-ui.js";
 import { allMessageKeys, DEFAULT_LANG, tr, type Lang, type MsgKey } from "./i18n.js";
@@ -19,6 +20,7 @@ import {
   type Tone,
 } from "./ui-kit.js";
 import { clip, esc } from "./ui-render.js";
+import { workInput, renderInputCard, type WorkInput } from "./work-input.js";
 import type { NextStep, WorkPrimaryState, WorkState } from "./work/types.js";
 
 export type WorkLinkLine = {
@@ -64,6 +66,7 @@ export type WorkDetail = WorkView & {
 
 /** The facts the action dialogs are built from (never from the clicked markup). */
 export type WorkActionModel = {
+  input?: WorkInput;
   id: string;
   title: string;
   revision: number;
@@ -75,6 +78,7 @@ export type WorkActionModel = {
 
 export function workActionModel(detail: WorkDetail): WorkActionModel {
   return {
+    input: workInput(detail),
     id: detail.work.id,
     title: detail.work.title,
     revision: detail.work.revision,
@@ -318,9 +322,7 @@ function renderRow(
   // A waiting decision is the most useful line a row can carry: it says what the person is asked, not that they are asked.
   const asked =
     view.state.primary === "needs_you" ? pendingFor(view, data.decisions)[0]?.question : undefined;
-  const input = view.tasks.find(
-    (task) => !task.superseded && task.phase === "waiting_input" && task.summary,
-  )?.summary;
+  const input = workInput(view)?.question;
   const line = asked ? clip(asked, 80) : input ? clip(input, 80) : statusLine(lang, view, data.now);
   const state = view.state.primary;
   const deadline = deadlineOf(view, data.decisions);
@@ -504,18 +506,9 @@ function askCard(
   if (state.primary !== "needs_you" || state.nextStep.kind === "none") {
     return "";
   }
-  const waiting = detail.tasks.find(
-    (task) =>
-      !task.superseded && (task.phase === "waiting_input" || task.phase === "waiting_approval"),
-  );
-  const request = waiting?.summary?.trim();
-  const text =
-    state.nextStep.kind === "provide_input"
-      ? (request ?? nextStepText(lang, state.nextStep, data.now))
-      : nextStepText(lang, state.nextStep, data.now);
-  return `<div class="nx-ask"><p class="nx-lab">${esc(
-    tr(lang, state.nextStep.kind === "provide_input" ? "work.ask.input" : "work.ask.other"),
-  )}</p><p class="nx-askt">${esc(text)}</p></div>`;
+  const input = workInput(detail);
+  const text = input?.question ?? nextStepText(lang, state.nextStep, data.now);
+  return renderInputCard(lang, text, input, withActions, state.nextStep.kind === "provide_input");
 }
 
 /** What the person wanted, in words: the stated result, else the request; arguments an agent stored as JSON are not words. */

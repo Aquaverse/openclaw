@@ -9,6 +9,7 @@ import type { ActionContext } from "./actions.ts";
 import { openDialog, type DialogAction } from "./dialog.ts";
 import { el, field, note } from "./goal-dom.ts";
 import type { NexusAction } from "./sanitize.ts";
+import { handleWorkInput } from "./work-input.ts";
 
 type ControlAction = "pause" | "resume" | "stop_work" | "end_partial" | "reopen";
 type TaskRef = { id: string; title: string; status: string };
@@ -400,6 +401,9 @@ export function runWorkAction(ctx: ActionContext, action: WorkAction): void {
   if (action.kind === "work-new") {
     createDialog(ctx);
     return;
+  }
+  if (action.kind === "work-input" || action.kind === "work-source") {
+    return handleWorkInput(ctx, action.id, action.kind === "work-source");
   }
   const work = ctx.model().work;
   const owned =

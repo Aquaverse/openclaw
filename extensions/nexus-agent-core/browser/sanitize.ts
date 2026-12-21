@@ -29,6 +29,8 @@ export type NexusAction =
   | { kind: "goal-up"; id: string }
   | { kind: "goal-down"; id: string }
   | { kind: "work-new" }
+  | { kind: "work-input"; id: string }
+  | { kind: "work-source"; id: string }
   | { kind: "work-pause"; id: string }
   | { kind: "work-resume"; id: string }
   | { kind: "work-stop"; id: string }
@@ -98,6 +100,8 @@ const ID_ACTIONS: ReadonlySet<string> = new Set<NexusAction["kind"]>([
   "goal-reject",
   "goal-up",
   "goal-down",
+  "work-input",
+  "work-source",
   "work-pause",
   "work-resume",
   "work-stop",

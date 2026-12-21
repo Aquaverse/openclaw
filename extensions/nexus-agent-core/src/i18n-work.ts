@@ -110,6 +110,29 @@ export const WORK_MESSAGES = {
   "work.sec.feed": ["动态", "Activity"],
   "work.ring.steps": ["步", "steps"],
   "work.ask.decide": ["需要你决定", "Needs your decision"],
+  "work.input.reply": ["补充信息", "Add information"],
+  "work.input.source": ["查看原始对话", "View original chat"],
+  "work.input.submit": ["提交并继续", "Submit and continue"],
+  "work.input.hint": [
+    "回复将发送到原始对话。发送邮件等操作仍需单独审批。",
+    "Your reply goes to the original chat. Actions such as sending email still require separate approval.",
+  ],
+  "work.input.changed": [
+    "工作状态已变化，请刷新并查看最新问题或审批请求。",
+    "This work has changed. Refresh to review the latest question or approval request.",
+  ],
+  "work.input.missing": [
+    "原始对话不存在或无法访问。请检查当前账号和对话历史。",
+    "The original chat is unavailable. Check your account and chat history.",
+  ],
+  "work.input.failed": [
+    "未能确认提交结果。请先查看原始对话，再决定是否重试。",
+    "Submission could not be confirmed. Check the original chat before retrying.",
+  ],
+  "work.input.message": [
+    "继续已有任务 {taskId}，请先读取该任务并根据以下补充信息更新进度，不要重复创建任务。此回复不代替操作审批。\n\n{reply}",
+    "Continue existing task {taskId}. Read it first and update its progress using the reply below. Do not create a duplicate task. This reply does not grant approval.\n\n{reply}",
+  ],
   "work.ask.input": ["需要你补充", "Needs your input"],
   "work.ask.other": ["待你处理", "Waiting for you"],
   "work.ask.open": ["查看并决定", "Review and decide"],

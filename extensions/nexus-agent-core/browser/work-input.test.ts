@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { describe, it } from "vitest";
+import { work, mount, flush, q, click, dialogButton } from "./works-view-kit.ts";
+describe("work input", () => {
+  const origin = "agent:main:original";
+  const waitingTask = {
+    id: "t1",
+    ownerId: "o",
+    status: "clarifying",
+    summary: "请确认草稿",
+    originSessionKey: origin,
+  };
+  function waitingWork(replies: Record<string, unknown> = {}, canWrite = true) {
+    return mount(
+      { view: "work", work: "w1" },
+      {
+        "nexus.work.get": work("w1", {
+          state: {
+            primary: "needs_you",
+            flags: [],
+            reasons: [],
+            nextStep: { kind: "provide_input", objectId: "t1" },
+          },
+          tasks: [
+            {
+              ...waitingTask,
+              id: "other",
+              summary: "另一个问题",
+              phase: "waiting_input",
+              superseded: false,
+            },
+            { ...waitingTask, title: "邮件", phase: "waiting_input", superseded: false },
+          ],
+          links: [],
+          events: [],
+          controls: [],
+        }),
+        "nexus.task.get": { task: waitingTask, workId: "w1", pendingDecisions: [] },
+        "sessions.resolve": { ok: true, key: origin },
+        "chat.send": { status: "started" },
+        ...replies,
+      },
+      { canWrite },
+    );
+  }
+  it("opens the source without sending and submits a clarification only to that conversation", async () => {
+    const f = waitingWork();
+    await flush();
+    click(f.container, '[data-nx-act="work-source"]');
+    await flush();
+    assert.deepEqual(f.opened, [{ id: origin }]);
+    assert.ok(!f.calls.some((c) => c.method === "chat.send"));
+    click(f.container, '[data-nx-act="work-input"]');
+    const input = f.container.querySelector<HTMLTextAreaElement>(".nx-dialog textarea")!;
+    const submit = dialogButton(f.container, "提交并继续")!;
+    assert.ok(submit.disabled);
+    input.value = "修改标题，先不要发送";
+    input.dispatchEvent(new Event("input"));
+    submit.click();
+    submit.click();
+    await flush();
+    const sends = f.calls.filter((c) => c.method === "chat.send");
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0]?.params?.sessionKey, origin);
+    assert.match(String(sends[0]?.params?.message), /t1.*修改标题，先不要发送/s);
+    assert.equal(f.opened.length, 2);
+    assert.equal(q(f.container, ".nx-dialog"), null);
+  });
+  it("keeps replies local if the conversation is gone or the task changed", async () => {
+    for (const reply of [
+      { "sessions.resolve": { ok: false } },
+      { "nexus.task.get": { task: waitingTask, workId: "another" } },
+      { "nexus.task.get": { task: { ...waitingTask, ownerId: "another" }, workId: "w1" } },
+      { "nexus.task.get": { task: waitingTask, workId: "w1", pendingDecisions: [{}] } },
+    ]) {
+      const f = waitingWork(reply);
+      await flush();
+      click(f.container, '[data-nx-act="work-input"]');
+      const input = f.container.querySelector<HTMLTextAreaElement>(".nx-dialog textarea")!;
+      input.value = "保留草稿";
+      input.dispatchEvent(new Event("input"));
+      dialogButton(f.container, "提交并继续")!.click();
+      await flush();
+      assert.ok(q(f.container, '.nx-dialog [role="alert"]')?.textContent);
+      assert.equal(input.value, "保留草稿");
+      assert.equal(f.opened.length, 0);
+      assert.ok(!f.calls.some((c) => c.method === "chat.send"));
+    }
+    const reader = waitingWork({}, false);
+    await flush();
+    assert.equal(q(reader.container, '[data-nx-act="work-input"]'), null);
+  });
+
+  it("retains the answer and reuses its key after a failed submission", async () => {
+    let attempts = 0;
+    const f = waitingWork({
+      "chat.send": () => ({ status: ++attempts === 1 ? "failed" : "started" }),
+    });
+    await flush();
+    click(f.container, '[data-nx-act="work-input"]');
+    const input = f.container.querySelector<HTMLTextAreaElement>(".nx-dialog textarea")!;
+    input.value = "修改标题";
+    input.dispatchEvent(new Event("input"));
+    const submit = dialogButton(f.container, "提交并继续")!;
+    submit.click();
+    await flush();
+    assert.equal(f.opened.length, 0);
+    assert.equal(input.value, "修改标题");
+    assert.ok(!input.readOnly);
+    submit.click();
+    await flush();
+    const sends = f.calls.filter((c) => c.method === "chat.send");
+    assert.equal(sends.length, 2);
+    assert.ok(sends[0]?.params?.idempotencyKey);
+    assert.deepEqual(sends[0]?.params, sends[1]?.params);
+    assert.equal(sends[0]?.params?.deliver, false);
+    assert.deepEqual(f.opened, [{ id: origin }]);
+  });
+});
