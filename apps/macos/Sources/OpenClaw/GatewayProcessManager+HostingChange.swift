@@ -46,6 +46,7 @@ extension GatewayProcessManager {
         var expectedService: ManagedNodeGatewayMigration.ServiceCustody
         var runtime: BundledRuntime?
         var recoveryActivation: UInt64?
+        var inspections: [String] = []
         var recoveryHealthy = false
         var recoveryFailure: String?
         init(manager: GatewayProcessManager, service: ManagedNodeGatewayMigration.ServiceCustody) {
@@ -184,7 +185,9 @@ extension GatewayProcessManager {
         }
         do {
             try await Self.changeHosting(operations: .init(
-                prepare: { try await self.checkHostingChange(change, requiresActive: true) },
+                // stopHostingChange checks custody after pending service operations settle,
+                // immediately before admission. Do not spawn another status CLI before that wait.
+                prepare: {},
                 isAuthorized: { !self.isTerminating && self.desiredActive && !AppStateStore.shared.isPaused },
                 replace: { admit in
                     try await self.stopHostingChange(change, admission: admit)
@@ -196,7 +199,10 @@ extension GatewayProcessManager {
                             try await self.checkHostingChange(change, requiresActive: true, acceptsPinMigration: true)
                         },
                         statusHandler: { self.appendLog("[gateway] \($0)\n") })
-                    if !output.isEmpty { self.appendLog("[gateway] recovery diagnostics: \(output.suffix(4000))\n") }
+                    change.inspections = output.inspections
+                    if !output.diagnostics.isEmpty {
+                        self.appendLog("[gateway] recovery diagnostics: \(output.diagnostics.suffix(4000))\n")
+                    }
                     if preservedRuntime != nil, change.previous == .service {
                         if let error = try await GatewayLaunchAgentManager.runDaemonCommand(
                             ["start"],
@@ -238,6 +244,16 @@ extension GatewayProcessManager {
             self.appendLog("[gateway] old runtime cleanup deferred: \(error.localizedDescription)\n")
         }
         try await self.checkHostingChange(change, requiresActive: true)
+        if !change.inspections.isEmpty {
+            let generation = change.generation
+            let profile = AppProfile.current
+            Task(priority: .utility) { [weak self, checks = change.inspections] in
+                guard let self, !self.isTerminating, self.desiredActive,
+                      self.gatewayStartGeneration == generation, AppProfile.current == profile
+                else { return }
+                await CLIInstaller.inspectAfterActivation(runtime: runtime, environment: environment, checks: checks)
+            }
+        }
         return .init(activation: .ready, generation: change.generation, source: source)
     }
 

@@ -12,7 +12,6 @@ import {
   legacyConfigRules as SLACK_LEGACY_CONFIG_RULES,
   normalizeCompatibilityConfig as normalizeSlackCompatibilityConfig,
 } from "./doctor-contract.js";
-import { probeSlack } from "./probe.js";
 import { parseSlackTarget } from "./target-parsing.js";
 
 const isSlackMutableUnqualifiedAllowEntry = buildMutableAllowEntryDetector({
@@ -224,6 +223,7 @@ async function collectSlackUserIdentityWarnings(params: {
       );
       continue;
     }
+    const { probeSlack } = await import("./probe.js");
     const probe = await probeSlack(account.userToken, 2_500, {
       accountId,
       identity: "user",

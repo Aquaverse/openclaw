@@ -54,6 +54,7 @@ extension CLIInstaller {
         let status: Status
         let failureFacts: [FailureFact]?
         let warnings: [String]?
+        let deferredInspectionCheckIds: [String]?
         let advisory: Advisory?
         let maintenanceRefusal: MaintenanceRefusal?
         let configWriteRefusal: ConfigWriteRefusal?
@@ -64,10 +65,10 @@ extension CLIInstaller {
         environment: [String: String],
         expectedServiceAuthority: GatewayLaunchAgentManager.ServiceAuthority,
         checkCurrent: @escaping @MainActor @Sendable () async throws -> Void,
-        statusHandler: @escaping @MainActor @Sendable (String) async -> Void) async throws -> String
+        statusHandler: @escaping @MainActor @Sendable (String) async -> Void) async throws -> (diagnostics: String, inspections: [String])
     {
         await statusHandler(String(localized: "Repairing the OpenClaw Gateway update…"))
-        try await checkCurrent()
+        // stopHostingChange verified the stopped service immediately before this call.
         // The app has drained its producer. Doctor owns core and plugin repairs,
         // while native custody continues to own service publication and activation.
         let started = ContinuousClock.now
@@ -77,6 +78,8 @@ extension CLIInstaller {
             env: environment.merging([
                 "OPENCLAW_SERVICE_REPAIR_POLICY": "external",
                 "OPENCLAW_UPDATE_IN_PROGRESS": "1",
+                "OPENCLAW_GATEWAY_STARTUP_TRACE": "1",
+                "OPENCLAW_UPDATE_PARENT_RUNS_POST_ACTIVATION_INSPECTIONS": "reported-checks",
                 "OPENCLAW_UPDATE_POST_CORE_CONVERGENCE": "1",
                 "OPENCLAW_UPDATE_PARENT_SUPPORTS_DOCTOR_CONFIG_WRITE": "1",
                 "OPENCLAW_UPDATE_PARENT_SUPPORTS_GATEWAY_RESTART": "1",
@@ -88,7 +91,8 @@ extension CLIInstaller {
             beforeSpawn: { expectedServiceAuthority.currentError() })
         AskPepioLaunchTiming.span("gateway.daemon.doctor", from: started, "ok=\(response.success)")
         try await checkCurrent()
-        return try self.bundledDoctorDiagnostics(response)
+        self.logDoctorTiming(response.stderr)
+        return try self.bundledDoctorOutcome(response)
     }
 
     struct DoctorProcessesUnsettled: LocalizedError {
@@ -99,6 +103,12 @@ extension CLIInstaller {
     }
 
     static func bundledDoctorDiagnostics(_ response: ShellExecutor.ShellResult) throws -> String {
+        try self.bundledDoctorOutcome(response).diagnostics
+    }
+
+    static func bundledDoctorOutcome(_ response: ShellExecutor.ShellResult) throws
+        -> (diagnostics: String, inspections: [String])
+    {
         let details = [response.preflightError, response.stderr, response.stdout, response.errorMessage]
             .compactMap { $0?.nonEmpty }.first ?? "Doctor did not complete. Retry recovery."
         let failure = String(localized: "Gateway recovery failed.") + " " + details.suffix(4000)
@@ -126,9 +136,10 @@ extension CLIInstaller {
             result.maintenanceRefusal == nil, result.configWriteRefusal == nil,
             (result.failureFacts ?? []).isEmpty
         else { throw GatewayHostingError(message: failure) }
-        return ((result.warnings ?? []) + [result.advisory?.message].compactMap(\.self) +
+        let diagnostics = ((result.warnings ?? []) + [result.advisory?.message].compactMap(\.self) +
             (result.advisory?.details ?? []))
             .joined(separator: "\n")
+        return (diagnostics, result.deferredInspectionCheckIds ?? [])
     }
 
     static func prepareBundledGateway(

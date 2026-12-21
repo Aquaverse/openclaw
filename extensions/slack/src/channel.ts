@@ -20,7 +20,6 @@ import {
   projectCredentialSnapshotFields,
   resolveConfiguredFromRequiredCredentialStatuses,
 } from "openclaw/plugin-sdk/channel-status";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import {
   createChannelDirectoryAdapter,
   createRuntimeDirectoryLiveAdapter,
@@ -30,7 +29,6 @@ import {
   createLazyRuntimeModule,
 } from "openclaw/plugin-sdk/lazy-runtime";
 import { buildOutboundBaseSessionKey, type RoutePeer } from "openclaw/plugin-sdk/routing";
-import { logVerbose } from "openclaw/plugin-sdk/runtime-env";
 import {
   createComputedAccountStatusAdapter,
   createDefaultChannelRuntimeState,
@@ -51,13 +49,9 @@ import {
 import { resolveSlackAutoThreadId } from "./action-threading.js";
 import { slackApprovalCapability } from "./approval-native.js";
 import { createSlackActions } from "./channel-actions.js";
-import { resolveSlackChannelType, resolveSlackConversationInfo } from "./channel-type.js";
-import { getSlackWriteClient } from "./client.js";
 import { slackConversationBindings } from "./conversation-binding-route.js";
 import { slackConversationRouteOwners } from "./conversation-route-owner.js";
 import { assertSlackDetachedTargetAllowed } from "./detached-target-admission.js";
-import { resolveSlackEnterpriseUserTeamId } from "./enterprise-user-route.js";
-import { formatSlackError } from "./errors.js";
 import { shouldSuppressLocalSlackExecApprovalPrompt } from "./exec-approvals.js";
 import { resolveSlackGroupRequireMention, resolveSlackGroupToolPolicy } from "./group-policy.js";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
@@ -67,7 +61,6 @@ import type { SlackProbe } from "./probe.js";
 import { normalizeSlackReplyPayload, resolveSlackReplyBlocks } from "./reply-blocks.js";
 import type { SlackScopesResult } from "./scopes.js";
 import { slackSecurityAdapter } from "./security.js";
-import { setSlackSessionStatus } from "./session-status.js";
 import {
   slackPluginBase,
   isSlackPluginAccountConfigured,
@@ -82,11 +75,7 @@ import {
   parseSlackTarget,
 } from "./target-parsing.js";
 import { slackContextTargetsMatch } from "./targets.js";
-import {
-  normalizeSlackThreadTsCandidate,
-  resolveSlackReplyThreadTs,
-  resolveSlackThreadTsValue,
-} from "./thread-ts.js";
+import { normalizeSlackThreadTsCandidate, resolveSlackReplyThreadTs } from "./thread-ts.js";
 import { buildSlackThreadingToolContext } from "./threading-tool-context.js";
 
 const loadExtensionSharedSdk = createLazyRuntimeModule(
@@ -117,49 +106,7 @@ const loadSlackMonitorModule = createLazyRuntimeModule(() => import("./monitor.j
 
 const loadSlackDirectoryLiveModule = createLazyRuntimeModule(() => import("./directory-live.js"));
 
-async function setSlackHeartbeatThreadStatus(params: {
-  cfg: OpenClawConfig;
-  to: string;
-  accountId?: string | null;
-  threadId?: string | number | null;
-  status: "processing" | "active";
-}) {
-  const threadTs = resolveSlackThreadTsValue({ threadId: params.threadId });
-  const target = parseSlackTarget(params.to, { defaultKind: "channel" });
-  if (!threadTs || !target) {
-    return;
-  }
-  const account = resolveSlackAccount({ cfg: params.cfg, accountId: params.accountId });
-  assertSlackDetachedTargetAllowed(account.accountId, target.teamId);
-  const botToken = normalizeOptionalString(account.botToken);
-  if (!botToken) {
-    return;
-  }
-  try {
-    const client = getSlackWriteClient(botToken, { teamId: target.teamId });
-    const apiTargetId = canonicalizeSlackApiTargetId(target.kind, target.id, params.to);
-    const channelId =
-      target.kind === "channel"
-        ? apiTargetId
-        : await (
-            await loadSlackSendRuntime()
-          ).resolveSlackDmChannelId({
-            client,
-            userId: apiTargetId,
-            accountId: account.accountId,
-            token: botToken,
-          });
-    await setSlackSessionStatus({
-      client,
-      token: botToken,
-      channelId,
-      threadTs,
-      status: params.status,
-    });
-  } catch (error) {
-    logVerbose(`slack heartbeat status update failed: ${formatSlackError(error)}`);
-  }
-}
+const loadHeartbeatStatus = createLazyRuntimeModule(() => import("./heartbeat-status.js"));
 
 function resolveSlackRouteTarget(raw: string) {
   const target = parseSlackTarget(raw, { defaultKind: "channel" });
@@ -363,7 +310,9 @@ export const slackPlugin = createChatChannelPlugin<ResolvedSlackAccount, SlackPr
           !parsed.teamId &&
           /^[UW][A-Z0-9]{8,}$/.test(apiTargetId)
         ) {
-          const teamId = await resolveSlackEnterpriseUserTeamId({
+          const teamId = await (
+            await import("./enterprise-user-route.js")
+          ).resolveSlackEnterpriseUserTeamId({
             cfg: params.cfg,
             accountId: params.accountId,
             userId: apiTargetId,
@@ -379,7 +328,9 @@ export const slackPlugin = createChatChannelPlugin<ResolvedSlackAccount, SlackPr
           ? /^[UW][A-Z0-9]{8,}$/i.test(parsed.id)
           : /^C[A-Z0-9]{8,}$/i.test(parsed.id);
         if (!isDm && /^D/i.test(parsed.id)) {
-          const conversation = await resolveSlackConversationInfo({
+          const conversation = await (
+            await import("./channel-type.js")
+          ).resolveSlackConversationInfo({
             cfg: params.cfg,
             accountId: params.accountId,
             channelId: apiTargetId,
@@ -396,7 +347,9 @@ export const slackPlugin = createChatChannelPlugin<ResolvedSlackAccount, SlackPr
           });
           recipientSessionExact = true;
         } else if (!isDm && /^G/i.test(parsed.id)) {
-          const channelType = await resolveSlackChannelType({
+          const channelType = await (
+            await import("./channel-type.js")
+          ).resolveSlackChannelType({
             cfg: params.cfg,
             accountId: params.accountId,
             channelId: apiTargetId,
@@ -531,8 +484,16 @@ export const slackPlugin = createChatChannelPlugin<ResolvedSlackAccount, SlackPr
     actions: createSlackActions(SLACK_CHANNEL),
     message: slackMessageAdapter,
     heartbeat: {
-      sendTyping: (params) => setSlackHeartbeatThreadStatus({ ...params, status: "processing" }),
-      clearTyping: (params) => setSlackHeartbeatThreadStatus({ ...params, status: "active" }),
+      sendTyping: async (params) =>
+        (await loadHeartbeatStatus()).setSlackHeartbeatThreadStatus({
+          ...params,
+          status: "processing",
+        }),
+      clearTyping: async (params) =>
+        (await loadHeartbeatStatus()).setSlackHeartbeatThreadStatus({
+          ...params,
+          status: "active",
+        }),
     },
     status: createComputedAccountStatusAdapter<ResolvedSlackAccount, SlackProbe>({
       defaultRuntime: createDefaultChannelRuntimeState(DEFAULT_ACCOUNT_ID),

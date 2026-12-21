@@ -4,6 +4,17 @@ import type { resolveTargetsWithOptionalToken } from "openclaw/plugin-sdk/target
 import { beforeEach, expect, it, vi } from "vitest";
 import { slackPlugin } from "./channel.js";
 
+const clientLoaded = vi.hoisted(() => vi.fn());
+// mock-isolation: detect eager client loading while registering the channel.
+vi.mock("./client.js", async (original) => {
+  clientLoaded();
+  return original<typeof import("./client.js")>();
+});
+it("registers Slack without loading its Web API client", () => {
+  expect(slackPlugin.id).toBe("slack");
+  expect(clientLoaded).not.toHaveBeenCalled();
+});
+
 const mocks = vi.hoisted(() => ({
   scopes: vi.fn(),
   targets: vi.fn<typeof resolveTargetsWithOptionalToken>(),

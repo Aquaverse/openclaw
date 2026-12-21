@@ -68,8 +68,7 @@ describe.skipIf(process.platform === "win32")("mac default-provider setup", () =
 set -eu
 case "$*" in
   onboard*) ;;
-  "config get agents.defaults.model.primary --json") echo '"vllm/gpt-test"' ;;
-  "config get agents.defaults.models --json") echo '{"other/model":{},"vllm/old":{}}' ;;
+  "config get agents.defaults --json") echo '{"model":{"primary":"vllm/gpt-test"},"models":{"other/model":{},"vllm/old":{}}}' ;;
   "config get models.providers --json") echo '{"vllm":{"baseUrl":"https://models.example.invalid/v1","models":[]}}' ;;
   "config set --batch-json "*) echo "$4" >> "$FIXTURE_ROOT/batch" ;;
   "models auth paste-api-key "*) test "$ASKPEPIO_SYNC_ACCOUNT_PROVIDER" = vllm && cat > "$FIXTURE_ROOT/synced" ;;

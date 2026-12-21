@@ -6,6 +6,17 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct CLIInstallerTests {
+    @Test
+    func bundledDoctorHonorsOnlySuccessfulInspectionReceipts() throws {
+        let payload = #"{"status":"ok","deferredInspectionCheckIds":["core/doctor/security"]}"#
+        var result = ShellExecutor.ShellResult(
+            stdout: "OPENCLAW_UPDATE_POST_INSTALL_DOCTOR_RESULT_PATH=\(payload)",
+            stderr: "", exitCode: 0, timedOut: false, success: true, errorMessage: nil, preflightError: nil)
+        #expect(try CLIInstaller.bundledDoctorOutcome(result).inspections == ["core/doctor/security"])
+        result.exitCode = 1
+        #expect(throws: (any Error).self) { try CLIInstaller.bundledDoctorOutcome(result) }
+    }
+
     @Test(arguments: [
         (#"{"status":"ok","warnings":["Plugin repair remains pending"]}"#, 0, true),
         (

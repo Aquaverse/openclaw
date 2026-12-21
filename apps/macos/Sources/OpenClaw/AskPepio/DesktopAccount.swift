@@ -385,7 +385,16 @@ enum DesktopAccount {
         }
         let env = ProcessInfo.processInfo.environment.merging(self.environment(for: profile)) { _, new in new }
             .merging(["OPENCLAW_SQLITE_LIBRARY": runtime.sqliteLibrary.path]) { _, new in new }
+        let setupStart = ContinuousClock.now
         let result = await ShellExecutor.runDetailed(command: args, cwd: nil, env: env, timeout: 180)
+        traceLog("[startup] phase=account.setup durationMs=\(AskPepioLaunchTiming.milliseconds(.now - setupStart)) ok=\(result.success)")
+        for line in result.stdout.split(separator: "\n") {
+            let fields = line.split(separator: " ")
+            if fields.count == 2, ["account.onboard", "account.catalog", "account.credential"].contains(String(fields[0])),
+               let seconds = Int(fields[1]) {
+                traceLog("[startup] phase=\(fields[0]) durationSec=\(seconds)")
+            }
+        }
         guard result.success else { throw Failure.setup }
         if login.instanceId != nil {
             let file = self.loginDirectory(profile).appendingPathComponent("device-id")

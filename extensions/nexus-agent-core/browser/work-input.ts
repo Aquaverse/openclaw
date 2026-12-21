@@ -89,6 +89,7 @@ export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: 
     title: tr(lang, "work.input.reply"),
     cancelLabel: tr(lang, "btn.cancel"),
     build(body, refresh) {
+      body.classList.add("nx-work-input");
       note(body, input.question ? work.title : input.title);
       body.append(field(input.question || tr(lang, "work.input.reply"), box));
       note(body, tr(lang, "work.input.hint"));

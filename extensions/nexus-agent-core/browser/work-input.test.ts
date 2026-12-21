@@ -63,6 +63,7 @@ describe("work input", () => {
     assert.ok(!f.container.querySelector(".nx-ask")?.textContent?.includes("需要你补充"));
     click(f.container, '[data-nx-act="work-input"][data-nx-id="t1"]');
     const box = f.container.querySelector<HTMLTextAreaElement>(".nx-dialog textarea")!;
+    assert.ok(box.closest(".nx-work-input")?.querySelector(".nx-label"));
     box.value = "修改邮件标题";
     box.dispatchEvent(new Event("input"));
     dialogButton(f.container, "提交并继续")!.click();

@@ -61,8 +61,8 @@ struct AppStateIsolationTests {
         }
     }
 
-    @Test
-    func `automatic recovery preserves a named profile port ownership failure`() async throws {
+    @Test(arguments: [false, true])
+    func `automatic recovery preserves a named profile port ownership failure`(_ conflicting: Bool) async throws {
         try #require(AppProfile.current.isActive)
         let configPath = TestIsolation.tempConfigPath()
         let marker = URL(fileURLWithPath: configPath + ".disable-launchagent")
@@ -85,7 +85,9 @@ struct AppStateIsolationTests {
             manager.setTestingSkipControlChannelRefresh(true)
             GatewayLaunchAgentManager.setTestingDisableLaunchAgentMarkerURL(marker)
             GatewayLaunchAgentManager.setTestingInterceptDaemonCommands(true)
-            GatewayLaunchAgentManager.setTestingDaemonStatusPayload(#"{"ok":true,"service":{"loaded":false}}"#)
+            GatewayLaunchAgentManager.setTestingDaemonStatusPayload(conflicting
+                ? #"{"ok":true,"service":{"loaded":true,"runtime":{"status":"running","pid":4243}}}"#
+                : #"{"ok":true,"service":{"loaded":false}}"#)
             GatewayLaunchAgentManager.clearTestingDaemonCommandCalls()
             defer {
                 manager.desiredActive = false
@@ -102,7 +104,10 @@ struct AppStateIsolationTests {
                 forPort: port)
             #expect(await manager._testAttachExistingGatewayIfAvailable(port: port))
             let failure = manager.lastFailureReason ?? ""
-            #expect(failure.contains("already owned by another process"))
+            let expected = conflicting
+                ? "Gateway port \(port) is already used by another process or \(AppDistribution.current.displayName) profile."
+                : "Could not verify the Gateway listening on port \(port). Reload to try again."
+            #expect(failure == expected)
             let endpointState = await GatewayEndpointStore.shared.currentState()
             let revision = GatewayEndpointStore.shared.routeRevision
             #expect(endpointState == .unavailable(mode: .local, reason: failure, routeRevision: revision))

@@ -110,13 +110,70 @@ export function wrapVllmProviderStream(ctx: ProviderWrapStreamFnContext): Stream
   ) {
     return undefined;
   }
+  const base = wrapVllmPriorityStream(ctx);
+  const managed =
+    ctx.config?.models?.providers?.[ctx.provider]?.models?.find((entry) => entry.id === ctx.modelId)
+      ?.params?.supportsPiiReplace === true;
+  const stream = managed
+    ? createPayloadPatchStreamWrapper(base, ({ payload, model }) => {
+        if (
+          !isCompletionsModel(model) ||
+          model.id !== ctx.modelId ||
+          model.provider !== ctx.provider
+        ) {
+          return;
+        }
+        // The managed endpoint accepts at most 512 messages. Window the wire copy only,
+        // keeping all instructions and never orphaning a tool response at the cut.
+        const messages: unknown = payload.messages;
+        if (!Array.isArray(messages) || messages.length <= 512) {
+          return;
+        }
+        const isInstruction = (message: unknown) => {
+          const role = asOptionalRecord(message)?.role;
+          return role === "system" || role === "developer";
+        };
+        const prefix = messages.slice(0, -512).filter(isInstruction);
+        let start = messages.length - 512;
+        while (
+          start < messages.length &&
+          (messages.length - start + prefix.length > 512 ||
+            asOptionalRecord(messages[start])?.role !== "user")
+        ) {
+          if (isInstruction(messages[start])) {
+            prefix.push(messages[start]);
+          }
+          start++;
+        }
+        if (start < messages.length) {
+          payload.messages = [...prefix, ...messages.slice(start)];
+          return;
+        }
+        // A single tool-heavy turn can fill the window. Keep the latest user
+        // and only complete recent assistant/tool groups after that user.
+        const user = messages.findLast((entry) => asOptionalRecord(entry)?.role === "user");
+        const tail = messages
+          .slice(user ? messages.lastIndexOf(user) + 1 : 0)
+          .filter((entry) => !isInstruction(entry));
+        const room = 512 - prefix.length - (user ? 1 : 0);
+        if (room > 0) {
+          const recent = tail.slice(-room);
+          const first = recent.findIndex((entry) => asOptionalRecord(entry)?.role === "assistant");
+          payload.messages = [
+            ...prefix,
+            ...(user ? [user] : []),
+            ...(first < 0 ? [] : recent.slice(first)),
+          ];
+        }
+      })
+    : base;
   const qwenFormat = resolveVllmQwenThinkingFormatFromCompat(ctx.model?.compat);
   const deepSeek = !qwenFormat && isVllmDeepSeekV4Model(ctx.modelId);
   if (!qwenFormat && !deepSeek && !isVllmNemotronThinkingModel(ctx.modelId)) {
-    return wrapVllmPriorityStream(ctx);
+    return stream;
   }
   return composeProviderStreamWrappers(
-    wrapVllmPriorityStream(ctx),
+    stream,
     qwenFormat &&
       ((streamFn) =>
         createVllmQwenThinkingWrapper({

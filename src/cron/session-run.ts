@@ -329,6 +329,27 @@ export async function runCronSessionTurn(
     });
     // Source, notice, and Cron custody remain live until the controller settles.
     const result = await receipt.settled;
+    // Only an unstarted, explicitly retryable refusal can re-enter the scheduler.
+    // A tool, delivery or committed conversation result must never be replayed here.
+    if (
+      result.retryable &&
+      result.status === "failed" &&
+      !result.executionStarted &&
+      !result.admissionDeferred &&
+      !result.interruptedByRestart &&
+      !result.delivered &&
+      !result.deliveryAttempted &&
+      !result.deliveryAmbiguous &&
+      !result.conversationResultCommitted
+    ) {
+      return {
+        status: "error",
+        error: result.error,
+        errorClassification: { kind: "reason", reason: "server_error" },
+        executionStarted: false,
+        sessionKey: expectedTarget.sessionKey,
+      };
+    }
     const conversationDelivered =
       conversationDelivery && result.conversationResultCommitted === true;
     const delivered = result.deliveryAmbiguous

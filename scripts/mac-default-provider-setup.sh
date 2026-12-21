@@ -118,10 +118,7 @@ sync_pii_capability() {
   local providers_json node_bin changed_provider_models capability_provider_id updated_models_json
   providers_json="$("${CLI[@]}" config get models.providers --json)"
   node_bin="$(resolve_node_bin)"
-  local window_module allowed_json=""
-  if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then
-    allowed_json="$("${CLI[@]}" config get agents.defaults.models --json)"
-  fi
+  local window_module allowed_json="${ACCOUNT_ALLOWED_JSON:-}"
   window_module="$(dirname "$0")/model-window.mts"
   [[ -f "$window_module" ]] || window_module="$(dirname "$0")/../src/askpepio/model-window.mts"
   changed_provider_models="$(printf '%s' "$providers_json" | "$node_bin" --input-type=module -e '
@@ -290,7 +287,10 @@ if [[ -n "$PROVIDER_ID" ]]; then
   ONBOARD_ARGS+=(--custom-provider-id "$PROVIDER_ID")
 fi
 
+stage_started=$SECONDS
 OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL="$BASE_URL" "${CLI[@]}" "${ONBOARD_ARGS[@]}"
+if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then echo "account.onboard $((SECONDS - stage_started))"; fi
+stage_started=$SECONDS
 
 if [[ "$DAEMON_MODE" == "--install-daemon" ]]; then
   echo "Waiting for the installed Gateway before reconciling model settings..."
@@ -308,7 +308,23 @@ if [[ "$DAEMON_MODE" == "--install-daemon" ]]; then
   fi
 fi
 
-MODEL_REF="$("${CLI[@]}" config get agents.defaults.model.primary --json)"
+ACCOUNT_ALLOWED_JSON=""
+if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then
+  # Read both projections from the same admitted profile and config revision.
+  NODE_BIN="$(resolve_node_bin)"
+  DEFAULTS="$("${CLI[@]}" config get agents.defaults --json | "$NODE_BIN" -e '
+    const defaults = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const primary = defaults.model?.primary;
+    if (typeof primary !== "string" || /[\r\n]/.test(primary) || !defaults.models ||
+        typeof defaults.models !== "object" || Array.isArray(defaults.models)) process.exit(1);
+    console.log(primary);
+    console.log(JSON.stringify(defaults.models));
+  ')"
+  MODEL_REF="${DEFAULTS%%$'\n'*}"
+  ACCOUNT_ALLOWED_JSON="${DEFAULTS#*$'\n'}"
+else
+  MODEL_REF="$("${CLI[@]}" config get agents.defaults.model.primary --json)"
+fi
 MODEL_REF="${MODEL_REF#\"}"
 MODEL_REF="${MODEL_REF%\"}"
 EFFECTIVE_PROVIDER_ID="${MODEL_REF%%/*}"
@@ -324,10 +340,13 @@ fi
 # At install or upgrade, the capability follows the endpoint, including matching
 # models the user configured under another provider id.
 sync_pii_capability
+if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then echo "account.catalog $((SECONDS - stage_started))"; fi
 
 if [[ -n "$API_KEY_FILE" ]]; then
+  stage_started=$SECONDS
   ASKPEPIO_SYNC_ACCOUNT_PROVIDER="${ACCOUNT_MODELS_FILE:+$EFFECTIVE_PROVIDER_ID}" \
     "${CLI[@]}" models auth paste-api-key \
     --provider "$EFFECTIVE_PROVIDER_ID" \
     --agent main < "$API_KEY_FILE"
+  if [[ -n "$ACCOUNT_MODELS_FILE" ]]; then echo "account.credential $((SECONDS - stage_started))"; fi
 fi

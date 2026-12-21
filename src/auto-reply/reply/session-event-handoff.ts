@@ -1,6 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
-import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import { prepareAgentDeletionBlocked } from "../../agents/agent-lifecycle-registry.js";
 import {
   buildAgentRunTerminalOutcomeFromLifecycleEvent,
@@ -31,10 +30,7 @@ import { isCurrentSessionControllerOperation } from "../../sessions/session-cont
 import type { UserTurnTranscriptRecorder } from "../../sessions/user-turn-transcript.types.js";
 import { createDeferredCore } from "../../shared/deferred.js";
 import { createLazyRuntimeNamedExport } from "../../shared/lazy-runtime.js";
-import type { ReplyPayload } from "../../shared/reply-payload.types.js";
 import { readAgentDeletionJournalStatusInWorker } from "../../state/agent-deletion-journal.read.js";
-import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
-import type { NormalizeReplySkipReason } from "./normalize-reply-skip-reason.js";
 import {
   prepareCronRunContinuationCleanup,
   prepareScheduledAutomationStart,
@@ -52,7 +48,7 @@ import type {
   SessionEventOutcome,
   SessionEventReceipt,
 } from "./session-event-contract.js";
-import { prepareSessionEventDelivery } from "./session-event-delivery.js";
+import { createSessionEventDelivery } from "./session-event-delivery.js";
 import { acquireSessionEventOccurrence } from "./session-event-occurrence.js";
 import {
   captureSessionEventConfigPolicy,
@@ -67,7 +63,11 @@ import {
   intersectSessionEventToolsAllow,
   prepareSessionEventTargetForHost,
 } from "./session-event-target.js";
-import { resolveSessionEventTerminalOutcome } from "./session-event-terminal.js";
+import {
+  resolveSessionEventTerminalOutcome,
+  sessionEventAdmission,
+  sessionAdmissionFailure,
+} from "./session-event-terminal.js";
 
 export { assertSessionEventTargetCurrent, captureSessionEventTargetForHost };
 export { combineSessionEventTargetsForHost } from "./session-event-target.js";
@@ -134,13 +134,7 @@ function enqueueSessionEventAttempt(
   let readmittedReceipt: SessionEventReceipt | undefined;
   let operation: ReplyOperation | undefined;
   let inputRecorder: UserTurnTranscriptRecorder | undefined;
-  let delivered = false;
   let conversationResultCommitted: true | undefined;
-  let deliveryAttempted = false;
-  let deliveryAmbiguous = false;
-  let deliveryError: string | undefined;
-  let deliverySuppressionReason: NormalizeReplySkipReason | undefined;
-  let summary: string | undefined;
   let failure: Error | string | undefined;
   // Placeholder text; the operation's recorded cause is more actionable when present.
   let genericFailure: string | undefined;
@@ -287,6 +281,16 @@ function enqueueSessionEventAttempt(
       onReady: runId && hasInternalHookListeners("agent", "bootstrap") ? start : undefined,
     });
   };
+  const { delivery, deliver } = createSessionEventDelivery({
+    agentId,
+    sessionKey,
+    signal,
+    options,
+    prepareCurrent,
+    assertCurrent,
+    assertEffectCurrent,
+    current: () => ({ route, target, sourceDeliveryOutcome }),
+  });
   const finish = () => {
     if (settlement) {
       return;
@@ -307,7 +311,11 @@ function enqueueSessionEventAttempt(
       // occurrence re-admits it under the current policy instead of destroying it.
       // Stop, abort and abandonment still settle terminally.
       const retainForConfigChange = () =>
-        configPolicy.changed && !started && !deliveryAttempted && !signal.aborted && !abandoned;
+        configPolicy.changed &&
+        !started &&
+        !delivery.deliveryAttempted &&
+        !signal.aborted &&
+        !abandoned;
       const attempt = readmissionAttempt;
       if (retainForConfigChange() && configPolicy.canReadmit(attempt)) {
         // Reuse this occurrence's bounded readmission, yielding before fresh authority.
@@ -405,19 +413,9 @@ function enqueueSessionEventAttempt(
         terminalOutcome,
         errorReason: status === "failed" ? errorReason : undefined,
         interruptedByRestart: terminalOutcome.stopReason === "restart",
-        delivered,
+        ...delivery,
         conversationResultCommitted,
-        deliveryAttempted,
-        deliveryAmbiguous,
-        deliveryError,
-        deliverySuppressionReason,
-        admissionDeferredReason: !started ? automationAdmission.admissionDeferredReason : undefined,
-        admissionDeferred:
-          !started &&
-          (automationAdmission.admissionDeferred ||
-            (operation?.result?.kind === "aborted" &&
-              operation.result.code === "aborted_for_supersession")),
-        summary,
+        ...sessionEventAdmission(started, automationAdmission, operation),
         nextCheckMs,
         sourceDeliveryOutcome,
         automationResult,
@@ -436,55 +434,6 @@ function enqueueSessionEventAttempt(
     // Started admission owns native preparation and reply settlement, even before model start.
     if (!operation && !admissionStarted) {
       finish();
-    }
-  };
-  const deliver = async (payload: ReplyPayload, kind: "tool" | "block" | "final") => {
-    await prepareCurrent();
-    if (kind === "final" && payload.text) {
-      summary ??= truncateUtf16Safe(payload.text, 2000);
-    }
-    if (
-      options.deliver === false ||
-      target?.deliver === false ||
-      (options.suppressErrorDelivery && payload.isError === true)
-    ) {
-      return;
-    }
-    if (kind === "final" && sourceDeliveryOutcome?.satisfiesSourceDelivery) {
-      return;
-    }
-    if (!route?.channel || route.channel === INTERNAL_MESSAGE_CHANNEL) {
-      // The normal transcript remains the result for internal/WebChat turns.
-      // This is not evidence of a transport send.
-      return;
-    }
-    const deliverReply = await prepareSessionEventDelivery(route, assertCurrent);
-    deliveryAttempted = true;
-    const assertDeliveryCurrent = () => {
-      assertEffectCurrent();
-      options.scheduledAutomation?.assertDeliveryCurrent?.();
-    };
-    const result = await deliverReply({
-      cfg: getSessionEventRuntimeConfig(),
-      agentId,
-      sessionKey,
-      payload,
-      replyKind: kind,
-      abortSignal: signal,
-      beforeDeliver: async () => {
-        await options.scheduledAutomation?.beforeDeliver?.();
-        assertDeliveryCurrent();
-      },
-      assertCurrent: assertDeliveryCurrent,
-    });
-    delivered ||= result.delivered;
-    deliveryAmbiguous ||= result.ambiguous === true;
-    if (!result.ok) {
-      if (!options.scheduledAutomation) {
-        throw new Error(result.error ?? "Session event delivery failed");
-      }
-      // Cron records transport failure separately from completed agent work.
-      deliveryError = result.error ?? "Session event delivery failed";
     }
   };
   signal.addEventListener("abort", onAbort, { once: true });
@@ -542,7 +491,7 @@ function enqueueSessionEventAttempt(
         },
         onSkip: (_payload, info) => {
           if (info.kind === "final") {
-            deliverySuppressionReason = info.reason;
+            delivery.deliverySuppressionReason = info.reason;
           }
         },
       },
@@ -563,7 +512,7 @@ function enqueueSessionEventAttempt(
         admittedSessionSettings: settings,
         toolsAllow,
         onDeliberateSilentTerminalReply: () => {
-          deliverySuppressionReason = "silent";
+          delivery.deliverySuppressionReason = "silent";
         },
         abortSignal: signal,
         expectedExistingSessionId: target.sessionId || undefined,
@@ -613,7 +562,7 @@ function enqueueSessionEventAttempt(
             failure ??= error instanceof Error ? error : String(error);
           },
           onSuppressed: (reason) => {
-            deliverySuppressionReason = reason === "silent" ? "silent" : undefined;
+            delivery.deliverySuppressionReason = reason === "silent" ? "silent" : undefined;
             if (reason === "aborted") {
               failure ??= "Session event execution was aborted";
             }
@@ -660,12 +609,12 @@ function enqueueSessionEventAttempt(
               prepareCurrent,
               outcome,
             });
-            summary = terminal.summary ?? summary;
+            delivery.summary = terminal.summary ?? delivery.summary;
             nextCheckMs = terminal.nextCheckMs;
             sourceDeliveryOutcome = terminal.sourceDeliveryOutcome;
             automationResult = terminal.automationResult;
             conversationResultCommitted = terminal.conversationResultCommitted;
-            delivered ||= sourceDeliveryOutcome?.satisfiesSourceDelivery === true;
+            delivery.delivered ||= sourceDeliveryOutcome?.satisfiesSourceDelivery === true;
           },
         },
         onQueuedFollowupReplyBatch: async (batch) => {
@@ -736,7 +685,7 @@ function enqueueSessionEventAttempt(
       accept();
     } else {
       if (!started) {
-        failure ??= "Session event was not admitted; retry against the current session";
+        failure ??= sessionAdmissionFailure(signal, abandoned);
       }
       finish();
     }

@@ -34,6 +34,11 @@ const LEGACY_CSS = `
 .nexus-page .hint .nx-btn{margin-left:8px}
 .nexus-page .nx-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
 .nexus-page .nx-dialog{background:Canvas;color:CanvasText;border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:10px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:16px 20px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.nexus-page .nx-dialog:has(.nx-work-input){box-sizing:border-box;min-width:0;max-height:min(90vh,calc(100dvh - 32px));overflow-wrap:anywhere}
+.nexus-page .nx-work-input .nx-row{display:flex;flex-direction:column;align-items:stretch;gap:10px;margin:14px 0}
+.nexus-page .nx-work-input .nx-label{flex:none;white-space:pre-wrap;line-height:1.6;opacity:.9;max-height:24vh;overflow:auto;padding:2px 6px 2px 0}
+.nexus-page .nx-dialog .nx-work-input textarea{flex:none;resize:vertical;margin:0;padding:12px 14px;min-height:112px;max-height:40vh;line-height:1.5}
+.nexus-page .nx-work-input .muted{margin:10px 0;line-height:1.5}
 .nexus-page .nx-dialog.nx-dialog-wide{max-width:min(860px,96vw)}
 .nexus-page .nx-dialog-wide .nx-label{flex:0 0 132px}
 .nexus-page .nx-dialog-wide .nx-row{margin:10px 0;gap:14px}

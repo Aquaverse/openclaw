@@ -12,6 +12,7 @@ const baseModel = {
 const qwenThinking = { enable_thinking: true, preserve_thinking: true };
 const disabledEffort = { supportedReasoningEfforts: ["high"], supportsReasoningEffort: false };
 type PayloadCase = {
+  managed?: boolean;
   format?: "chat-template" | "top-level";
   thinkingLevel?: "off" | "low" | "medium" | "high" | "xhigh" | "max";
   initialPayload?: Record<string, unknown>;
@@ -40,6 +41,13 @@ function expectPayload(params: PayloadCase, expected: Record<string, unknown>, t
         thinkingLevel,
         streamFn: baseStreamFn,
         extraParams: params.extraParams,
+        config: {
+          models: {
+            providers: {
+              vllm: { models: [{ id: model.id, params: { supportsPiiReplace: params.managed } }] },
+            },
+          },
+        },
       } as never);
   // Bypass cases still invoke the base stream and capture its unchanged payload.
   void (wrapped ?? baseStreamFn)(model, { messages: [] } as Context, {
@@ -169,4 +177,39 @@ it("ignores request params when Qwen thinking format compat is not configured", 
     {},
     false,
   );
+});
+
+it("windows only oversized managed requests at complete turns without mutating history", () => {
+  const system = { role: "system", content: "policy" };
+  const turn = [
+    { role: "user", content: "question" },
+    { role: "assistant", tool_calls: [{ id: "a" }] },
+    { role: "tool", tool_call_id: "a", content: "result" },
+    { role: "assistant", content: "done" },
+  ];
+  const messages = [
+    system,
+    ...Array.from({ length: 128 }, () => turn).flat(),
+    { role: "user", content: "now" },
+  ];
+  const params = { model: { id: "example" }, initialPayload: { messages } };
+  expectPayload(params, { messages }, false);
+  expectPayload({ ...params, managed: true }, { messages: [system, ...messages.slice(5)] }, false);
+  expect(messages).toHaveLength(514);
+});
+
+it("keeps the user and complete tool groups when a single turn exceeds the managed limit", () => {
+  const system = { role: "system", content: "policy" };
+  const user = { role: "user", content: "current" };
+  const groups = Array.from({ length: 256 }, (_, i) => [
+    { role: "assistant", tool_calls: [{ id: String(i) }] },
+    { role: "tool", tool_call_id: String(i), content: "ok" },
+  ]).flat();
+  const messages = [system, user, ...groups];
+  expectPayload(
+    { model: { id: "example" }, managed: true, initialPayload: { messages } },
+    { messages: [system, user, ...groups.slice(2)] },
+    false,
+  );
+  expect(messages).toHaveLength(514);
 });

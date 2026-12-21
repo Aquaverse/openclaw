@@ -8,6 +8,7 @@ import {
   AGENT_RUN_SUPERSEDED_STOP_REASON,
   resolveAgentRunErrorLifecycleFields,
 } from "../../agents/run-termination.js";
+import { SessionWorkStartError } from "../../config/sessions/session-work-start.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import type { ReplyOperation } from "../../sessions/session-controller.contracts.js";
 import type { SessionEventOutcome } from "./session-event-contract.js";
@@ -67,4 +68,27 @@ export function resolveSessionEventTerminalOutcome(params: {
         ? "completed"
         : "failed";
   return { failure, terminalOutcome, status };
+}
+
+export function sessionEventAdmission(
+  started: boolean,
+  admission: Pick<SessionEventOutcome, "admissionDeferred" | "admissionDeferredReason">,
+  operation?: Pick<ReplyOperation, "result">,
+) {
+  return {
+    admissionDeferredReason: !started ? admission.admissionDeferredReason : undefined,
+    admissionDeferred:
+      !started &&
+      (admission.admissionDeferred ||
+        (operation?.result?.kind === "aborted" &&
+          operation.result.code === "aborted_for_supersession")),
+  };
+}
+
+export function sessionAdmissionFailure(signal: AbortSignal, abandoned: boolean) {
+  return new SessionWorkStartError(
+    "changed",
+    "Session event was not admitted; retry against the current session",
+    !signal.aborted && !abandoned,
+  );
 }

@@ -475,6 +475,32 @@ describe("scheduled session execution custody", () => {
     expect(onExecutionStarted).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    [false, false, true],
+    [true, false, false],
+    [false, true, false],
+  ] as const)(
+    "reschedules only pre-start refusal (started=%s, attempted=%s)",
+    async (executionStarted, deliveryAttempted, retry) => {
+      fixture.restore.mockResolvedValue(restoredSource());
+      fixture.enqueue.mockReturnValue(
+        receipt(
+          Promise.resolve({
+            status: "failed",
+            retryable: true,
+            executionStarted,
+            deliveryAttempted,
+            delivered: false,
+          }),
+        ),
+      );
+      const result = await runCronSessionTurn(input());
+      expect(result.errorClassification).toEqual(
+        retry ? { kind: "reason", reason: "server_error" } : undefined,
+      );
+    },
+  );
+
   it.each(["failed", "cancelled"] as const)(
     "records controller %s as error and releases the restored source",
     async (status) => {
