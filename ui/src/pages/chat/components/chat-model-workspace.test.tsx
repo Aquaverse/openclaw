@@ -1,0 +1,61 @@
+/* @vitest-environment jsdom */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { installModelPickerLayout } from "../../../test-helpers/model-picker-layout.ts";
+import { flush } from "../../../test-helpers/solid-settle.ts";
+import {
+  modelOption,
+  modelPickerProps,
+  mountModelPicker,
+  waitForModelMenu,
+} from "./chat-model-picker.test-support.tsx";
+
+beforeEach(installModelPickerLayout);
+afterEach(() => {
+  delete document.documentElement.dataset.askpepioAccount;
+  vi.unstubAllGlobals();
+});
+
+it.each([true, false])(
+  "refreshes on open only for account-managed pages (%s) without waiting for the network",
+  async (managed) => {
+    const request = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", request);
+    if (managed) {
+      document.documentElement.dataset.askpepioAccount = "true";
+    }
+    const { container } = mountModelPicker({ modelOptions: [modelOption("fixture", "current")] });
+    const trigger = container.querySelector<HTMLElement>("[data-chat-model-select]")!;
+    expect(request).not.toHaveBeenCalled();
+    trigger.click();
+    flush();
+    await waitForModelMenu(container);
+    expect(container.querySelector("[data-chat-model-option]")).not.toBeNull();
+    if (managed) {
+      expect(request).toHaveBeenCalledWith(
+        "/__askpepio/models/refresh",
+        expect.objectContaining({ method: "POST", redirect: "error" }),
+      );
+    } else {
+      expect(request).not.toHaveBeenCalled();
+    }
+    trigger.click();
+    flush();
+    expect(request).toHaveBeenCalledTimes(managed ? 1 : 0);
+  },
+);
+
+it("lets the user select a newly published model without reopening", async () => {
+  document.documentElement.dataset.askpepioAccount = "true";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(null, { status: 204 })),
+  );
+  const props = modelPickerProps({ modelOptions: [modelOption("fixture", "current")] });
+  const { container, update } = mountModelPicker(props);
+  container.querySelector<HTMLElement>("[data-chat-model-select]")!.click();
+  await waitForModelMenu(container);
+  update({ ...props, modelOptions: [...props.modelOptions, modelOption("fixture", "new")] });
+  container.querySelector<HTMLElement>('[data-chat-model-option="fixture/new"]')!.click();
+  flush();
+  expect(props.onModelSelect).toHaveBeenCalledWith("fixture/new", "main", undefined);
+});

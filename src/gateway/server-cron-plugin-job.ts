@@ -89,7 +89,7 @@ export function toPluginCronChangedEvent(
 }
 
 /** Project only bounded sidebar status; hooks retain terminal diagnostics separately. */
-export function toCronBroadcastEvent(evt: CronEvent) {
+export function toCronBroadcastEvent(evt: CronEvent, userAutomation = false) {
   // Views fetch definitions and run details on demand; the sidebar needs
   // bounded status and freshness. Keep the full event for hooks and notifications below.
   const {
@@ -102,6 +102,9 @@ export function toCronBroadcastEvent(evt: CronEvent) {
   } = evt;
   return {
     ...event,
+    ...(userAutomation && (evt.action === "started" || evt.action === "finished")
+      ? { userAutomation: true }
+      : {}),
     ...(eventJob
       ? {
           job: {

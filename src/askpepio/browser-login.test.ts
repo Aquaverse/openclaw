@@ -1,6 +1,11 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
-import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { text } from "node:stream/consumers";
@@ -40,7 +45,10 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     captureWorkspaceLogin,
   } = await import("./browser-login.js");
   const { serveControlUiIndexHtml } = await import("../gateway/control-ui-index.js");
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => {
+    void respond(req, res).catch(() => res.destroy());
+  });
+  async function respond(req: IncomingMessage, res: ServerResponse) {
     if (req.url === "/check-upgrade") {
       res.writeHead(acceptsAskPepioBrowserUpgrade(req, true) ? 200 : 401).end();
     } else if (
@@ -52,7 +60,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
         res.end("account data");
       }
     }
-  });
+  }
   try {
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
@@ -114,6 +122,32 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
         expect.objectContaining({ body: JSON.stringify({ email: "user@example.org", language }) }),
       );
     }
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      Response.json({
+        organizations: [
+          { name: "Org <A>", ticket: "one" },
+          { name: "Org B", ticket: "two" },
+        ],
+      }),
+    );
+    const choose = (ticket?: string) =>
+      request(loginUrl, {
+        method: "POST",
+        headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          email: "user@example.org",
+          ...(ticket ? { organization_ticket: ticket } : {}),
+        }),
+      });
+    const picker = await (await choose()).text();
+    expect(picker).toContain('option value="" disabled selected');
+    expect(picker).toContain("Org &lt;A&gt;");
+    expect(picker).not.toContain('<input name="code"');
+    expect(await (await choose("two")).text()).toContain('<input name="code"');
+    expect(globalThis.fetch).toHaveBeenLastCalledWith(
+      new URL("/v1/auth/code", "https://accounts.example.test"),
+      expect.objectContaining({ body: expect.stringContaining('"organization_ticket":"two"') }),
+    );
     const denied = await verify();
     expect(denied.statusCode).toBe(403);
     const denial = await text(denied);

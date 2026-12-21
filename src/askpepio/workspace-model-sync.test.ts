@@ -8,29 +8,43 @@ import { closeOpenClawAgentDatabasesAsync } from "../state/openclaw-agent-db.js"
 import { closeOpenClawStateDatabaseAsync } from "../state/openclaw-state-db.js";
 import { syncWorkspaceModelWindow, type WorkspaceModelRefresh } from "./workspace-model-sync.js";
 
-const login = vi.hoisted(() => ({ active: true }));
+const login = vi.hoisted(() => ({ active: true, owner: "" }));
 vi.mock("./browser-login.js", () => ({
+  workspaceCatalogSession: () => ({
+    accounts: "https://accounts.example.test",
+    owner: {
+      id: login.owner,
+      service: "https://accounts.example.test",
+      modelsProof: login.owner.repeat(64),
+    },
+  }),
   captureWorkspaceLogin: () => () => login.active,
   activeWorkspaceModelEndpoint: () => "https://models.example.invalid/v1",
 }));
 
-it("resumes each workspace with its saved key and restores the reported window after an offline startup", async () => {
+it("resumes each workspace with its scoped catalog proof and restores the reported window after an offline startup", async () => {
   const states = await Promise.all(
     ["one", "two"].map((id) => mkdtemp(path.join(os.tmpdir(), "askpepio-model-" + id))),
   );
   let online = true;
-  const fetchModel = vi.fn(async (_url: string, options: RequestInit) => {
+  const fetchModel = vi.fn(async (_url: URL, options: RequestInit) => {
+    expect(_url.href).toBe("https://accounts.example.test/v1/gateway/models");
     expect(new Headers(options.headers).get("authorization")).toBe(
-      "Bearer synthetic-" + states.indexOf(process.env.OPENCLAW_STATE_DIR!),
+      "Models " + login.owner + ":" + login.owner.repeat(64),
     );
     if (!online) {
       throw new TypeError("offline");
     }
-    return Response.json({ data: [{ id: "gpt-6.1-sol", max_input_tokens: 922000 }] });
+    return Response.json({
+      ap_user_id: login.owner,
+      models: ["gpt-6.1-sol"],
+      model_configurations: { "gpt-6.1-sol": { max_input_tokens: 922000 } },
+    });
   });
   vi.stubGlobal("fetch", fetchModel);
   try {
     for (const [i, state] of states.entries()) {
+      login.owner = String(i);
       const file = path.join(state, "openclaw.json");
       vi.stubEnv("OPENCLAW_STATE_DIR", state);
       vi.stubEnv("OPENCLAW_CONFIG_PATH", file);
@@ -79,7 +93,11 @@ it("resumes each workspace with its saved key and restores the reported window a
       expect(fetchModel).toHaveBeenCalledTimes(before);
       fetchModel.mockImplementationOnce(async () => {
         login.active = false;
-        return Response.json({ data: [{ id: "gpt-6.1-sol", max_input_tokens: 333333 }] });
+        return Response.json({
+          ap_user_id: login.owner,
+          models: ["gpt-6.1-sol"],
+          model_configurations: { "gpt-6.1-sol": { max_input_tokens: 333333 } },
+        });
       });
       await run(controller.signal);
       expect(

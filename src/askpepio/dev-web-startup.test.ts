@@ -141,81 +141,100 @@ it("resumes the last verified workspace on normal restarts and forgets it on exp
   }
 });
 
-it("hands the verified browser off even with an unused browser preconnection", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "askpepio-browser-handoff-"));
-  const accounts = "https://accounts.example.test";
-  const request = globalThis.fetch;
-  const user = randomUUID();
-  vi.stubGlobal("fetch", async () =>
-    Response.json({
-      ap_user_id: user,
-      email: "dev@example.org",
-      virtual_key: "fixture",
-      models: ["fixture"],
-      browser_refresh_token: "fixture",
-      access_expires_at: null,
-      refresh_expires_at: null,
-      access_refresh_left_days: 0,
-    }),
-  );
-  vi.doMock("../commands/control-ui-handoff.js", () => ({
-    issueControlUiBrowserHandoff: async () => ({ browserUrl: "http://localhost/#fixture" }),
-  }));
-  const controller = new AbortController();
-  const listening = Promise.withResolvers<string>();
-  const log = vi.spyOn(console, "error").mockImplementation((message) => {
-    const origin = String(message).match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
-    if (origin) {
-      listening.resolve(origin);
-    }
-  });
-  let idle: ReturnType<typeof connect> | undefined;
-  try {
-    await mkdir(path.join(root, "scripts"));
-    await writeFile(path.join(root, "scripts/mac-default-provider-setup.sh"), "exit 0\n");
-    const handoff = prepareDevWebAccount({
-      cwd: root,
-      env: {
-        OPENCLAW_STATE_DIR: root,
-        ASK_PEPIO_ACCOUNTS_BASE_URL: accounts,
-        OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL: "https://models.example.test/v1",
-      },
-      args: ["--port", "0"],
-      signal: controller.signal,
-    });
-    const origin = await Promise.race([
-      listening.promise,
-      handoff.then(() => {
-        throw new Error("Expected login listener");
+it.each([false, true])(
+  "hands the verified browser off with an idle connection (enterprise=%s)",
+  async (enterprise) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "askpepio-browser-handoff-"));
+    const accounts = "https://accounts.example.test";
+    const request = globalThis.fetch;
+    const user = randomUUID();
+    const service = vi.fn(async () =>
+      Response.json({
+        ...(enterprise
+          ? { instance_id: randomUUID(), refresh_token: "device-refresh-fixture" }
+          : {}),
+        ap_user_id: user,
+        email: "dev@example.org",
+        virtual_key: "fixture",
+        models: ["fixture"],
+        browser_refresh_token: "fixture",
+        access_expires_at: null,
+        refresh_expires_at: null,
+        access_refresh_left_days: 0,
       }),
-    ]);
-    idle = connect(Number(new URL(origin).port), "127.0.0.1");
-    await once(idle, "connect");
-    const probe = await request(origin + "/startupz");
-    expect(probe.status).toBe(503);
-    const response = await request(origin + "/__askpepio/login", {
-      method: "POST",
-      headers: { origin },
-      body: new URLSearchParams({ challenge: "fixture", code: "123456" }),
+    );
+    vi.stubGlobal("fetch", service);
+    vi.doMock("../commands/control-ui-handoff.js", () => ({
+      issueControlUiBrowserHandoff: async () => ({ browserUrl: "http://localhost/#fixture" }),
+    }));
+    const controller = new AbortController();
+    const listening = Promise.withResolvers<string>();
+    const log = vi.spyOn(console, "error").mockImplementation((message) => {
+      const origin = String(message).match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+      if (origin) {
+        listening.resolve(origin);
+      }
     });
-    expect(await response.text()).toContain("data-workspace");
-    expect(response.headers.has("Set-Cookie")).toBe(true);
-    expect((await handoff).OPENCLAW_STATE_DIR).toBe(root);
-    const record = await readFile(path.join(root, "desktop-account", "browser-owner"), "utf8");
-    expect(record.split("\n").slice(3)).toEqual([
-      accounts,
-      expect.stringMatching(/^[a-f0-9]{64}$/),
-    ]);
-    expect(record).not.toContain("fixture");
-  } finally {
-    idle?.destroy();
-    controller.abort();
-    vi.doUnmock("../commands/control-ui-handoff.js");
-    log.mockRestore();
-    vi.unstubAllGlobals();
-    await rm(root, { recursive: true, force: true });
-  }
-});
+    let idle: ReturnType<typeof connect> | undefined;
+    try {
+      await mkdir(path.join(root, "scripts"));
+      await writeFile(path.join(root, "scripts/mac-default-provider-setup.sh"), "exit 0\n");
+      const handoff = prepareDevWebAccount({
+        cwd: root,
+        env: {
+          OPENCLAW_STATE_DIR: root,
+          ASK_PEPIO_ACCOUNTS_BASE_URL: accounts,
+          OPENCLAW_INSTALLER_DEFAULT_AI_BASE_URL: "https://models.example.test/v1",
+        },
+        args: ["--port", "0"],
+        signal: controller.signal,
+      });
+      const origin = await Promise.race([
+        listening.promise,
+        handoff.then(() => {
+          throw new Error("Expected login listener");
+        }),
+      ]);
+      idle = connect(Number(new URL(origin).port), "127.0.0.1");
+      await once(idle, "connect");
+      const probe = await request(origin + "/startupz");
+      expect(probe.status).toBe(503);
+      const response = await request(origin + "/__askpepio/login", {
+        method: "POST",
+        headers: { origin },
+        body: new URLSearchParams({ challenge: "fixture", code: "123456" }),
+      });
+      expect(await response.text()).toContain("data-workspace");
+      expect(response.headers.has("Set-Cookie")).toBe(true);
+      expect((await handoff).OPENCLAW_STATE_DIR).toBe(root);
+      const record = await readFile(path.join(root, "desktop-account", "browser-owner"), "utf8");
+      expect(record.split("\n").slice(3)).toEqual([
+        accounts,
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+      ]);
+      expect(record).not.toContain("fixture");
+      expect(service).toHaveBeenCalledTimes(1);
+      if (enterprise) {
+        expect(await readFile(path.join(root, "desktop-account", "device-id"), "utf8")).toBe(
+          await readFile(path.join(root, "device-id"), "utf8"),
+        );
+        expect(
+          (await readFile(path.join(root, "desktop-account", "dev-session"))).includes(
+            "device-refresh-fixture",
+          ),
+        ).toBe(false);
+      }
+    } finally {
+      idle?.destroy();
+      controller.abort();
+      vi.doUnmock("../commands/control-ui-handoff.js");
+      log.mockRestore();
+      vi.unstubAllGlobals();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 it("restores the Nexus sidebar for an existing isolated account without importing another account's settings", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "askpepio-resume-sidebar-"));

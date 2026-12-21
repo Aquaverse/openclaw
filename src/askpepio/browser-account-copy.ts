@@ -1,5 +1,7 @@
 export const browserAccountCopy = {
   en: {
+    chooseOrganization: "Choose an organization",
+    changeEmail: "Change email",
     loginTitle: "Sign in to AskPepio",
     devIntro:
       "Sign in with your email. The first verified account keeps the existing development data. Other accounts have separate workspaces.",
@@ -42,6 +44,8 @@ export const browserAccountCopy = {
     offline: "Cannot reach the account service. Try again later.",
   },
   "zh-CN": {
+    chooseOrganization: "请选择企业",
+    changeEmail: "更换邮箱",
     loginTitle: "登录 AskPepio",
     devIntro: "使用邮箱登录开发环境。第一个验证的账号将保留已有的开发数据，其他账号使用独立空间。",
     ownerIntro: "请使用本机 AskPepio 当前登录的邮箱。",

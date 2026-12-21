@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   existsSync,
   readFileSync,
@@ -20,6 +20,14 @@ import { isLocalDirectRequest } from "../gateway/net.js";
 import { readRequestBodyWithLimit } from "../infra/http-body.js";
 import { browserAccountCopy, type AccountLanguage } from "./browser-account-copy.js";
 import {
+  escape,
+  form,
+  loginPage,
+  loginPath,
+  waitForGateway,
+  waitForLogin,
+} from "./browser-login-page.js";
+import {
   readBrowserSession,
   writeBrowserSession,
   unexpired,
@@ -27,8 +35,8 @@ import {
   type BrowserSession,
 } from "./browser-session.js";
 import { desktopResourcesInfo } from "./desktop-resources.js";
+import { submitLogin } from "./enterprise-login.js";
 
-const loginPath = "/__askpepio/login";
 const refreshPath = "/__askpepio/models/refresh";
 const logoutPath = "/__askpepio/logout";
 let signingOut = false;
@@ -99,6 +107,36 @@ function currentOwner() {
     owner = watcher ? null : undefined;
   }
   return owner;
+}
+
+export async function endDevSession(receipt?: string) {
+  const active = currentOwner();
+  if (!active || signingOut || process.env.ASKPEPIO_DEV_WEB_MANAGED !== "1") {
+    return;
+  }
+  const record = path.join(directory, "browser-owner");
+  const pending = record + "." + randomBytes(12).toString("hex");
+  // Preserve ownership but retire every browser grant for this development session.
+  writeFileSync(pending, active.id + "\n" + randomBytes(32).toString("hex"), {
+    flag: "wx",
+    mode: 0o600,
+  });
+  renameSync(pending, record);
+  signingOut = true;
+
+  invalidateOwner();
+  try {
+    const { openDevInstance } = await import("./dev-instance.js");
+    const instance = await openDevInstance(directory, configured, active);
+    await instance?.logout(receipt);
+  } catch {
+    console.warn("[AskPepio] Development instance logout could not be confirmed.");
+  }
+}
+
+export function workspaceCatalogSession() {
+  const active = currentOwner();
+  return configured && active && !signingOut ? { accounts: configured, owner: active } : undefined;
 }
 
 export function requiresAskPepioLogin(): boolean {
@@ -257,88 +295,13 @@ function issueDesktopBridgeCookie(
   );
 }
 
-function escape(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-// Keep Gateway URL fragments in the browser through both form submissions.
-const invisibleCodeCharacters = /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu;
-const preserveFragment = `if(location.hash&&document.forms[0]){document.forms[0].action+=location.hash}
-const code=document.querySelector('input[name="code"]');
-code?.addEventListener("input",()=>{
-  const cleaned=code.value.replace(${invisibleCodeCharacters},"");
-  if(cleaned!==code.value) code.value=cleaned;
-});`;
-// On development startup the account gate hands the same port to the selected Gateway.
-const waitForGateway = `const workspace = document.querySelector('[data-workspace]');
-async function ready() {
-  try {
-    const response = await fetch('/startupz', { cache: 'no-store' });
-    if (response.ok && (await response.json()).status === 'started') {
-      location.replace(workspace.dataset.workspace);
-      return;
-    }
-    document.querySelector('[data-login-recovery]').hidden =
-      response.headers.get('X-AskPepio-Login') !== 'required';
-  } catch {}
-  setTimeout(ready, 1000);
-}
-ready();`;
-
-const waitForLogin =
-  "async function ready(){try{const r=await fetch('/__askpepio/login',{cache:'no-store'});if(r.headers.get('X-AskPepio-Login')==='ready'){location.replace('/__askpepio/login');return}}catch{}setTimeout(ready,1000)}ready()";
-
-function loginPage(
-  lang: AccountLanguage,
-  res: ServerResponse,
-  status: number,
-  content: string,
-  script = preserveFragment,
-  title = browserAccountCopy[lang].loginTitle,
-) {
-  res.writeHead(status, {
-    "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "no-store",
-    "Content-Security-Policy": `default-src 'none'; script-src 'sha256-${createHash("sha256").update(script).digest("base64")}'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'`,
-    "Content-Language": lang,
-    "Referrer-Policy": "same-origin",
-  });
-  res.end(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>body{font:16px system-ui,sans-serif;background:#f6f5f2;color:#292520;margin:0}main{max-width:24rem;margin:12vh auto;padding:2rem;background:white;border:1px solid #ddd;border-radius:16px}h1{font-size:1.5rem}label,input,button{display:block}input,button{font:inherit;box-sizing:border-box;width:100%;margin-top:.6rem;padding:.7rem}button{cursor:pointer}p[role=alert]{color:#a32e27}</style>
-<main><h1>${title}</h1>${content}<script>${script}</script></main></html>`);
-}
-
-function form(
-  lang: AccountLanguage,
-  res: ServerResponse,
-  next: string,
-  challenge = "",
-  error = "",
-  status = 200,
-  dev = false,
-) {
-  const copy = browserAccountCopy[lang];
-  loginPage(
-    lang,
-    res,
-    status,
-    `<p>${challenge ? copy.sent : dev ? copy.devIntro : copy.ownerIntro}</p>${error ? '<p role="alert">' + escape(error) + "</p>" : ""}
-<form method="post" action="${loginPath}"><input type="hidden" name="next" value="${escape(next)}">
-${challenge ? '<input type="hidden" name="challenge" value="' + escape(challenge) + '"><label>' + copy.otp + '<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required autofocus></label>' : "<label>" + copy.email + '<input type="email" name="email" autocomplete="email" required autofocus></label>'}
-<button>${challenge ? copy.submit : copy.send}</button></form>${challenge ? '<p><a href="' + escape(next) + '">' + copy.resend + "</a></p>" : ""}`,
-  );
-}
-
 export async function handleAskPepioBrowser(
   req: IncomingMessage,
   res: ServerResponse,
   pathname: string,
   startup?: {
     accounts: string;
+    deviceDirectory: string;
     activate: (
       login: Record<string, unknown>,
       origin: string,
@@ -502,15 +465,7 @@ export async function handleAskPepioBrowser(
       return true;
     }
     if (managedDev) {
-      const record = path.join(directory, "browser-owner");
-      const pending = record + "." + randomBytes(12).toString("hex");
-      // Preserve ownership but retire every browser grant for this development session.
-      writeFileSync(pending, currentOwner()!.id + "\n" + randomBytes(32).toString("hex"), {
-        flag: "wx",
-        mode: 0o600,
-      });
-      renameSync(pending, record);
-      signingOut = true;
+      await endDevSession();
     } else {
       // The native account owner consumes this same lock on launch and while running.
       const marker = path.join(directory, "sign-in-required");
@@ -518,8 +473,8 @@ export async function handleAskPepioBrowser(
       writeFileSync(pending, workspaceModelEndpoint() ?? "", { flag: "wx", mode: 0o600 });
       renameSync(pending, marker);
       rmSync(path.join(directory, "browser-owner"), { force: true });
+      invalidateOwner();
     }
-    invalidateOwner();
     if (typeof grant !== "boolean") {
       const revocation = fetch(new URL("/v1/auth/browser/logout", configured), {
         method: "POST",
@@ -644,29 +599,12 @@ export async function handleAskPepioBrowser(
   const challenge = fields.get("challenge") ?? "";
   try {
     const accounts = new URL(startup?.accounts ?? configured);
-    if (accounts.protocol !== "https:") {
-      throw new Error("Invalid accounts origin");
-    }
-    const response = await fetch(
-      new URL(
-        challenge ? (startup ? "/v1/auth/login" : "/v1/auth/browser/verify") : "/v1/auth/code",
-        accounts,
-      ),
-      {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(15000),
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          challenge
-            ? {
-                challenge_id: challenge,
-                code: fields.get("code")?.replace(invisibleCodeCharacters, ""),
-                ...(startup ? { browser_session: true } : {}),
-              }
-            : { email: fields.get("email"), language: lang },
-        ),
-      },
+    const response = await submitLogin(
+      accounts,
+      fields,
+      lang,
+      startup?.deviceDirectory ?? directory,
+      Boolean(startup),
     );
     if (!response.ok) {
       const errors: Record<number, string> = {
@@ -683,6 +621,26 @@ export async function handleAskPepioBrowser(
     const data: unknown = await response.json();
     if (!isRecord(data)) {
       throw new Error("Invalid verification response");
+    }
+    if (!challenge && Array.isArray(data.organizations) && data.organizations.length > 1) {
+      const options = data.organizations.map((org: unknown) => {
+        if (!isRecord(org) || typeof org.ticket !== "string" || typeof org.name !== "string") {
+          throw new Error("Invalid organization choice");
+        }
+        return `<option value="${escape(org.ticket)}">${escape(org.name)}</option>`;
+      });
+      loginPage(
+        lang,
+        res,
+        200,
+        `<form method="post" action="${loginPath}">
+        <input type="hidden" name="next" value="${escape(next)}">
+        <input type="hidden" name="email" value="${escape(fields.get("email") ?? "")}">
+        <label>${copy.chooseOrganization}<select name="organization_ticket" required autofocus style="width:100%;font:inherit;padding:10px">
+        <option value="" disabled selected>${copy.chooseOrganization}</option>${options.join("")}</select></label>
+        <button>${copy.send}</button></form><p><a href="${escape(next)}">${copy.changeEmail}</a></p>`,
+      );
+      return true;
     }
     if (!challenge && typeof data.challenge_id === "string") {
       form(lang, res, next, data.challenge_id, "", 200, Boolean(startup));

@@ -13,6 +13,8 @@ enum DesktopAccount {
         var refreshToken: String?
         var refreshExpiresAt: TimeInterval?
         var accessRefreshLeftDays: Int?
+        var instanceID: UUID?
+        var agentID: UUID?
 
         var needsRefresh: Bool {
             guard refreshToken != nil, let accessExpiresAt else { return false }
@@ -348,7 +350,8 @@ enum DesktopAccount {
     @MainActor static func signIn(_ login: AskPepioAccounts.Login) async throws {
         let session = Session(user: login.apUserId, email: login.email, token: login.accessToken,
                                         accessExpiresAt: login.accessExpiresAt, refreshToken: login.refreshToken,
-                                        refreshExpiresAt: login.refreshExpiresAt, accessRefreshLeftDays: login.accessRefreshLeftDays)
+                                        refreshExpiresAt: login.refreshExpiresAt, accessRefreshLeftDays: login.accessRefreshLeftDays,
+                                        instanceID: login.instanceId, agentID: login.agentId)
         guard let model = login.models.first, !model.isEmpty, !login.virtualKey.isEmpty else { throw Failure.setup }
         try self.insert("legacy-owner", Data(login.apUserId.uuidString.utf8))
         let profile = try self.profile(for: login.apUserId)
@@ -382,6 +385,10 @@ enum DesktopAccount {
             .merging(["OPENCLAW_SQLITE_LIBRARY": runtime.sqliteLibrary.path]) { _, new in new }
         let result = await ShellExecutor.runDetailed(command: args, cwd: nil, env: env, timeout: 180)
         guard result.success else { throw Failure.setup }
+        if login.instanceId != nil {
+            let file = self.loginDirectory(profile).appendingPathComponent("device-id")
+            try Data(AskPepioAccounts.deviceID().utf8).write(to: file, options: .atomic)
+        }
         try self.insert("session", JSONEncoder().encode(session))
         guard try self.session()?.token == session.token else { throw Failure.identity }
         try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user, email: session.email, refresh: session.refreshToken)
@@ -389,12 +396,16 @@ enum DesktopAccount {
 
     @MainActor private static var signingOut = false
 
-    @MainActor static func signOutAndReturnToLogin() async throws {
+    @MainActor static func signOutAndReturnToLogin(receipt: String? = nil) async throws {
         guard !self.signingOut else { return }
         guard let session = try self.session() else { throw Failure.identity }
         self.signingOut = true
         do {
             try await self.endSession(session)
+            if let receipt, let client = try? AskPepioAccounts(), let device = try? AskPepioAccounts.deviceID() {
+                let body = try JSONEncoder().encode(["device_id": device, "receipt": receipt])
+                _ = try? await client.send(path: "v1/instances/logout-ack", body: body, token: nil)
+            }
             try self.reopenAfterExit()
             AppDelegate.requestTermination()
         } catch {

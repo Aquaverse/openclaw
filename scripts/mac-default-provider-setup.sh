@@ -160,7 +160,7 @@ async function readManagedWindow() {
   }
   if (catalog) {
     const limit = catalog.model_configurations?.[managedModel]?.max_input_tokens;
-    if (Number.isSafeInteger(limit) && limit > 0) return limit;
+    return Number.isSafeInteger(limit) && limit > 0 ? limit : offlineWindow;
   }
   const key = fs.readFileSync(keyFile, "utf8").trim();
   return discoverManagedWindow(target, key).catch(() => {

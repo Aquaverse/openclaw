@@ -18,6 +18,9 @@ struct AskPepioAccounts {
         let modelConfigurations: [String: ModelLimits]?
         let models: [String]
         let virtualKey: String
+        let instanceId: UUID?
+        let agentId: UUID?
+        let orgId: UUID?
     }
 
     struct AuditContext: Decodable {
@@ -27,7 +30,15 @@ struct AskPepioAccounts {
         let agentId: UUID
     }
 
-    private struct Challenge: Decodable { let challengeId: UUID }
+    struct Organization: Decodable {
+        let name: String
+        let ticket: String
+    }
+
+    struct Challenge: Decodable {
+        let challengeId: UUID?
+        let organizations: [Organization]?
+    }
     private final class RedirectPolicy: NSObject, URLSessionTaskDelegate {
         func urlSession(_: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
             guard task.originalRequest?.url?.lastPathComponent == "session" else { return }
@@ -80,14 +91,33 @@ struct AskPepioAccounts {
         try await self.decode(Identity.self, path: "v1/auth/session", fields: [:], token: token).apUserId
     }
 
-    func requestCode(email: String) async throws -> UUID {
-        try await self.decode(
-            Challenge.self, path: "v1/auth/code",
-            fields: ["email": email, "language": AskPepioAccountText.resolvedLanguage()]).challengeId
+    func requestCode(email: String, ticket: String?) async throws -> Challenge {
+        var fields = ["email": email, "language": AskPepioAccountText.resolvedLanguage()]
+        fields["organization_ticket"] = ticket
+        return try await self.decode(Challenge.self, path: "v1/auth/code", fields: fields)
     }
 
     func login(challenge: UUID, code: String) async throws -> Login {
-        try await self.decode(Login.self, path: "v1/auth/login", fields: ["challenge_id": challenge.uuidString, "code": code])
+        struct Pending: Decodable {
+            let claim: String?
+            let retryAfterSeconds: Int?
+        }
+        let device = try Self.deviceID()
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        var data = try await self.post(path: "v1/auth/login", fields: [
+            "challenge_id": challenge.uuidString, "code": code, "device_id": device,
+        ], token: nil)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(90))
+        while true {
+            let pending = try decoder.decode(Pending.self, from: data)
+            guard let claim = pending.claim else { return try decoder.decode(Login.self, from: data) }
+            guard !claim.isEmpty, ContinuousClock.now < deadline else { throw Failure.transport }
+            try await Task.sleep(for: .seconds(max(1, min(10, pending.retryAfterSeconds ?? 2))))
+            data = try await self.post(path: "v1/auth/login/result", fields: [
+                "claim": claim, "device_id": device,
+            ], token: nil)
+        }
     }
 
     struct Access: Decodable {
@@ -121,12 +151,16 @@ struct AskPepioAccounts {
     }
 
     private func post(path: String, fields: [String: String], token: String?) async throws -> Data {
+        try await self.send(path: path, body: JSONEncoder().encode(fields), token: token)
+    }
+
+    func send(path: String, body: Data, token: String?) async throws -> Data {
         var request = URLRequest(url: self.origin.appendingPathComponent(path))
-        request.timeoutInterval = path == "v1/auth/logout" ? 5 : 60
+        request.timeoutInterval = path == "v1/auth/logout" || path.hasPrefix("v1/instances/") ? 5 : 60
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        request.httpBody = try JSONEncoder().encode(fields)
+        request.httpBody = body
         let session = URLSession(configuration: .ephemeral, delegate: RedirectPolicy(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: request)

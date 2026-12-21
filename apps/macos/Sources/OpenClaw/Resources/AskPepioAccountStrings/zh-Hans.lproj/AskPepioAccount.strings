@@ -48,3 +48,6 @@
 "The retained Gateway command could not be read." = "无法读取之前保存的 Gateway 启动命令。";
 "Sign in with AskPepio ID" = "登录 AskPepio ID";
 "Reach your claw from anywhere with your own approval, no VPN or shared token." = "经你授权后，可从其他设备远程访问，无需 VPN 或共享令牌。";
+
+"Organization" = "企业";
+"Choose an organization" = "请选择企业";

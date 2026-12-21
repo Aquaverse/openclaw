@@ -1,8 +1,12 @@
 import { findPersistedAuthProfileCredentialAsync } from "../agents/auth-profiles.js";
 import { mutateConfigFile } from "../config/mutate.js";
 import type { ConfigFileSnapshot } from "../config/types.openclaw.js";
-import { activeWorkspaceModelEndpoint, captureWorkspaceLogin } from "./browser-login.js";
-import { discoverManagedWindow, managedModel, offlineWindow } from "./model-window.mjs";
+import {
+  activeWorkspaceModelEndpoint,
+  captureWorkspaceLogin,
+  workspaceCatalogSession,
+} from "./browser-login.js";
+import { managedModel, offlineWindow } from "./model-window.mjs";
 
 export type WorkspaceModelRefresh = (signal: AbortSignal) => Promise<void>;
 
@@ -50,10 +54,17 @@ export async function syncWorkspaceModelWindow(
       if (!current()) {
         return false;
       }
-      const limit = await discoverManagedWindow(target, credential.key).catch(() => {
-        log.warn("AskPepio model metadata unavailable; using the 256k context window.");
-        return offlineWindow;
-      });
+      const session = workspaceCatalogSession();
+      if (!session) {
+        return false;
+      }
+      const { listModels } = await import("./workspace-model-catalog.js");
+      const limit = await listModels(session)
+        .then((rows) => rows.get(managedModel)?.contextWindow ?? offlineWindow)
+        .catch(() => {
+          log.warn("AskPepio model metadata unavailable; using the 256k context window.");
+          return offlineWindow;
+        });
       if (!current() || model.contextWindow === limit) {
         return false;
       }

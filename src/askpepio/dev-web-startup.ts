@@ -1,17 +1,20 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { parseEnv, promisify } from "node:util";
+import { hasErrnoCode } from "../infra/errno.js";
 import { handleAskPepioBrowser } from "./browser-login.js";
 import {
   rememberDevWorkspace,
   restoreDevWorkspace,
   selectDevWorkspace,
 } from "./dev-account-storage.js";
+import { saveDevCredential } from "./dev-instance.js";
 import { seedDevWorkspaceFeatures } from "./dev-workspace-features.js";
+import { deviceId } from "./enterprise-login.js";
 
 async function activateWorkspace(
   login: Record<string, unknown>,
@@ -78,6 +81,20 @@ async function activateWorkspace(
   if (typeof login.email === "string" && login.email) {
     const owner = path.join(next.OPENCLAW_STATE_DIR!, "desktop-account", "browser-owner");
     const fields = [user, secret, login.email];
+    if (typeof login.instance_id === "string") {
+      if (!env.ASK_PEPIO_ACCOUNTS_BASE_URL || typeof login.refresh_token !== "string") {
+        throw new Error("Missing instance session");
+      }
+      await saveDevCredential(
+        path.dirname(owner),
+        secret,
+        env.ASK_PEPIO_ACCOUNTS_BASE_URL.trim(),
+        user,
+        login.refresh_token,
+      );
+      const device = await deviceId(legacy, true);
+      await writeFile(path.join(path.dirname(owner), "device-id"), device!, { mode: 0o600 });
+    }
     if (typeof login.browser_refresh_token === "string" && env.ASK_PEPIO_ACCOUNTS_BASE_URL) {
       const digest = createHash("sha256")
         .update(Buffer.from([255]))
@@ -87,6 +104,7 @@ async function activateWorkspace(
       fields.push(
         env.ASK_PEPIO_ACCOUNTS_BASE_URL.trim(),
         createHash("sha256").update("askpepio-share-v1:").update(digest).digest("hex"),
+        createHash("sha256").update("askpepio-models-v1:").update(digest).digest("hex"),
       );
     }
     await writeFile(owner + ".pending", fields.join("\n"), { mode: 0o600 });
@@ -110,8 +128,8 @@ export async function prepareDevWebAccount(options: {
   const settings: Record<string, string | undefined> = await readFile(
     path.join(cwd, "installer.env"),
     "utf8",
-  ).then(parseEnv, (error) => {
-    if (error.code === "ENOENT") {
+  ).then(parseEnv, (error: unknown) => {
+    if (hasErrnoCode(error, "ENOENT")) {
       return {};
     }
     throw error;
@@ -140,12 +158,16 @@ export async function prepareDevWebAccount(options: {
   let activating = false;
   let selected: NodeJS.ProcessEnv | undefined;
   await new Promise<void>((resolve, reject) => {
-    const server = createServer(async (req, res) => {
+    const server = createServer((req, res) => {
+      void handleRequest(req, res);
+    });
+    async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       try {
         const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
         if (
           !(await handleAskPepioBrowser(req, res, pathname, {
             accounts,
+            deviceDirectory: legacy,
             activate: async (login, origin) => {
               if (activating) {
                 throw new Error("另一个登录正在准备开发空间。");
@@ -177,8 +199,8 @@ export async function prepareDevWebAccount(options: {
                 );
                 throw new Error("Could not prepare development workspace");
               } finally {
-                // Only the model credential is needed after this one-time local sign-in.
-                if (typeof login.refresh_token === "string") {
+                // Logging out an activated enterprise instance pauses its Virtual Key.
+                if ((!selected || !login.instance_id) && typeof login.refresh_token === "string") {
                   await fetch(new URL("/v1/auth/logout", accounts), {
                     method: "POST",
                     redirect: "error",
@@ -205,7 +227,7 @@ export async function prepareDevWebAccount(options: {
         }
         res.end();
       }
-    });
+    }
     const stop = () => {
       server.close();
       server.closeAllConnections();

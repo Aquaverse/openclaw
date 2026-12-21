@@ -23,6 +23,8 @@ enum AskPepioLoginCode {
 private struct AskPepioSignInView: View {
     @State private var email = ""
     @State private var code = ""
+    @State private var organizations: [AskPepioAccounts.Organization] = []
+    @State private var ticket = ""
     @State private var challenge: UUID?
     @State private var busy = false
     @State private var error: String?
@@ -33,6 +35,19 @@ private struct AskPepioSignInView: View {
             TextField(AskPepioAccountText.string("Email"), text: self.$email)
                 .textContentType(.emailAddress)
                 .disabled(self.challenge != nil)
+                .onChange(of: self.email) { _, _ in
+                    self.organizations = []
+                    self.ticket = ""
+                    self.error = nil
+                }
+            if !self.organizations.isEmpty, self.challenge == nil {
+                Picker(AskPepioAccountText.string("Organization"), selection: self.$ticket) {
+                    Text(AskPepioAccountText.string("Choose an organization")).tag("")
+                    ForEach(self.organizations, id: \.ticket) { org in
+                        Text(verbatim: org.name).tag(org.ticket)
+                    }
+                }
+            }
             if self.challenge != nil {
                 Text(AskPepioAccountText.string("We sent a code to your email."))
                 SecureField(AskPepioAccountText.string("Six-digit code"), text: Binding(
@@ -40,6 +55,8 @@ private struct AskPepioSignInView: View {
                     set: { self.code = AskPepioLoginCode.normalize($0) }))
                 Button(AskPepioAccountText.string("Change email or request a new code")) {
                     self.challenge = nil
+                    self.organizations = []
+                    self.ticket = ""
                     self.code = ""
                     self.error = nil
                 }
@@ -52,7 +69,8 @@ private struct AskPepioSignInView: View {
                     self.submit()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(self.email.isEmpty || (self.challenge != nil && self.code.wholeMatch(of: /[0-9]{6}/) == nil))
+                .disabled(self.email.isEmpty || (!self.organizations.isEmpty && self.ticket.isEmpty) ||
+                    (self.challenge != nil && self.code.wholeMatch(of: /[0-9]{6}/) == nil))
             }
         }
         .disabled(self.busy)
@@ -73,12 +91,24 @@ private struct AskPepioSignInView: View {
                 if let challenge {
                     let login = try await client.login(challenge: challenge, code: self.code)
                     self.challenge = nil
+                    self.organizations = []
+                    self.ticket = ""
                     self.code = ""
                     try await DesktopAccount.signIn(login)
                     try DesktopAccount.reopenAfterExit()
                     NSApp.terminate(nil)
                 } else {
-                    self.challenge = try await client.requestCode(email: self.email.trimmingCharacters(in: .whitespacesAndNewlines))
+                    let result = try await client.requestCode(
+                        email: self.email.trimmingCharacters(in: .whitespacesAndNewlines),
+                        ticket: self.ticket.isEmpty ? nil : self.ticket)
+                    if let id = result.challengeId {
+                        self.challenge = id
+                    } else if let options = result.organizations, options.count > 1 {
+                        self.organizations = options
+                        self.ticket = ""
+                    } else {
+                        throw AskPepioAccounts.Failure.transport
+                    }
                 }
             } catch {
                 self.error = AskPepioAccounts.message(for: error)
@@ -143,6 +173,7 @@ final class AskPepioLoginWindow {
     static let shared = AskPepioLoginWindow()
     private var window: NSWindow?
     private var source: DispatchSourceFileSystemObject?
+    private var heartbeat: Task<Void, Never>?
 
     func show() {
         if self.window == nil {
@@ -157,6 +188,8 @@ final class AskPepioLoginWindow {
     }
 
     func observeRequests() {
+        self.heartbeat?.cancel()
+        self.heartbeat = Task { await EnterpriseInstance.observe() }
         let directory = DesktopAccount.loginDirectory(.current)
         let descriptor = open(directory.path, O_EVTONLY)
         guard descriptor >= 0 else { return }

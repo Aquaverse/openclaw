@@ -518,7 +518,7 @@ export function buildGatewayCronService(params: {
         jobSnapshot?.sessionKey ??
         evt.sessionKey;
       const scopedAgentId = jobSnapshot?.owner?.agentId ?? jobSnapshot?.agentId;
-      const payload = toCronBroadcastEvent(evt);
+      const payload = toCronBroadcastEvent(evt, workspace.userRun(evt, jobSnapshot));
       params.broadcast("cron", payload, {
         dropIfSlow: true,
         ...(scopedSessionKey
