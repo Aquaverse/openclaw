@@ -1,6 +1,7 @@
-import { tryResolveAmbientOwnerAgentId } from "../agents/agent-scope-config.js";
+import { resolveAgentDir, tryResolveAmbientOwnerAgentId } from "../agents/agent-scope-config.js";
 import { findPersistedAuthProfileCredentialAsync } from "../agents/auth-profiles.js";
 import type { AuthProfileAuthorization } from "../agents/auth-profiles/authorization-contract.js";
+import { captureAuthProfileAuthorization } from "../agents/auth-profiles/authorization.js";
 import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
 import { readRuntimeConfig } from "../config/runtime-snapshot.js";
 import type { SessionEntry } from "../config/sessions/types.js";
@@ -12,8 +13,9 @@ import { captureCronInferenceBinding } from "../cron/inference-binding.runtime.j
 import { prepareCronInferenceDiagnosticSession } from "../cron/inference-diagnostics.js";
 import { readDefaultProactiveJobReceiptsAsync } from "../cron/proactive-job-receipt.js";
 import type { CronServiceContract } from "../cron/service-contract.js";
+import { resolveDefaultCronStorePath } from "../cron/store/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { activeWorkspaceModelEndpoint } from "./browser-login.js";
+import { activeWorkspaceModelEndpoint, captureWorkspaceLogin } from "./browser-login.js";
 
 export async function hasWorkspaceCronCredential(cfg: OpenClawConfig): Promise<boolean> {
   const endpoint = activeWorkspaceModelEndpoint()?.replace(/\/+$/, "");
@@ -119,11 +121,26 @@ export async function repairWorkspaceCronAccounts(
   const workspaceRef = workspaceModel.provider + "/" + workspaceModel.model;
   const jobs = await cron.list({ includeDisabled: true });
   const receipt = (await readDefaultProactiveJobReceiptsAsync(storePath, ["main"])).main;
+  const endpoint = activeWorkspaceModelEndpoint()?.replace(/\/+$/, "");
+  const provider = workspaceModel.provider;
+  const profileId = provider + ":manual";
+  const route = cfg.models?.providers?.[provider];
+  const currentLogin =
+    storePath === resolveDefaultCronStorePath(process.env) &&
+    endpoint &&
+    route?.baseUrl.replace(/\/+$/, "") === endpoint &&
+    (route.apiKey === profileId ||
+      (route.apiKey === undefined &&
+        cfg.auth?.profiles?.[profileId]?.provider === provider &&
+        cfg.auth.profiles[profileId].mode === "api_key"))
+      ? captureWorkspaceLogin()
+      : undefined;
+  let verifiedAgent: boolean | undefined;
   for (const row of jobs) {
-    if (
-      !(receipt?.phase === "complete" && row.id === receipt.jobId) &&
-      row.declarationKey !== dreamingDeclaration
-    ) {
+    const builtin =
+      (receipt?.phase === "complete" && row.id === receipt.jobId) ||
+      row.declarationKey === dreamingDeclaration;
+    if (!builtin && !currentLogin) {
       continue;
     }
     try {
@@ -134,13 +151,85 @@ export async function repairWorkspaceCronAccounts(
         job.runtimeAuthority ||
         job.runtimeAuthorityRecoveryRequired ||
         job.payload.kind !== "agentTurn" ||
-        (job.payload.model && job.payload.model !== workspaceRef) ||
+        (builtin && job.payload.model && job.payload.model !== workspaceRef) ||
         resolveCronJobEffectiveAgentId(job, tryResolveAmbientOwnerAgentId(cfg)) !== "main"
       ) {
         continue;
       }
       const payloadModel = job.payload.model;
       const revision = resolveCronJobConfigRevision(job);
+      if (!builtin) {
+        // This scheduler is scoped to the unlocked workspace. Renew only the
+        // authorization of an automatically selected managed profile. Preserve
+        // user pins, model, runtime, disabled state and all delivery settings.
+        const prior = job.inferenceBinding;
+        if (
+          !currentLogin ||
+          job.declarationKey ||
+          prior?.source !== "auto" ||
+          prior.provider !== provider ||
+          prior.profileId !== profileId ||
+          prior.authRequirement !== "api-key" ||
+          payloadModel?.includes("@")
+        ) {
+          continue;
+        }
+        const assertCurrent = () => {
+          if (!currentLogin()) {
+            throw new Error("Workspace changed during automation setup");
+          }
+        };
+        assertCurrent();
+        const agentDir = resolveAgentDir(cfg, "main");
+        if (verifiedAgent === undefined) {
+          const workspace = await findPersistedAuthProfileCredentialAsync({ profileId });
+          const agent = await findPersistedAuthProfileCredentialAsync({ profileId, agentDir });
+          verifiedAgent =
+            workspace?.type === "api_key" &&
+            workspace.provider === provider &&
+            Boolean(workspace.key?.trim()) &&
+            agent?.type === "api_key" &&
+            agent.provider === provider &&
+            agent.key === workspace.key;
+        }
+        if (!verifiedAgent) {
+          continue;
+        }
+        const authority = await captureAuthProfileAuthorization({
+          profileId,
+          cfg,
+          agentDir,
+          assertCurrent,
+        });
+        try {
+          if (authority.authorizationId === prior.authorizationId) {
+            continue;
+          }
+          const resume =
+            !job.enabled &&
+            job.state.autoDisabled?.reason === "consecutive-failures" &&
+            job.state.lastError?.includes("signed in again or replaced since the job recorded it");
+          await cron.updateWithPrecondition(
+            job.id,
+            resume ? { enabled: true } : {},
+            (current) => {
+              if (resolveCronJobConfigRevision(current) !== revision) {
+                throw new Error("Automation changed during account setup");
+              }
+            },
+            {
+              inferenceBinding: { ...prior, authorizationId: authority.authorizationId },
+              commitGuard: () => {
+                assertCurrent();
+                authority.assertCurrent();
+              },
+            },
+          );
+        } finally {
+          authority.dispose();
+        }
+        continue;
+      }
       const { initialSessionEntry } = await prepareCronInferenceDiagnosticSession({
         cfg,
         agentId: "main",

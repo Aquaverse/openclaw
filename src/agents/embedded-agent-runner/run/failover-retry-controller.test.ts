@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createTestModelDefinition } from "../../../commands/test-runtime-config-helpers.js";
 import * as diagnosticsTimeline from "../../../infra/diagnostics-timeline.js";
 
 const mocks = vi.hoisted(() => ({
@@ -407,3 +408,33 @@ it("bounds cron timeout retries on the last model and never replays unsafe attem
   await checkRetry({ reason: "timeout", failoverEligible: true });
   await checkRetry({ reason: "timeout", failoverEligible: true }, false);
 });
+
+it.each([false, true])(
+  "bounds managed 429 retries and keeps fallback available: %s",
+  async (fallbackConfigured) => {
+    controller = createRetryController({
+      fallbackConfigured,
+      runtime: { provider: "vllm", modelId: "managed" },
+      runParams: {
+        config: {
+          models: {
+            providers: {
+              vllm: {
+                baseUrl: "https://models.invalid/v1",
+                apiKey: "vllm:manual",
+                models: [
+                  createTestModelDefinition("managed", { params: { supportsPiiReplace: true } }),
+                ],
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!fallbackConfigured) {
+      await checkRetry({ reason: "rate_limit", retryAfterMs: 2000 });
+    }
+    await checkRetry({ reason: "rate_limit" }, false);
+    expect(sleep).toHaveBeenCalledTimes(fallbackConfigured ? 0 : 1);
+  },
+);

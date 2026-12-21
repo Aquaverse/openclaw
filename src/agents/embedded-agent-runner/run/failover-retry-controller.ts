@@ -24,6 +24,7 @@ import {
   renderRateLimitRetryExhaustion,
 } from "../../failover/user-copy.js";
 import { isConfigBackedInlineProviderApiKey } from "../../model-auth.js";
+import { modelSupportsPiiReplace } from "../../pii-replace.js";
 import { log } from "../logger.js";
 import type { TraceAttempt } from "../types.js";
 import { resolveAuthProfileFailureReason } from "./auth-profile-failure-policy.js";
@@ -411,9 +412,20 @@ export function createEmbeddedRunFailoverRetryController(input: {
       // A proxy timeout (including HTTP 504) has already consumed a request window.
       // Let the outer candidate loop rotate now. Never replay a side-effecting turn.
       const cronTimeout = params.trigger === "cron" && retry.reason === "timeout";
-      const rotateOnTimeout = fallbackConfigured && params.isFinalFallbackAttempt !== true;
+      // Managed routes share a Virtual Key. A long local retry chain can
+      // exhaust the proxy quota before another candidate gets a chance.
+      const workspaceLimit =
+        rateLimit &&
+        provider === "vllm" &&
+        params.config &&
+        modelSupportsPiiReplace({ config: params.config, provider, model: modelId });
+      const rotateNow = fallbackConfigured && params.isFinalFallbackAttempt !== true;
       const retryBudget = Math.min(
-        cronTimeout ? (retry.failoverEligible === false || rotateOnTimeout ? 0 : 1) : Infinity,
+        cronTimeout || workspaceLimit
+          ? retry.failoverEligible === false || rotateNow
+            ? 0
+            : 1
+          : Infinity,
         transientRetryBudget ?? (rateLimit ? MAX_RATE_LIMIT_ATTEMPTS - 1 : MAX_TRANSIENT_RETRIES),
         rateLimitSeen ? MAX_RATE_LIMIT_ATTEMPTS - 1 : Infinity,
         sharedTpmFallback ? SHARED_TPM_FALLBACK_MAX_RETRIES : Infinity,

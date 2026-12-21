@@ -80,6 +80,30 @@ it("starts the managed scheduler only after the workspace is unlocked and its ke
           wakeMode: "now",
           payload: { kind: "systemEvent", text: "Synthetic report" },
         });
+        const createBound = (source: "user" | "auto", enabled: boolean) =>
+          service.cron.add(
+            {
+              name: "Scheduled summary",
+              enabled,
+              schedule: { kind: "every", everyMs: 3600000 },
+              sessionTarget: "isolated",
+              wakeMode: "now",
+              payload: { kind: "agentTurn", message: "Synthetic report" },
+            },
+            {
+              inferenceBinding: {
+                version: 1,
+                provider: "vllm",
+                profileId: "vllm:manual",
+                source,
+                authRequirement: "api-key",
+                authorizationId: "a".repeat(64),
+              },
+            },
+          );
+        const auto = await createBound("auto", true);
+        const paused = await createBound("auto", false);
+        const pinned = await createBound("user", true);
         const stop = vi.spyOn(service.cron, "stop");
         await state.writeText("desktop-account/sign-in-required", baseUrl!);
         await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
@@ -87,6 +111,14 @@ it("starts the managed scheduler only after the workspace is unlocked and its ke
         await unlink(marker);
         await service.cron.start();
         expect((await service.cron.status()).enabled).toBe(true);
+        const renewed = await service.cron.readJob(auto.id);
+        expect(renewed?.inferenceBinding?.authorizationId).toMatch(/^[a-f0-9]{64}$/);
+        expect(renewed?.inferenceBinding?.authorizationId).not.toBe("a".repeat(64));
+        expect(renewed?.inferenceBinding?.source).toBe("auto");
+        expect((await service.cron.readJob(paused.id))?.enabled).toBe(false);
+        expect((await service.cron.readJob(pinned.id))?.inferenceBinding?.authorizationId).toBe(
+          "a".repeat(64),
+        );
         expect(await service.cron.readJob(job.id)).toMatchObject({
           enabled: true,
           state: { nextRunAtMs: expect.any(Number) },
