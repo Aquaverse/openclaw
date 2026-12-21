@@ -7,7 +7,17 @@ import { TERMINAL_TASK, type WorkOpsDeps } from "./work-ledger-deps.js";
 export type WorkControlInput = {
   principal: Principal;
   workId: string;
-  action: "pause" | "resume" | "stop_follow_up" | "stop_work" | "end_partial" | "reopen";
+  expectedUpdatedAt?: number;
+  action:
+    | "answer_input"
+    | "handled_input"
+    | "cancel_input"
+    | "pause"
+    | "resume"
+    | "stop_follow_up"
+    | "stop_work"
+    | "end_partial"
+    | "reopen";
   scopeKind?: "work" | "task";
   scopeId?: string;
   reason?: string;
@@ -44,6 +54,7 @@ export function createWorkControlOps(deps: WorkOpsDeps) {
     partial: boolean,
     actor: WorkActor,
     now: number,
+    handled = false,
   ): void => {
     for (const task of tasks) {
       run(
@@ -55,10 +66,11 @@ export function createWorkControlOps(deps: WorkOpsDeps) {
       );
       if (partial) {
         run(
-          "INSERT INTO task_ext (owner_id, task_id, end_kind, end_reason, ended_by, revision, updated_at) VALUES (?, ?, 'partial', 'accept_partial', ?, 1, ?) " +
-            "ON CONFLICT (owner_id, task_id) DO UPDATE SET end_kind = 'partial', end_reason = 'accept_partial', ended_by = excluded.ended_by, revision = revision + 1, updated_at = excluded.updated_at",
+          "INSERT INTO task_ext (owner_id, task_id, end_kind, end_reason, ended_by, revision, updated_at) VALUES (?, ?, 'partial', ?, ?, 1, ?) " +
+            "ON CONFLICT (owner_id, task_id) DO UPDATE SET end_kind = 'partial', end_reason = excluded.end_reason, ended_by = excluded.ended_by, revision = revision + 1, updated_at = excluded.updated_at",
           owner,
           task.id,
+          handled ? "user_handled" : "accept_partial",
           actor === "agent" ? "agent" : actor,
           now,
         );
@@ -89,6 +101,60 @@ export function createWorkControlOps(deps: WorkOpsDeps) {
         return { outcome: "not_found" as const };
       }
       const work = found.work;
+      const closingInput = input.action === "handled_input" || input.action === "cancel_input";
+      if (input.action === "answer_input" || closingInput) {
+        const row = c.workRow(owner, work.id);
+        const view = row && facts.buildViews(owner, [row], input.now)[0];
+        const task = view?.tasks.find((t) => t.id === input.scopeId && !t.superseded);
+        if (
+          !view ||
+          work.lifecycle !== "live" ||
+          view.terminal ||
+          view.outcome ||
+          !task ||
+          task.status !== "clarifying" ||
+          task.updatedAt !== input.expectedUpdatedAt ||
+          (task.phase !== "waiting_input" && task.phase !== "running") ||
+          input.actor !== "user" ||
+          !input.decisionRef ||
+          input.dryRun ||
+          one(
+            "SELECT 1 FROM decisions WHERE owner_id=? AND task_id=? AND status='pending' LIMIT 1",
+            owner,
+            task.id,
+          ) ||
+          one(
+            "SELECT 1 FROM action_executions WHERE owner_id=? AND task_id=? AND state IN ('prepared','executing','unknown') LIMIT 1",
+            owner,
+            task.id,
+          )
+        ) {
+          return { outcome: "invalid" as const, code: "input_changed" };
+        }
+        if (input.action === "answer_input") {
+          run(
+            "UPDATE nexus_tasks SET status='planning', summary=NULL, updated_at=? WHERE owner_id=? AND id=?",
+            input.now,
+            owner,
+            task.id,
+          );
+          touch(owner, work.id, input.now);
+          return { outcome: "input_resolved" as const };
+        }
+        // A task-level confirmation must never terminate sibling tasks or a schedule.
+        if (openTasks(owner, work.id).length !== 1 || live(owner, work.id).length > 0) {
+          cancelOpenTasks(
+            owner,
+            [task],
+            input.action === "handled_input",
+            input.actor,
+            input.now,
+            true,
+          );
+          touch(owner, work.id, input.now);
+          return { outcome: "input_resolved" as const };
+        }
+      }
       if (input.action === "pause") {
         const scopeKind = input.scopeKind ?? "work";
         if (
@@ -245,7 +311,7 @@ export function createWorkControlOps(deps: WorkOpsDeps) {
           planEnded: stopped.planEnded,
         };
       }
-      if (input.action === "stop_work" || input.action === "end_partial") {
+      if (closingInput || input.action === "stop_work" || input.action === "end_partial") {
         const open = one(
           "SELECT id FROM work_terminal_events WHERE owner_id = ? AND work_id = ? AND reopened_at IS NULL",
           owner,
@@ -266,8 +332,15 @@ export function createWorkControlOps(deps: WorkOpsDeps) {
         if (!input.decisionRef) {
           return { outcome: "needs_decision_ref" as const };
         }
-        const partial = input.action === "end_partial";
-        cancelOpenTasks(owner, tasks, partial, input.actor, input.now);
+        const partial = input.action === "end_partial" || input.action === "handled_input";
+        cancelOpenTasks(
+          owner,
+          tasks,
+          partial,
+          input.actor,
+          input.now,
+          input.action === "handled_input",
+        );
         const id = newId("wt_");
         run(
           "INSERT INTO work_terminal_events (owner_id, id, work_id, work_version, contract_version, criteria_snapshot_json, evidence_snapshot_json, " +

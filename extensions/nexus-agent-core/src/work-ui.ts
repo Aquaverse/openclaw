@@ -67,6 +67,7 @@ export type WorkDetail = WorkView & {
 /** The facts the action dialogs are built from (never from the clicked markup). */
 export type WorkActionModel = {
   inputs: WorkInput[];
+  ownerId: string;
   id: string;
   title: string;
   revision: number;
@@ -79,6 +80,7 @@ export type WorkActionModel = {
 export function workActionModel(detail: WorkDetail): WorkActionModel {
   return {
     inputs: workInputs(detail),
+    ownerId: detail.work.ownerId,
     id: detail.work.id,
     title: detail.work.title,
     revision: detail.work.revision,
@@ -157,7 +159,10 @@ function progressText(lang: Lang, view: WorkView): string {
   if (steps.length === 0) {
     return tr(lang, "work.progress.none");
   }
-  const done = steps.filter((task) => task.phase === "completed").length;
+  const done = steps.filter((task) => task.phase === "completed" || task.handled).length;
+  if (steps.some((task) => task.handled)) {
+    return tr(lang, "work.input.progress", { done, total: steps.length });
+  }
   return tr(lang, "work.progress.steps", { done, total: steps.length });
 }
 
@@ -461,11 +466,11 @@ function criteriaSection(detail: WorkDetail, lang: Lang): string {
   const rows =
     steps.length > 0
       ? steps.map((task) => {
-          const kind = criterionOf(task.phase);
+          const kind = task.handled ? "ok" : criterionOf(task.phase);
           return row(
             `<span class="nx-ck nx-ck-${kind}">${CRITERION_MARK[kind]}</span>` +
               `<span class="nx-grow"><span class="nx-step-t">${esc(task.title)}</span></span>` +
-              `<span class="nx-meta">${esc(coded(lang, "work.phase.", task.phase))}</span>`,
+              `<span class="nx-meta">${esc(task.handled ? tr(lang, "work.input.manual") : coded(lang, "work.phase.", task.phase))}</span>`,
           );
         })
       : [row(`<span class="nx-meta">${esc(tr(lang, "work.progress.none"))}</span>`)];
@@ -544,7 +549,7 @@ function detailPane(data: WorksPageData, lang: Lang, base: string, withActions: 
     : "";
   const want = clip(wantedText(detail), 280);
   const steps = detail.tasks.filter((task) => !task.superseded);
-  const finished = steps.filter((task) => task.phase === "completed").length;
+  const finished = steps.filter((task) => task.phase === "completed" || task.handled).length;
   const percent =
     steps.length === 0
       ? state.primary === "done"

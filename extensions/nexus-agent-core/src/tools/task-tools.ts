@@ -42,6 +42,7 @@ const NO_SESSION = "(no-session)";
 export type TaskToolDeps = {
   getStore: () => Promise<TaskStore>;
   ledger: TokenLedger;
+  logger?: { info: (message: string) => void };
   events: EventBridge;
   resolvePrincipal: (ctx: { agentId?: string; sessionKey?: string }) => Principal | undefined;
   now?: () => number;
@@ -538,6 +539,9 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
             now: now(),
             ...(deps.completionEnabled ? { completionGate: true } : {}),
           });
+          deps.logger?.info(
+            `nexus.task.update taskId=${taskId} from=${result.outcome === "updated" ? result.previousStatus : "unchanged"} to=${"task" in result ? result.task.status : "-"} outcome=${result.outcome}`,
+          );
           switch (result.outcome) {
             case "not_found":
               return fail("not_found", "Task not found.");

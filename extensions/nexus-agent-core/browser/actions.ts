@@ -539,6 +539,8 @@ export function runAction(
   trigger?: HTMLButtonElement,
 ): void {
   switch (action.kind) {
+    case "work-handled":
+    case "work-cancel-input":
     case "work-source":
     case "work-input":
     case "work-new":

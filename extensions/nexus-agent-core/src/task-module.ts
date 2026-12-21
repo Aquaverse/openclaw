@@ -220,6 +220,7 @@ export function registerTaskModule(
           ledger,
           events,
           resolvePrincipal: principalFor,
+          logger: api.logger,
           completionEnabled: claimsEnabled,
           worksEnabled: config.worksEnabled === true,
         },

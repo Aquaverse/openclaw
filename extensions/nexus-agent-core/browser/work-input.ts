@@ -4,7 +4,12 @@ import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
 import { field, note } from "./goal-dom.ts";
 
-export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: boolean) {
+export function handleWorkInput(
+  ctx: ActionContext,
+  taskId: string,
+  action: "work-input" | "work-source" | "work-handled" | "work-cancel-input",
+) {
+  const sourceOnly = action === "work-source";
   const work = ctx.model().work;
   const input = work?.inputs.find((entry) => entry.taskId === taskId);
   const { sessions, lang } = ctx;
@@ -14,10 +19,6 @@ export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: 
     ctx.changed({ ok: false, text: changed });
     return;
   }
-  if (!sessions) {
-    ctx.changed({ ok: false, text: missing });
-    return;
-  }
   const current = () => {
     const selected = ctx.model().work;
     const active = selected?.inputs.find((entry) => entry.taskId === taskId);
@@ -25,18 +26,70 @@ export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: 
       !ctx.signal.aborted &&
       selected?.id === work.id &&
       active?.ownerId === input.ownerId &&
+      active.updatedAt === input.updatedAt &&
       active.question === input.question
     );
   };
+  const settle = async (choice: "answer_input" | "handled_input" | "cancel_input") => {
+    const reply = await ctx
+      .request<{ outcome: string }>("nexus.work.control", {
+        workId: work.id,
+        scopeId: taskId,
+        ownerId: input.ownerId,
+        expectedUpdatedAt: input.updatedAt,
+        action: choice,
+      })
+      .catch(() => null);
+    return reply?.outcome === "input_resolved" || reply?.outcome === "ended";
+  };
+  const confirm = (handled: boolean) => {
+    const label = tr(lang, handled ? "work.input.handled" : "work.input.cancel");
+    openDialog({
+      parent: ctx.parent,
+      signal: ctx.signal,
+      redact: ctx.redact,
+      title: label,
+      cancelLabel: tr(lang, "btn.cancel"),
+      build(body) {
+        note(body, input.title);
+        note(body, tr(lang, handled ? "work.input.handledHint" : "work.input.cancelHint"));
+      },
+      actions: [
+        {
+          label,
+          tone: handled ? "primary" : "danger",
+          async run() {
+            if (
+              !current() ||
+              !ctx.canWrite ||
+              !(await settle(handled ? "handled_input" : "cancel_input"))
+            ) {
+              throw new Error(changed);
+            }
+            ctx.changed({ ok: true, text: tr(lang, "work.input.closed") });
+          },
+        },
+      ],
+    });
+  };
+  if (action === "work-handled" || action === "work-cancel-input") {
+    return confirm(action === "work-handled");
+  }
+  if (!sessions) {
+    ctx.changed({ ok: false, text: missing });
+    return;
+  }
   const resolve = async () => {
     if (!current()) {
       throw new Error(changed);
     }
     const detail = await ctx
-      .request<{ task: TaskRecord; workId?: string; pendingDecisions?: unknown[] }>(
-        "nexus.task.get",
-        { taskId },
-      )
+      .request<{
+        task: TaskRecord;
+        workId?: string;
+        pendingDecisions?: unknown[];
+        readyExecutions?: unknown[];
+      }>("nexus.task.get", { taskId })
       .catch(() => null);
     if (
       !detail ||
@@ -46,6 +99,8 @@ export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: 
       (!sourceOnly &&
         (detail.task.status !== "clarifying" ||
           (detail.task.summary?.trim() ?? "") !== input.question ||
+          detail.task.updatedAt !== input.updatedAt ||
+          detail.readyExecutions?.length ||
           detail.pendingDecisions?.length))
     ) {
       throw new Error(changed);
@@ -105,6 +160,25 @@ export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: 
         async run() {
           box.readOnly = true;
           try {
+            const reply = box.value
+              .trim()
+              .replace(/[。！!.]+$/u, "")
+              .trim();
+            // Standalone closure requests require confirmation, never infer intent from stored summaries.
+            if (
+              /^(?:不发送了|不发了|不用发了|取消任务|不再需要|不要再发了|cancel|no longer needed|do not send|don't send)$/iu.test(
+                reply,
+              )
+            ) {
+              confirm(false);
+              return;
+            }
+            if (
+              /^(?:我已处理|已处理|我已经处理了|已完成|already handled|i handled it)$/iu.test(reply)
+            ) {
+              confirm(true);
+              return;
+            }
             const sessionKey = await resolve();
             const message = tr(lang, "work.input.message", { taskId, reply: box.value.trim() });
             idempotencyKey ??=
@@ -120,9 +194,19 @@ export function handleWorkInput(ctx: ActionContext, taskId: string, sourceOnly: 
             if (!result || !["started", "in_flight", "accepted", "ok"].includes(result.status)) {
               throw new Error(tr(lang, "work.input.failed"));
             }
+            // Once accepted, never offer to resend chat on a bookkeeping error.
             if (current()) {
-              ctx.changed({ ok: true, text: "" });
-              sessions.open({ sessionKey });
+              const settled = await settle("answer_input");
+              if (
+                !ctx.signal.aborted &&
+                ctx.model().work?.id === work.id &&
+                ctx.model().work?.ownerId === work.ownerId
+              ) {
+                ctx.changed({ ok: settled, text: settled ? "" : tr(lang, "work.input.accepted") });
+                if (settled) {
+                  sessions.open({ sessionKey });
+                }
+              }
             }
           } finally {
             box.readOnly = false;

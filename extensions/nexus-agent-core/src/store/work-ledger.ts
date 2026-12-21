@@ -351,10 +351,18 @@ export function createWorkLedger(
       return { outcome: "evaluated" as const };
     });
 
-  const afterTaskSucceededInTx = (owner: string, taskId: string, now: number): void => {
+  const afterTaskUpdateInTx = (
+    owner: string,
+    taskId: string,
+    now: number,
+    succeeded: boolean,
+  ): void => {
     const workId = c.workOfTask(owner, taskId);
     if (workId) {
-      evaluateOutcomeInTx(owner, workId, now);
+      c.touch(owner, workId, now);
+      if (succeeded) {
+        evaluateOutcomeInTx(owner, workId, now);
+      }
     }
   };
 
@@ -686,7 +694,7 @@ export function createWorkLedger(
     workControl,
     workRecordOutcome,
     workEvaluate,
-    hooks: { validateWorkInTx, attachTaskInTx, afterTaskSucceededInTx },
+    hooks: { validateWorkInTx, attachTaskInTx, afterTaskUpdateInTx },
     /** Building blocks shared with work-backfill-ledger.ts (same transaction runner). Not worker operations. */
     internals: {
       common: c,

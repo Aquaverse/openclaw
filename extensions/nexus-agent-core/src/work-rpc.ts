@@ -8,6 +8,7 @@ import { CONTEXT_MODES, WORK_PRIMARY_STATES, type ContextMode } from "./work/typ
 
 export type WorkRpcDeps = Pick<TaskRpcDeps, "getStore" | "resolvePrincipal" | "now"> & {
   events: EventBridge;
+  logger?: { info: (message: string) => void };
   /** Overrides the host check (tests only); by default whether the host can start scheduled checks. */
   dispatchReady?: () => boolean;
 };
@@ -417,6 +418,9 @@ export function createWorkRpcHandlers(deps: WorkRpcDeps) {
         guarded(async ({ principal, store, params, respond }) => {
           const workId = id(params.workId);
           const actions = [
+            "answer_input",
+            "handled_input",
+            "cancel_input",
             "pause",
             "resume",
             "stop_follow_up",
@@ -429,6 +433,17 @@ export function createWorkRpcHandlers(deps: WorkRpcDeps) {
           const reason = text(params.reason, 100);
           if (!workId || !action || reopenBasis === null || reason === null) {
             reject(respond, "nexus_invalid_params", "workId and a known action are required");
+            return;
+          }
+          const inputAction =
+            action === "answer_input" || action === "handled_input" || action === "cancel_input";
+          if (
+            inputAction &&
+            (params.ownerId !== principal.ownerId ||
+              !id(params.scopeId) ||
+              !Number.isSafeInteger(params.expectedUpdatedAt))
+          ) {
+            reject(respond, "nexus_invalid_params", "input_changed");
             return;
           }
           const requestId = id(params.requestId) ?? `t${now()}`;
@@ -445,11 +460,25 @@ export function createWorkRpcHandlers(deps: WorkRpcDeps) {
             dispatchReady: dispatchReady(),
             reconcileOnly: params.reconcileOnly === true,
             decisionRef: `console:${requestId}`,
+            ...(typeof params.expectedUpdatedAt === "number"
+              ? { expectedUpdatedAt: params.expectedUpdatedAt }
+              : {}),
             ...(reopenBasis ? { reopenBasis } : {}),
             dryRun,
             actor: "user",
             now: now(),
           });
+          if (inputAction) {
+            const status =
+              result.outcome === "ended" || result.outcome === "input_resolved"
+                ? action === "answer_input"
+                  ? "planning"
+                  : "cancelled"
+                : "unchanged";
+            deps.logger?.info(
+              `nexus.work.input taskId=${id(params.scopeId)} action=${action} from=clarifying to=${status} outcome=${result.outcome}`,
+            );
+          }
           if (result.outcome === "not_found") {
             reject(respond, "nexus_not_found", notFound);
             return;
@@ -460,9 +489,14 @@ export function createWorkRpcHandlers(deps: WorkRpcDeps) {
           }
           if (
             !dryRun &&
-            ["applied", "released", "ended", "reopened", "follow_up_stopped"].includes(
-              result.outcome,
-            )
+            [
+              "input_resolved",
+              "applied",
+              "released",
+              "ended",
+              "reopened",
+              "follow_up_stopped",
+            ].includes(result.outcome)
           ) {
             deps.events.workChanged({ ownerId: principal.ownerId, workId, action });
           }

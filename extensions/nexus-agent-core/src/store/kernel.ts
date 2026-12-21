@@ -149,7 +149,7 @@ export type UpdateInput = {
   completionGate?: boolean;
 };
 export type UpdateOutcome =
-  | { outcome: "updated"; task: TaskRecord; revisionBumped: boolean }
+  | { outcome: "updated"; previousStatus: TaskStatus; task: TaskRecord; revisionBumped: boolean }
   | { outcome: "unchanged"; task: TaskRecord; revisionBumped: false }
   | { outcome: "not_found" }
   | { outcome: "task_closed"; task: TaskRecord }
@@ -171,8 +171,8 @@ export type TaskKernelHooks = {
     spec: WorkSpec,
     now: number,
   ) => { workId: string; createdWork: boolean };
-  /** A Task just became `succeeded`: the Work re-evaluates its outcome. */
-  afterTaskSucceededInTx?: (owner: string, taskId: string, now: number) => void;
+  /** Touch the Work on progress and evaluate only on success. */
+  afterTaskUpdateInTx?: (owner: string, taskId: string, now: number, succeeded: boolean) => void;
 };
 
 export function createTaskKernel(
@@ -466,7 +466,15 @@ export function createTaskKernel(
         if (isClosed(task.status)) {
           return { outcome: "task_closed", task };
         }
-        const patch = input.patch;
+        // Only an explicit clarification requests another answer. Replacing a
+        // pending question with progress releases the legacy waiting state.
+        const patch =
+          task.status === "clarifying" &&
+          input.patch.status === undefined &&
+          input.patch.summary !== undefined &&
+          input.patch.summary !== task.summary
+            ? { ...input.patch, status: "planning" as const }
+            : input.patch;
         const gated =
           patch.status === "succeeded" &&
           input.completionGate === true &&
@@ -543,11 +551,10 @@ export function createTaskKernel(
           task.id,
         );
         bindSession(owner, task.id, input.sessionKey, input.now);
-        if (patch.status === "succeeded" && patch.status !== task.status) {
-          hooks.afterTaskSucceededInTx?.(owner, task.id, input.now);
-        }
+        hooks.afterTaskUpdateInTx?.(owner, task.id, input.now, patch.status === "succeeded");
         return {
           outcome: "updated",
+          previousStatus: task.status,
           task: getLive(owner, task.id) as TaskRecord,
           revisionBumped: semanticChange,
         };

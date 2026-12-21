@@ -363,6 +363,15 @@ describe("task tools", () => {
     assert.equal(asked.updated, true);
     assert.equal(view()?.state.primary, "needs_you");
     assert.equal(view()?.tasks[0]?.summary, "请确认地点");
+    const progress = await call("nexus_task_update", {
+      taskId,
+      summary: "已收到回复，不再等待确认",
+    });
+    assert.equal(progress.status, "planning");
+    assert.equal(view()?.state.primary, "in_progress");
+    assert.equal(view()?.work.updatedAt, progress.updatedAt);
+    await call("nexus_task_update", { taskId, status: "clarifying", summary: "请确认新的地点" });
+    assert.equal(view()?.state.primary, "needs_you");
     const resumed = await call("nexus_task_update", {
       taskId,
       status: "planning",

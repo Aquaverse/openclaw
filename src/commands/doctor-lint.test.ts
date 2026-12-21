@@ -315,6 +315,17 @@ describe("runDoctorLintCli", () => {
     },
   );
 
+  it("runs the installer schema preflight without assembling unrelated plugin checks", async () => {
+    mockConfig();
+    const registration = vi.spyOn(bundledHealthChecks, "registerBundledHealthChecks");
+    expect(
+      await runDoctorLintCli(runtime, { json: true, onlyIds: ["core/doctor/state-schema"] }),
+    ).toBe(0);
+    expect(outputReport()).toMatchObject({ ok: true, checksRun: 1, findings: [] });
+    expect(registration).not.toHaveBeenCalled();
+    expect(mocks.resolveDoctorContributionHealthChecks).not.toHaveBeenCalled();
+  });
+
   it("shares one captured config across registration and checks without freezing the source", async () => {
     const config = { agents: { entries: { main: { name: "original" } } } };
     mockConfig(config);

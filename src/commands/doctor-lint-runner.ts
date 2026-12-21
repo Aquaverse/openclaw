@@ -154,6 +154,16 @@ export async function collectDoctorFindings(
   return execution.findings;
 }
 
+// The installer requests the built-in schema check alone. It owns no extension
+// state, and must still read the validated config and inspect the deletion journal.
+function isStateSchemaOnly(opts: DoctorLintCliOptions): boolean {
+  return (
+    !opts.updateReadiness &&
+    opts.onlyIds?.length === 1 &&
+    opts.onlyIds[0] === stateSchemaHealthCheck.id
+  );
+}
+
 async function prepareDoctorLintExecution(
   runtime: RuntimeEnv,
   opts: DoctorLintCliOptions,
@@ -200,9 +210,11 @@ async function prepareDoctorLintExecution(
     const effectiveOpts: DoctorLintCliOptions = updateReadiness
       ? { ...opts, updateReadiness }
       : opts;
-    const { resolveBundledHealthCheckPluginStateMode } =
-      await import("../flows/bundled-health-checks.js");
-    const pluginStateMode = resolveBundledHealthCheckPluginStateMode(effectiveOpts);
+    const pluginStateMode = isStateSchemaOnly(effectiveOpts)
+      ? "direct"
+      : (
+          await import("../flows/bundled-health-checks.js")
+        ).resolveBundledHealthCheckPluginStateMode(effectiveOpts);
     let coreChecks: readonly DoctorHealthCheck[] | undefined;
     const deferredCheckIds = new Set<string>();
     if (resolveUpdateRehearsalRoot(sourceEnv) && !updateReadiness && !opts.onlyIds?.length) {
@@ -429,28 +441,36 @@ async function executeDoctorLint(
     allowExecSecretRefs: opts.allowExec === true,
     ...(snapshot.path !== undefined ? { configPath: snapshot.path } : {}),
   };
-  const { registerBundledHealthChecks } = await import("../flows/bundled-health-checks.js");
-  const availabilityFindings = registerBundledHealthChecks({
-    cfg,
-    cwd: ctx.cwd,
-    env: stateView.pluginMetadataEnv,
-    runWithPluginStateSnapshot: stateView.runWithPluginStateSnapshot,
-    updateReadiness: opts.updateReadiness,
-  });
-  const registeredExtensionChecks = listExtensionHealthChecksForDoctor([], availabilityFindings);
-  const onlyRegisteredExtensionChecks =
-    opts.onlyIds !== undefined &&
-    opts.onlyIds.length > 0 &&
-    opts.onlyIds.every((id) => registeredExtensionChecks.some((check) => check.id === id));
-  let coreChecks = onlyRegisteredExtensionChecks ? [] : stateView.coreChecks;
-  if (!coreChecks) {
-    const { resolveDoctorContributionHealthChecks } =
-      await import("../flows/doctor-health-contributions.js");
-    coreChecks = await resolveDoctorContributionHealthChecks();
+  let coreChecks: readonly DoctorHealthCheck[] = [];
+  let extensionChecks: readonly HealthCheck[] = [];
+  let availabilityFindings: readonly HealthFinding[] = [];
+  if (!isStateSchemaOnly(opts)) {
+    const { registerBundledHealthChecks } = await import("../flows/bundled-health-checks.js");
+    availabilityFindings = registerBundledHealthChecks({
+      cfg,
+      cwd: ctx.cwd,
+      env: stateView.pluginMetadataEnv,
+      runWithPluginStateSnapshot: stateView.runWithPluginStateSnapshot,
+      updateReadiness: opts.updateReadiness,
+    });
+    const registeredExtensionChecks = listExtensionHealthChecksForDoctor([], availabilityFindings);
+    const onlyRegisteredExtensionChecks =
+      opts.onlyIds !== undefined &&
+      opts.onlyIds.length > 0 &&
+      opts.onlyIds.every((id) => registeredExtensionChecks.some((check) => check.id === id));
+    if (onlyRegisteredExtensionChecks) {
+      extensionChecks = registeredExtensionChecks;
+    } else {
+      if (stateView.coreChecks) {
+        coreChecks = stateView.coreChecks;
+      } else {
+        const { resolveDoctorContributionHealthChecks } =
+          await import("../flows/doctor-health-contributions.js");
+        coreChecks = await resolveDoctorContributionHealthChecks();
+      }
+      extensionChecks = listExtensionHealthChecksForDoctor(coreChecks, availabilityFindings);
+    }
   }
-  const extensionChecks = onlyRegisteredExtensionChecks
-    ? registeredExtensionChecks
-    : listExtensionHealthChecksForDoctor(coreChecks, availabilityFindings);
   const runWithPrivateStateSnapshot: DoctorLintStateRunner = async (run) =>
     await stateView.runWithPluginStateSnapshot(async () => await run());
   // Update readiness keeps every declared check private until restart.

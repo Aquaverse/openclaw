@@ -46,6 +46,7 @@ export function registerWorkModule(params: WorkModuleParams): void {
     { names: [...WORK_TOOL_NAMES], optional: true },
   );
   for (const [method, handler, scope] of createWorkRpcHandlers({
+    logger: api.logger,
     getStore,
     events,
     resolvePrincipal: () => principalFor(),

@@ -77,6 +77,7 @@ function setup() {
   return {
     call,
     handlers,
+    kernel,
     emitted,
     make,
     setPrincipal: (p: Principal | undefined) => (principal = p),
@@ -269,4 +270,90 @@ describe("nexus.work.* rpc", () => {
     const cleared = await t.call("nexus.work.setGoal", { workId, goalId: null });
     assert.equal(cleared.ok, true, JSON.stringify(cleared));
   });
+});
+
+it.each(["answer_input", "handled_input", "cancel_input"])(
+  "resolves legacy clarification once (%s)",
+  async (action) => {
+    const t = setup();
+    const created = t.kernel.create({
+      principal: A,
+      id: "T00001111",
+      kind: "errand",
+      title: "mail",
+      summary: "old question",
+      sessionKey: "agent:main:test",
+      idempotencyKey: "old",
+      fingerprint: "test",
+      entities: null,
+      goal: {},
+      work: { title: "mail", origin: "agent" },
+      now: 10,
+    });
+    assert.equal(created.outcome, "created");
+    const workId = created.workId;
+    const params = {
+      workId,
+      action,
+      scopeId: "T00001111",
+      expectedUpdatedAt: 10,
+      ownerId: A.ownerId,
+    };
+    t.setPrincipal(B);
+    assert.equal((await t.call("nexus.work.control", params)).ok, false);
+    t.setPrincipal(A);
+    assert.equal(
+      (await t.call("nexus.work.control", { ...params, expectedUpdatedAt: 1 })).ok,
+      false,
+    );
+    const applied = await t.call("nexus.work.control", params);
+    assert.equal(applied.ok, true);
+    const view = await t.call("nexus.work.get", { workId });
+    assert.equal(
+      view.payload?.tasks[0].phase,
+      action === "answer_input" ? "queued" : action === "handled_input" ? "partial" : "cancelled",
+    );
+    assert.notEqual(view.payload?.state.primary, "needs_you");
+    if (action === "handled_input") {
+      assert.equal(view.payload?.tasks[0].handled, true);
+    }
+    assert.equal(view.payload?.tasks[0].question, null);
+    assert.equal((await t.call("nexus.work.control", params)).ok, false);
+  },
+);
+
+it("manual resolution never closes a sibling task or a whole multi-step work", async () => {
+  const t = setup();
+  const workId = await t.make("Mail");
+  for (const id of ["T00001112", "T00001113"]) {
+    const out = t.kernel.create({
+      principal: A,
+      id,
+      kind: "errand",
+      title: id,
+      summary: "Please review",
+      sessionKey: "agent:main:test",
+      idempotencyKey: id,
+      fingerprint: id,
+      entities: null,
+      goal: {},
+      work: { workId, title: "mail", origin: "agent" },
+      now: 10,
+    });
+    assert.equal(out.outcome, "created");
+  }
+  const result = await t.call("nexus.work.control", {
+    workId,
+    scopeId: "T00001112",
+    action: "handled_input",
+    expectedUpdatedAt: 10,
+    ownerId: A.ownerId,
+  });
+  assert.equal(result.ok, true);
+  const view = await t.call("nexus.work.get", { workId });
+  assert.equal(view.payload?.terminal, null);
+  assert.equal(
+    view.payload?.tasks.find((task: { id: string }) => task.id === "T00001113").phase,
+    "waiting_input",
+  );
 });

@@ -402,8 +402,13 @@ export function runWorkAction(ctx: ActionContext, action: WorkAction): void {
     createDialog(ctx);
     return;
   }
-  if (action.kind === "work-input" || action.kind === "work-source") {
-    return handleWorkInput(ctx, action.id, action.kind === "work-source");
+  if (
+    action.kind === "work-handled" ||
+    action.kind === "work-cancel-input" ||
+    action.kind === "work-input" ||
+    action.kind === "work-source"
+  ) {
+    return handleWorkInput(ctx, action.id, action.kind);
   }
   const work = ctx.model().work;
   const owned =

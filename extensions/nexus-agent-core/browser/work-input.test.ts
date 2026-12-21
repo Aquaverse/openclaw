@@ -7,6 +7,7 @@ describe("work input", () => {
     id: "t1",
     ownerId: "o",
     status: "clarifying",
+    updatedAt: 123,
     summary: "请确认草稿",
     originSessionKey: origin,
   };
@@ -38,6 +39,7 @@ describe("work input", () => {
         "nexus.task.get": { task: waitingTask, workId: "w1", pendingDecisions: [] },
         "sessions.resolve": { ok: true, key: origin },
         "chat.send": { status: "started" },
+        "nexus.work.control": { outcome: "input_resolved" },
         ...replies,
       },
       { canWrite },
@@ -74,6 +76,31 @@ describe("work input", () => {
       /t1.*修改邮件标题/s,
     );
   });
+  it.each([
+    ["work-handled", "我已处理", "handled_input"],
+    ["work-cancel-input", "不再需要", "cancel_input"],
+  ])("resolves %s without any model or mail", async (button, label, action) => {
+    const f = waitingWork();
+    await flush();
+    click(f.container, '[data-nx-act="' + button + '"]');
+    assert.ok(!f.calls.some((c) => c.method === "nexus.work.control"));
+    dialogButton(f.container, label!)!.click();
+    await flush();
+    assert.equal(f.calls.find((c) => c.method === "nexus.work.control")?.params?.action, action);
+    assert.ok(!f.calls.some((c) => c.method === "chat.send"));
+  });
+  it("never forwards a standalone stop request to the agent", async () => {
+    const f = waitingWork();
+    await flush();
+    click(f.container, '[data-nx-act="work-input"]');
+    const box = f.container.querySelector<HTMLTextAreaElement>(".nx-dialog textarea")!;
+    box.value = "不发送了";
+    box.dispatchEvent(new Event("input"));
+    dialogButton(f.container, "提交并继续")!.click();
+    await flush();
+    assert.ok(!f.calls.some((c) => c.method === "chat.send"));
+    assert.ok(dialogButton(f.container, "不再需要"));
+  });
   it("opens the source without sending and submits a clarification only to that conversation", async () => {
     const f = waitingWork();
     await flush();
@@ -95,7 +122,28 @@ describe("work input", () => {
     assert.equal(sends[0]?.params?.sessionKey, origin);
     assert.match(String(sends[0]?.params?.message), /t1.*修改标题，先不要发送/s);
     assert.equal(f.opened.length, 2);
+    assert.equal(
+      f.calls.find((c) => c.method === "nexus.work.control")?.params?.action,
+      "answer_input",
+    );
     assert.equal(q(f.container, ".nx-dialog"), null);
+  });
+  it("does not retry chat after an accepted reply when bookkeeping fails", async () => {
+    const f = waitingWork({
+      "nexus.work.control": () => {
+        throw new Error("stale");
+      },
+    });
+    await flush();
+    click(f.container, '[data-nx-act="work-input"]');
+    const box = f.container.querySelector<HTMLTextAreaElement>(".nx-dialog textarea")!;
+    box.value = "更新标题";
+    box.dispatchEvent(new Event("input"));
+    dialogButton(f.container, "提交并继续")!.click();
+    await flush();
+    assert.equal(f.calls.filter((c) => c.method === "chat.send").length, 1);
+    assert.equal(q(f.container, ".nx-dialog"), null);
+    assert.match(f.container.textContent ?? "", /无需重复提交/);
   });
   it("keeps replies local if the conversation is gone or the task changed", async () => {
     for (const reply of [
@@ -103,6 +151,8 @@ describe("work input", () => {
       { "nexus.task.get": { task: waitingTask, workId: "another" } },
       { "nexus.task.get": { task: { ...waitingTask, ownerId: "another" }, workId: "w1" } },
       { "nexus.task.get": { task: waitingTask, workId: "w1", pendingDecisions: [{}] } },
+      { "nexus.task.get": { task: waitingTask, workId: "w1", readyExecutions: [{}] } },
+      { "nexus.task.get": { task: { ...waitingTask, updatedAt: 456 }, workId: "w1" } },
     ]) {
       const f = waitingWork(reply);
       await flush();

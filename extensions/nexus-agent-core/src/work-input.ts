@@ -3,7 +3,13 @@ import type { WorkView } from "./store/work-facts.js";
 import { marker } from "./ui-kit.js";
 import { esc } from "./ui-render.js";
 
-export type WorkInput = { taskId: string; ownerId: string; question: string; title: string };
+export type WorkInput = {
+  taskId: string;
+  ownerId: string;
+  updatedAt?: number;
+  question: string;
+  title: string;
+};
 
 export function workInputs(view: WorkView): WorkInput[] {
   const { primary, nextStep } = view.state;
@@ -14,7 +20,8 @@ export function workInputs(view: WorkView): WorkInput[] {
     if (task.superseded) {
       return [];
     }
-    const question = task.summary?.trim() ?? "";
+    const question =
+      task.question === undefined ? (task.summary?.trim() ?? "") : (task.question ?? "");
     // New and imported tasks may both start in clarifying with no question.
     // They accept context without counting as a request for user input.
     const optional =
@@ -30,7 +37,15 @@ export function workInputs(view: WorkView): WorkInput[] {
       task.phase === "waiting_input" &&
       question;
     return optional || requested
-      ? [{ taskId: task.id, ownerId: view.work.ownerId, question, title: task.title }]
+      ? [
+          {
+            taskId: task.id,
+            ownerId: view.work.ownerId,
+            updatedAt: task.updatedAt,
+            question,
+            title: task.title,
+          },
+        ]
       : [];
   });
 }
@@ -46,6 +61,12 @@ export function renderInputCard(
     ? [
         writable
           ? marker("work-input", input.taskId, "nx-pb", esc(tr(lang, "work.input.reply")))
+          : "",
+        writable
+          ? marker("work-handled", input.taskId, "nx-btn", esc(tr(lang, "work.input.handled")))
+          : "",
+        writable
+          ? marker("work-cancel-input", input.taskId, "nx-btn", esc(tr(lang, "work.input.cancel")))
           : "",
         marker("work-source", input.taskId, "nx-btn", esc(tr(lang, "work.input.source"))),
       ].join("")

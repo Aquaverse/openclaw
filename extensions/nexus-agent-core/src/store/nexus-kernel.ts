@@ -46,7 +46,7 @@ export function createNexusKernel(
     checkCompletion: ledger.hooks.checkCompletionInTx,
     validateWorkInTx: workHooks.validateWorkInTx,
     attachTaskInTx: workHooks.attachTaskInTx,
-    afterTaskSucceededInTx: workHooks.afterTaskSucceededInTx,
+    afterTaskUpdateInTx: workHooks.afterTaskUpdateInTx,
   });
   const preferences = createPreferenceLedger(transaction, ledger.internals);
   const decisions = createDecisionKernel(db, transaction, {
