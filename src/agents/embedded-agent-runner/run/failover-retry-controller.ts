@@ -408,7 +408,12 @@ export function createEmbeddedRunFailoverRetryController(input: {
       }
       rateLimitSeen ||= rateLimit;
       const retryCount = transientRetryCount;
+      // A proxy timeout (including HTTP 504) has already consumed a request window.
+      // Let the outer candidate loop rotate now. Never replay a side-effecting turn.
+      const cronTimeout = params.trigger === "cron" && retry.reason === "timeout";
+      const rotateOnTimeout = fallbackConfigured && params.isFinalFallbackAttempt !== true;
       const retryBudget = Math.min(
+        cronTimeout ? (retry.failoverEligible === false || rotateOnTimeout ? 0 : 1) : Infinity,
         transientRetryBudget ?? (rateLimit ? MAX_RATE_LIMIT_ATTEMPTS - 1 : MAX_TRANSIENT_RETRIES),
         rateLimitSeen ? MAX_RATE_LIMIT_ATTEMPTS - 1 : Infinity,
         sharedTpmFallback ? SHARED_TPM_FALLBACK_MAX_RETRIES : Infinity,

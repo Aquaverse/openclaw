@@ -60,6 +60,8 @@ enum EnterpriseInstance {
         var rejectedToken: String?
         while !Task.isCancelled {
             var delay = 60
+            let started = ContinuousClock.now
+            var stage = "session"
             var renewing = false
             var attemptedToken: String?
             do {
@@ -68,6 +70,7 @@ enum EnterpriseInstance {
                 guard current.user == initial.user, current.refreshToken == initial.refreshToken else { return }
                 attemptedToken = current.token
                 renewing = current.needsRefresh || current.token == rejectedToken
+                stage = "authorize"
                 let session = try await DesktopAccount.authorizedSession(client: client, rejectedToken: rejectedToken)
                 renewing = false
                 attemptedToken = session.token
@@ -82,13 +85,16 @@ enum EnterpriseInstance {
                     "agent_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                     "runtime": ControlChannel.shared.state == .connected ? "ready" : "starting",
                 ]
+                stage = "request"
                 let data = try await client.send(path: "v1/instances/heartbeat",
                     body: JSONSerialization.data(withJSONObject: fields), token: session.token)
+                stage = "decode"
                 let decoder = JSONDecoder()
                 decoder.keyDecodingStrategy = .convertFromSnakeCase
                 let response = try decoder.decode(Response.self, from: data)
                 if response.state == "revoked" {
                     guard !Task.isCancelled, try DesktopAccount.session()?.token == session.token else { return }
+                    stage = "signout"
                     try await DesktopAccount.signOutAndReturnToLogin(receipt: response.logoutReceipt)
                     return
                 }
@@ -96,6 +102,14 @@ enum EnterpriseInstance {
                 delay = max(10, min(300, response.nextHeartbeatSeconds ?? 60))
             } catch {
                 guard !Task.isCancelled else { return }
+                let reason: String = switch error {
+                case let AskPepioAccounts.Failure.rejected(status): "http-\(status)"
+                case let failure as URLError: "url-\(failure.code.rawValue)"
+                case is DecodingError: "invalid-response"
+                default: "local"
+                }
+                let elapsed = AskPepioLaunchTiming.milliseconds(ContinuousClock.now - started)
+                traceLog("[enterprise] heartbeat failed stage=\(stage) reason=\(reason) renewing=\(renewing) durationMs=\(elapsed)")
                 guard let next = retries.delay(after: error, renewing: renewing) else {
                     guard let current = try? DesktopAccount.session(), current.instanceID == instance,
                           current.user == initial.user, current.token == attemptedToken,
@@ -112,8 +126,6 @@ enum EnterpriseInstance {
                 if retries.count > 0 {
                     rejectedToken = attemptedToken
                     traceLog("[enterprise] phase=heartbeat.retry attempt=\(retries.count) delaySeconds=\(next)")
-                } else {
-                    traceLog("[enterprise] heartbeat failed")
                 }
             }
             try? await Task.sleep(for: .seconds(delay))

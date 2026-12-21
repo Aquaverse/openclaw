@@ -866,7 +866,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func scheduleFirstRunOnboardingIfNeeded(openAfterProvisioning: Bool = true) async -> Bool {
         let connectionMode = AppStateStore.shared.connectionMode
         let onboardingSeen = AppStateStore.shared.onboardingSeen
-        let gateDiagnostics = await CLIInstaller.launchGateDiagnostics()
+        let (gateStatus, gateDiagnostics) = await CLIInstaller.launchGateDiagnostics()
         traceLog("scheduleFirstRunOnboardingIfNeeded: connectionMode=\(connectionMode) onboardingSeen=\(onboardingSeen) \(gateDiagnostics)")
         // connectionMode/onboardingSeen live in UserDefaults keyed by bundle
         // id, which survives deleting OpenClaw.app and reinstalling a fresh
@@ -877,7 +877,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // confirmed still there; otherwise fall through exactly as if this
         // were a genuinely fresh launch.
         if connectionMode != .unconfigured, onboardingSeen,
-           case let .ready(_, installedVersion) = await CLIInstaller.managedStatus(),
+           case let .ready(_, installedVersion) = gateStatus,
            !CLIInstaller.bundledCLIPackageNeedsInstall(installedVersion: installedVersion)
         {
             OnboardingController.markComplete()

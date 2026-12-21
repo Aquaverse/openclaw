@@ -186,6 +186,8 @@ struct AskPepioAccounts {
     func send(path: String, body: Data, token: String?) async throws -> Data {
         var request = URLRequest(url: self.origin.appendingPathComponent(path))
         request.timeoutInterval = path == "v1/auth/logout" || path.hasPrefix("v1/instances/") ? 5 : 60
+        // Heartbeats are background requests. Allow a slow response without delaying logout.
+        if path == "v1/instances/heartbeat" { request.timeoutInterval = 15 }
         if path == "v1/auth/organizations" { request.timeoutInterval = 3 }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

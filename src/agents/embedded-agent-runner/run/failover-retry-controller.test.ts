@@ -388,3 +388,22 @@ it("hands the watchdog rate-limit copy for the retries already completed", async
     undefined,
   ]);
 });
+
+it("gives a replay-safe cron 504 to the next model without another proxy wait", async () => {
+  controller = createRetryController({ runParams: { trigger: "cron" }, fallbackConfigured: true });
+  await checkRetry(
+    { reason: "timeout", message: "504 Gateway Timeout", failoverEligible: true },
+    false,
+  );
+  expectNoRetry();
+});
+
+it("bounds cron timeout retries on the last model and never replays unsafe attempts", async () => {
+  controller = createRetryController({
+    runParams: { trigger: "cron", isFinalFallbackAttempt: true },
+    fallbackConfigured: true,
+  });
+  await checkRetry({ reason: "timeout", failoverEligible: false }, false);
+  await checkRetry({ reason: "timeout", failoverEligible: true });
+  await checkRetry({ reason: "timeout", failoverEligible: true }, false);
+});

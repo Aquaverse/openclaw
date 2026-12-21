@@ -194,11 +194,15 @@ extension GatewayProcessManager {
                     let output = try await CLIInstaller.repairBundledGateway(
                         runtime: runtime,
                         environment: environment,
+                        allowPackagePreflight: source == .request && preservedRuntime == nil,
                         expectedServiceAuthority: change.expectedService.serviceAuthority(),
                         checkCurrent: {
                             try await self.checkHostingChange(change, requiresActive: true, acceptsPinMigration: true)
                         },
                         statusHandler: { self.appendLog("[gateway] \($0)\n") })
+                    if preservedRuntime != nil {
+                        try await self.checkHostingChange(change, requiresActive: true, acceptsPinMigration: true)
+                    }
                     change.inspections = output.inspections
                     if !output.diagnostics.isEmpty {
                         self.appendLog("[gateway] recovery diagnostics: \(output.diagnostics.suffix(4000))\n")

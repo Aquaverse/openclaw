@@ -3,6 +3,17 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioAccountRestartTests {
+    @MainActor @Test func onlyCheckedCurrentSchemaSkipsRepair() {
+        let clean = #"{"schemaVersion":1,"ok":true,"checksRun":1,"checksSkipped":77,"findings":[]}"#
+        #expect(CLIInstaller.cleanStatePreflight(clean))
+        for invalid in ["", "{}", clean.replacing("true", with: "false"),
+                        clean.replacing(#""checksRun":1"#, with: #""checksRun":0"#),
+                        clean.replacing("[]", with: #"[{"requirement":"state-schema-migration-pending"}]"#),
+                        clean.replacing("[]", with: #"[{"checkId":"core/doctor/agent-deletion-journal"}]"#)] {
+            #expect(!CLIInstaller.cleanStatePreflight(invalid))
+        }
+    }
+
     @MainActor @Test func `current PKG service survives obsolete seed only within its workspace`() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -22,6 +33,11 @@ struct AskPepioAccountRestartTests {
                 version: version, sha: sha)
         }
         #expect(matches("current"))
+        let alias = root.appendingPathComponent("tools/node")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root.appendingPathComponent("tools/node-v24"))
+        #expect(CLIInstaller.matchesInstalledPackage(
+            state: root, prefix: [alias.appendingPathComponent("bin/node").path, entry.path],
+            version: "1.2.3", sha: "current"))
         #expect(!matches("previous"))
         #expect(!matches("current", version: "1.2.4"))
         #expect(!matches("current", state: root.appendingPathComponent("other")))

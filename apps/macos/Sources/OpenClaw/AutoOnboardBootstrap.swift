@@ -93,7 +93,7 @@ final class AutoOnboardBootstrap {
         defer { self.isProvisioning = false }
         self.logger.notice("runIfEligible: entered")
         traceLog("runIfEligible: entered")
-        let gateDiagnostics = await CLIInstaller.launchGateDiagnostics()
+        let (gateStatus, gateDiagnostics) = await CLIInstaller.launchGateDiagnostics()
         traceLog("runIfEligible: gate \(gateDiagnostics)")
 
         // A kept ~/.openclaw whose CLI came from an older bundle (or the npm
@@ -101,7 +101,7 @@ final class AutoOnboardBootstrap {
         // app: fall through to the full pipeline below, which reinstalls the
         // CLI from this app's bundled package over the existing state (config,
         // sessions and the downloaded llama.cpp model are left in place).
-        if case let .ready(_, installedVersion) = await CLIInstaller.managedStatus(),
+        if case let .ready(_, installedVersion) = gateStatus,
            !CLIInstaller.bundledCLIPackageNeedsInstall(installedVersion: installedVersion)
         {
             // The managed CLI is already installed and healthy on disk --

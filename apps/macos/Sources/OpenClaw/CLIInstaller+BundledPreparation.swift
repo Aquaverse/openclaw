@@ -1,6 +1,61 @@
 import Foundation
 
 extension CLIInstaller {
+    static func bundledStatus() -> Status {
+        let location = self.managedExecutableLocation()
+        do {
+            guard let runtime = try BundledRuntime.seeded() else {
+                // No seeded runtime (<state>/runtime/current). A pkg install never
+                // creates one: scripts/mac-pkg-postinstall.sh provisions the CLI
+                // package under <prefix> with install-cli.sh and installs the Gateway
+                // LaunchAgent against it, and the app then attaches to that Gateway.
+                // Reporting that as "missing" made every launch re-run the whole
+                // setup pipeline (progress panel + forced Gateway restart). Treat it
+                // as ready when the managed CLI is on disk and install-cli.sh's
+                // marker says it is this app build's bundled package.
+                let appVersion = GatewayEnvironment.appVersionString() ?? "unknown"
+                if FileManager.default.isExecutableFile(atPath: location),
+                   !self.bundledCLIPackageNeedsInstall(installedVersion: appVersion)
+                {
+                    return .ready(location: location, version: appVersion)
+                }
+                return .missing(location: location)
+            }
+            _ = try BundledRuntime.resolve(root: runtime.root, bundle: .main)
+            let version = GatewayEnvironment.appVersionString() ?? "unknown"
+            return .ready(location: runtime.packageRoot.appendingPathComponent("openclaw.mjs").path, version: version)
+        } catch {
+            // A previous recovery can leave runtime/current pointing at an older Bun
+            // build. A PKG LaunchAgent uses its own Node installation instead.
+            let profile = AppProfile.current
+            let state = profile.stateDirectoryURL()
+            var reason = "accountOrUpdate"
+            if DesktopAccount.enabled, !CommandResolver.connectionModeIsRemote(),
+               !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(profile)),
+               let package = self.bundledCLIPackage(), let sha = package.sha256,
+               PostAppUpdateReceiptStore.pending(currentVersion: package.version)?.coreUpdatePending != true
+            {
+                guard let cli = GatewayLaunchAgentManager.installedServiceCLI(), cli.usesGeneratedEnvironment else {
+                    AskPepioLaunchTiming.mark("cli.seedFallback", "source=repair reason=serviceDefinition")
+                    return .unusable(location: location)
+                }
+                guard let env = try? GatewayLaunchAgentManager.retainedServiceEnvironment(stateDirectory: state, profile: profile),
+                      DesktopAccount.environment(for: profile).allSatisfy({ env[$0.key] == $0.value }) else {
+                    AskPepioLaunchTiming.mark("cli.seedFallback", "source=repair reason=workspace")
+                    return .unusable(location: location)
+                }
+                reason = "package"
+                if self.matchesInstalledPackage(state: state, prefix: cli.prefix, version: package.version, sha: sha)
+                {
+                    AskPepioLaunchTiming.mark("cli.seedFallback", "source=pkgNode")
+                    return .ready(location: location, version: package.version)
+                }
+            }
+            AskPepioLaunchTiming.mark("cli.seedFallback", "source=repair reason=\(reason)")
+            return .unusable(location: location)
+        }
+    }
+
     static func matchesInstalledPackage(state: URL, prefix: [String], version: String, sha: String) -> Bool {
         let marker = state.appendingPathComponent(".bundled-cli-package.sha256")
         guard !sha.isEmpty,
@@ -16,7 +71,11 @@ extension CLIInstaller {
             .appendingPathComponent("lib/node_modules/openclaw")
         let manifest = package.appendingPathComponent("package.json")
         guard GatewayLaunchAgentManager.isWithinState(manifest.path, stateDirectory: state),
-              GatewayLaunchAgentManager.isWithinState(entry, stateDirectory: package),
+              // PKG uses tools/node/bin/node with an entry under tools/node-vX.Y.Z.
+              // Both lexical paths were checked against state above. Compare their real package roots.
+              GatewayLaunchAgentManager.isWithinState(
+                  URL(fileURLWithPath: entry).resolvingSymlinksInPath().path,
+                  stateDirectory: package.resolvingSymlinksInPath()),
               let data = try? Data(contentsOf: manifest),
               let metadata = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return false }
@@ -60,14 +119,51 @@ extension CLIInstaller {
         let configWriteRefusal: ConfigWriteRefusal?
     }
 
+    static func cleanStatePreflight(_ output: String) -> Bool {
+        struct Report: Decodable {
+            struct Finding: Decodable {}
+            let schemaVersion: Int
+            let ok: Bool
+            let checksRun: Int
+            let findings: [Finding]
+        }
+        guard let report = try? JSONDecoder().decode(Report.self, from: Data(output.utf8)) else { return false }
+        return report.schemaVersion == 1 && report.ok && report.checksRun == 1 && report.findings.isEmpty
+    }
+
     static func repairBundledGateway(
         runtime: BundledRuntime,
         environment: [String: String],
+        allowPackagePreflight: Bool,
         expectedServiceAuthority: GatewayLaunchAgentManager.ServiceAuthority,
         checkCurrent: @escaping @MainActor @Sendable () async throws -> Void,
         statusHandler: @escaping @MainActor @Sendable (String) async -> Void) async throws -> (diagnostics: String, inspections: [String])
     {
-        await statusHandler(String(localized: "Repairing the OpenClaw Gateway update…"))
+        // Only PKG setup can be a runtime-only replacement. Recovery and pending
+        // core updates must still run all mandatory repairs and inspections.
+        if allowPackagePreflight, DesktopAccount.enabled, !CommandResolver.connectionModeIsRemote(),
+           !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(.current)),
+           let package = self.bundledCLIPackage(), package.sha256?.isEmpty == false,
+           !self.bundledCLIPackageNeedsInstall(installedVersion: package.version),
+           PostAppUpdateReceiptStore.pending(currentVersion: package.version)?.coreUpdatePending != true
+        {
+            let started = ContinuousClock.now
+            let result = await ShellExecutor.runDetailed(
+                command: runtime.cliCommand + ["doctor", "--lint", "--only", "core/doctor/state-schema", "--json"],
+                cwd: runtime.packageRoot.path, env: environment, timeout: 60,
+                beforeSpawn: { expectedServiceAuthority.currentError() })
+            let clean = result.success && self.cleanStatePreflight(result.stdout)
+            AskPepioLaunchTiming.span("gateway.daemon.doctor.preflight", from: started,
+                "clean=\(clean) timeout=\(result.timedOut) exit=\(result.exitCode ?? -1)")
+            try Task.checkCancellation()
+            if clean {
+                // startHostingChange rechecks custody immediately before activation.
+                AskPepioLaunchTiming.span("gateway.daemon.doctor", from: .now, "skipped=true reason=currentSchema")
+                return ("", [])
+            }
+            try await checkCurrent()
+        }
+        await statusHandler(AskPepioAccountText.gateway("Repairing the OpenClaw Gateway update…"))
         // stopHostingChange verified the stopped service immediately before this call.
         // The app has drained its producer. Doctor owns core and plugin repairs,
         // while native custody continues to own service publication and activation.
@@ -90,7 +186,9 @@ extension CLIInstaller {
             timeout: self.managedUpdateTimeout,
             beforeSpawn: { expectedServiceAuthority.currentError() })
         AskPepioLaunchTiming.span("gateway.daemon.doctor", from: started, "ok=\(response.success)")
-        try await checkCurrent()
+        // Ordinary activation checks custody in startHostingChange. Only a pin
+        // migration can change the expected custody while Doctor is running.
+        try Task.checkCancellation()
         self.logDoctorTiming(response.stderr)
         return try self.bundledDoctorOutcome(response)
     }

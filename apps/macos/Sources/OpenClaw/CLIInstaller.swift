@@ -276,51 +276,6 @@ enum CLIInstaller {
             preferredPaths: preferredPaths)
     }
 
-    private static func bundledStatus() -> Status {
-        let location = self.managedExecutableLocation()
-        do {
-            guard let runtime = try BundledRuntime.seeded() else {
-                // No seeded runtime (<state>/runtime/current). A pkg install never
-                // creates one: scripts/mac-pkg-postinstall.sh provisions the CLI
-                // package under <prefix> with install-cli.sh and installs the Gateway
-                // LaunchAgent against it, and the app then attaches to that Gateway.
-                // Reporting that as "missing" made every launch re-run the whole
-                // setup pipeline (progress panel + forced Gateway restart). Treat it
-                // as ready when the managed CLI is on disk and install-cli.sh's
-                // marker says it is this app build's bundled package.
-                let appVersion = GatewayEnvironment.appVersionString() ?? "unknown"
-                if FileManager.default.isExecutableFile(atPath: location),
-                   !self.bundledCLIPackageNeedsInstall(installedVersion: appVersion)
-                {
-                    return .ready(location: location, version: appVersion)
-                }
-                return .missing(location: location)
-            }
-            _ = try BundledRuntime.resolve(root: runtime.root, bundle: .main)
-            let version = GatewayEnvironment.appVersionString() ?? "unknown"
-            return .ready(location: runtime.packageRoot.appendingPathComponent("openclaw.mjs").path, version: version)
-        } catch {
-            // A previous recovery can leave runtime/current pointing at an older Bun
-            // build. A PKG LaunchAgent uses its own Node installation instead.
-            let profile = AppProfile.current
-            let state = profile.stateDirectoryURL()
-            if DesktopAccount.enabled, !CommandResolver.connectionModeIsRemote(),
-               !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(profile)),
-               let package = self.bundledCLIPackage(), let sha = package.sha256,
-               PostAppUpdateReceiptStore.pending(currentVersion: package.version)?.coreUpdatePending != true,
-               let cli = GatewayLaunchAgentManager.installedServiceCLI(), cli.usesGeneratedEnvironment,
-               let env = try? GatewayLaunchAgentManager.retainedServiceEnvironment(stateDirectory: state, profile: profile),
-               DesktopAccount.environment(for: profile).allSatisfy({ env[$0.key] == $0.value }),
-               self.matchesInstalledPackage(state: state, prefix: cli.prefix, version: package.version, sha: sha)
-            {
-                AskPepioLaunchTiming.mark("cli.seedFallback", "source=pkgNode")
-                return .ready(location: location, version: package.version)
-            }
-            AskPepioLaunchTiming.mark("cli.seedFallback", "source=repair")
-            return .unusable(location: location)
-        }
-    }
-
     private static func status(
         location: String,
         expectedVersion: String?,
@@ -558,7 +513,7 @@ enum CLIInstaller {
     /// (managed CLI status, bundled package version/sha, recorded marker sha), for
     /// launch-trace.log only. Lets a report of "the setup panel shows on every launch"
     /// say which clause of the gate keeps failing.
-    static func launchGateDiagnostics() async -> String {
+    static func launchGateDiagnostics() async -> (Status, String) {
         let status = await self.managedStatus()
         let package = self.bundledCLIPackage()
         let markerURL = URL(fileURLWithPath: self.installPrefix())
@@ -569,9 +524,9 @@ enum CLIInstaller {
         if case let .ready(_, version) = status {
             needsInstall = String(self.bundledCLIPackageNeedsInstall(installedVersion: version))
         }
-        return "status=\(status) bundledPackageVersion=\(package?.version ?? "nil") " +
+        return (status, "status=\(status) bundledPackageVersion=\(package?.version ?? "nil") " +
             "bundledPackageSHA=\(package?.sha256 ?? "nil") markerSHA=\(marker ?? "nil") " +
-            "needsInstall=\(needsInstall) prefix=\(self.installPrefix())"
+            "needsInstall=\(needsInstall) prefix=\(self.installPrefix())")
     }
 
     private static func bundledNodeTarballEnv() -> [String: String]? {
