@@ -48,6 +48,7 @@ enum PostUpdateGatewayAction: Equatable {
     case update
     case install
     case prepareBundledRuntime
+    case reuseBundledRuntime
     case managedRuntimeUnavailable
 }
 
@@ -55,16 +56,6 @@ enum PostUpdateRuntimeVerification: Equatable {
     case verified
     case deferred
     case failed
-}
-
-struct PostUpdateRuntimeContext {
-    var connectionMode: AppState.ConnectionMode = .local
-    let bundledApp: Bool
-    let usesSeededGateway: Bool
-    let hasService: Bool
-    let installedCLI: GatewayLaunchAgentManager.InstalledServiceCLI?
-    let ownsManagedRuntime: Bool
-    var localCompanionVerified = false
 }
 
 struct PostUpdateGatewayResolution {
@@ -969,8 +960,8 @@ extension PostUpdateController {
             }
         }
         let usesSeededGateway = GatewayProcessManager.shared.usesSeededGateway
-        let companionVerified = GatewayProcessManager.shared.nodeMigrationCompleted || Self
-            .currentBundledRuntimeIsReady()
+        let currentReady = Self.currentBundledRuntimeIsReady()
+        let companionVerified = GatewayProcessManager.shared.nodeMigrationCompleted || currentReady
         let prepareCompanion = !repairingNodeMigration && connectionMode == .remote && bundled && usesSeededGateway &&
             !companionVerified
         var context: PostUpdateRuntimeContext
@@ -989,6 +980,8 @@ extension PostUpdateController {
                 serviceInstalled: true)
         }
         context.localCompanionVerified = companionVerified
+        context.repairedDuringBootstrap = currentReady && connectionMode == .local && !repairingNodeMigration &&
+            AutoOnboardBootstrap.shared.repairedProfile == AppProfile.current
         return await Self.resolveGatewayAction(
             context: context, receipt: receipt, reconciliationOnly: self.migrationOnlyLaunchCheck)
         {
@@ -998,7 +991,7 @@ extension PostUpdateController {
         }
     }
 
-    private static func currentBundledRuntimeIsReady() -> Bool {
+    static func currentBundledRuntimeIsReady() -> Bool {
         let manager = GatewayProcessManager.shared
         guard manager.usesSeededGateway, manager.desiredActive,
               !AppStateStore.shared.isPaused, !manager.isTerminating,
@@ -1077,7 +1070,7 @@ extension PostUpdateController {
         } else if !remote, context.bundledApp, context.usesSeededGateway,
                   !context.hasService || context.ownsManagedRuntime
         {
-            action = reconciliationOnly && context.localCompanionVerified ? .none : .prepareBundledRuntime
+            action = context.bundledAction(receipt: receipt, reconciliationOnly: reconciliationOnly)
         } else if !context.ownsManagedRuntime {
             action = receipt.gatewayUpdateIncomplete ? .ownershipFailure : .none
         } else if context.bundledApp, context.hasService, context.installedCLI == nil {
@@ -1310,6 +1303,9 @@ extension PostUpdateController {
                 connectionMode: connectionMode,
                 receipt: self.receipt ?? receipt)
             return false
+        case .reuseBundledRuntime:
+            // Keep the normal update notification without a second offline repair.
+            AskPepioLaunchTiming.mark("gateway.postUpdateReuse", "verified=true")
         case .prepareBundledRuntime:
             break
         case .repair, .update:

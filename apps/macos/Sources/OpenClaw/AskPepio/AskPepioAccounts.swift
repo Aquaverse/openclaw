@@ -40,6 +40,17 @@ struct AskPepioAccounts {
         let challengeId: UUID?
         let organizations: [Organization]?
 
+        // Older servers bind the code before returning it. Discovery can supply
+        // a display name, never a new choice or a replacement challenge.
+        func withLegacyOrganization(ticket: String?, discover: () async throws -> Challenge) async -> Challenge {
+            guard let challengeId, organizations == nil, ticket == nil,
+                  let rows = try? await discover().organizations, rows.count == 1, let org = rows.first
+            else { return self }
+            return Challenge(challengeId: challengeId, organizations: [
+                Organization(name: org.name, orgId: org.orgId, ticket: nil),
+            ])
+        }
+
         var confirmedOrganization: Organization? {
             guard self.challengeId != nil, self.organizations?.count == 1 else { return nil }
             return self.organizations?.first
@@ -104,7 +115,15 @@ struct AskPepioAccounts {
         var fields = ["email": email, "language": AskPepioAccountText.resolvedLanguage()]
         fields["organization_selection"] = "login"
         fields["organization_ticket"] = ticket
-        return try await self.decode(Challenge.self, path: "v1/auth/code", fields: fields)
+        let issued = try await self.decode(Challenge.self, path: "v1/auth/code", fields: fields)
+        let result = await issued.withLegacyOrganization(ticket: ticket) {
+            try await self.decode(Challenge.self, path: "v1/auth/organizations", fields: ["email": email])
+        }
+        let source = issued.organizations == nil ? "legacy" : "code"
+        await MainActor.run {
+            traceLog("[account] organization source=\(source) count=\(result.organizations?.count ?? 0)")
+        }
+        return result
     }
 
     func login(challenge: UUID, code: String, ticket: String?) async throws -> Login {
@@ -167,6 +186,7 @@ struct AskPepioAccounts {
     func send(path: String, body: Data, token: String?) async throws -> Data {
         var request = URLRequest(url: self.origin.appendingPathComponent(path))
         request.timeoutInterval = path == "v1/auth/logout" || path.hasPrefix("v1/instances/") ? 5 : 60
+        if path == "v1/auth/organizations" { request.timeoutInterval = 3 }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }

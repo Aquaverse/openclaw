@@ -34,9 +34,9 @@ struct GatewayInstallerView: View {
                 Text(detail)
             }
             if let installStatus {
-                Text(installStatus)
+                Text(AskPepioAccountText.gateway(installStatus))
             } else if let failure {
-                Text(String(format: String(localized: "Last failure: %@"), failure))
+                Text(String(format: String(localized: "Last failure: %@"), AskPepioAccountText.gateway(failure)))
                     .foregroundStyle(.red)
             }
         }

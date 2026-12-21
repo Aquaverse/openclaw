@@ -402,14 +402,15 @@ enum CLIInstaller {
     @discardableResult
     static func install(
         target: InstallTarget,
+        onBundledReady: @MainActor () -> Void = {},
         statusHandler: @escaping @MainActor @Sendable (String) async -> Void) async -> Bool
     {
         if BundledRuntime.isBundledApp {
-            await statusHandler("Preparing OpenClaw…")
+            await statusHandler(AskPepioAccountText.gateway("Preparing OpenClaw…"))
             do {
-                _ = try await self.prepareBundledGateway(statusHandler: statusHandler)
+                _ = try await self.prepareBundledGateway(onReady: onBundledReady, statusHandler: statusHandler)
                 NotificationCenter.default.post(name: .openclawCLIInstalled, object: nil)
-                await statusHandler("OpenClaw is ready.")
+                await statusHandler(AskPepioAccountText.gateway("OpenClaw is ready."))
                 return true
             } catch {
                 await statusHandler("Preparation failed: \(error.localizedDescription)")
@@ -551,31 +552,6 @@ enum CLIInstaller {
         let installedSHA256 = (try? String(contentsOf: markerURL, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return installedSHA256 != bundledSHA256
-    }
-
-    /// Marks this app build's bundled CLI package as handled. In a bundled-runtime
-    /// app, install() runs the app's own preparation instead of install-cli.sh, so
-    /// nothing else ever writes <prefix>/.bundled-cli-package.sha256 -- and
-    /// bundledCLIPackageNeedsInstall() would then stay true on every launch,
-    /// re-running the whole setup pipeline (progress panel included) each time.
-    /// Call this once that pipeline has completed. A no-op outside bundled apps
-    /// (install-cli.sh records the marker itself there) and for builds without a
-    /// bundled CLI package.
-    @discardableResult
-    static func recordBundledCLIPackageSetupCompleted() -> Bool {
-        guard BundledRuntime.isBundledApp, let sha256 = self.bundledCLIPackage()?.sha256 else { return false }
-        let prefix = URL(fileURLWithPath: self.installPrefix())
-        do {
-            try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: true)
-            try (sha256 + "\n").write(
-                to: prefix.appendingPathComponent(".bundled-cli-package.sha256"),
-                atomically: true,
-                encoding: .utf8)
-            return true
-        } catch {
-            traceLog("recordBundledCLIPackageSetupCompleted: write failed: \(error.localizedDescription)")
-            return false
-        }
     }
 
     /// One line describing every input of the launch-time "is setup already done?" gate

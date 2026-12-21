@@ -63,6 +63,7 @@ final class AutoOnboardBootstrap {
     /// progress panel and successful completion.
     private(set) var isProvisioning = false
 
+    private(set) var repairedProfile: AppProfile?
     private var panel: NSPanel?
     private let status = AutoOnboardStatus()
     // Temporary instrumentation while diagnosing reports of the "Setting up
@@ -206,7 +207,10 @@ final class AutoOnboardBootstrap {
         // launch meant to look like an ordinary first run.
         let target: CLIInstaller.InstallTarget = .channel(.stable)
 
-        let installed = await CLIInstaller.install(target: target) { [weak self] message in
+        let profile = AppProfile.current
+        let installed = await CLIInstaller.install(target: target, onBundledReady: { [weak self] in
+            self?.repairedProfile = profile
+        }) { [weak self] message in
             traceLog("runIfEligible: install status: \(message)")
             self?.status.step = message
         }
@@ -218,22 +222,11 @@ final class AutoOnboardBootstrap {
             return false
         }
 
-        // Deliberately reordered to configure the default model *before*
-        // activateLocalGateway() below (was: activate, then configure).
-        // openclaw onboard --skip-daemon here only writes settings to disk
-        // -- it does not touch any Gateway process -- but a Gateway that is
-        // already running by the time it runs read its config once, at its
-        // own startup, and does not reload it afterward. Configuring first
-        // means whatever process activateLocalGateway() attaches to or
-        // starts next reads the *correct* config from its own first boot,
-        // instead of racing a config write against a process that already
-        // read the old (or default/empty) one. This also matters for a
-        // genuinely fresh gateway, not just a stale one: config-after-start
-        // silently dropped the default model even on a clean install with
-        // nothing left running beforehand.
+        var changedProvider = false
         if let provider = Self.bundledDefaultProvider() {
             traceLog("runIfEligible: bundledDefaultProvider() found provider id=\(provider.id ?? "nil"), baseURL=\(provider.baseURL), modelID=\(provider.modelID), hasAPIKey=\(provider.apiKey != nil)")
             if await Self.defaultProviderNeedsApply(provider) {
+                changedProvider = true
                 self.status.step = String(localized: "Configuring default model…")
                 let resolvedModel = await Self.applyDefaultProvider(provider)
                 traceLog("runIfEligible: applyDefaultProvider() returned \(resolvedModel != nil)")
@@ -245,29 +238,13 @@ final class AutoOnboardBootstrap {
             traceLog("runIfEligible: bundledDefaultProvider() found no provider (missing/unreadable default-ai-provider.env, or empty baseURL/modelID) -- skipping default model configuration")
         }
 
-        // CLIInstaller.install() above only writes fresh files to
-        // managedExecutableLocation() -- it never touches a gateway process
-        // that might already be running. The gateway's LaunchAgent is
-        // installed with KeepAlive=true (see src/daemon/launchd-plist.ts),
-        // so merely stopping the gateway process between launches does not
-        // remove it from launchd: launchd silently relaunches it on its
-        // own, independent of this app even running, using whatever binary
-        // (and whatever config on disk at that moment) happened to be
-        // current -- observed in testing as a gateway process that started
-        // (via launchd) well before this launch's own install() call above
-        // even finished, still running the *previous* version and config.
-        // activateLocalGateway() below is attach-first (see
-        // GatewayProcessManager.attachExistingGatewayIfAvailable()): it
-        // only health-probes an existing listener and never checks that
-        // its version or config generation matches what was just written
-        // above, so it happily reports success while leaving that stale,
-        // launchd-resurrected process in place. Force a restart here,
-        // before activateLocalGateway() gets a chance to attach to it,
-        // whenever something is already running: launchd re-execs the
-        // LaunchAgent's fixed executable path, which now points at the
-        // binary install() wrote and reads the config applyDefaultProvider()
-        // just wrote above.
-        if await GatewayLaunchAgentManager.runningGatewayPID() != nil {
+        // A legacy file install may leave launchd running an old binary. Bundled repair
+        // has already installed and health-checked its own service before returning.
+        if !changedProvider, self.repairedProfile == AppProfile.current,
+           PostUpdateController.currentBundledRuntimeIsReady()
+        {
+            AskPepioLaunchTiming.mark("gateway.bootstrapReuse", "verified=true")
+        } else if await GatewayLaunchAgentManager.runningGatewayPID() != nil {
             traceLog("runIfEligible: existing gateway process found after install; forcing restart so it picks up the freshly installed binary and config")
             let restartResult = await GatewayLaunchAgentManager.kickstart()
             traceLog("runIfEligible: GatewayLaunchAgentManager.kickstart() returned \(restartResult ?? "nil (success)")")
@@ -778,10 +755,10 @@ private struct AutoOnboardStatusView: View {
             HStack(spacing: 12) {
                 ProgressView()
                     .controlSize(.small)
-                Text("Setting up OpenClaw…")
+                Text(AskPepioAccountText.gateway(String(localized: "Setting up OpenClaw…")))
                     .font(.headline)
             }
-            Text(self.status.step)
+            Text(AskPepioAccountText.gateway(self.status.step))
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

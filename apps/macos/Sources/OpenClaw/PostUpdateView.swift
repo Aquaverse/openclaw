@@ -21,10 +21,10 @@ struct PostUpdateView: View {
             .frame(height: 205)
 
             VStack(spacing: 18) {
-                Text(self.model.title)
+                Text(AskPepioAccountText.gateway(self.model.title))
                     .font(.system(size: 25, weight: .semibold))
                     .multilineTextAlignment(.center)
-                Text(self.model.message)
+                Text(AskPepioAccountText.gateway(self.model.message))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -38,7 +38,7 @@ struct PostUpdateView: View {
 
                 if let details = self.model.details {
                     ScrollView {
-                        Text(details)
+                        Text(AskPepioAccountText.gateway(details))
                             .font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)

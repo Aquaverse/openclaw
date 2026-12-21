@@ -72,6 +72,16 @@ struct AskPepioGatewayRecoveryTests {
         #expect(!orphaned(saved))
     }
 
+    @Test func offlineMaintenanceIsTemporary() {
+        let error = GatewayHostingError(
+            message: "Could not access the persisted device identity: OpenClaw state is undergoing offline maintenance; retry when it finishes")
+        let copy = DashboardManager.failureCopy(
+            error: error, joinedClaw: false, distribution: self.distribution, local: true, language: "zh-CN")
+        #expect(copy.title == "正在维护 AskPepio")
+        #expect(copy.message.contains("自动重新连接"))
+        #expect(!copy.detail.contains("重启"))
+    }
+
     @Test func localRecoveryCopy() {
         let error = GatewayHostingError(message: "The retained Gateway environment is unavailable; repair its service.")
         let copy = DashboardManager.failureCopy(

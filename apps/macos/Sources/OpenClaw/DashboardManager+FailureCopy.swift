@@ -37,6 +37,12 @@ extension DashboardManager {
             message.contains(" is already used by another process or ")
         if local, distribution.identityPrefix == "ai.pepio" {
             func text(_ key: String) -> String { AskPepioAccountText.string(key, language: language) }
+            if rawMessage.contains("state is undergoing offline maintenance") {
+                return (
+                    text("AskPepio maintenance in progress"),
+                    text("Local data is being updated. AskPepio will reconnect automatically."),
+                    text("Please wait."))
+            }
             if superseded {
                 return (text("Reconnecting to AskPepio"), text(rawMessage), text("Please wait."))
             }

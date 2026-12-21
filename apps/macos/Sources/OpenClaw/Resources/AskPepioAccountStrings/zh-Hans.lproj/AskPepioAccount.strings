@@ -52,3 +52,17 @@
 "Organization" = "企业";
 "Choose your organization, then enter the code." = "请选择要登录的企业，再输入验证码。";
 "Choose an organization" = "请选择企业";
+"Setting up AskPepio…" = "正在设置 AskPepio…";
+"Preparing AskPepio…" = "正在准备 AskPepio…";
+"Getting things ready…" = "正在准备…";
+"Checking the local Gateway and updating data…" = "正在检查本机 Gateway 并更新本地数据…";
+"AskPepio is ready." = "AskPepio 组件已准备就绪。";
+"Configuring default model…" = "正在配置默认模型…";
+"Starting AskPepio Gateway…" = "正在启动 AskPepio Gateway…";
+"AskPepio maintenance in progress" = "正在维护 AskPepio";
+"Local data is being updated. AskPepio will reconnect automatically." = "正在更新本地数据，完成后 AskPepio 将自动重新连接。";
+"Finishing your AskPepio update" = "正在完成 AskPepio 更新";
+"Checking the Mac app and Gateway…" = "正在检查 Mac 应用和 Gateway…";
+"Restarting and verifying the Gateway…" = "正在重启并验证 Gateway…";
+"Preparing the bundled Gateway runtime…" = "正在准备内置 Gateway 运行环境…";
+"Repairing the AskPepio Gateway update…" = "正在修复 AskPepio Gateway 更新…";

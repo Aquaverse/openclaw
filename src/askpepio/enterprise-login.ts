@@ -98,3 +98,37 @@ export async function submitLogin(
   }
   return response;
 }
+
+// Older services return only a challenge. A discovery ticket is not a login ticket.
+export async function issuedOrganizations(
+  accounts: URL,
+  fields: URLSearchParams,
+  organizations: unknown,
+) {
+  if (organizations !== undefined || fields.has("organization_ticket")) {
+    return organizations;
+  }
+  try {
+    const response = await fetch(new URL("/v1/auth/organizations", accounts), {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(3000),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: fields.get("email") }),
+    });
+    const result: unknown = response.ok ? await response.json() : undefined;
+    if (
+      isRecord(result) &&
+      Array.isArray(result.organizations) &&
+      result.organizations.length === 1
+    ) {
+      const row: unknown = result.organizations[0];
+      if (isRecord(row) && typeof row.name === "string") {
+        return [{ name: row.name, org_id: row.org_id }];
+      }
+    }
+  } catch {
+    // The emailed code remains usable even if discovery is unavailable.
+  }
+  return undefined;
+}

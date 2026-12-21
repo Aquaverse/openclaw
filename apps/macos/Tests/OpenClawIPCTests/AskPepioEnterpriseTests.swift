@@ -36,6 +36,25 @@ struct AskPepioEnterpriseTests {
         #expect(legacy.challengeId == issued)
     }
 
+    @Test func legacyNameCannotChangeIssuedCode() async {
+        let issued = AskPepioAccounts.Challenge(challengeId: UUID(), organizations: nil)
+        let result = await issued.withLegacyOrganization(ticket: nil) {
+            .init(challengeId: nil, organizations: [.init(name: "Alpha", orgId: nil, ticket: "discovery")])
+        }
+        #expect(result.challengeId == issued.challengeId)
+        #expect(result.confirmedOrganization?.name == "Alpha")
+        #expect(result.confirmedOrganization?.ticket == nil)
+        let fallback = await issued.withLegacyOrganization(ticket: nil) { throw URLError(.timedOut) }
+        #expect(fallback.challengeId == issued.challengeId)
+        for options in [result.organizations, []] {
+            let current = AskPepioAccounts.Challenge(challengeId: UUID(), organizations: options)
+            _ = await current.withLegacyOrganization(ticket: nil) {
+                Issue.record("Current services do not need discovery")
+                return issued
+            }
+        }
+    }
+
     @Test func installationIdentitySurvivesSwitches() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

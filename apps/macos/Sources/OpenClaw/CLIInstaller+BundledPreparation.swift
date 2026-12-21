@@ -70,6 +70,7 @@ extension CLIInstaller {
         try await checkCurrent()
         // The app has drained its producer. Doctor owns core and plugin repairs,
         // while native custody continues to own service publication and activation.
+        let started = ContinuousClock.now
         let response = await ShellExecutor.runDetailed(
             command: runtime.cliCommand + ["doctor", "--fix", "--non-interactive"],
             cwd: runtime.packageRoot.path,
@@ -85,6 +86,7 @@ extension CLIInstaller {
             ]) { _, policy in policy },
             timeout: self.managedUpdateTimeout,
             beforeSpawn: { expectedServiceAuthority.currentError() })
+        AskPepioLaunchTiming.span("gateway.daemon.doctor", from: started, "ok=\(response.success)")
         try await checkCurrent()
         return try self.bundledDoctorDiagnostics(response)
     }
@@ -132,6 +134,7 @@ extension CLIInstaller {
     static func prepareBundledGateway(
         targetVersion: String? = GatewayEnvironment.appVersionString(),
         restartGateway: Bool = !AppStateStore.shared.isPaused,
+        onReady: @MainActor () -> Void = {},
         statusHandler: @escaping @MainActor @Sendable (String) async -> Void) async throws -> String
     {
         let manager = GatewayProcessManager.shared
@@ -147,7 +150,7 @@ extension CLIInstaller {
         }
         let state = AppProfile.current.stateDirectoryURL()
         guard let cli else {
-            await statusHandler("Preparing OpenClaw…")
+            await statusHandler(AskPepioAccountText.gateway("Preparing OpenClaw…"))
             if try await GatewayLaunchAgentManager.runtimePinRecord(
                 stateDirectory: state, profile: .current)?.status == .migrationPending
             { return try await manager.currentBundledRuntime().packageRoot.path }
@@ -156,7 +159,7 @@ extension CLIInstaller {
         if GatewayLaunchAgentManager.bundledRuntimeReplacementError(
             appManaged: true, installedRuntimePath: cli.prefix.last, stateDirectory: state) == nil
         {
-            await statusHandler("Preparing OpenClaw…")
+            await statusHandler(AskPepioAccountText.gateway("Preparing OpenClaw…"))
             guard Self.managedSetupPolicyAllowsUpdate(cli: cli) else {
                 throw GatewayHostingError(
                     message: "The Gateway update policy is operator-managed. " +
@@ -166,6 +169,7 @@ extension CLIInstaller {
                   GatewayLaunchAgentManager.launchdConfigSnapshot() == snapshot,
                   GatewayLaunchAgentManager.launchdProgramArguments() == arguments
             else { throw GatewayHostingError(message: "The Gateway service changed during setup; retry.") }
+            await statusHandler(AskPepioAccountText.gateway("Checking the local Gateway and updating data…"))
             let activation = try await manager.prepareBundledRuntimeAfterUpdate(source: .request)
             if case let .failed(reason) = activation {
                 throw GatewayHostingError(message: reason ?? "The updated Gateway did not become ready.")
@@ -173,6 +177,7 @@ extension CLIInstaller {
             guard let runtime = try BundledRuntime.seeded() else {
                 throw GatewayHostingError(message: "The prepared Gateway runtime is unavailable. Retry setup.")
             }
+            if activation == .ready { onReady() }
             return runtime.packageRoot.path
         }
 
@@ -273,5 +278,30 @@ extension CLIInstaller {
     {
         guard case .ready = activation else { return }
         PostAppUpdateReceiptStore.completeSetupRecovery(currentVersion: currentVersion)
+    }
+
+    /// Marks this app build's bundled CLI package as handled. In a bundled-runtime
+    /// app, install() runs the app's own preparation instead of install-cli.sh, so
+    /// nothing else ever writes <prefix>/.bundled-cli-package.sha256 -- and
+    /// bundledCLIPackageNeedsInstall() would then stay true on every launch,
+    /// re-running the whole setup pipeline (progress panel included) each time.
+    /// Call this once that pipeline has completed. A no-op outside bundled apps
+    /// (install-cli.sh records the marker itself there) and for builds without a
+    /// bundled CLI package.
+    @discardableResult
+    static func recordBundledCLIPackageSetupCompleted() -> Bool {
+        guard BundledRuntime.isBundledApp, let sha256 = self.bundledCLIPackage()?.sha256 else { return false }
+        let prefix = URL(fileURLWithPath: self.installPrefix())
+        do {
+            try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: true)
+            try (sha256 + "\n").write(
+                to: prefix.appendingPathComponent(".bundled-cli-package.sha256"),
+                atomically: true,
+                encoding: .utf8)
+            return true
+        } catch {
+            traceLog("recordBundledCLIPackageSetupCompleted: write failed: \(error.localizedDescription)")
+            return false
+        }
     }
 }

@@ -27,7 +27,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     vi.fn(async (url: URL) =>
       Response.json(
         url.pathname.endsWith("/code")
-          ? { challenge_id: randomUUID() }
+          ? { challenge_id: randomUUID(), organizations: [] }
           : {
               ap_user_id: verified,
               browser_refresh_token: "fixture",
@@ -242,6 +242,20 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       expect.objectContaining({ body: expect.stringContaining('"organization_ticket":"second"') }),
     );
     expect(globalThis.fetch).toHaveBeenCalledTimes(initialCalls + 5);
+    const legacyChallenge = randomUUID();
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(Response.json({ challenge_id: legacyChallenge }))
+      .mockResolvedValueOnce(
+        Response.json({ organizations: [{ name: "Old <Team>", ticket: "private-choice" }] }),
+      );
+    const legacy = await (await choose()).text();
+    expect(legacy).toContain("Old &lt;Team&gt;");
+    expect(legacy).toContain(legacyChallenge);
+    expect(legacy).not.toContain("private-choice");
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(Response.json({ challenge_id: legacyChallenge }))
+      .mockRejectedValueOnce(new Error("offline"));
+    expect(await (await choose()).text()).toContain(legacyChallenge);
     const denied = await verify();
     expect(denied.statusCode).toBe(403);
     const denial = await text(denied);

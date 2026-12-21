@@ -36,7 +36,7 @@ import {
   type BrowserSession,
 } from "./browser-session.js";
 import { desktopResourcesInfo } from "./desktop-resources.js";
-import { submitLogin } from "./enterprise-login.js";
+import { issuedOrganizations, submitLogin } from "./enterprise-login.js";
 
 const refreshPath = "/__askpepio/models/refresh";
 const logoutPath = "/__askpepio/logout";
@@ -627,7 +627,16 @@ export async function handleAskPepioBrowser(
       throw new Error("Invalid verification response");
     }
     if (!challenge && typeof data.challenge_id === "string") {
-      form(lang, res, next, data.challenge_id, "", 200, Boolean(startup), data.organizations);
+      form(
+        lang,
+        res,
+        next,
+        data.challenge_id,
+        "",
+        200,
+        Boolean(startup),
+        await issuedOrganizations(accounts, fields, data.organizations),
+      );
       return true;
     }
     // Compatibility with servers that issue a challenge only after a choice.
