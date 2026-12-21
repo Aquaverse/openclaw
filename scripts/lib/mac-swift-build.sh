@@ -367,7 +367,7 @@ attach_peekaboo_snapshot() {
       printf '%s\n' "$errors" >&2
     fi
     [[ "$attach_status" == 0 ]] && return 0
-    if [[ "$errors" == *"Resource temporarily unavailable"* && "$attempt" -lt 3 ]]; then
+    if [[ "$attempt" -lt 3 && ( "$attach_status" == 35 || "$errors" == *"Resource temporarily unavailable"* || "$errors" == *"资源暂时不可用"* ) ]]; then
       detach_disk_image "$PEEKABOO_SNAPSHOT_IMAGE" || return 1
       sleep $((attempt * 2))
       attempt=$((attempt + 1))

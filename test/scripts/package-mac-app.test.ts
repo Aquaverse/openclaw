@@ -2304,7 +2304,7 @@ ${mounts === "failed" ? "exit 1" : mounts === "mounted" ? `printf '/dev/disk9 on
     },
   );
 
-  it("retries a transient Peekaboo snapshot attach after detaching its unmounted devices", () => {
+  it.each(["Resource temporarily unavailable", "资源暂时不可用"])("EAGAIN %s", (reason) => {
     const root = tempDirs.make("openclaw-peekaboo-attach-retry-");
     const buildPath = path.join(root, "build");
     const checkout = path.join(buildPath, "checkouts/Peekaboo");
@@ -2332,7 +2332,7 @@ case "$1" in
     : > "$fixture_root/attached"
     if [[ ! -e "$fixture_root/attempted" ]]; then
       : > "$fixture_root/attempted"
-      printf 'hdiutil: attach failed - Resource temporarily unavailable\\n' >&2
+      printf 'hdiutil: attach failed - ${reason}\\n' >&2
       exit 35
     fi
     ;;
@@ -2360,7 +2360,7 @@ esac
     const result = runSnapshotCreation({ root, buildPath, mount, operations, expectedCommit });
 
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stderr).toBe("hdiutil: attach failed - Resource temporarily unavailable\n");
+    expect(result.stderr).toBe(`hdiutil: attach failed - ${reason}\n`);
     expect(readFileSync(operations, "utf8").trim().split("\n")).toEqual([
       `verify:${checkout}:${expectedCommit}`,
       "create",
