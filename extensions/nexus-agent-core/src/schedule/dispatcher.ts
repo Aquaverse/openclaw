@@ -83,6 +83,8 @@ export type CheckNowResult =
   | { outcome: "cooldown"; retryAt: number }
   | {
       outcome:
+        | "scheduled_only"
+        | "source_missing"
         | "slot_busy"
         | "not_active"
         | "not_check_task"
@@ -400,6 +402,8 @@ export function createDispatcher(deps: DispatcherDeps) {
       case "slot_busy":
       case "duplicate":
         return { outcome: "slot_busy" };
+      case "scheduled_only":
+      case "source_missing":
       case "not_active":
       case "not_check_task":
       case "blocked":

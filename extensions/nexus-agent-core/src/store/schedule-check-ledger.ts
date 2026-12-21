@@ -14,6 +14,7 @@ import {
   type TriggerRecord,
 } from "../schedule/types.js";
 import type { TransactionRunner } from "./kernel.js";
+import { checkBrief, manualRestriction } from "./schedule-check-brief.js";
 import { toTrigger, type ScheduleCommon } from "./schedule-common.js";
 import type { Principal } from "./types.js";
 import type { Row, WorkCommon } from "./work-ledger-common.js";
@@ -48,6 +49,7 @@ export type CheckBrief = {
   ownerType: string;
   ownerRef: string;
   ownerText: string | null;
+  commitmentStatus?: string;
   expectedEvidence: unknown;
   sources: string[];
   wontDo: string[];
@@ -255,6 +257,12 @@ export function createScheduleCheckOps(deps: {
       if (wrapping && wrapping.endRequestedAt !== null) {
         return { outcome: "wrapping_up" as const, schedule: s };
       }
+      if (input.manual) {
+        const restriction = manualRestriction(c, s, wrapping?.plan, input.now);
+        if (restriction) {
+          return { outcome: restriction, schedule: s };
+        }
+      }
       const gaps = gapsOf(owner, s);
       if (gaps.length > 0) {
         const reasons: BlockReason[] = gaps.map((gap) => ({
@@ -372,60 +380,6 @@ export function createScheduleCheckOps(deps: {
       return { outcome: "retry" as const, attempts };
     });
 
-  const briefOf = (owner: string, row: Row, s: ScheduleRecord): CheckBrief => {
-    const plan = s.planId
-      ? one("SELECT plan_json FROM delegation_plans WHERE owner_id = ? AND id = ?", owner, s.planId)
-      : undefined;
-    const body = ((): PlanBody => {
-      try {
-        return JSON.parse(String(plan?.plan_json ?? "{}")) as PlanBody;
-      } catch {
-        return {};
-      }
-    })();
-    let ownerText: string | null = null;
-    if (s.ownerType === "commitment") {
-      const cm = one(
-        "SELECT requirement_text FROM commitments WHERE owner_id = ? AND id = ?",
-        owner,
-        s.ownerRef,
-      );
-      ownerText = cm ? String(cm.requirement_text) : null;
-    }
-    const evidence = one(
-      "SELECT expected_evidence_json FROM schedules WHERE owner_id = ? AND id = ?",
-      owner,
-      s.id,
-    );
-    const expectedEvidence = ((): unknown => {
-      try {
-        return evidence?.expected_evidence_json
-          ? JSON.parse(String(evidence.expected_evidence_json))
-          : null;
-      } catch {
-        return null;
-      }
-    })();
-    const list = (value: unknown): string[] =>
-      Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
-    return {
-      triggerId: String(row.id),
-      scheduleId: s.id,
-      taskId: String(row.task_id),
-      purpose: s.purpose,
-      ownerType: s.ownerType,
-      ownerRef: s.ownerRef,
-      ownerText,
-      expectedEvidence,
-      // This check's own boundary first; only a schedule with no snapshot of its own inherits the plan's.
-      sources: s.sources.length > 0 ? s.sources : list(body.sources),
-      wontDo: list(body.wontDo),
-      limits: list(body.limits),
-      plannedAt: Number(row.planned_at),
-      source: String(row.source),
-    };
-  };
-
   /**
    * A turn that carries our marker asks to run: it is ours only when the host job it runs under is the one recorded for this
    * exact trigger, still `scheduled`, and the schedule may still dispatch (prerequisites checked again, nothing old replayed).
@@ -494,7 +448,7 @@ export function createScheduleCheckOps(deps: {
       );
       return {
         outcome: "claimed" as const,
-        brief: briefOf(owner, row, s),
+        brief: checkBrief(c, owner, row, s),
         taskTitle: task ? String(task.title) : "",
         trigger: trigger(owner, String(row.id)),
       };

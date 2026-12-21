@@ -262,6 +262,8 @@ export function createCheckRuntime(deps: CheckRuntimeDeps) {
           purpose: claimed.brief.purpose,
           ownerType: claimed.brief.ownerType,
           ownerText: claimed.brief.ownerText,
+          commitmentStatus: claimed.brief.commitmentStatus,
+          source: claimed.brief.source,
           expectedEvidence: claimed.brief.expectedEvidence,
           sources: claimed.brief.sources,
           wontDo: claimed.brief.wontDo,

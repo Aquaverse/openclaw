@@ -102,11 +102,15 @@ final class AskPepioDictationHandler: NSObject, WKScriptMessageHandler {
         // A history route can keep the WebView as first responder while its
         // replacement editor has not activated the text input context yet.
         // AppKit may accept startDictation: in that state but insert nowhere.
+        let before = ProcessInfo.processInfo.systemUptime
         context.activate()
-        traceLog("[dictation] phase=inputContext.activate")
-        self.requestedAt = ProcessInfo.processInfo.systemUptime
+        let activated = ProcessInfo.processInfo.systemUptime
+        traceLog("[dictation] phase=inputContext.activate elapsedMs=\(Int((activated - before) * 1000))")
+        let requested = ProcessInfo.processInfo.systemUptime
+        self.requestedAt = requested
         let delivered = NSApp.sendAction(NSSelectorFromString("startDictation:"), to: nil, from: owner.webView)
-        traceLog("[dictation] phase=start.request delivered=\(delivered)")
+        let actionMs = Int((ProcessInfo.processInfo.systemUptime - requested) * 1000)
+        traceLog("[dictation] phase=start.request delivered=\(delivered) actionMs=\(actionMs)")
         if !delivered {
             self.finish()
             let alert = NSAlert()

@@ -92,6 +92,7 @@ describe("check turn: authentication", () => {
     await w.started();
     const out = await w.runtime.authenticate({ prompt: w.call.message }, ctx(w.sessionKey));
     assert.ok(out);
+    assert.match(out.prependContext, /Current in-app commitment.*lifecycle=.*acceptance=unknown/);
     assert.ok(out.toolsAllow.includes("nexus_schedule_check_report"));
     assert.ok(out.toolsAllow.includes("nexus_task_get"));
     assert.ok(out.toolsAllow.includes("web_fetch"));

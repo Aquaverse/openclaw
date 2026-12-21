@@ -26,6 +26,15 @@ describe("dispatcher: check now", () => {
     assert.ok(w.changedWorks.includes(f.workId));
   });
 
+  it("refuses an explicitly restricted early check before scheduling any work", async () => {
+    const w = dispatchKit();
+    const f = w.follow({ purpose: "仅检查此承诺，不得提前检查" }, false);
+    const due = w.schedule(f.scheduleId).nextDueAt;
+    assert.equal((await w.dispatcher.checkNow(A, f.scheduleId)).outcome, "scheduled_only");
+    assert.equal(w.schedule(f.scheduleId).nextDueAt, due);
+    assert.equal(w.host.scheduled.length, 0);
+  });
+
   it("allows one manual check per cooldown, and a busy slot refuses it even after the cooldown", async () => {
     const w = dispatchKit();
     const f = w.follow({}, false);
