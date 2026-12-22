@@ -30,6 +30,16 @@ export const appsConnectionsTestCopy: AppsConnectionsCopy = {
   gmailAuthorized: "Google authorized",
   gmailNeedsAdditionalAccess: "Needs additional Google access",
   gmailAddAccess: "Add access",
+  googleFirstHint:
+    "Review the account and permissions on Google. If a checkbox appears, select the access you need before choosing Continue. Signing in alone may not grant access.",
+  googleMoreHint:
+    "Choose the same Google account. Select the requested access if a checkbox appears, then choose Continue. Without a checkbox, review and choose Continue. Done only closes the details.",
+  googleSharedGrant: "One Google grant covers the actions below.",
+  googleWaiting: "Waiting for Google authorization. Finish in your browser.",
+  googleCancel: "Cancel authorization",
+  googleSkipped:
+    "Signed in to Google, but some requested access is missing. Check your account and add access.",
+  googleExpired: "Google authorization timed out. Start again.",
   outlookMail: "Outlook Mail",
   outlookMailDescription: "Connect Outlook Mail with Microsoft OAuth",
   outlookMailAddAccount: "Add Outlook account",

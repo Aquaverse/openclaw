@@ -10,6 +10,11 @@ import {
 } from "../lib/open-external-url.ts";
 import { useApplication } from "../lib/reactive/context.ts";
 import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
+import {
+  GoogleConsent,
+  type GoogleConsentState,
+  type GoogleConsentCopy,
+} from "./control-ui-google-consent.tsx";
 
 export type GoogleWorkspaceService = "drive" | "sheets" | "docs";
 type ActionDecision = "allow" | "ask" | "deny";
@@ -157,6 +162,7 @@ export function createGoogleWorkspaceConnectionsController(notConnected: () => s
   const [connections, setConnections] = createSignal<
     Partial<Record<GoogleWorkspaceService, GoogleWorkspaceConnection>>
   >({});
+  const [consent, setConsent] = createSignal<GoogleConsentState>(null);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   let active = true;
@@ -190,6 +196,7 @@ export function createGoogleWorkspaceConnectionsController(notConnected: () => s
   };
   const cancelAuthorization = () => {
     authorizationGeneration += 1;
+    setConsent(null);
     const flowId = pendingFlowId;
     const client = context.gateway.snapshot.client;
     pendingFlowId = null;
@@ -209,6 +216,7 @@ export function createGoogleWorkspaceConnectionsController(notConnected: () => s
       return;
     }
     const generation = ++authorizationGeneration;
+    setConsent("waiting");
     const authorizationTab = hasNativeExternalLink()
       ? null
       : reserveExternalWindowForDeferredNavigation();
@@ -246,6 +254,9 @@ export function createGoogleWorkspaceConnectionsController(notConnected: () => s
         const flow = await client.request<OAuthFlow>("googleWorkspace.services.authorize.status", {
           flowId: started.flowId,
         });
+        if (!active || generation !== authorizationGeneration) {
+          return;
+        }
         if (flow.state === "pending") {
           continue;
         }
@@ -253,15 +264,17 @@ export function createGoogleWorkspaceConnectionsController(notConnected: () => s
           throw new Error(flow.error ?? notConnected());
         }
         pendingFlowId = null;
+        setConsent(flow.connection?.googleAuthorized === false ? "missing" : null);
         await refresh();
         return;
       }
-      if (active) {
-        throw new Error(notConnected());
+      if (active && generation === authorizationGeneration) {
+        setConsent("expired");
       }
     } catch (cause) {
       authorizationTab?.close();
       if (active && generation === authorizationGeneration) {
+        setConsent(null);
         setError(formatUiError(cause));
       }
     } finally {
@@ -300,9 +313,6 @@ export function createGoogleWorkspaceConnectionsController(notConnected: () => s
         decision,
       });
       await refresh();
-      if (decision !== "deny" && !connections()[service]?.googleAuthorized) {
-        await authorize(service);
-      }
     } catch (cause) {
       if (active) {
         setError(formatUiError(cause));
@@ -332,6 +342,7 @@ export function createGoogleWorkspaceConnectionsController(notConnected: () => s
     connections,
     available,
     busy,
+    consent,
     error,
     refresh,
     authorize,
@@ -489,16 +500,6 @@ function WorkspaceActionRow(props: {
             ? props.copy.gmailAuthorized
             : props.copy.gmailNeedsAdditionalAccess}
         </span>
-        <Show when={!props.connection.googleAuthorized}>
-          <button
-            type="button"
-            class="btn btn--sm"
-            disabled={props.controller.busy()}
-            onClick={() => void props.controller.authorize(props.service)}
-          >
-            {props.copy.gmailAddAccess}
-          </button>
-        </Show>
       </span>
     </div>
   );
@@ -507,18 +508,19 @@ function WorkspaceActionRow(props: {
 export function GoogleWorkspaceConnectionDialog(props: {
   service: GoogleWorkspaceService;
   controller: GoogleWorkspaceConnectionsController;
-  copy: GoogleWorkspaceConnectionsCopy & {
-    gmailPolicyAllow: string;
-    gmailPolicyAsk: string;
-    gmailPolicyDeny: string;
-    gmailExecutionPolicy: string;
-    gmailGoogleAccess: string;
-    gmailAuthorized: string;
-    gmailNeedsAdditionalAccess: string;
-    gmailAddAccess: string;
-    connect: string;
-    disconnect: string;
-  };
+  copy: GoogleWorkspaceConnectionsCopy &
+    GoogleConsentCopy & {
+      gmailPolicyAllow: string;
+      gmailPolicyAsk: string;
+      gmailPolicyDeny: string;
+      gmailExecutionPolicy: string;
+      gmailGoogleAccess: string;
+      gmailAuthorized: string;
+      gmailNeedsAdditionalAccess: string;
+      gmailAddAccess: string;
+      connect: string;
+      disconnect: string;
+    };
   disconnecting: boolean;
   confirmDisconnect: (key: string, title: string, disconnect: () => Promise<void>) => Promise<void>;
 }) {
@@ -526,6 +528,21 @@ export function GoogleWorkspaceConnectionDialog(props: {
   return (
     <div class="apps-connections__gmail">
       <p class="apps-connections__gmail-description">{props.copy.googlePermissionsDescription}</p>
+      <Show when={!connection()?.googleAuthorized || props.controller.consent()}>
+        <GoogleConsent
+          copy={props.copy}
+          state={props.controller.consent()}
+          additional={Boolean(connection())}
+          busy={props.controller.busy()}
+          cancel={props.controller.cancelAuthorization}
+          grant={
+            connection() && !connection()?.googleAuthorized
+              ? () => void props.controller.authorize(props.service)
+              : undefined
+          }
+          label={props.copy.gmailAddAccess}
+        />
+      </Show>
       <Show when={props.controller.error()} keyed>
         {(message) => (
           <InlineAlert tone="danger" role="alert">

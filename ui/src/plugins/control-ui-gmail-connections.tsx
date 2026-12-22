@@ -8,6 +8,11 @@ import {
   reserveExternalWindowForDeferredNavigation,
 } from "../lib/open-external-url.ts";
 import { useApplication } from "../lib/reactive/context.ts";
+import {
+  GoogleConsent,
+  type GoogleConsentState,
+  type GoogleConsentCopy,
+} from "./control-ui-google-consent.tsx";
 
 export type GmailAccount = {
   accountId: string;
@@ -39,7 +44,7 @@ type GmailOAuthFlow = {
   error?: string;
 };
 
-export type GmailConnectionsCopy = {
+export type GmailConnectionsCopy = GoogleConsentCopy & {
   gmail: string;
   gmailDescription: string;
   gmailAddAccount: string;
@@ -93,13 +98,22 @@ export const emptyGmailConnectionsCopy: GmailConnectionsCopy = {
   gmailAuthorized: "",
   gmailNeedsAdditionalAccess: "",
   gmailAddAccess: "",
+  googleFirstHint: "",
+  googleMoreHint: "",
+  googleSharedGrant: "",
+  googleWaiting: "",
+  googleCancel: "",
+  googleSkipped: "",
+  googleExpired: "",
   disconnectAll: "",
   disconnect: "",
 };
 
 export function createGmailConnectionsController(notConnected: () => string) {
   const context = useApplication();
+  const [supplement, setSupplement] = createSignal(false);
   const [accounts, setAccounts] = createSignal<GmailAccount[]>([]);
+  const [consent, setConsent] = createSignal<GoogleConsentState>(null);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   let active = true;
@@ -138,6 +152,7 @@ export function createGmailConnectionsController(notConnected: () => string) {
   };
   const cancelAuthorization = () => {
     authorizationGeneration += 1;
+    setConsent(null);
     const flowId = pendingFlowId;
     const client = context.gateway.snapshot.client;
     pendingFlowId = null;
@@ -160,6 +175,8 @@ export function createGmailConnectionsController(notConnected: () => string) {
       return;
     }
     const generation = ++authorizationGeneration;
+    setSupplement(Boolean(accountId));
+    setConsent("waiting");
     const authorizationTab = hasNativeExternalLink()
       ? null
       : reserveExternalWindowForDeferredNavigation();
@@ -201,6 +218,9 @@ export function createGmailConnectionsController(notConnected: () => string) {
           "googleWorkspace.gmail.authorize.status",
           { flowId: started.flowId },
         );
+        if (!active || generation !== authorizationGeneration) {
+          return;
+        }
         if (flow.state === "pending") {
           continue;
         }
@@ -208,15 +228,21 @@ export function createGmailConnectionsController(notConnected: () => string) {
           throw new Error(flow.error ?? notConnected());
         }
         pendingFlowId = null;
+        setConsent(
+          flow.account && permissions.some((permission) => !flow.account?.permissions[permission])
+            ? "missing"
+            : null,
+        );
         await refresh();
         return;
       }
-      if (active) {
-        throw new Error(notConnected());
+      if (active && generation === authorizationGeneration) {
+        setConsent("expired");
       }
     } catch (cause) {
       authorizationTab?.close();
       if (active && generation === authorizationGeneration) {
+        setConsent(null);
         setError(formatUiError(cause));
       }
     } finally {
@@ -293,6 +319,8 @@ export function createGmailConnectionsController(notConnected: () => string) {
     accounts,
     available,
     busy,
+    supplement,
+    consent,
     error,
     cancelAuthorization,
     refresh,
@@ -375,6 +403,23 @@ export function GmailConnectionsDialog(props: {
   return (
     <div class="apps-connections__gmail">
       <p class="apps-connections__gmail-description">{props.copy.gmailDescription}</p>
+      <Show
+        when={
+          !selectedAccount() ||
+          props.controller.consent() ||
+          Object.values(selectedAccount()?.permissions ?? {}).includes(false)
+        }
+      >
+        <GoogleConsent
+          copy={props.copy}
+          state={props.controller.consent()}
+          additional={
+            props.controller.consent() ? props.controller.supplement() : Boolean(selectedAccount())
+          }
+          busy={props.controller.busy()}
+          cancel={props.controller.cancelAuthorization}
+        />
+      </Show>
       <Show when={props.controller.error()} keyed>
         {(message) => (
           <InlineAlert tone="danger" role="alert">

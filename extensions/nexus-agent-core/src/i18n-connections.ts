@@ -46,6 +46,31 @@ export const CONNECTION_MESSAGES = {
     "Needs additional Google access",
   ],
   "connections.gmailAddAccess": ["补充授权", "Add access"],
+  "connections.googleFirstHint": [
+    "在 Google 页面核对账号和权限。如果有复选框，请勾选需要的权限，再点“继续”。只登录账号可能无法使用该服务。",
+    "Review the account and permissions on Google. If a checkbox appears, select the access you need before choosing Continue. Signing in alone may not grant access.",
+  ],
+  "connections.googleMoreHint": [
+    "请选择原来的 Google 账号。如有复选框，请勾选所需权限。没有复选框时，核对权限后点“继续”。详情里的“完成”只会关闭说明。",
+    "Choose the same Google account. Select the requested access if a checkbox appears, then choose Continue. Without a checkbox, review and choose Continue. Done only closes the details.",
+  ],
+  "connections.googleSharedGrant": [
+    "下列操作共用一项 Google 授权，只需补充一次。",
+    "One Google grant covers the actions below.",
+  ],
+  "connections.googleWaiting": [
+    "正在等待 Google 授权，请在浏览器中完成。",
+    "Waiting for Google authorization. Finish in your browser.",
+  ],
+  "connections.googleCancel": ["取消授权流程", "Cancel authorization"],
+  "connections.googleSkipped": [
+    "已登录 Google，但未获得全部所需权限。请核对账号并补充授权。",
+    "Signed in to Google, but some requested access is missing. Check your account and add access.",
+  ],
+  "connections.googleExpired": [
+    "本次 Google 授权已超时，请重新发起。",
+    "Google authorization timed out. Start again.",
+  ],
   "connections.outlookMail": ["Outlook 邮箱", "Outlook Mail"],
   "connections.outlookMailDescription": [
     "通过 Microsoft 安全授权连接 Outlook 邮箱，支持多个账户。",
