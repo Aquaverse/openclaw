@@ -211,12 +211,19 @@ describe("ordinary session event execution", () => {
 
   const declared = ["openai/gpt-5.4"];
   it.for([
+    {
+      label: "workspace policy",
+      fallbacks: declared,
+      locked: false,
+      expected: ["anthropic/second"],
+      managed: true,
+    },
     { label: "declared fallback", fallbacks: declared, locked: false, expected: declared },
     { label: "explicit empty fallback", fallbacks: [], locked: false, expected: [] },
     { label: "locked session", fallbacks: declared, locked: true, expected: [] },
   ])(
     "preserves scheduled fallback policy: $label",
-    async ({ fallbacks, locked, expected }, { onTestFinished }) => {
+    async ({ fallbacks, locked, expected, managed }, { onTestFinished }) => {
       const { resolveModelFallbackOptions } = await import("./agent-runner-run-params.js");
       const utils = await import("./agent-runner-utils.js");
       const resolver = vi.mocked(utils.resolveModelFallbackOptions);
@@ -235,6 +242,13 @@ describe("ordinary session event execution", () => {
         model: "anthropic/claude",
         fallbacks,
       };
+      if (managed) {
+        automation.modelFallbackPolicy = {
+          useSubagentFallbacks: false,
+          inheritDefaultFallbacksForAgentStringModel: false,
+          workspaceFallbacks: ["anthropic/second"],
+        };
+      }
       followupRun.run.scheduledAutomation = automation;
       followupRun.run.modelSelectionLocked = locked;
       followupRun.run.config.agents = {

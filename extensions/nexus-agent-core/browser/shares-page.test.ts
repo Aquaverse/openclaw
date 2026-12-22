@@ -61,6 +61,8 @@ it("discards late results when changing chats and removes expired links", async 
     const context = (sessionKey: string) =>
       ({ host, props: { sessionKey }, signal: controller.signal, presented: true }) as never;
     const mounted = mountChatShares(root, context("A"));
+    window.dispatchEvent(new Event("focus"));
+    expect(host.request).toHaveBeenCalledTimes(1);
     mounted?.update?.(context("B"));
     pending.resolve({ items: [{ name: "A.txt" }] });
     await vi.advanceTimersByTimeAsync(0);

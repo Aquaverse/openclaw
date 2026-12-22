@@ -145,6 +145,7 @@ export type ScheduledSessionAutomation = {
   occurrence: import("../../cron/scheduled-occurrence.js").ScheduledOccurrence;
   /** Selected with this admission's config and session; never persisted on the job. */
   modelFallbackPolicy?: {
+    workspaceFallbacks?: string[];
     useSubagentFallbacks: boolean;
     inheritDefaultFallbacksForAgentStringModel: boolean;
     /** Stored provenance when the turn uses the session's model selection. */

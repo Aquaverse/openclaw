@@ -16,6 +16,19 @@ export function isAgentDatabaseInspectionPendingError(error: unknown): boolean {
   );
 }
 
+// An authenticated catalog read can straddle a workspace config publication.
+// Only replay this specific read failure, never an authorization denial or a write.
+export function isChatMetadataRefreshRace(error: unknown, attempt: number): boolean {
+  return (
+    attempt < 2 &&
+    error instanceof GatewayProtocolRequestError &&
+    error.gatewayCode === "UNAVAILABLE" &&
+    /^(?:Error: )?Chat metadata access changed while preparing its metadata\. Retry the request\.$/.test(
+      error.message,
+    )
+  );
+}
+
 /** Replayable reads back off while respecting the server's minimum wait. */
 export function resolveGatewayReadRetryDelayMs(error: unknown, attempt = 0): number {
   const backoff = Math.min(500 * 2 ** Math.min(attempt, 4), 5_000);

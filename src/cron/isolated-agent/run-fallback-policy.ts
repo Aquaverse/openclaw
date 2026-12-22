@@ -65,9 +65,13 @@ export function resolveCronFallbacksOverride(params: {
   selectedModel?: ModelRef;
   useSubagentFallbacks?: boolean;
   inheritDefaultFallbacksForAgentStringModel?: boolean;
+  workspaceFallbacks?: string[];
   /** Stored provenance when the run uses the session's model selection. */
   sessionModelOverrideSource?: "auto" | "user";
 }): string[] | undefined {
+  if (params.workspaceFallbacks !== undefined) {
+    return params.workspaceFallbacks;
+  }
   const payload = params.job.payload.kind === "agentTurn" ? params.job.payload : undefined;
   const payloadFallbacks = Array.isArray(payload?.fallbacks) ? payload.fallbacks : undefined;
   const hasCronPayloadModelOverride =
@@ -122,12 +126,10 @@ export function resolveCronPreflightCandidates(params: {
   inheritDefaultFallbacksForAgentStringModel?: boolean;
   sessionModelOverrideSource?: "auto" | "user";
 }): ModelCandidate[] {
-  const fallbacksOverride =
-    params.workspaceFallbacks ??
-    resolveCronFallbacksOverride({
-      ...params,
-      selectedModel: { provider: params.provider, model: params.model },
-    });
+  const fallbacksOverride = resolveCronFallbacksOverride({
+    ...params,
+    selectedModel: { provider: params.provider, model: params.model },
+  });
   return resolveModelCandidateChain({
     cfg: params.cfg,
     agentId: params.agentId,

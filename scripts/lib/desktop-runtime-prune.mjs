@@ -5,6 +5,19 @@ import { fileURLToPath } from "node:url";
 // Audited npm artifacts: runtime exports use compiled JS. Mistral's optional
 // "source" condition is not enabled by the desktop runtime. Re-audit on upgrades.
 const developmentFiles = {
+  "@modelcontextprotocol/sdk": {
+    versions: ["1.32.2"],
+    omitDebugMaps: true,
+    sources: [],
+    trees: [],
+  },
+  ajv: { versions: ["8.20.0"], omitDebugMaps: true, sources: [], trees: [] },
+  "json-schema-to-ts": { versions: ["3.1.1"], omitDebugMaps: true, sources: [], trees: [] },
+  tar: { versions: ["7.5.22"], omitDebugMaps: true, sources: [], trees: [] },
+  "@opentelemetry/api": { versions: ["1.10.0"], omitDebugMaps: true, sources: [], trees: [] },
+  "@agentclientprotocol/sdk": { versions: ["2.1.0"], omitDebugMaps: true, sources: [], trees: [] },
+  "@earendil-works/pi-tui": { versions: ["1.4.0"], omitDebugMaps: true, sources: [], trees: [] },
+
   openai: { versions: ["7.30.1", "7.47.0"], omitDebugMaps: true, sources: ["src"], trees: [] },
   zod: { versions: ["4.6.5", "4.6.7"], omitDebugMaps: true, sources: ["src"], trees: [] },
   "@anthropic-ai/sdk": {

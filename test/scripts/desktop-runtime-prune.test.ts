@@ -76,6 +76,7 @@ it("trims audited SDK build inputs while retaining the compiled entry and unknow
     ["openai", "7.47.0"],
     ["zod", "4.6.7"],
     ["@anthropic-ai/sdk", "0.137.0"],
+    ["@modelcontextprotocol/sdk", "1.32.2"],
     ["other", "7.47.0"],
   ] as const) {
     const dir = path.join(root, name);
@@ -87,7 +88,9 @@ it("trims audited SDK build inputs while retaining the compiled entry and unknow
     pruneDesktopRuntime(root);
     expect(existsSync(path.join(dir, "index.js"))).toBe(true);
     expect(existsSync(path.join(dir, "LICENSE"))).toBe(true);
-    expect(existsSync(path.join(dir, "src/index.ts"))).toBe(name === "other");
+    expect(existsSync(path.join(dir, "src/index.ts"))).toBe(
+      name === "other" || name === "@modelcontextprotocol/sdk",
+    );
     expect(existsSync(path.join(dir, "index.js.map"))).toBe(name === "other");
   }
 });

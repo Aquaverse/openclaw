@@ -1190,6 +1190,23 @@ gateway_needs_bundled_handoff() {
   [[ -z "$build" || "$entry" != "$PREFIX/runtime/$build/lib/node_modules/openclaw/"* ]]
 }
 
+# Only reuse a matching, live account service on the packaged local port.
+# Any uncertain result falls through to the normal service command.
+gateway_account_service_ready() {
+  [[ "${GATEWAY_DECISION_REASON:-}" == runtime-unchanged &&
+     "${PRODUCT_IDENTITY_PREFIX:-}" == ai.pepio &&
+     "${GATEWAY_STOPPED_FOR_RUNTIME:-0}" == 0 &&
+     "${ASKPEPIO_PLUGIN_REPAIR_REQUIRED:-0}" == 0 &&
+     -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" &&
+     -s "$PREFIX/desktop-account/browser-owner" &&
+     ! -e "$PREFIX/desktop-account/sign-in-required" ]] || return 1
+  local pid
+  pid="$(/bin/launchctl print "$GATEWAY_SERVICE_TARGET" 2>/dev/null | /usr/bin/awk '!seen && $1 == "pid" && $2 == "=" {print $3; seen=1}')" || return 1
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  /usr/sbin/lsof -nP -a -p "$pid" -iTCP@127.0.0.1:43384 -sTCP:LISTEN -t >/dev/null 2>&1 || return 1
+  [[ "$(/usr/bin/curl -q --noproxy '*' --max-time 1 --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:43384/healthz)" == 200 ]]
+}
+
 DEFER_ACCOUNT_GATEWAY=0
 PROVISION_START=$SECONDS
 if [[ -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" \
@@ -1227,16 +1244,21 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
       elif [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.openclaw" ]] ||
         { gateway_service_identity_matches "$GATEWAY_SERVICE_PLIST" "$GATEWAY_SERVICE_LABEL" "$PREFIX" &&
           gateway_service_logs_match "$GATEWAY_SERVICE_PLIST"; }; then
-        # `gateway start` preserves a matching service definition and repairs it
-        # only when the new runtime or Gateway target actually changed.
-        log "==> Starting the Gateway on the newly installed CLI (repairing its service definition only if needed)..."
-        SERVICE_ACTION=start
-        GATEWAY_START_SECONDS=$SECONDS
-        if run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
-            OPENCLAW_MAC_PKG_POSTINSTALL=1 "$OPENCLAW_BIN" gateway start --json >>"$LOG_FILE" 2>&1; then
-          log "Gateway core ready (start command took $((SECONDS - GATEWAY_START_SECONDS))s; channel health not required)."
+        if gateway_account_service_ready; then
+          SERVICE_ACTION=reuse
+          log "Gateway core ready (verified existing account service; channel health not required)."
         else
-          log "WARN: Gateway service start failed (see $LOG_FILE above); onboarding remains completed and the app can retry service recovery."
+          # `gateway start` preserves a matching service definition and repairs it
+          # only when the new runtime or Gateway target actually changed.
+          log "==> Starting the Gateway on the newly installed CLI (repairing its service definition only if needed)..."
+          SERVICE_ACTION=start
+          GATEWAY_START_SECONDS=$SECONDS
+          if run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
+              OPENCLAW_MAC_PKG_POSTINSTALL=1 "$OPENCLAW_BIN" gateway start --json >>"$LOG_FILE" 2>&1; then
+            log "Gateway core ready (start command took $((SECONDS - GATEWAY_START_SECONDS))s; channel health not required)."
+          else
+            log "WARN: Gateway service start failed (see $LOG_FILE above); onboarding remains completed and the app can retry service recovery."
+          fi
         fi
       else
         SERVICE_ACTION=repair

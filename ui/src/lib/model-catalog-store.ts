@@ -11,6 +11,7 @@ import { t } from "../i18n/index.ts";
 import { registerModelControlsEnglish } from "../i18n/locales/en-model-controls.ts";
 import {
   isAgentDatabaseInspectionPendingError,
+  isChatMetadataRefreshRace,
   resolveGatewayReadRetryDelayMs,
 } from "./gateway-availability.ts";
 import {
@@ -218,7 +219,10 @@ export async function loadModelCatalog(
               signal: controller.signal,
             }));
       } catch (error) {
-        if (!isAgentDatabaseInspectionPendingError(error)) {
+        if (
+          !isAgentDatabaseInspectionPendingError(error) &&
+          !isChatMetadataRefreshRace(error, attempt)
+        ) {
           throw error;
         }
         // Agent preparation can take minutes after an ordinary Gateway restart.

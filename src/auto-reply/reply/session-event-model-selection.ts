@@ -1,5 +1,6 @@
 import { resolveAgentConfig } from "../../agents/agent-scope.js";
 import type { PreparedReplyDispatchRuntime } from "../../agents/prepared-model-runtime.types.js";
+import { resolveSessionModelOverrideSource } from "../../config/sessions/model-override-provenance.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import {
@@ -42,6 +43,7 @@ export async function resolveScheduledSessionModelSelection(params: {
   const selection = await resolveCronModelSelection({
     ...params,
     owner,
+    job: params.automation.job,
     payloadModel: payload.model,
     isGmailHook,
     agentConfigOverride: resolveAgentConfig(params.cfg, params.agentId),
@@ -52,6 +54,16 @@ export async function resolveScheduledSessionModelSelection(params: {
   }
   return {
     ...selection,
+    modelFallbackPolicy: {
+      useSubagentFallbacks: selection.useSubagentFallbacks,
+      inheritDefaultFallbacksForAgentStringModel:
+        selection.inheritDefaultFallbacksForAgentStringModel,
+      workspaceFallbacks: selection.workspaceFallbacks,
+      sessionModelOverrideSource:
+        selection.modelSource === "session"
+          ? (resolveSessionModelOverrideSource(params.sessionEntry) ?? undefined)
+          : undefined,
+    },
     thinkingLevelOverride:
       normalizeThinkLevel(payload.thinking) ??
       (isGmailHook ? normalizeThinkLevel(owner.config.hooks?.gmail?.thinking) : undefined),

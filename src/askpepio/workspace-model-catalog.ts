@@ -1,3 +1,4 @@
+import { setImmediate as yieldToGateway } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { findPersistedAuthProfileCredentialAsync } from "../agents/auth-profiles.js";
@@ -151,6 +152,12 @@ export async function refreshWorkspaceModels(
       throw new Error("Workspace login changed");
     }
   };
+  // Let pending sockets and health probes run before committing a changed picker catalog.
+  if (!options?.snapshot) {
+    await yieldToGateway();
+    assertCurrent();
+  }
+  const writeStart = Date.now();
   await mutateConfigFile({
     baseHash: snapshot.hash,
     afterWrite: options?.snapshot
@@ -173,6 +180,9 @@ export async function refreshWorkspaceModels(
       }
     },
   });
+  console.info(
+    `[AskPepio] model catalog write durationMs=${Date.now() - writeStart} count=${ids.length}`,
+  );
   return true;
 }
 

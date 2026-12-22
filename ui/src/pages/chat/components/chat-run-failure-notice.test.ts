@@ -192,6 +192,16 @@ it("names a provider's billing problem and sends its fix to Models, not another 
         }),
       { container },
     );
+  for (const [reason, label] of [
+    ["rate_limit", "rate limit"],
+    ["timeout", "timed out"],
+    ["server_error", "service error"],
+  ]) {
+    const error = draw(reason);
+    expect(part("title")?.textContent).toContain(label);
+    expect(container.querySelectorAll(".chat-run-failure__retry")).toHaveLength(1);
+    error.unmount();
+  }
   const billing = draw("billing");
   expect(part("title")?.textContent).toBe("OpenRouter reports a billing problem");
   const [openModels, tryAgain] = container.querySelectorAll<HTMLButtonElement>(

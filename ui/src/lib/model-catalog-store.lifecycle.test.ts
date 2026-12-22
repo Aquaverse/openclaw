@@ -73,6 +73,20 @@ function protocolFixture(requestTimeoutMs?: number) {
   };
 }
 
+it("retries only the metadata publication race while keeping the same catalog scope", async () => {
+  const fixture = protocolFixture();
+  const pending = fixture.read();
+  fixture.fail(0, {
+    code: "UNAVAILABLE",
+    message: "Chat metadata access changed while preparing its metadata. Retry the request.",
+  });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(fixture.sent).toHaveLength(2);
+  expect(fixture.sent[1].params).toEqual(fixture.sent[0].params);
+  fixture.respond(1, fresh);
+  expect(await pending).toEqual(fresh);
+});
+
 it.each([
   { label: "non-retryable response", code: "UNAVAILABLE", retryable: false, correlated: true },
   { label: "forbidden response", code: "FORBIDDEN", retryable: true, correlated: true },

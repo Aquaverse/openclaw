@@ -6,6 +6,7 @@ import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { ModelCatalogResult } from "../../api/types.ts";
 import {
   isAgentDatabaseInspectionPendingError,
+  isChatMetadataRefreshRace,
   resolveGatewayReadRetryDelayMs,
 } from "../gateway-availability.ts";
 import { modelCatalogParams } from "../model-catalog-cache.ts";
@@ -258,7 +259,10 @@ function beginChatMetadataRequest(
                 });
                 break;
               } catch (error) {
-                if (!isAgentDatabaseInspectionPendingError(error)) {
+                if (
+                  !isAgentDatabaseInspectionPendingError(error) &&
+                  !isChatMetadataRefreshRace(error, startupAttempt)
+                ) {
                   throw error;
                 }
                 await sleepWithAbort(

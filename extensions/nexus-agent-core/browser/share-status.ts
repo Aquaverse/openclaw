@@ -19,6 +19,7 @@ function observe(
   render: (items: Listing["items"]) => void,
 ) {
   let generation = 0;
+  let loading = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: Listing["items"] = [];
   const display = () => {
@@ -35,12 +36,14 @@ function observe(
   };
   const refresh = async () => {
     const request = ++generation;
+    loading = false;
     if (!host.connection.connected || !host.connection.canWrite) {
       last = [];
       display();
       return;
     }
     try {
+      loading = true;
       const { items } = await host.request<Listing>(
         "nexus.shares.manage",
         sessionKey ? { action: "session", sessionKey } : { action: "list" },
@@ -56,11 +59,21 @@ function observe(
         last = [];
         display();
       }
+    } finally {
+      if (request === generation) {
+        loading = false;
+      }
     }
   };
   const changed = () => void refresh();
+  // Focusing a newly presented window must not duplicate its first list read.
+  const focused = () => {
+    if (!loading) {
+      changed();
+    }
+  };
   shareChanges.addEventListener("change", changed);
-  window.addEventListener("focus", changed);
+  window.addEventListener("focus", focused);
 
   let connected = host.connection.connected && host.connection.canWrite;
   const off = host.subscribe(changedConnection);
@@ -89,7 +102,7 @@ function observe(
     off();
     stopChat();
     shareChanges.removeEventListener("change", changed);
-    window.removeEventListener("focus", changed);
+    window.removeEventListener("focus", focused);
   };
 }
 

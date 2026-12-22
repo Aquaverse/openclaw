@@ -8,7 +8,7 @@ import { CopyButton } from "../../../components/solid/copy-button.tsx";
 import { Icon } from "../../../components/solid/icon.tsx";
 import { Popover, type PopoverHandle } from "../../../components/solid/popover.tsx";
 import { useOptionalApplication } from "../../../lib/reactive/context.ts";
-import { t } from "../../../lib/reactive/i18n.ts";
+import { getLocale, t } from "../../../lib/reactive/i18n.ts";
 import { listen } from "../../../lib/reactive/listener.ts";
 import { createScrollStateRef } from "../../../lib/reactive/scroll-state.ts";
 import { PluginSurface } from "../../../plugins/control-ui-view.solid.tsx";
@@ -53,10 +53,20 @@ export function ChatRunFailureNotice(props: {
   const [placement, setPlacement] = createSignal<"bottom" | "top">("bottom");
   let panel: PopoverHandle | undefined;
   const fixTitle = () => props.cause && FIX_TITLES.get(props.cause.failoverReason!);
-  const title = () =>
-    t(`chat.recovery.${fixTitle() ?? "failedTitle"}`, {
+  const title = () => {
+    const zh = getLocale().startsWith("zh");
+    switch (props.cause?.failoverReason) {
+      case "rate_limit":
+        return zh ? "模型请求已限速，请稍后重试" : "Model rate limit reached. Try again later.";
+      case "timeout":
+        return zh ? "模型请求超时，请稍后重试" : "Model request timed out. Try again later.";
+      case "server_error":
+        return zh ? "模型服务暂时异常，请稍后重试" : "Model service error. Try again later.";
+    }
+    return t(`chat.recovery.${fixTitle() ?? "failedTitle"}`, {
       provider: providerDisplayLabel(props.cause?.provider ?? ""),
     });
+  };
   const app = useOptionalApplication();
   // A continuation reuses the full history and cannot relieve an exhausted context.
   const contextFull = () =>
@@ -207,7 +217,7 @@ export function ChatRunFailureNotice(props: {
         <Show when={props.onRetry && !contextFull()}>
           <button
             type="button"
-            class={`btn ${openModels() ? "" : "primary "}btn--sm chat-run-failure__retry`}
+            class={["btn btn--sm chat-run-failure__retry", { primary: !openModels() }]}
             onClick={() => props.onRetry?.()}
           >
             <Icon name="refresh" />

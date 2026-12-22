@@ -1018,3 +1018,47 @@ ${script.slice(start)}
     },
   );
 });
+
+it("only reuses a healthy running account service on an unchanged installation", () => {
+  const script = readFileSync("scripts/mac-pkg-postinstall.sh", "utf8");
+  const helper = script
+    .slice(
+      script.indexOf("gateway_account_service_ready()"),
+      script.indexOf("DEFER_ACCOUNT_GATEWAY=0", script.indexOf("gateway_account_service_ready()")),
+    )
+    .replaceAll("/bin/launchctl", "fake_launchctl")
+    .replaceAll("/usr/sbin/lsof", "fake_lsof")
+    .replaceAll("/usr/bin/curl", "fake_curl");
+  const root = mkdtempSync(join(tmpdir(), "package-live-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const result = spawnSync(
+    "/bin/bash",
+    [
+      "-c",
+      `
+set -eu
+APP_PATH="$1" PREFIX="$1" GATEWAY_SERVICE_TARGET=fixture PRODUCT_IDENTITY_PREFIX=ai.pepio
+mkdir -p "$1/Contents/Resources" "$1/desktop-account"
+echo url > "$1/Contents/Resources/askpepio-accounts.url"
+echo account > "$1/desktop-account/browser-owner"
+fake_launchctl() { echo "pid = 342"; }
+fake_lsof() { [[ "$*" == *"-p 342 "* && "$*" == *"127.0.0.1:43384"* ]]; }
+fake_curl() { echo "$health"; }
+${helper}
+health=200 GATEWAY_DECISION_REASON=runtime-unchanged
+gateway_account_service_ready
+health=503
+if gateway_account_service_ready; then exit 1; fi
+health=200 GATEWAY_DECISION_REASON=profile-path-repair
+if gateway_account_service_ready; then exit 2; fi
+GATEWAY_DECISION_REASON=runtime-unchanged
+touch "$1/desktop-account/sign-in-required"
+if gateway_account_service_ready; then exit 3; fi
+`,
+      "_",
+      root,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(result.status, result.stderr).toBe(0);
+});

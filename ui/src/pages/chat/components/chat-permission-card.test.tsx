@@ -107,6 +107,7 @@ it("keeps a multi-permission request blocked until both the toggle and OS grants
     "accessibility",
     "screenRecording",
   ]);
+  expect(f.view.getByText(/desktop control/i)).toBeTruthy();
   f.permissions(["accessibility", "notDetermined"], ["screenRecording", "notDetermined"]);
   await f.resolve("Enable Computer control", ["computerControl"]);
   expect(

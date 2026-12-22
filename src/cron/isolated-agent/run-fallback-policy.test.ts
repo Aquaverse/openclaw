@@ -98,6 +98,12 @@ type FallbackCase = [
 ];
 it.each<FallbackCase>([
   [
+    "managed session uses the next workspace model instead of a stale payload fallback",
+    makeConfig(),
+    { job: makeJob({ fallbacks: ["other/stale"] }), workspaceFallbacks: ["vllm/openai/next"] },
+    ["vllm/openai/next"],
+  ],
+  [
     "strict payload model",
     makeConfig(),
     { job: makeJob({ model: "google/gemini-2.0-flash" }) },

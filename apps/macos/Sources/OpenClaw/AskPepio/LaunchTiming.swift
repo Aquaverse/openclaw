@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// One timeline per App process. Background spans never advance the foreground clock.
@@ -14,7 +15,8 @@ enum AskPepioLaunchTiming {
         let bundle = Bundle.main
         let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
         let created = try? bundle.bundleURL.resourceValues(forKeys: [.creationDateKey]).creationDate
-        self.mark("app.start", "date=\(Date().ISO8601Format()) build=\(build) bundleCreated=\(created?.ISO8601Format() ?? "unknown")")
+        let processAgeMs = NSRunningApplication.current.launchDate.map { Int(-$0.timeIntervalSinceNow * 1000) }
+        self.mark("app.start", "date=\(Date().ISO8601Format()) build=\(build) processAgeMs=\(processAgeMs ?? -1) bundleCreated=\(created?.ISO8601Format() ?? "unknown")")
     }
 
     static func milliseconds(_ duration: Duration) -> Int64 {

@@ -10,16 +10,10 @@ private final class DashboardWindowContentView: NSView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        // Command-translated characters preserve the shortcut on alternate layouts.
-        guard event.type == .keyDown,
-              event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
-              event.characters?.lowercased() == "w",
-              let window, window.attachedSheet == nil,
-              let controller = window.windowController as? DashboardWindowController
+        guard event.type == .keyDown, let window, window.attachedSheet == nil,
+              let controller = window.windowController as? DashboardWindowController,
+              controller.handleDashboardShortcut(event)
         else { return super.performKeyEquivalent(with: event) }
-        // Claim the key before AppKit's Close Window menu action. The web owner
-        // decides whether a focused side tab exists; the traffic light is unchanged.
-        controller.closeFocusedPanelOrWindow()
         return true
     }
 }
@@ -1025,7 +1019,7 @@ extension DashboardWindowController {
         self.nativeBrowser.goForward(in: self.activeNavigationWebView)
     }
 
-    fileprivate func closeFocusedPanelOrWindow() {
+    func closeFocusedPanelOrWindow() {
         guard let window else { return }
         guard self.canDispatchNativeCommands else {
             window.performClose(nil)
@@ -1177,7 +1171,7 @@ extension DashboardWindowController {
         self.publishNativeTitlebarInset()
     }
 
-    private func publishNativeTitlebarInset() {
+    func publishNativeTitlebarInset() {
         guard self.documentHost.hasLiveContent, self.isTrustedDashboardDocument,
               let window = self.window else { return }
         let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]

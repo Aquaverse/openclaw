@@ -4,6 +4,14 @@ import Testing
 
 @MainActor
 struct AskPepioBootstrapTests {
+    @Test func dashboardZoom() {
+        #expect(DashboardZoom.scale(key: "=", current: 1) == 1.1)
+        #expect(DashboardZoom.scale(key: "+", current: 3) == 3)
+        #expect(DashboardZoom.scale(key: "-", current: 0.5) == 0.5)
+        #expect(DashboardZoom.scale(key: "0", current: 2) == 1)
+        #expect(DashboardZoom.scale(key: "w", current: 1) == nil)
+    }
+
     @Test(arguments: [true, false], [true, false])
     func repairOnlyOnce(ready: Bool, repaired: Bool) async {
         let context = PostUpdateRuntimeContext(
