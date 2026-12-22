@@ -49,16 +49,25 @@ struct StaleGatewayServiceReplacement {
     static func detect(bundle: Bundle = .main, profile: AppProfile = .current) async -> Self? {
         let app = AppStateStore.shared
         let hostsLocalGateway = app.hostsLocalGatewayWithRemotePrimary
-        let allowUnconfigured = app.connectionMode == .remote && hostsLocalGateway
+        return await self.detect(
+            bundle: bundle, profile: profile, mode: app.connectionMode,
+            hostsLocalGateway: hostsLocalGateway, paused: app.isPaused)
+    }
+
+    private static func detect(
+        bundle: Bundle, profile: AppProfile, mode: AppState.ConnectionMode,
+        hostsLocalGateway: Bool, paused: Bool) async -> Self?
+    {
+        let allowUnconfigured = mode == .remote && hostsLocalGateway
         let runtimes = profile.stateDirectoryURL().appendingPathComponent("runtime", isDirectory: true)
         guard let buildID = bundle.infoDictionary?["OpenClawRuntimeBuildID"] as? String,
               let previous = GatewayLaunchAgentManager.installedServiceCLI()
         else { return nil }
         let appManaged = CLIInstallPrompter.launchAgentUsesManagedCLI(programArguments: previous.prefix + ["gateway"])
         guard Self.admits(
-            connectionMode: app.connectionMode,
+            connectionMode: mode,
             hostsLocalGateway: hostsLocalGateway,
-            isPaused: app.isPaused,
+            isPaused: paused,
             launchAgentUsesManagedCLI: appManaged,
             gatewayUpdateChannel: OpenClawConfigFile.gatewayUpdateChannel(),
             installPolicy: CLIInstallPolicy.storedPolicy(),
@@ -81,7 +90,10 @@ struct StaleGatewayServiceReplacement {
         with runtime: BundledRuntime,
         allowUnconfigured: Bool) -> Self?
     {
-        guard let authority = previous.serviceAuthority else { return nil }
+        guard let authority = previous.serviceAuthority,
+              let recovery = try? GatewayLaunchAgentManager.updatedBundledResumeCLI(
+                  previous, runtime: runtime, stateDirectory: AppProfile.current.stateDirectoryURL())
+        else { return nil }
         let checkCurrent: @MainActor @Sendable () async throws -> Void = {
             if let error = GatewayLaunchAgentManager.serviceUpdateAuthorityError(for: previous) {
                 throw GatewayHostingError(message: error)
@@ -101,14 +113,80 @@ struct StaleGatewayServiceReplacement {
                     ["start"], installedCLI: previous, expectedServiceAuthority: authority, checkCurrent: checkCurrent)
             },
             install: {
-                await GatewayLaunchAgentManager.reinstallBundledRuntime(
+                var service = recovery
+                do {
+                    service.environment = try GatewayProcessManager.shared.appHostedEnvironment(
+                        runtime: runtime, capturedServiceEnvironment: previous.environment)
+                } catch {
+                    return error.localizedDescription
+                }
+                return await GatewayLaunchAgentManager.reinstallBundledRuntime(
                     runtime: runtime,
+                    recoveringStoppedService: service,
                     port: GatewayEnvironment.gatewayPort(),
                     allowUnconfigured: allowUnconfigured,
-                    environment: try? GatewayProcessManager.shared.appHostedEnvironment(
-                        runtime: runtime, capturedServiceEnvironment: previous.environment),
                     expectedServiceAuthority: authority,
                     checkCurrent: checkCurrent)
             })
+    }
+}
+
+extension StaleGatewayServiceReplacement {
+    /// PKG has already drained this LaunchAgent. Use the same seed, credential and
+    /// service owners as interactive startup, without launching SwiftUI or a second Gateway.
+    static func runPackageHandoff() -> Int32 {
+        let profile = AppProfile.current
+        guard !AppLaunchRuntimePlan.current.allowsActivation, !AppLaunchRuntimePlan.current.attachOnly,
+              DesktopAccount.enabled,
+              profile.validationError == nil, !AppDefaults.standard.bool(forKey: pauseDefaultsKey),
+              !AppDefaults.standard.bool(forKey: GatewayHosting.explicitAppKey),
+              case let .acquired(lock) = AppInstanceLock.acquire(url: profile.instanceLockURL())
+        else {
+            AskPepioLaunchTiming.mark("gateway.packageDeferred", "reason=policyOrLock")
+            return 1
+        }
+        defer { withExtendedLifetime(lock) {} }
+        var result: Int32?
+        Task { @MainActor in
+            defer { CFRunLoopStop(CFRunLoopGetMain()) }
+            do {
+                result = try await self.replaceStoppedPackageService(profile: profile) ? 0 : 1
+            } catch {
+                AskPepioLaunchTiming.mark("gateway.packageDeferred", "reason=preparationFailed")
+                result = 1
+            }
+        }
+        while true {
+            if let result { return result }
+            CFRunLoopRun()
+        }
+    }
+
+    private static func replaceStoppedPackageService(profile: AppProfile) async throws -> Bool {
+        let start = ContinuousClock.now
+        guard let session = try DesktopAccount.session(),
+              try DesktopAccount.profile(for: session.user) == profile,
+              session.canRecoverLocalGateway(
+                  in: DesktopAccount.loginDirectory(profile), config: OpenClawConfigFile.loadDict()),
+              let state = try await GatewayLaunchAgentManager.loadedGatewayState(port: GatewayEnvironment.gatewayPort()),
+              state.runningPID == nil
+        else {
+            AskPepioLaunchTiming.mark("gateway.packageDeferred", "reason=workspaceOrService")
+            return false
+        }
+        guard let replacement = await self.detect(
+            bundle: .main, profile: profile, mode: .local, hostsLocalGateway: false, paused: false)
+        else {
+            AskPepioLaunchTiming.mark("gateway.packageDeferred", "reason=runtimeOrOwnership")
+            return false
+        }
+        AskPepioLaunchTiming.span("gateway.packageSeed", from: start)
+        let credentials = ContinuousClock.now
+        try await ClientCredentialStartup.prepare(
+            executionRoot: OpenClawPaths.stateDirURL, configURL: OpenClawPaths.configURL)
+        AskPepioLaunchTiming.span("native.credentials", from: credentials, "path=package")
+        let success = await replacement.install() == nil
+        AskPepioLaunchTiming.mark("gateway.packageReplacement", "ok=\(success)")
+        return success
     }
 }

@@ -105,6 +105,25 @@ it("keeps maintenance errors in run history without scheduling a repair or disab
   expect(deferredNotifications).toEqual([]);
 });
 
+it.each([
+  { delivered: true },
+  { deliveryAttempted: true },
+  { delivery: { receipts: [{ channel: "mail", to: "test@example.invalid", messageId: "sent" }] } },
+  { delivery: { messageToolSentTo: [{ channel: "telegram", to: "123" }] } },
+])("does not replay a restart interruption after external delivery %#", (delivery) => {
+  const { job, apply } = outcomeFixture(startedAt);
+  apply({ ...restartFailure(), ...delivery });
+  expect(job.enabled).toBe(true);
+  expect(job.state.startupCatchupAtMs).toBeUndefined();
+  expect(job.state.nextRunAtMs).toBe(startedAt + 60_000);
+  const once = outcomeFixture(startedAt, {
+    schedule: { kind: "at", at: new Date(startedAt).toISOString() },
+  });
+  once.apply({ ...restartFailure(), ...delivery });
+  expect(once.job.state.nextRunAtMs).toBeUndefined();
+  expect(once.job.enabled).toBe(false);
+});
+
 function restartFailure() {
   return {
     status: "error",

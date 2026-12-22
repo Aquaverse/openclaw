@@ -12,6 +12,7 @@ import type {
   CronDeliveryTrace,
   CronFailureNotificationDetail,
   CronResolvedDeliveryState,
+  CronRunDeliveryResult,
   CronRunErrorClassification,
   CronRunStatus,
   CronTriggerEvalOutcome,
@@ -198,6 +199,18 @@ export function resolveTransientCronRetryDecision(params: {
     ),
     reason: "transient retry",
   };
+}
+
+// Delivery can precede the final acknowledgment, including a send by a messaging tool.
+export function mayHaveDelivered(result: CronRunDeliveryResult): boolean {
+  return Boolean(
+    result.deliveryAttempted ||
+    result.delivered ||
+    result.deliveryState?.delivered ||
+    result.delivery?.delivered ||
+    result.delivery?.receipts?.length ||
+    result.delivery?.messageToolSentTo?.length,
+  );
 }
 
 export function resolveDeliveryState(params: {

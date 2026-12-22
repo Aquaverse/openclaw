@@ -49,6 +49,9 @@ enum OpenClawProcessMain {
             fputs("OpenClaw could not disable Keychain interaction for --no-activate. Relaunch without the flag.\n", stderr)
             Darwin.exit(2)
         }
+        if CommandLine.arguments.dropFirst().first == "--replace-stopped-gateway" {
+            Darwin.exit(StaleGatewayServiceReplacement.runPackageHandoff())
+        }
         AppActivation.shared.configureLaunch()
         AskPepioLaunchTiming.mark("app.activation")
         switch DesktopAccount.launchDestination() {

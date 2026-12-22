@@ -670,6 +670,16 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     ["signed out with bundled model", true, "locked-model", "", ""],
     ["upgrade missing account binding", true, "missing", "", ""],
     ["signed-in upgrade", true, "bound", "gateway install", "--json"],
+    ["stale bundled service", true, "stale", "--replace-stopped-gateway", "--no-activate"],
+    [
+      "previous installer stopped before handoff",
+      true,
+      "interrupted",
+      "--replace-stopped-gateway",
+      "--no-activate",
+    ],
+    ["matching bundled service", true, "current", "gateway start", "--json"],
+    ["replacement refused", true, "refused", "--replace-stopped-gateway", "--no-activate"],
   ] as const)("selects the Gateway lifecycle for %s", (_, seen, state, command, flag) => {
     const root = mkdtempSync(join(tmpdir(), "pkg-account-"));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -680,7 +690,8 @@ describe("scripts/mac-pkg-postinstall.sh", () => {
     if (state.startsWith("locked")) {
       writeFileSync(join(root, "desktop-account/sign-in-required"), "https://models.invalid");
     }
-    if (state === "bound") {
+    const stale = ["stale", "interrupted", "refused"].includes(state);
+    if (state === "bound" || stale || state === "current") {
       writeFileSync(
         join(root, "desktop-account/browser-owner"),
         `${"a".repeat(36)}\n${"b".repeat(64)}\nuser@example.invalid`,
@@ -701,9 +712,28 @@ DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED=${state === "locked-model" ? 1 : 0} DEFAU
 ENV_SHA256=fixture DEFAULT_PROVIDER_MODEL_REF=vllm/bundled DEFAULT_PROVIDER_AUTH_ID=fixture
 ONBOARD_KEY_FILE="" RESOLVED_MODEL_FILE="" LOG_FILE="$PREFIX/log"
 GATEWAY_WAS_LOADED=0 GATEWAY_SERVICE_PLIST="$PREFIX/plist"
+if [[ ${stale || state === "current"} == true ]]; then
+  GATEWAY_WAS_LOADED=1 GATEWAY_STOPPED_FOR_RUNTIME=1 PRODUCT_IDENTITY_PREFIX=ai.pepio
+  GATEWAY_SERVICE_LABEL=ai.pepio
+  touch "$GATEWAY_SERVICE_PLIST"
+  if [[ ${state === "interrupted"} == true ]]; then
+    GATEWAY_WAS_LOADED=0 GATEWAY_STOPPED_FOR_RUNTIME=0
+  fi
+  fixture_plist() {
+    case "$2" in
+      "Print :ProgramArguments:3") echo "$PREFIX/runtime/service/bun" ;;
+      "Print :OpenClawRuntimeBuildID") echo build-two ;;
+      "Print :ProgramArguments") echo "    $PREFIX/runtime/${state === "current" ? "build-two" : "build-one"}/lib/node_modules/openclaw/dist/index.js"
+        echo "    gateway" ;;
+    esac
+  }
+  gateway_service_identity_matches() { return 0; }
+  gateway_service_logs_match() { return 0; }
+  run_as_console_user() { echo "$*" >> "$PREFIX/calls"; return ${state === "refused" ? 1 : 0}; }
+fi
 ${script.slice(script.indexOf("ONBOARD_ARGS=("), script.indexOf("default_provider_auth_binding_ready()"))}
 ONBOARDING_ALREADY_COMPLETED=${seen ? 1 : 0}
-${script.slice(script.indexOf("DEFER_ACCOUNT_GATEWAY=0"))}
+${script.slice(script.indexOf("gateway_needs_bundled_handoff()")).replaceAll("/usr/libexec/PlistBuddy", "fixture_plist")}
 `,
       ],
       { encoding: "utf8", env: { ...process.env, PREFIX: root } },
@@ -712,7 +742,14 @@ ${script.slice(script.indexOf("DEFER_ACCOUNT_GATEWAY=0"))}
     const recorded = readdirSync(root).includes("calls")
       ? readFileSync(join(root, "calls"), "utf8")
       : "";
-    if (state !== "bound") {
+    if (stale) {
+      expect(recorded).not.toContain("gateway start");
+      expect(recorded).not.toContain("gateway install");
+      expect(recorded.trim().split("\n")).toHaveLength(1);
+      if (state === "refused") {
+        expect(result.stdout).toContain("gateway=deferred");
+      }
+    } else if (state !== "bound" && state !== "current") {
       expect(result.stdout).toContain("gateway=deferred");
       expect(result.stdout).not.toContain("installs the Gateway LaunchAgent");
     }

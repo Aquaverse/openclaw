@@ -131,31 +131,53 @@ extension CLIInstaller {
         return report.schemaVersion == 1 && report.ok && report.checksRun == 1 && report.findings.isEmpty
     }
 
+    static func cleanConfigPreflight(_ output: String) -> Bool {
+        struct Validation: Decodable { let valid: Bool }
+        return (try? JSONDecoder().decode(Validation.self, from: Data(output.utf8)))?.valid == true
+    }
+
+    static func currentAccountPackageInstalled() -> Bool {
+        guard DesktopAccount.enabled, !CommandResolver.connectionModeIsRemote(),
+              !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(.current)),
+              let package = self.bundledCLIPackage(), package.sha256?.isEmpty == false,
+              !self.bundledCLIPackageNeedsInstall(installedVersion: package.version)
+        else { return false }
+        return PostAppUpdateReceiptStore.pending(currentVersion: package.version)?.coreUpdatePending != true
+    }
+
     static func repairBundledGateway(
         runtime: BundledRuntime,
         environment: [String: String],
         allowPackagePreflight: Bool,
+        recovering: Bool,
         expectedServiceAuthority: GatewayLaunchAgentManager.ServiceAuthority,
         checkCurrent: @escaping @MainActor @Sendable () async throws -> Void,
         statusHandler: @escaping @MainActor @Sendable (String) async -> Void) async throws -> (diagnostics: String, inspections: [String])
     {
-        // Only PKG setup can be a runtime-only replacement. Recovery and pending
-        // core updates must still run all mandatory repairs and inspections.
-        if allowPackagePreflight, DesktopAccount.enabled, !CommandResolver.connectionModeIsRemote(),
-           !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(.current)),
-           let package = self.bundledCLIPackage(), package.sha256?.isEmpty == false,
-           !self.bundledCLIPackageNeedsInstall(installedVersion: package.version),
-           PostAppUpdateReceiptStore.pending(currentVersion: package.version)?.coreUpdatePending != true
-        {
+        if allowPackagePreflight, self.currentAccountPackageInstalled() {
             let started = ContinuousClock.now
             let result = await ShellExecutor.runDetailed(
                 command: runtime.cliCommand + ["doctor", "--lint", "--only", "core/doctor/state-schema", "--json"],
                 cwd: runtime.packageRoot.path, env: environment, timeout: 60,
                 beforeSpawn: { expectedServiceAuthority.currentError() })
-            let clean = result.success && self.cleanStatePreflight(result.stdout)
+            var clean = result.success && !result.timedOut && self.cleanStatePreflight(result.stdout)
             AskPepioLaunchTiming.span("gateway.daemon.doctor.preflight", from: started,
                 "clean=\(clean) timeout=\(result.timedOut) exit=\(result.exitCode ?? -1)")
             try Task.checkCancellation()
+            // A recovery may also be repairing invalid configuration. A matching
+            // archive and an up-to-date schema alone cannot settle that case.
+            if clean, recovering {
+                try await checkCurrent()
+                let configStart = ContinuousClock.now
+                let validation = await ShellExecutor.runDetailed(
+                    command: runtime.cliCommand + ["config", "validate", "--json"],
+                    cwd: runtime.packageRoot.path, env: environment, timeout: 30,
+                    beforeSpawn: { expectedServiceAuthority.currentError() })
+                clean = validation.success && !validation.timedOut && self.cleanConfigPreflight(validation.stdout)
+                AskPepioLaunchTiming.span("gateway.daemon.doctor.configPreflight", from: configStart,
+                    "clean=\(clean) timeout=\(validation.timedOut)")
+                try Task.checkCancellation()
+            }
             if clean {
                 // startHostingChange rechecks custody immediately before activation.
                 AskPepioLaunchTiming.span("gateway.daemon.doctor", from: .now, "skipped=true reason=currentSchema")

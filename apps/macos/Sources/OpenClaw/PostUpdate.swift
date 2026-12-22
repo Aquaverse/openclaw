@@ -23,6 +23,10 @@ final class PostUpdateModel {
     var message = String(localized: "Checking the Mac app and Gateway…")
     var details: String?
 
+    var shouldCloseAutomatically: Bool {
+        self.phase == .complete && self.details == nil
+    }
+
     var isWorking: Bool {
         switch self.phase {
         case .checking, .updating, .verifying, .notifying: true
@@ -277,6 +281,7 @@ final class PostUpdateController: NSObject, NSWindowDelegate {
             }
             self.window?.standardWindowButton(.closeButton)?.isEnabled = true
             self.task = nil
+            if self.model.shouldCloseAutomatically { self.close() }
         }
     }
 
@@ -981,7 +986,8 @@ extension PostUpdateController {
         }
         context.localCompanionVerified = companionVerified
         context.repairedDuringBootstrap = currentReady && connectionMode == .local && !repairingNodeMigration &&
-            AutoOnboardBootstrap.shared.repairedProfile == AppProfile.current
+            (AutoOnboardBootstrap.shared.repairedProfile == AppProfile.current ||
+                CLIInstaller.currentAccountPackageInstalled())
         return await Self.resolveGatewayAction(
             context: context, receipt: receipt, reconciliationOnly: self.migrationOnlyLaunchCheck)
         {

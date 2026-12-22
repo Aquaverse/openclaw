@@ -83,8 +83,8 @@ it.each([
   { timeoutSeconds: 0, expected: 0 },
   { timeoutSeconds: 1800, expected: 1800 },
 ])("preserves an explicit agent-turn timeout of $timeoutSeconds seconds", async (testCase) => {
-  const input = job();
-  input.payload.timeoutSeconds = testCase.timeoutSeconds;
+  const base = job();
+  const input = { ...base, payload: { ...base.payload, timeoutSeconds: testCase.timeoutSeconds } };
   await executeCron({ action: "add", job: input }, creator);
   expect(readGatewayCall().params).toMatchObject({
     payload: { timeoutSeconds: testCase.expected },

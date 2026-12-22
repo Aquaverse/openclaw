@@ -24,6 +24,25 @@ struct AskPepioBootstrapTests {
         }
     }
 
+    @Test func packageRecoveryRequiresValidatedConfiguration() {
+        #expect(CLIInstaller.cleanConfigPreflight(#"{"valid":true,"warnings":[]}"#))
+        for output in ["", "{}", #"{"valid":false}"#, #"{"valid":"true"}"#] {
+            #expect(!CLIInstaller.cleanConfigPreflight(output))
+        }
+    }
+
+    @Test func updateWindowDismissesOnlyCleanCompletion() {
+        let model = PostUpdateModel()
+        for phase in [PostUpdateModel.Phase.checking, .updating, .verifying, .notifying, .deferred, .failed] {
+            model.phase = phase
+            #expect(!model.shouldCloseAutomatically)
+        }
+        model.phase = .complete
+        #expect(model.shouldCloseAutomatically)
+        model.details = "Action required"
+        #expect(!model.shouldCloseAutomatically)
+    }
+
     @Test func localizedSetup() {
         let distribution = AppDistribution(infoDictionary: [
             "OpenClawProductIdentityPrefix": "ai.pepio", "OpenClawProductDisplayName": "Ask Pepio",

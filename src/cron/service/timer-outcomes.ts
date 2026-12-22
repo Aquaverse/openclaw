@@ -41,6 +41,7 @@ import {
   applyTriggerRunResult,
   resolveCronNextRunWithLowerBound,
   resolveDeliveryState,
+  mayHaveDelivered,
   holdsFailureNotificationForRetry,
   resolveTransientCronRetryDecision,
 } from "./timer-trigger.js";
@@ -229,9 +230,12 @@ export function applyJobResult(
     result.status === "ok"
       ? result.nextCheck
       : undefined;
-  const restartRetryAtMs = result.interruptedByRestart
-    ? resolveCronRestartRetryAtMs(job, result.startedAt, result.endedAt)
-    : undefined;
+  // A restart can lose the acknowledgment after an external delivery. Keep
+  // the normal cadence instead of replaying a potentially delivered occurrence.
+  const restartRetryAtMs =
+    result.interruptedByRestart && !mayHaveDelivered(result)
+      ? resolveCronRestartRetryAtMs(job, result.startedAt, result.endedAt)
+      : undefined;
   // Authored completion includes intentional silence and the admitted best-effort policy.
   const shouldDelete =
     ownsSchedule &&

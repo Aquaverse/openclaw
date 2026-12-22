@@ -1174,6 +1174,22 @@ fi
 
 # A locked workspace cannot run account jobs. Configure it offline so the login
 # CLI saves the personal key before the app starts the selected Gateway once.
+# A successful CLI install marker alone cannot prove which build launchd will
+# bootstrap. Compare the actual entrypoint, including pre-stable-Bun layouts.
+gateway_needs_bundled_handoff() {
+  local executable build args entry
+  [[ "${PRODUCT_IDENTITY_PREFIX:-}" == ai.pepio && "$ONBOARDING_CONNECTION_MODE" != remote &&
+     -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" &&
+     -s "$PREFIX/desktop-account/browser-owner" ]] || return 1
+  gateway_service_identity_matches "$GATEWAY_SERVICE_PLIST" "$GATEWAY_SERVICE_LABEL" "$PREFIX" || return 1
+  executable="$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:3' "$GATEWAY_SERVICE_PLIST" 2>/dev/null)" || return 1
+  [[ "$executable" == "$PREFIX/runtime/"* ]] || return 1
+  build="$(/usr/libexec/PlistBuddy -c 'Print :OpenClawRuntimeBuildID' "$APP_PATH/Contents/Info.plist" 2>/dev/null)" || return 0
+  args="$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments' "$GATEWAY_SERVICE_PLIST" 2>/dev/null)" || return 0
+  entry="$(printf '%s\n' "$args" | /usr/bin/awk '{sub(/^    /, "")} $0=="gateway" {print previous;exit} {previous=$0}')"
+  [[ -z "$build" || "$entry" != "$PREFIX/runtime/$build/lib/node_modules/openclaw/"* ]]
+}
+
 DEFER_ACCOUNT_GATEWAY=0
 PROVISION_START=$SECONDS
 if [[ -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" \
@@ -1199,7 +1215,16 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
   if [[ "$DEFER_ACCOUNT_GATEWAY" == "0" && ( "$ONBOARDING_CONNECTION_MODE" != "remote" || "$HOSTS_LOCAL_GATEWAY_WITH_REMOTE_PRIMARY" == "1" ) ]]; then
     SERVICE_START=$SECONDS
     if [[ "$GATEWAY_WAS_LOADED" == "1" || -f "$GATEWAY_SERVICE_PLIST" ]]; then
-      if [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.openclaw" ]] ||
+      # A seeded LaunchAgent names a concrete build. Starting it with the new CLI
+      # still runs the old entrypoint and admits jobs before the app replaces it.
+      if gateway_needs_bundled_handoff; then
+        SERVICE_ACTION=replace-bundled
+        if ! run_as_console_user "$APP_PATH/Contents/MacOS/OpenClaw" --replace-stopped-gateway --no-activate >>"$LOG_FILE" 2>&1; then
+          SERVICE_ACTION=deferred
+          DEFER_ACCOUNT_GATEWAY=1
+          log "[install] gateway=deferred reason=bundled-replacement-incomplete"
+        fi
+      elif [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.openclaw" ]] ||
         { gateway_service_identity_matches "$GATEWAY_SERVICE_PLIST" "$GATEWAY_SERVICE_LABEL" "$PREFIX" &&
           gateway_service_logs_match "$GATEWAY_SERVICE_PLIST"; }; then
         # `gateway start` preserves a matching service definition and repairs it

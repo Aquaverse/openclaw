@@ -409,6 +409,7 @@ enum GatewayLaunchAgentManager {
 
     static func reinstallBundledRuntime(
         runtime: BundledRuntime,
+        recoveringStoppedService: InstalledServiceCLI? = nil,
         port: Int,
         allowUnconfigured: Bool = false,
         environment: [String: String]? = nil,
@@ -468,12 +469,15 @@ enum GatewayLaunchAgentManager {
                 replaceRuntime: true),
             runtime: runtime,
             serviceRuntime: runtime,
-            installedCLI: environment.map {
+            installedCLI: recoveringStoppedService != nil ? nil : environment.map {
                 InstalledServiceCLI(
                     prefix: runtime.cliCommand,
                     sqliteLibrary: runtime.sqliteLibrary.path,
                     environment: $0)
             },
+            // The interactive runtime picker requires a running service. A replacement
+            // we drained uses the CLI's recovery contract with the same pin and definition checks.
+            restoring: recoveringStoppedService,
             expectedServiceAuthority: custody,
             checkCurrent: checkCurrent)
     }
