@@ -100,6 +100,7 @@ export async function runEmbeddedFallbackCandidate(
     config: params.runtimeConfig,
     provider: params.provider,
     model: params.model,
+    sessionId: candidateRun.sessionId,
     piiReplace: candidateRun.piiReplace,
   });
   if (sourceReplyDeliveryRuntime) {

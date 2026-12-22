@@ -1,3 +1,4 @@
+import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
 import {
   findConfiguredProviderModel,
   resolveMergedModelProviderConfig,
@@ -25,10 +26,20 @@ export function resolvePiiReplaceRequestMetadata(params: {
   config: OpenClawConfig;
   provider: string;
   model: string;
+  sessionId: string;
   piiReplace: boolean | undefined;
 }): Record<string, unknown> | undefined {
-  if (params.piiReplace === undefined || !modelSupportsPiiReplace(params)) {
+  if (!modelSupportsPiiReplace(params)) {
     return undefined;
   }
-  return { pii_replace: params.piiReplace };
+  // The gateway may enforce PII even without an explicit user preference.
+  // Derive its cache scope from the admitted session, never the channel key or run ID.
+  const sessionId = params.sessionId.trim();
+  if (!sessionId && params.piiReplace === undefined) {
+    return undefined;
+  }
+  return {
+    ...(sessionId ? { session_id: sha256Hex(`openclaw:pii:${sessionId}`) } : {}),
+    ...(params.piiReplace !== undefined ? { pii_replace: params.piiReplace } : {}),
+  };
 }
