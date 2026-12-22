@@ -4,6 +4,7 @@ import {
   detectOpenAICompletionsCompat,
   resolveOpenAICompletionsCompat,
 } from "@openclaw/ai/transports";
+import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import {
   type NativeWebSearchToolPolicyParams,
   isNativeWebSearchAllowedByToolPolicy,
@@ -44,6 +45,7 @@ import {
   sanitizeExtraParamsRecord,
 } from "../model-extra-params.js";
 import { createOpenAICompletionsPayloadPolicyWrapper } from "../openai-completions-payload-policy.js";
+import { modelSupportsPiiReplace } from "../pii-replace.js";
 import type { ModelCallUrgency } from "../run-trigger.js";
 import type { AgentRuntimeTransport } from "../runtime-plan/types.js";
 import type { StreamFn } from "../runtime/index.js";
@@ -602,10 +604,21 @@ export function applyExtraParamsToAgent(
   agent.streamFn = pluginWrappedStreamFn ?? providerStreamBase;
   // Apply caller/config extra params outside provider defaults so explicit runtime
   // transport values can override provider-added defaults.
+  // Only managed sessions add metadata to the configured output and retention policy.
+  const metadata = asOptionalRecord(override?.metadata);
+  const managedSession =
+    typeof metadata?.session_id === "string" &&
+    modelSupportsPiiReplace({ config: cfg ?? {}, provider, model: modelId });
   const baseExtraParams =
-    override && [...REQUEST_SCOPED_EXTRA_PARAM_KEYS].some((key) => Object.hasOwn(override, key))
+    override &&
+    [...REQUEST_SCOPED_EXTRA_PARAM_KEYS].some(
+      (key) => !(managedSession && key === "metadata") && Object.hasOwn(override, key),
+    )
       ? stripRequestScopedExtraParams(effectiveExtraParams)
       : effectiveExtraParams;
+  if (override && managedSession) {
+    override.metadata = { ...asOptionalRecord(effectiveExtraParams.metadata), ...metadata };
+  }
   const streamParams = override ? { ...baseExtraParams, ...override } : baseExtraParams;
   const wrappedStreamFn = createStreamFnWithExtraParams(agent.streamFn, streamParams, provider);
 

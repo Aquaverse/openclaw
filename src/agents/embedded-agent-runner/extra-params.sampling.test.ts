@@ -1,6 +1,7 @@
 import type { StreamFn } from "openclaw/plugin-sdk/agent-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLlmStreamSimpleMock } from "../../../test/helpers/agents/llm-stream-simple-mock.js";
+import { createTestModelDefinition } from "../../commands/test-runtime-config-helpers.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import type { Model } from "../../llm/types.js";
 import { makeProviderModelFixture } from "../test-helpers/provider-model-fixture.js";
@@ -66,6 +67,33 @@ describe("createStreamFnWithExtraParams sampling overrides", () => {
   ])("forwards request overrides to stream options: %j", (override) => {
     const expected = structuredClone(override);
     expect(sample(override)).toMatchObject(expected);
+  });
+
+  it("only adds session metadata to configured retention and output controls on managed routes", () => {
+    const cfg = modelConfig("custom/managed", {
+      metadata: { no_retention: true, session_id: "configured" },
+      stop: ["END"],
+      response_format: { type: "text" },
+    });
+    const request = () =>
+      sample({ metadata: { session_id: "turn" } }, cfg, undefined, "custom", "managed");
+    const ordinary = request();
+    expect(ordinary?.metadata).toEqual({ session_id: "turn" });
+    expect(ordinary?.stop).toBeUndefined();
+    expect(ordinary?.responseFormat).toBeUndefined();
+    cfg.models = {
+      providers: {
+        custom: {
+          baseUrl: "https://example.test/v1",
+          models: [createTestModelDefinition("managed", { params: { supportsPiiReplace: true } })],
+        },
+      },
+    };
+    expect(request()).toMatchObject({
+      metadata: { no_retention: true, session_id: "turn" },
+      stop: ["END"],
+      responseFormat: { type: "text" },
+    });
   });
 
   it.each([
