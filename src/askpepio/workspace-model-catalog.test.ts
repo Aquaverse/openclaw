@@ -94,9 +94,9 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
       expect(new Headers(options.headers).get("authorization")).toBe("Bearer fixture-current");
       return Response.json({
         data: [
-        { id: "openai/new", max_input_tokens: 120000, max_output_tokens: 8000 },
+          { id: "openai/new", max_input_tokens: 120000, max_output_tokens: 8000 },
           { id: "old" },
-        { id: "openai/new" },
+          { id: "openai/new" },
         ],
       });
     });
