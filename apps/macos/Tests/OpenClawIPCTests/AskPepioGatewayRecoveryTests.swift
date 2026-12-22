@@ -27,7 +27,12 @@ struct AskPepioGatewayRecoveryTests {
         func orphaned(_ data: Data) -> Bool {
             GatewayLaunchAgentManager.accountResumeDecision(data, stateDirectory: state, profile: profile).rebuild
         }
+        func signOut(_ data: Data, migrating: Bool = false) -> Bool {
+            GatewayLaunchAgentManager.canDiscardOrphanOnSignOut(
+                data, stateDirectory: state, profile: profile, migrationPending: migrating)
+        }
         #expect(!orphaned(saved))
+        #expect(!signOut(saved))
         try Data().write(to: entry)
         #expect(throws: GatewayHostingError.self) {
             try GatewayLaunchAgentManager.retainedServiceIntent(from: saved, stateDirectory: state, profile: profile)
@@ -45,6 +50,8 @@ struct AskPepioGatewayRecoveryTests {
                     from: retained, stateDirectory: state, profile: profile)
             }
             #expect(orphaned(retained))
+            #expect(signOut(retained))
+            #expect(!signOut(retained, migrating: true))
         }
         let oldNode = try JSONSerialization.data(withJSONObject: [
             "prefix": [state.appendingPathComponent("tools/node-v22/bin/node").path,
@@ -52,11 +59,13 @@ struct AskPepioGatewayRecoveryTests {
             "usesGeneratedEnvironment": true, "hadRuntimePin": true,
         ])
         #expect(orphaned(oldNode))
+        #expect(signOut(oldNode))
         for path in ["/opt/bun", state.path + "-other/runtime/service/bun", state.path + "/runtime/custom/bun"] {
             let data = try JSONSerialization.data(withJSONObject: [
                 "prefix": [path, oldEntry.path], "usesGeneratedEnvironment": true, "hadRuntimePin": true,
             ])
             #expect(!orphaned(data))
+            #expect(!signOut(data))
         }
         #expect(!orphaned(Data()))
         let foreign = try JSONSerialization.data(withJSONObject: [
@@ -67,6 +76,7 @@ struct AskPepioGatewayRecoveryTests {
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let artifacts = GatewayLaunchAgentManager.generatedEnvironmentArtifacts(directory: directory, profile: profile)
         try Data().write(to: artifacts.environment)
+        #expect(!signOut(saved))
         #expect(!orphaned(saved))
         try Data().write(to: artifacts.wrapper)
         #expect(!orphaned(saved))

@@ -63,6 +63,15 @@ extension GatewayLaunchAgentManager {
         return decision
     }
 
+    // Only the account installer can rebuild these generated commands after a profile loss.
+    // A pending pin migration still requires the original environment.
+    static func canDiscardOrphanOnSignOut(
+        _ record: Data, stateDirectory: URL, profile: AppProfile, migrationPending: Bool) -> Bool
+    {
+        !migrationPending && profile.distribution.identityPrefix == "ai.pepio" &&
+            self.accountResumeDecision(record, stateDirectory: stateDirectory, profile: profile).rebuild
+    }
+
     static func resumeData(for cli: InstalledServiceCLI) throws -> Data {
         // Credentials remain in core's private service environment file, which uninstall retains.
         try JSONEncoder().encode(ResumeCommand(

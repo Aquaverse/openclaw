@@ -697,7 +697,7 @@ final class GatewayProcessManager {
                         if try self.shouldDeferLegacyServiceWhilePaused() { return }
                         if self.installation == .external { return }
                         let custody = try await self.retainManagedServiceForResume(
-                            expectedServiceAuthority: expectedServiceAuthority)
+                            signingOut: shutdownRuntime != nil, expectedServiceAuthority: expectedServiceAuthority)
                         guard self.launchAgentDisableGeneration == stopGeneration else { return }
                         // Passive stop owns only the captured profile definition. A direct low-level
                         // disable still handles label-based ghost recovery when explicitly requested.

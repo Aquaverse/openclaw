@@ -444,8 +444,16 @@ enum DesktopAccount {
         manager.stop(shutdownRuntime: runtime)
         await manager.waitForStartupAttempt()
         if let failure = manager.lastFailureReason {
-            traceLog("[signout] phase=gateway.failed")
-            throw Failure.gateway(failure)
+            // Old releases can exit after launchd removal but before deleting the Keychain
+            // session. Never infer absence from a failed stop or a missing plist alone.
+            guard await AskPepioGatewayListener.confirmedAbsent(manager: manager),
+                  let port = UInt16(exactly: GatewayEnvironment.gatewayPort()),
+                  RemotePortTunnel.portIsFree(port)
+            else {
+                traceLog("[signout] phase=gateway.failed reason=stopUnconfirmed")
+                throw Failure.gateway(failure)
+            }
+            AskPepioLaunchTiming.mark("account.signout.recovered", "reason=serviceAbsent")
         }
         traceLog("[signout] phase=gateway.stopped durationMs=\(AskPepioLaunchTiming.milliseconds(.now - start))")
         let status = SecItemDelete(self.query("session") as CFDictionary)

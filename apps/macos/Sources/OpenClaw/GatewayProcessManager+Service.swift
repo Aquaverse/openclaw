@@ -239,6 +239,7 @@ extension GatewayProcessManager {
     }
 
     func retainManagedServiceForResume(
+        signingOut: Bool,
         expectedServiceAuthority: GatewayLaunchAgentManager.ServiceAuthority? = nil) async throws
         -> (authority: GatewayLaunchAgentManager.ServiceAuthority, migrationPending: Bool)
     {
@@ -263,9 +264,19 @@ extension GatewayProcessManager {
               custody.currentError() == nil
         else { throw GatewayHostingError(message: "The Gateway service changed before pausing; retry.") }
         cli.hadRuntimePin = pin != nil
-        _ = try GatewayLaunchAgentManager.retainedServiceIntent(
-            from: GatewayLaunchAgentManager.resumeData(for: cli), stateDirectory: state)
-        self.retainedServiceCLI = cli
+        let record = try GatewayLaunchAgentManager.resumeData(for: cli)
+        if signingOut, DesktopAccount.enabled, !CommandResolver.connectionModeIsRemote(),
+           !GatewayLaunchAgentManager.isLaunchAgentWriteDisabled(),
+           GatewayLaunchAgentManager.canDiscardOrphanOnSignOut(
+               record, stateDirectory: state, profile: .current, migrationPending: pin?.status == .migrationPending)
+        {
+            // Keep custody for the bundled uninstall. Never resume a missing service environment.
+            self.retainedServiceCLI = nil
+            AskPepioLaunchTiming.mark("account.signout.orphan", "action=uninstall")
+        } else {
+            _ = try GatewayLaunchAgentManager.retainedServiceIntent(from: record, stateDirectory: state)
+            self.retainedServiceCLI = cli
+        }
         return (custody, pin?.status == .migrationPending)
     }
 
