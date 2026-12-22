@@ -8,6 +8,7 @@ import type { ModelDefinitionConfig } from "../config/types.models.js";
 import type { ConfigFileSnapshot } from "../config/types.openclaw.js";
 import { readResponseWithLimit } from "../infra/http-body.js";
 import { fetchWithSsrFGuard } from "../infra/net/fetch-guard.js";
+import { ssrfPolicyFromHttpBaseUrlFakeIpHostnameAllowlist } from "../infra/net/ssrf.js";
 import { accountModelPicker, modelContextWindow } from "./model-window.mjs";
 
 function positive(value: unknown) {
@@ -23,6 +24,11 @@ async function listModels(endpoint: string, key: string, signal?: AbortSignal) {
     url.pathname.replace(/\/+$/, "") + (url.pathname.endsWith("/v1") ? "/models" : "/v1/models");
   const { response, release } = await fetchWithSsrFGuard({
     url: url.href,
+    // Custom workspace endpoints must keep the default DNS restrictions.
+    policy:
+      url.href === "https://snapshot-alpha.sending.me/v1/models"
+        ? ssrfPolicyFromHttpBaseUrlFakeIpHostnameAllowlist(url.href)
+        : undefined,
     requireHttps: true,
     maxRedirects: 0,
     timeoutMs: 15000,
