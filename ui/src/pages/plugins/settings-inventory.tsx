@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { Errored, For, Loading, Show, createMemo, lazy } from "solid-js";
+import { Errored, For, Show, createMemo } from "solid-js";
 import { HubTabs } from "../../components/solid/hub-tabs.tsx";
 import { Icon, sessionIconMask } from "../../components/solid/icon.tsx";
 import {
@@ -12,16 +12,14 @@ import { formatUiError } from "../../lib/format-error.ts";
 import { handleNavigationClick } from "../../lib/navigation-click.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { createProgressiveList } from "../../lib/reactive/progressive-list.ts";
+import { brandProductText } from "../../product-branding.ts";
 import { PluginArtTile } from "./consent-dialog.tsx";
 import { renderPluginCompatibilityNotices } from "./overview.tsx";
 import { renderPluginStateWord } from "./plugin-card.tsx";
 import { pluginRowKey, renderPluginRowMessage } from "./plugin-row-message.tsx";
+import { AdvancedSettings } from "./settings-advanced.tsx";
 import { PluginRetryError } from "./settings-retry-error.tsx";
 import type { InventoryProps } from "./settings-view.tsx";
-
-const AdvancedSettings = lazy(() => import("./settings-advanced.tsx"), {
-  export: "AdvancedSettings",
-});
 
 function InstalledInventory(props: InventoryProps): JSX.Element {
   const query = createMemo(() => props.query.trim().toLocaleLowerCase().normalize("NFC"));
@@ -31,9 +29,12 @@ function InstalledInventory(props: InventoryProps): JSX.Element {
         (plugin) =>
           plugin.installed &&
           (!query() ||
-            [plugin.name, plugin.id, plugin.description, plugin.packageName].some((value) =>
-              value?.toLocaleLowerCase().normalize("NFC").includes(query()),
-            )),
+            [
+              brandProductText(plugin.name),
+              plugin.id,
+              plugin.description && brandProductText(plugin.description),
+              plugin.packageName,
+            ].some((value) => value?.toLocaleLowerCase().normalize("NFC").includes(query()))),
       )
       .toSorted((left, right) => left.name.localeCompare(right.name)),
   );
@@ -101,7 +102,7 @@ function InstalledRows(
                 <PluginArtTile
                   registerIcon={props.registerIcon}
                   slug={plugin().id}
-                  name={plugin().name}
+                  name={brandProductText(plugin().name)}
                   iconUrl={props.iconUrls[plugin().id]}
                   onIconError={() => props.onIconError(plugin().id)}
                   loading={props.iconLoading?.(plugin().id)}
@@ -114,9 +115,13 @@ function InstalledRows(
                       handleNavigationClick(event, () => props.onOpenPlugin(plugin().id))
                     }
                   >
-                    <span class="settings-row__title oc-settings-row-title">{plugin().name}</span>
+                    <span class="settings-row__title oc-settings-row-title">
+                      {brandProductText(plugin().name)}
+                    </span>
                     <span class="settings-row__desc oc-settings-row-description">
-                      {plugin().description || t("pluginsPage.optionalCapability")}
+                      {brandProductText(
+                        plugin().description || t("pluginsPage.optionalCapability"),
+                      )}
                     </span>
                   </a>
                   {renderPluginCompatibilityNotices(plugin().compatibilityNotices)}
@@ -170,9 +175,7 @@ export function renderPluginSettingsInventory(props: InventoryProps): JSX.Elemen
             <PluginRetryError error={formatUiError(error())} onRetry={reset} />
           )}
         >
-          <Loading fallback={<SettingsLoadingSkeleton rows={4} carapace />}>
-            <AdvancedSettings {...props} />
-          </Loading>
+          <AdvancedSettings {...props} />
         </Errored>
       )}
     </>
