@@ -94,9 +94,9 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
       expect(new Headers(options.headers).get("authorization")).toBe("Bearer fixture-current");
       return Response.json({
         data: [
-          { id: "new", max_input_tokens: 120000, max_output_tokens: 8000 },
+        { id: "openai/new", max_input_tokens: 120000, max_output_tokens: 8000 },
           { id: "old" },
-          { id: "new" },
+        { id: "openai/new" },
         ],
       });
     });
@@ -140,12 +140,17 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
     expect(snapshot.valid).toBe(true);
     expect(snapshot.sourceConfig.agents?.defaults?.models).toEqual({
       "other/local": {},
-      "vllm/new": {},
+      "vllm/openai/new": {},
       "vllm/old": { alias: "Old" },
     });
     expect(snapshot.sourceConfig.agents?.defaults?.model).toEqual({ primary: "vllm/old" });
     expect(snapshot.sourceConfig.models?.providers?.vllm?.models).toMatchObject([
-      { id: "new", contextWindow: 120000, maxTokens: 8000, params: { supportsPiiReplace: true } },
+      {
+        id: "openai/new",
+        contextWindow: 120000,
+        maxTokens: 8000,
+        params: { supportsPiiReplace: true },
+      },
       { id: "old", name: "Original", contextWindow: 64000 },
     ]);
     await refresh();
@@ -168,10 +173,10 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
     await refresh();
     expect(await read()).toBe(updated);
     active = true;
-    fetchModels.mockResolvedValueOnce(Response.json({ data: [{ id: "new" }] }));
+    fetchModels.mockResolvedValueOnce(Response.json({ data: [{ id: "openai/new" }] }));
     await refresh();
     expect((await readConfigFileSnapshot()).sourceConfig.agents?.defaults?.model).toEqual({
-      primary: "vllm/new",
+      primary: "vllm/openai/new",
     });
   });
 });

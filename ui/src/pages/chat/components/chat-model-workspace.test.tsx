@@ -66,3 +66,24 @@ it("lets the user select a newly published model without reopening", async () =>
   flush();
   expect(props.onModelSelect).toHaveBeenCalledWith("fixture/new", "main", undefined);
 });
+
+it("rereads the scoped catalog after a managed change without waiting for another click", async () => {
+  document.documentElement.dataset.askpepioAccount = "true";
+  const onOpen = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(null, {
+          status: 204,
+          headers: { "X-AskPepio-Models-Changed": "true" },
+        }),
+    ),
+  );
+  const { container } = mountModelPicker(
+    modelPickerProps({ onOpen, modelOptions: [modelOption("fixture", "current")] }),
+  );
+  container.querySelector<HTMLElement>("[data-chat-model-select]")!.click();
+  await waitForModelMenu(container);
+  await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith(true));
+});

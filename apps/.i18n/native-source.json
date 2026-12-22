@@ -663,7 +663,6 @@
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatCommandPaletteModel.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.100594da90bb5d3f","source":"Threads"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatCommandPaletteModel.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.60f361214700981e","source":"Threads…"},
     {"path":"apps/macos/Sources/OpenClaw/CLIInstaller+BundledPreparation.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.6f2661cb894de16f","source":"Gateway recovery failed."},
-    {"path":"apps/macos/Sources/OpenClaw/CLIInstaller+BundledPreparation.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.d103d60717e1d702","source":"Repairing the OpenClaw Gateway update…"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/voice/TalkModeManager.kt","kind":"ui-call","surface":"android","id":"native.android.ee1c7b1e0d4d76c7","source":"Aborted"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/voice/TalkModeManager.kt","kind":"ui-call","surface":"android","id":"native.android.ec46ac957156488b","source":"Audio error"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/voice/TalkModeManager.kt","kind":"ui-call","surface":"android","id":"native.android.19dc5d24abc961f0","source":"Chat error"},

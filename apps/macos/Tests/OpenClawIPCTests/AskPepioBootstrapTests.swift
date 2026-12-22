@@ -24,6 +24,21 @@ struct AskPepioBootstrapTests {
         }
     }
 
+    @Test func onlyAnUnchangedAccountServiceGetsTheLongAuditProbe() {
+        func budget(pid: Int32?, installed: Bool = false, account: Bool = true) -> Double {
+            GatewayProcessManager.GatewayReadinessContext(
+                purpose: .audit, port: 12345, generation: 1, readinessPID: pid,
+                readinessRevision: 0, readinessCandidate: nil, readinessFailure: nil,
+                endpointPIDBeforeProbe: 123, launchAgentInstalled: installed,
+                inspectionFailure: nil, migrationDrain: false).probeBudgetMs(accountAudit: account)
+        }
+        #expect(budget(pid: 123) == 12000)
+        #expect(budget(pid: 124) == 1500)
+        #expect(budget(pid: nil) == 1500)
+        #expect(budget(pid: 123, installed: true) == 1500)
+        #expect(budget(pid: 123, account: false) == 1500)
+    }
+
     @Test func packageRecoveryRequiresValidatedConfiguration() {
         #expect(CLIInstaller.cleanConfigPreflight(#"{"valid":true,"warnings":[]}"#))
         for output in ["", "{}", #"{"valid":false}"#, #"{"valid":"true"}"#] {

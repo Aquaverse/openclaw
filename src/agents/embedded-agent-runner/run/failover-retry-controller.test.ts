@@ -399,6 +399,20 @@ it("gives a replay-safe cron 504 to the next model without another proxy wait", 
   expectNoRetry();
 });
 
+it("leaves long proxy timeouts to the cron scheduler instead of repeating the whole wait", async () => {
+  const advance = clock();
+  controller = createRetryController({
+    runParams: { trigger: "cron" },
+    runtime: { provider: "vllm", modelId: "managed" },
+  });
+  advance(64_480);
+  await checkRetry(
+    { reason: "timeout", message: "504 Gateway Timeout", failoverEligible: true },
+    false,
+  );
+  expectNoRetry();
+});
+
 it("bounds cron timeout retries on the last model and never replays unsafe attempts", async () => {
   controller = createRetryController({
     runParams: { trigger: "cron", isFinalFallbackAttempt: true },

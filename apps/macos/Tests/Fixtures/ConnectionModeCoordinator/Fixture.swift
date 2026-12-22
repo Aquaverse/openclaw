@@ -118,6 +118,7 @@ enum AskPepioLaunchTiming {
     static func span(_: String, from _: ContinuousClock.Instant) {}
 }
 enum AskPepioStartupChecks {
+    static func waitForPresentation() async {}
     enum Check { case launchAgent }
     static func matches(_: Check, pid _: Int32) -> Bool { false }
 }
@@ -125,6 +126,10 @@ enum AskPepioStartupChecks {
 @MainActor
 final class GatewayProcessManager {
     enum Status { case running, attachedExisting, failed, starting, stopped }
+    enum Hosting: String { case local }
+    let gatewayHosting = Hosting.local
+    let installation = "fixture"
+    var serviceResumeFailure: String?
     var status = Status.running
     var gatewayStartTask: Task<Void, Never>?
     var gatewayStartGeneration: UInt64 = 0
@@ -149,7 +154,7 @@ final class GatewayProcessManager {
         return true
     }
 
-    func waitForGatewayReady(launchAgentInstalled _: Bool) async -> Bool {
+    func waitForGatewayReady(timeout _: TimeInterval = 6, launchAgentInstalled _: Bool) async -> Bool {
         true
     }
 

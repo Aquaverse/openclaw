@@ -1104,7 +1104,7 @@ extension GatewayProcessManager {
             do {
                 let remaining = clock.now.duration(to: deadline).components
                 let remainingMs = max(1, Double(remaining.seconds) * 1000 + Double(remaining.attoseconds) / 1e15)
-                let data = try await self.probeGatewayHealth(timeoutMs: min(1500, remainingMs), clock: clock)
+                let data = try await self.probeGatewayHealth(timeoutMs: min(context.probeBudgetMs(accountAudit: DesktopAccount.enabled), remainingMs), clock: clock)
                 guard self.isCurrentGatewayReadiness(context) else { return .superseded }
                 let instance = await AskPepioGatewayListener.describe(port: context.port)
                 guard self.isCurrentGatewayReadiness(context) else { return .superseded }

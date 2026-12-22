@@ -11,6 +11,12 @@ import { fetchWithSsrFGuard } from "../infra/net/fetch-guard.js";
 import { ssrfPolicyFromHttpBaseUrlFakeIpHostnameAllowlist } from "../infra/net/ssrf.js";
 import { accountModelPicker, modelContextWindow } from "./model-window.mjs";
 
+class ModelDiscoveryResponseError extends Error {
+  constructor(readonly status: number) {
+    super("Model discovery failed");
+  }
+}
+
 function positive(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
@@ -39,7 +45,7 @@ async function listModels(endpoint: string, key: string, signal?: AbortSignal) {
   let body: unknown;
   try {
     if (!response.ok) {
-      throw new Error("Model discovery failed");
+      throw new ModelDiscoveryResponseError(response.status);
     }
     body = JSON.parse((await readResponseWithLimit(response, 4 * 1024 * 1024)).toString("utf8"));
   } finally {
@@ -68,7 +74,11 @@ async function listModels(endpoint: string, key: string, signal?: AbortSignal) {
 export async function refreshWorkspaceModels(
   target: string,
   current: () => boolean,
-  options?: { snapshot?: ConfigFileSnapshot; signal?: AbortSignal },
+  options?: {
+    snapshot?: ConfigFileSnapshot;
+    signal?: AbortSignal;
+    onListed?: (count: number) => void;
+  },
 ) {
   if (!current()) {
     return false;
@@ -104,6 +114,7 @@ export async function refreshWorkspaceModels(
   }
   const existing = new Map(provider.models.map((row) => [row.id, row]));
   const ids = [...rows.keys()];
+  options?.onListed?.(ids.length);
   const models = Array.from(rows, ([modelId, limits]): ModelDefinitionConfig => {
     const old = existing.get(modelId);
     if (old?.baseUrl && old.baseUrl.replace(/\/+$/, "") !== endpoint) {
@@ -163,4 +174,31 @@ export async function refreshWorkspaceModels(
     },
   });
   return true;
+}
+
+// Return only a change signal. The scoped models.list reader owns client visibility.
+export async function refreshPickerCatalog(target: string, current: () => boolean) {
+  const start = Date.now();
+  let count = 0;
+  try {
+    const changed = await refreshWorkspaceModels(target, current, {
+      onListed: (total) => {
+        count = total;
+      },
+    });
+    if (!current() || count === 0) {
+      console.warn("[AskPepio] picker discovery skipped: workspace or provider unavailable");
+      return null;
+    }
+    console.info(
+      `[AskPepio] picker discovery count=${count} changed=${changed} durationMs=${Date.now() - start}`,
+    );
+    return { changed };
+  } catch (error) {
+    const status = error instanceof ModelDiscoveryResponseError ? error.status : "unknown";
+    console.warn(
+      `[AskPepio] picker discovery failed status=${status} count=${count} durationMs=${Date.now() - start}`,
+    );
+    return null;
+  }
 }

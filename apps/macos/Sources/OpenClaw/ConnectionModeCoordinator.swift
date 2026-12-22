@@ -255,7 +255,12 @@ final class ConnectionModeCoordinator {
             let installed = await GatewayProcessManager.shared.ensureLaunchAgentEnabledIfNeeded()
             traceLog("deferredLaunchAgentAudit: ensureLaunchAgentEnabledIfNeeded() returned installed=\(installed)")
             guard !Task.isCancelled, self.transition.isCurrent(generation, mode: mode) else { return }
-            _ = await GatewayProcessManager.shared.waitForGatewayReady(launchAgentInstalled: installed)
+            // Only this background audit follows a successful authenticated attach.
+            // Allow the initial history subscription to finish before declaring failure.
+            let timeout: TimeInterval = DesktopAccount.enabled && !installed ? 15 : 6
+            let ready = await GatewayProcessManager.shared.waitForGatewayReady(
+                timeout: timeout, launchAgentInstalled: installed)
+            AskPepioLaunchTiming.mark("gateway.auditReadiness", "ok=\(ready) budgetSec=\(timeout)")
             traceLog("deferredLaunchAgentAudit: waitForGatewayReady() returned")
         }
     }

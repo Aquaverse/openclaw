@@ -125,6 +125,16 @@ afterEach(() => {
 });
 
 describe("chat tool icon ownership", () => {
+  it("renders filesystem and shell history without loading either inventory", async () => {
+    const { icon, request } = setup();
+    for (const name of ["read", "write", "edit", "exec", "process", "apply_patch"]) {
+      expect(icon(name)).toBeUndefined();
+    }
+    await Promise.resolve();
+    expect(request).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(icon("meeting_status")?.url).toBe("blob:plugin-icon"));
+  });
+
   it("keeps fallback icons without broad read access and retires artwork when access changes", async () => {
     const { icon, context, update, request, fetch } = setup();
     const setScopes = (scopes: string[]) => {

@@ -13,7 +13,10 @@ import {
 } from "../../lib/chat/chat-metadata-store.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import { loadModelAuthStatus } from "../../lib/model-auth.ts";
-import { hasUnrestrictedModelCatalogSnapshot } from "../../lib/model-catalog-cache.ts";
+import {
+  hasUnrestrictedModelCatalogSnapshot,
+  invalidateModelCatalogCache,
+} from "../../lib/model-catalog-cache.ts";
 import {
   loadModelCatalog,
   peekModelCatalog,
@@ -524,8 +527,14 @@ export function applyChatModelCatalogSnapshot(host: ChatPageHost): boolean {
   return fresh;
 }
 
-export async function refreshChatModelCatalogOnDemand(host: ChatPageHost): Promise<void> {
+export async function refreshChatModelCatalogOnDemand(
+  host: ChatPageHost,
+  changed = false,
+): Promise<void> {
   const binding = bindChatMetadata(host);
+  if (binding && changed) {
+    invalidateModelCatalogCache(binding.client, binding.scope);
+  }
   if (binding && applyCachedChatModelCatalog(host, binding)) {
     return;
   }

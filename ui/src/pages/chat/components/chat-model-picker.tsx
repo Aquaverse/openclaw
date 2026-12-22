@@ -1,5 +1,6 @@
 import {
   createMemo,
+  onCleanup,
   createSignal,
   Errored,
   lazy,
@@ -59,7 +60,7 @@ export type ChatModelPickerParams = {
   triggerStatusLabel?: string;
   onModelSetup?: () => void;
   onProviderSettings?: (provider: string) => void;
-  onOpen?: () => unknown;
+  onOpen?: (changed?: boolean) => unknown;
   onOpenChange?: (open: boolean) => void;
   onModelSelect: (
     value: string,
@@ -103,6 +104,8 @@ export function ChatModelPicker(params: ChatModelPickerParams) {
 
 function ModelPickerPopover(params: ChatModelPickerParams) {
   const search = createChatModelSearch();
+  let discovery: AbortController | undefined;
+  onCleanup(() => discovery?.abort());
   // Retain the panel after first use so expanded model lists survive dismissal.
   const [choicesMounted, mountChoices] = createSignal(false);
   const pickerOverlay = createChatPickerOverlay((target) => {
@@ -118,15 +121,31 @@ function ModelPickerPopover(params: ChatModelPickerParams) {
     }
     // Keep the published choices interactive. The Gateway publishes changes through
     // chat.metadata.changed, just like model updates made from Settings.
-    if (document.documentElement.dataset.askpepioAccount === "true") {
+    if (document.documentElement.dataset.askpepioAccount === "true" && !discovery) {
+      const controller = new AbortController();
+      discovery = controller;
       void fetch("/__askpepio/models/refresh", {
         method: "POST",
+        signal: controller.signal,
         credentials: "same-origin",
         redirect: "error",
         cache: "no-store",
-      }).catch(() => {
-        /* A later open retries without clearing the current catalog. */
-      });
+      })
+        .then(async (response) => {
+          if (
+            !controller.signal.aborted &&
+            response.ok &&
+            response.headers.get("X-AskPepio-Models-Changed") === "true"
+          ) {
+            await params.onOpen?.(true);
+          }
+        })
+        .catch(() => {
+          /* A later open retries without clearing the current catalog. */
+        })
+        .finally(() => {
+          discovery = undefined;
+        });
     }
     void params.onOpen?.();
     search.focusOnOpen();

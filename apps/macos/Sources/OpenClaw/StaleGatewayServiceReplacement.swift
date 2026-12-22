@@ -167,20 +167,34 @@ extension StaleGatewayServiceReplacement {
         guard let session = try DesktopAccount.session(),
               try DesktopAccount.profile(for: session.user) == profile,
               session.canRecoverLocalGateway(
-                  in: DesktopAccount.loginDirectory(profile), config: OpenClawConfigFile.loadDict()),
-              let state = try await GatewayLaunchAgentManager.loadedGatewayState(port: GatewayEnvironment.gatewayPort()),
-              state.runningPID == nil
+                  in: DesktopAccount.loginDirectory(profile), config: OpenClawConfigFile.loadDict())
         else {
             AskPepioLaunchTiming.mark("gateway.packageDeferred", "reason=workspaceOrService")
             return false
         }
+        // A package bootout leaves the old plist on disk. Explicit launchd absence
+        // and a free port prove the stop without starting a full daemon status CLI.
+        let port = GatewayEnvironment.gatewayPort()
+        if let tcp = UInt16(exactly: port), await AskPepioGatewayListener.registrationAbsent(profile: profile),
+           RemotePortTunnel.portIsFree(tcp)
+        {
+            AskPepioLaunchTiming.span("gateway.packageStopCheck", from: start, "via=launchd")
+        } else {
+            guard let state = try await GatewayLaunchAgentManager.loadedGatewayState(port: port),
+                  state.runningPID == nil else {
+                AskPepioLaunchTiming.mark("gateway.packageDeferred", "reason=serviceNotStopped")
+                return false
+            }
+            AskPepioLaunchTiming.span("gateway.packageStopCheck", from: start, "via=cli")
+        }
+        let seedStart = ContinuousClock.now
         guard let replacement = await self.detect(
             bundle: .main, profile: profile, mode: .local, hostsLocalGateway: false, paused: false)
         else {
             AskPepioLaunchTiming.mark("gateway.packageDeferred", "reason=runtimeOrOwnership")
             return false
         }
-        AskPepioLaunchTiming.span("gateway.packageSeed", from: start)
+        AskPepioLaunchTiming.span("gateway.packageSeed", from: seedStart)
         let credentials = ContinuousClock.now
         try await ClientCredentialStartup.prepare(
             executionRoot: OpenClawPaths.stateDirURL, configURL: OpenClawPaths.configURL)

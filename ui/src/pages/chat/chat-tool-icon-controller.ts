@@ -1,5 +1,8 @@
 import { createMemo, createSignal, onCleanup } from "solid-js";
-import { isKnownCoreToolId } from "../../../../src/agents/core-tool-facts.ts";
+import {
+  isKnownCoreToolId,
+  resolveCoreToolFactoryFamily,
+} from "../../../../src/agents/core-tool-facts.ts";
 import type { ToolsEffectiveResult } from "../../api/types.ts";
 import type { ApplicationContext } from "../../app/context.ts";
 import { canCallGatewayMethod } from "../../lib/gateway-methods.ts";
@@ -178,6 +181,12 @@ export function createChatToolIcons(readSource: () => ToolIconSource): PluginToo
 
     return {
       get(name: string) {
+        // Filesystem and shell tools always render the local glyph. Replaying their
+        // history must not instantiate an agent tool inventory just to find no artwork.
+        const family = resolveCoreToolFactoryFamily(name);
+        if (family === "base-coding" || family === "shell") {
+          return undefined;
+        }
         const keys = toolKeys();
         const images = urls();
         if (!isCurrent()) {

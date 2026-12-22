@@ -111,9 +111,7 @@ export function createEmbeddedRunFailoverRetryController(input: {
   const { runInput, preparedRuntime } = input;
   const { runParams: params, globalLane, agentDir, fallbackConfigured } = runInput;
   // Project the epoch-valued run origin once, before later wall-clock corrections.
-  const fallbackRunStartMonotonicMs = fallbackConfigured
-    ? monotonicNow() - (Date.now() - runInput.startedAtMs)
-    : 0;
+  const runStartMonotonicMs = monotonicNow() - (Date.now() - runInput.startedAtMs);
   const { provider, modelId } = preparedRuntime;
   const advanceAttemptAuthProfile = preparedRuntime.advanceAttemptAuthProfile;
   let rateLimitProfileRotations = 0;
@@ -420,9 +418,15 @@ export function createEmbeddedRunFailoverRetryController(input: {
         params.config &&
         modelSupportsPiiReplace({ config: params.config, provider, model: modelId });
       const rotateNow = fallbackConfigured && params.isFinalFallbackAttempt !== true;
+      // Two minute-long upstream waits cannot fit the transient retry window.
+      // Keep a fast timeout retry, but leave a long one to the scheduler's backoff.
+      const spentProxyWindow =
+        cronTimeout &&
+        provider === "vllm" &&
+        monotonicNow() - runStartMonotonicMs >= MAX_TRANSIENT_RETRY_TIME_MS / 2;
       const retryBudget = Math.min(
         cronTimeout || workspaceLimit
-          ? retry.failoverEligible === false || rotateNow
+          ? retry.failoverEligible === false || rotateNow || spentProxyWindow
             ? 0
             : 1
           : Infinity,
@@ -477,7 +481,7 @@ export function createEmbeddedRunFailoverRetryController(input: {
         params.timeoutMs > 0 &&
         params.timeoutMs < MAX_TIMER_TIMEOUT_MS;
       const remainingRetryMs = reserveFallback
-        ? params.timeoutMs / 2 - (nowMs - fallbackRunStartMonotonicMs)
+        ? params.timeoutMs / 2 - (nowMs - runStartMonotonicMs)
         : Infinity;
       if (delayMs === undefined || delayMs >= remainingRetryMs) {
         recordDecision("rejected", "retry_delay_unavailable");

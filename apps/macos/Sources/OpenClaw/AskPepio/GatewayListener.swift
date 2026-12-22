@@ -15,13 +15,16 @@ enum AskPepioGatewayListener {
     // plist alone does not exclude a loaded service, and permission failures are unknown.
     @MainActor static func confirmedAbsent(manager: GatewayProcessManager) async -> Bool {
         guard self.canSkipEmptyPortProbe(manager: manager) else { return false }
-        let profile = AppProfile.current
+        let absent = await self.registrationAbsent(profile: .current)
+        return absent && self.canSkipEmptyPortProbe(manager: manager)
+    }
+
+    static func registrationAbsent(profile: AppProfile) async -> Bool {
         let target = "gui/\(geteuid())/\(profile.gatewayLaunchAgentLabel)"
         let result = await ShellExecutor.runDetailed(
             command: ["/bin/launchctl", "print", target], cwd: nil, env: nil, timeout: 1)
         return result.exitCode == 113 && !result.timedOut &&
-            result.stderr.contains("Could not find service \"\(profile.gatewayLaunchAgentLabel)\"") &&
-            self.canSkipEmptyPortProbe(manager: manager)
+            result.stderr.contains("Could not find service \"\(profile.gatewayLaunchAgentLabel)\"")
     }
 
     @MainActor static func describe(port: Int) async -> PortGuardian.Descriptor? {

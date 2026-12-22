@@ -67,6 +67,6 @@ export function createSideChatModelControlProps(params: {
     onModelSelect: (value) => params.onSelect({ model: value || undefined }),
     onThinkingSelect: (value) => params.onSelect({ thinkingLevel: value || undefined }),
     onFastModeSelect: (value) => params.onSelect({ fastMode: normalizeChatFastModeInput(value) }),
-    onModelPickerOpen: () => refreshChatModelCatalogOnDemand(state),
+    onModelPickerOpen: (changed) => refreshChatModelCatalogOnDemand(state, changed),
   };
 }

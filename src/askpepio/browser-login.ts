@@ -402,8 +402,15 @@ export async function handleAskPepioBrowser(
     const target = activeWorkspaceModelEndpoint();
     try {
       if (target && current()) {
-        const { refreshWorkspaceModels } = await import("./workspace-model-catalog.js");
-        await refreshWorkspaceModels(target, current);
+        const { refreshPickerCatalog } = await import("./workspace-model-catalog.js");
+        const result = await refreshPickerCatalog(target, current);
+        if (!result) {
+          res.writeHead(503).end();
+          return true;
+        }
+        res.setHeader("X-AskPepio-Models-Changed", String(result.changed));
+      } else {
+        console.warn("[AskPepio] picker discovery skipped: no active workspace endpoint");
       }
       res.writeHead(204).end();
     } catch {

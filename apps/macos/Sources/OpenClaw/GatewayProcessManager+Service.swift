@@ -50,6 +50,15 @@ extension GatewayProcessManager {
         let launchAgentInstalled: Bool
         let inspectionFailure: String?
         let migrationDrain: Bool
+
+        // Avoid stacking 1.5s probes behind the same busy event loop. Cold starts,
+        // repairs and new processes need frequent probes to observe transitions.
+        func probeBudgetMs(accountAudit: Bool) -> Double {
+            if accountAudit, case .audit = self.purpose, !self.launchAgentInstalled,
+               let pid = self.readinessPID, pid == self.endpointPIDBeforeProbe,
+               self.readinessFailure == nil, self.inspectionFailure == nil { return 12000 }
+            return 1500
+        }
     }
 
     enum Installation {
