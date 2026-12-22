@@ -51,6 +51,7 @@ export type ApplicationGatewaySnapshot = {
   sessionKey: string;
   lastError: string | null;
   lastErrorCode: string | null;
+  lastCloseCode?: number | null;
   reconnectAt?: number;
   lastErrorAuthReason?: string | null;
   /** Structured pairing request from the last connect failure; names what approval grants. */

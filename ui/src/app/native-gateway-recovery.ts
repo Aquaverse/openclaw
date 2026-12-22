@@ -1,0 +1,107 @@
+import { isLoopbackHostname } from "../lib/gateway-locality.ts";
+import { canReloadControlUiDocument } from "./document-reload-guard.ts";
+import type { ApplicationGatewaySnapshot } from "./gateway.ts";
+
+type NativeHost = Window & {
+  webkit?: { messageHandlers?: { openclawCommands?: { postMessage: (body: unknown) => void } } };
+};
+type Snapshot = Pick<
+  ApplicationGatewaySnapshot,
+  | "phase"
+  | "lastCloseCode"
+  | "lastErrorCode"
+  | "restartPending"
+  | "suspensionPhase"
+  | "deferredIntentCount"
+>;
+
+// Only the visible local desktop dashboard may escalate a transport retry.
+// The caller supplies a fresh, same-origin /healthz result for the same client.
+export function nativeGatewayRecovery(host: NativeHost, doc: Document) {
+  const bridge = host.webkit?.messageHandlers?.openclawCommands;
+  if (!bridge || !isLoopbackHostname(host.location.hostname)) {
+    return;
+  }
+  let since: number | undefined;
+  let lastAttempt = 0;
+  let attempts = 0;
+  let revision: number | undefined;
+  let reloaded = false;
+  let closeCode = 0;
+  const trace = (stage: string) => {
+    try {
+      const payload = {
+        type: "gateway-recovery",
+        stage,
+        attempts,
+        closeCode,
+        elapsedMs: Date.now() - (since ?? Date.now()),
+      };
+      // WKScriptMessageHandler accepts only the payload, unlike Window.postMessage.
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      bridge.postMessage(payload);
+    } catch {
+      // The WebView can lose its bridge during teardown.
+    }
+  };
+  return {
+    sync(state: Snapshot, currentRevision: number | undefined) {
+      if (
+        state.phase !== "reconnecting" ||
+        state.lastErrorCode ||
+        state.restartPending ||
+        (state.suspensionPhase && state.suspensionPhase !== "accepting") ||
+        doc.visibilityState !== "visible" ||
+        revision !== currentRevision
+      ) {
+        if (since !== undefined && revision === currentRevision) {
+          trace(state.phase === "connected" ? "connected" : "paused");
+        }
+        since = undefined;
+        attempts = 0;
+        revision = currentRevision;
+        return;
+      }
+      if (since === undefined) {
+        closeCode = state.lastCloseCode ?? 0;
+        since = Date.now();
+        lastAttempt = since;
+        trace("transport-lost");
+      }
+    },
+    recover(state: Snapshot, bootstrapPending: boolean) {
+      if (since === undefined || reloaded || Date.now() - lastAttempt < 10000) {
+        return "wait";
+      }
+      lastAttempt = Date.now();
+      if (
+        attempts >= 2 &&
+        !bootstrapPending &&
+        !state.deferredIntentCount &&
+        canReloadControlUiDocument() &&
+        !doc.querySelector('dialog[open],[role="dialog"],[contenteditable="true"]:not(:empty)') &&
+        !Array.from(doc.querySelectorAll("textarea,input[type=file]")).some(
+          (el) => (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && el.value,
+        )
+      ) {
+        try {
+          const key = "askpepio.gateway.lastRecoveryReload";
+          const last = host.sessionStorage.getItem(key);
+          if (!last || Date.now() - Number(last) > 300000) {
+            host.sessionStorage.setItem(key, String(Date.now()));
+            reloaded = true;
+            trace("reload");
+            host.location.reload();
+            return "reload";
+          }
+        } catch {
+          // No durable loop guard: keep the current page and recover its socket.
+          reloaded = false;
+        }
+      }
+      attempts++;
+      trace("retry");
+      return "retry";
+    },
+  };
+}

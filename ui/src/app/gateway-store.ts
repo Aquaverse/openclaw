@@ -591,7 +591,7 @@ export function createApplicationGateway(
                     code: String(code),
                   }),
           lastErrorCode: startupPending ? null : busy ? "GATEWAY_BUSY" : lastErrorCode,
-          ...readConnectFailureDetails(error?.details, startupPending),
+          ...readConnectFailureDetails(error?.details, startupPending, code),
         });
       },
       onGap: ({ expected, received }) => {

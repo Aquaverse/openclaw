@@ -6,15 +6,21 @@ import { readConnectionAuthReason } from "../lib/connection-hints.ts";
 export const CLEARED_CONNECT_FAILURE = {
   lastError: null,
   lastErrorCode: null,
+  lastCloseCode: null,
   lastErrorAuthReason: null,
   lastErrorPairing: null,
 } as const;
 
 /** Structured auth and pairing details of a rejected connect; startup waits carry none. */
-export function readConnectFailureDetails(details: unknown, startupPending: boolean) {
+export function readConnectFailureDetails(
+  details: unknown,
+  startupPending: boolean,
+  closeCode: number,
+) {
   return startupPending
     ? { lastErrorAuthReason: null, lastErrorPairing: null }
     : {
+        lastCloseCode: closeCode,
         lastErrorAuthReason: readConnectionAuthReason(details),
         lastErrorPairing: readPairingConnectErrorDetails(details),
       };

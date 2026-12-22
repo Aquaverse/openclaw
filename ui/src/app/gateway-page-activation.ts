@@ -2,11 +2,14 @@ import { probeGatewayReachability } from "../api/gateway-browser-socket.ts";
 import type { GatewayBrowserClient } from "../api/gateway.ts";
 import { listen } from "../lib/reactive/listener.ts";
 import type { ApplicationGatewaySnapshot } from "./gateway.ts";
+import { nativeGatewayRecovery } from "./native-gateway-recovery.ts";
 import { refreshControlUiServiceWorker } from "./sw-refresh.ts";
 
 /** Revalidates suspended tabs and lost transports through the application owner. */
 export function startGatewayPageActivation(
   gateway: {
+    readonly connectionRevision?: number;
+    readonly connection?: { bootstrapToken: string };
     readonly snapshot: Pick<
       ApplicationGatewaySnapshot,
       "phase" | "restartPending" | "suspensionPhase" | "lastErrorCode" | "reconnectAt"
@@ -22,6 +25,7 @@ export function startGatewayPageActivation(
   documentTarget: Document,
   windowTarget: Window,
 ): () => void {
+  const desktop = nativeGatewayRecovery(windowTarget, documentTarget);
   let disposed = false;
   let queued = false;
   let forceRecovery = false;
@@ -61,6 +65,7 @@ export function startGatewayPageActivation(
       ? 750 + Math.random() * 250
       : (failedProbes === 8 ? 2_000 : 4_000) + Math.random() * 1_000;
   const syncProbe = (delayMs = probeDelay()) => {
+    desktop?.sync(gateway.snapshot, gateway.connectionRevision);
     if (gateway.snapshot.phase === "connected") {
       failedProbes = 0;
     }
@@ -77,6 +82,7 @@ export function startGatewayPageActivation(
     if (!shouldProbe() || !client) {
       return;
     }
+    const revision = gateway.connectionRevision;
     const checkedAtMs = Date.now();
     if (client.needsReachabilityReconnect) {
       const controller = new AbortController();
@@ -89,15 +95,28 @@ export function startGatewayPageActivation(
         }
         if (
           reachable &&
-          (failedProbes > 0 || gateway.snapshot.reconnectAt === undefined) &&
+          revision === gateway.connectionRevision &&
           !controller.signal.aborted &&
           shouldProbe() &&
           gateway.snapshot.client === client &&
           client.needsReachabilityReconnect
         ) {
-          // A stale opening can recover; only restored reachability may cut short backoff.
-          failedProbes = 0;
-          gateway.connect();
+          const action = desktop?.recover(
+            gateway.snapshot,
+            Boolean(gateway.connection?.bootstrapToken),
+          );
+          if (action === "reload") {
+            return;
+          }
+          // Only restored reachability or a stalled desktop retry may cut short backoff.
+          if (
+            action === "retry" ||
+            failedProbes > 0 ||
+            gateway.snapshot.reconnectAt === undefined
+          ) {
+            failedProbes = 0;
+            gateway.connect();
+          }
         }
       } finally {
         clearTimeout(timeout);
@@ -178,6 +197,7 @@ export function startGatewayPageActivation(
     listen(windowTarget, "pageshow", onPageShow),
     listen(windowTarget, "online", onOnline),
     listen(windowTarget, "focus", onFocus),
+    listen(windowTarget, "askpepio:gateway-activate", onFocus),
     gateway.subscribe(() => syncProbe()),
   ];
   syncProbe();

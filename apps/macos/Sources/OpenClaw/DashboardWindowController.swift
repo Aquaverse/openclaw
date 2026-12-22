@@ -245,6 +245,9 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
         deviceSettingsMessageHandler.owner = self
         browserMessageHandler.owner = self
         deviceSettingsMessageHandler.startObserving()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(self.dashboardDidWake(_:)),
+            name: NSWorkspace.didWakeNotification, object: nil)
         self.webView.navigationDelegate = self
         self.webView.uiDelegate = self
         self.nativeBrowser.navigationDelegate = self
@@ -452,6 +455,23 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
         window.orderOut(nil)
     }
 
+    @objc private func dashboardDidWake(_: Notification) {
+        self.checkDashboardConnection()
+    }
+
+    func windowDidBecomeKey(_: Notification) {
+        self.checkDashboardConnection()
+    }
+
+    private func checkDashboardConnection() {
+        guard self.window?.isVisible == true, !self.webView.isLoading,
+              self.documentHost.hasLiveContent, self.pendingGatewaySwitch == nil,
+              !self.isShowingFailurePage, self.isTrustedDashboardDocument else { return }
+        self.webView.evaluateJavaScript(ControlUIDocumentHost.scopedDashboardScript(
+            "window.dispatchEvent(new Event('askpepio:gateway-activate'))",
+            url: self.currentURL))
+    }
+
     func show() {
         if let route = self.retiredDocumentURL { self.load(route) }
         (self.window as? DashboardWindow)?.isHiddenForExperience = false
@@ -602,6 +622,15 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
             }
             updater.checkForUpdates(nil)
         case Self.commandsMessageHandlerName:
+            if let payload = message.body as? [String: Any], payload["type"] as? String == "gateway-recovery" {
+                guard let stage = payload["stage"] as? String,
+                      ["transport-lost", "retry", "reload", "connected", "paused"].contains(stage),
+                      let code = payload["closeCode"] as? Int,
+                      let attempts = payload["attempts"] as? Int, let elapsed = payload["elapsedMs"] as? Int
+                else { return }
+                traceLog("[dashboard] recovery=\(stage) closeCode=\(code) attempts=\(attempts) elapsedMs=\(elapsed)")
+                return
+            }
             self.refreshNativeCommandReadiness()
         default: break
         }

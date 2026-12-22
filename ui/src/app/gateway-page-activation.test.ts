@@ -517,3 +517,37 @@ it("includes failed fetch time in the probe interval instead of delaying the nex
   expect(fetchProbe).toHaveBeenCalledTimes(3);
   expect(connect).not.toHaveBeenCalled();
 });
+
+it("checks a live WebView socket on macOS wake even without focus or visibility changes", async () => {
+  const { socket } = await connectRecovery();
+  window.dispatchEvent(new Event("askpepio:gateway-activate"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(healthProbes(socket)).toHaveLength(1);
+});
+
+it("recovers a local WebView stuck in backoff only after a live HTTP probe", async () => {
+  const postMessage = vi.fn();
+  vi.stubGlobal("webkit", { messageHandlers: { openclawCommands: { postMessage } } });
+  const { snapshot, connect, notify, fetchProbe } = setupRecovery();
+  snapshot.reconnectAt = Date.now() + 120000;
+  notify();
+  await vi.advanceTimersByTimeAsync(9500);
+  expect(connect).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(fetchProbe).toHaveBeenCalled();
+  expect(connect).toHaveBeenCalledOnce();
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ stage: "retry" }));
+});
+
+it("does not escalate a desktop reconnect while the local service is unavailable", async () => {
+  const postMessage = vi.fn();
+  vi.stubGlobal("webkit", { messageHandlers: { openclawCommands: { postMessage } } });
+  const { snapshot, connect, notify, fetchProbe } = setupRecovery();
+  snapshot.reconnectAt = Date.now() + 120000;
+  fetchProbe.mockImplementation(async () => Response.json({ ok: false }, { status: 503 }));
+  notify();
+  await vi.advanceTimersByTimeAsync(35000);
+  expect(fetchProbe).toHaveBeenCalled();
+  expect(connect).not.toHaveBeenCalled();
+  expect(postMessage.mock.calls.flat().map((entry) => entry.stage)).not.toContain("reload");
+});

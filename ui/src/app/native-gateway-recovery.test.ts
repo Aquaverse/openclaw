@@ -1,0 +1,96 @@
+/* @vitest-environment jsdom */
+import { expect, it, vi, onTestFinished } from "vitest";
+import { registerControlUiReloadGuard } from "./document-reload-guard.ts";
+import { nativeGatewayRecovery } from "./native-gateway-recovery.ts";
+
+function setup() {
+  vi.useFakeTimers();
+  const reload = vi.fn(),
+    postMessage = vi.fn();
+  const host = Object.create(window, {
+    location: { value: { hostname: "127.0.0.1", reload } },
+    webkit: { value: { messageHandlers: { openclawCommands: { postMessage } } } },
+    sessionStorage: { value: window.sessionStorage },
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+    window.sessionStorage.clear();
+  });
+  const recovery = nativeGatewayRecovery(host, document)!;
+  const state = { phase: "reconnecting" as const, lastErrorCode: null };
+  recovery.sync({ ...state, phase: "connected" }, 1);
+  recovery.sync(state, 1);
+  const tick = () => {
+    vi.advanceTimersByTime(10000);
+    return recovery.recover(state, false);
+  };
+  return { recovery, reload, state, tick, postMessage, host };
+}
+it("only reloads once after repeated verified transport failures", () => {
+  const { tick, reload, state, recovery, host } = setup();
+  expect(tick()).toBe("retry");
+  expect(tick()).toBe("retry");
+  expect(tick()).toBe("reload");
+  const next = nativeGatewayRecovery(host, document)!;
+  next.sync(state, undefined);
+  for (let i = 0; i < 4; i++) {
+    vi.advanceTimersByTime(10000);
+    next.recover(state, false);
+  }
+  expect(reload).toHaveBeenCalledOnce();
+  recovery.sync({ ...state, phase: "connected" }, 1);
+});
+it("preserves drafts and resets escalation at an account boundary", () => {
+  const { tick, reload, state, recovery, postMessage } = setup();
+  const unregister = registerControlUiReloadGuard(
+    () => false,
+    () => {},
+  );
+  onTestFinished(unregister);
+  tick();
+  tick();
+  expect(tick()).toBe("retry");
+  unregister();
+  const draft = document.createElement("textarea");
+  draft.value = "unsent";
+  document.body.append(draft);
+  onTestFinished(() => draft.remove());
+  expect(tick()).toBe("retry");
+  draft.remove();
+  recovery.sync(state, 2);
+  recovery.sync(state, 2);
+  expect(tick()).toBe("retry");
+  recovery.sync({ ...state, phase: "connected" }, 2);
+  expect(reload).not.toHaveBeenCalled();
+  expect(postMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ stage: "connected", attempts: 1 }),
+  );
+});
+it("leaves startup, reauthentication, busy gateways and scheduled restarts alone", () => {
+  const { tick, state, recovery } = setup();
+  for (const update of [
+    { phase: "connecting" as const },
+    { lastErrorCode: "AUTH_TOKEN_MISMATCH" },
+    { lastErrorCode: "GATEWAY_BUSY" },
+    { restartPending: true },
+  ]) {
+    recovery.sync({ ...state, ...update }, 1);
+    expect(tick()).toBe("wait");
+  }
+});
+
+it("does not reload with a pending bootstrap credential, queued intent or approval", () => {
+  const { tick, reload, recovery, state } = setup();
+  tick();
+  tick();
+  vi.advanceTimersByTime(10000);
+  expect(recovery.recover(state, true)).toBe("retry");
+  vi.advanceTimersByTime(10000);
+  expect(recovery.recover({ ...state, deferredIntentCount: 1 }, false)).toBe("retry");
+  const approval = document.createElement("dialog");
+  approval.open = true;
+  document.body.append(approval);
+  onTestFinished(() => approval.remove());
+  expect(tick()).toBe("retry");
+  expect(reload).not.toHaveBeenCalled();
+});
