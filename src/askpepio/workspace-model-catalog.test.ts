@@ -1,39 +1,106 @@
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { upsertAuthProfileWithLockOrThrow } from "../agents/auth-profiles/profiles.js";
 import { readConfigFileSnapshot } from "../config/io.js";
+import * as fetchGuard from "../infra/net/fetch-guard.js";
+import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { closeOpenClawAgentDatabasesAsync } from "../state/openclaw-agent-db.js";
 import { closeOpenClawStateDatabaseAsync } from "../state/openclaw-state-db.js";
 import { refreshWorkspaceModels } from "./workspace-model-catalog.js";
 
-it("publishes only the signed-in key's choices, retaining aliases, other providers and valid defaults", async () => {
+async function withCatalog(run: (file: string) => Promise<void>) {
   const state = await mkdtemp(path.join(os.tmpdir(), "pep-catalog-"));
   const file = path.join(state, "openclaw.json");
-  const endpoint = "https://models.example.invalid/v1";
-  const read = () => readFile(file, "utf8");
-  let active = true;
-  const refresh = () => refreshWorkspaceModels(endpoint + "/", () => active);
-  const fetchModels = vi.fn(async (url: URL | string, options: RequestInit) => {
-    expect(String(url)).toBe(endpoint + "/models");
-    expect(options.method).toBe("GET");
-    expect(options.redirect).toBe("manual");
-    expect(new Headers(options.headers).get("authorization")).toBe("Bearer fixture-current");
-    return Response.json({
-      data: [
-        { id: "new", max_input_tokens: 120000, max_output_tokens: 8000 },
-        { id: "old" },
-        { id: "new" },
-      ],
-    });
-  });
   try {
-    vi.stubGlobal("fetch", fetchModels);
     vi.stubEnv("OPENCLAW_STATE_DIR", state);
     vi.stubEnv("OPENCLAW_CONFIG_PATH", file);
     vi.stubEnv("OPENCLAW_AGENT_DIR", undefined);
     vi.stubEnv("OPENCLAW_OAUTH_DIR", undefined);
+    await run(file);
+  } finally {
+    await closeOpenClawAgentDatabasesAsync();
+    await closeOpenClawStateDatabaseAsync();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    await rm(state, { recursive: true, force: true });
+  }
+}
+
+it("allows Fake-IP DNS only for the AskPepio catalog and rejects mixed private answers before sending the key", async () => {
+  await withCatalog(async (file) => {
+    const endpoint = "https://snapshot-alpha.sending.me/v1";
+    const fetchModels = vi.fn(async () => Response.json({ data: [{ id: "new" }] }));
+    vi.stubGlobal("fetch", fetchModels);
+    const guardedFetch = fetchGuard.fetchWithSsrFGuard;
+    const fakeV4 = { address: "198.18.0.21", family: 4 };
+    const fakeV6 = { address: "fd00::21", family: 6 };
+    let answers = [fakeV4];
+    // A mocked fetch normally skips DNS. Inject only the answers into the real pinned lookup.
+    const guard = vi
+      .spyOn(fetchGuard, "fetchWithSsrFGuard")
+      .mockImplementation((params) => guardedFetch({ ...params, lookupFn: async () => answers }));
+    onTestFinished(() => {
+      guard.mockRestore();
+    });
+    await upsertAuthProfileWithLockOrThrow({
+      profileId: "vllm:manual",
+      credential: { type: "api_key", provider: "vllm", key: "fixture-current" },
+    });
+    const refresh = async (baseUrl: string) => {
+      await writeFile(
+        file,
+        JSON.stringify({
+          auth: { profiles: { "vllm:manual": { provider: "vllm", mode: "api_key" } } },
+          models: { providers: { vllm: { baseUrl, apiKey: "vllm:manual", models: [] } } },
+        }),
+      );
+      return refreshWorkspaceModels(baseUrl, () => true);
+    };
+    for (const other of [
+      "https://snapshot-alpha.sending.me.example.org/v1",
+      "https://snapshot-alpha.sending.me:8443/v1",
+      "https://snapshot-alpha.sending.me/other/v1",
+    ]) {
+      await expect(refresh(other)).rejects.toBeInstanceOf(SsrFBlockedError);
+    }
+    answers = [fakeV6];
+    await expect(refresh("https://models.example.org/v1")).rejects.toBeInstanceOf(SsrFBlockedError);
+    for (const address of ["10.0.0.1", "127.0.0.1", "169.254.169.254"]) {
+      answers = [fakeV4, { address, family: 4 }];
+      await expect(refresh(endpoint)).rejects.toBeInstanceOf(SsrFBlockedError);
+    }
+    expect(fetchModels).not.toHaveBeenCalled();
+    answers = [fakeV4, fakeV6];
+    await expect(refresh(endpoint)).resolves.toBe(true);
+    expect(fetchModels).toHaveBeenCalledOnce();
+    expect((await readConfigFileSnapshot()).sourceConfig.agents?.defaults?.models).toEqual({
+      "vllm/new": {},
+    });
+  });
+});
+
+it("publishes only the signed-in key's choices, retaining aliases, other providers and valid defaults", async () => {
+  await withCatalog(async (file) => {
+    const endpoint = "https://models.example.invalid/v1";
+    const read = () => readFile(file, "utf8");
+    let active = true;
+    const refresh = () => refreshWorkspaceModels(endpoint + "/", () => active);
+    const fetchModels = vi.fn(async (url: URL | string, options: RequestInit) => {
+      expect(String(url)).toBe(endpoint + "/models");
+      expect(options.method).toBe("GET");
+      expect(options.redirect).toBe("manual");
+      expect(new Headers(options.headers).get("authorization")).toBe("Bearer fixture-current");
+      return Response.json({
+        data: [
+          { id: "new", max_input_tokens: 120000, max_output_tokens: 8000 },
+          { id: "old" },
+          { id: "new" },
+        ],
+      });
+    });
+    vi.stubGlobal("fetch", fetchModels);
     await writeFile(
       file,
       JSON.stringify({
@@ -106,11 +173,5 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
     expect((await readConfigFileSnapshot()).sourceConfig.agents?.defaults?.model).toEqual({
       primary: "vllm/new",
     });
-  } finally {
-    await closeOpenClawAgentDatabasesAsync();
-    await closeOpenClawStateDatabaseAsync();
-    vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
-    await rm(state, { recursive: true, force: true });
-  }
+  });
 });
