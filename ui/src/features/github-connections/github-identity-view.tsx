@@ -480,9 +480,15 @@ export function GitHubVerification(
       return t("agentTools.githubCheckingNow");
     }
     const personal = view().personal;
-    return personal?.state === "connected" &&
-      personal.refreshState !== "expired" &&
-      personal.refreshState !== "failed"
+    const invalid = personal?.refreshState === "expired" || personal?.refreshState === "failed";
+    if (
+      !personal ||
+      personal.stale ||
+      (personal.state === "unavailable" && (!personal.account || !invalid))
+    ) {
+      return t("agentTools.githubVerifyFailed");
+    }
+    return personal.state === "connected" && !invalid
       ? t("agentTools.githubVerifiedNow")
       : t("agentTools.githubVerifyLogin");
   };

@@ -413,6 +413,22 @@ describe("resolveTelegramFetch", () => {
     expect(transport.dispatcherAttempts).toHaveLength(1);
   });
 
+  it.each(["ECONNRESET", "ERR_TLS_CERT_ALTNAME_INVALID"])(
+    "tries a different route for polling but never replays sends on %s",
+    async (code) => {
+      const resolved = resolveTelegramFetch(undefined, STICKY_IPV4_FALLBACK_NETWORK);
+      const error = buildFetchFallbackError(code);
+      undiciFetch.mockRejectedValueOnce(error);
+      await expect(resolved("https://api.telegram.org/botfixture/sendMessage")).rejects.toBe(error);
+      primeStickyFallbackRetry(code, 1);
+      await expect(resolved("https://api.telegram.org/botfixture/getUpdates")).resolves.toEqual({
+        ok: true,
+      });
+      expect(undiciFetch).toHaveBeenCalledTimes(3);
+      expect(getDispatcherFromUndiciCall(2)).not.toBe(getDispatcherFromUndiciCall(3));
+    },
+  );
+
   it("does not blind-retry when sticky IPv4 fallback is disallowed for explicit proxy paths", async () => {
     const { makeProxyFetch } = await import("openclaw/plugin-sdk/fetch-runtime");
     const proxyFetch = makeProxyFetch("http://127.0.0.1:7890");

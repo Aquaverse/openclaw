@@ -1178,7 +1178,10 @@ install_prepared_openclaw_package() {
   mkdir -p "$destination_parent"
   rm -rf "$staging"
   local copy_start=$SECONDS copy_mode=copy
-  if [[ "$(os_detect)" == "darwin" ]]; then
+  if [[ "$RUNTIME_ONLY" == 1 && "$source_dir" == "$PREFIX"/.pkg-clone.????????/package && ! -L "$source_dir" ]] &&
+     /bin/mv "$source_dir" "$staging"; then
+    copy_mode=preclone
+  elif [[ "$(os_detect)" == "darwin" ]]; then
     copy_mode=clone
     /bin/cp -cR "$source_dir" "$staging" 2>/dev/null \
       || { copy_mode=fallback; rm -rf "$staging"; /bin/cp -a "$source_dir" "$staging"; } \

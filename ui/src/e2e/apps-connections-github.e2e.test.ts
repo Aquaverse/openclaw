@@ -109,7 +109,7 @@ suite.define(() => {
           const dialog = page.getByRole("dialog", { name: "GitHub" });
           await expect(dialog).toBeVisible();
           const verify = dialog.getByRole("button", { name: "Verify", exact: true });
-          for (const outcome of ["ok", "error", "login"]) {
+          for (const outcome of ["ok", "error", "network", "login"]) {
             await gateway.deferNext("users.github.status");
             await verify.click();
             await expect(verify).toBeDisabled();
@@ -123,14 +123,16 @@ suite.define(() => {
                 personal:
                   outcome === "ok"
                     ? { ...saved, state: "connected", refreshState: "fresh" }
-                    : saved,
+                    : outcome === "network"
+                      ? { ...saved, refreshState: "available" }
+                      : saved,
               });
             }
             await expect(
               dialog.getByText(
                 outcome === "ok"
                   ? "GitHub verification succeeded."
-                  : outcome === "error"
+                  : outcome === "error" || outcome === "network"
                     ? "Could not verify GitHub. Try again."
                     : "Verification failed. Connect your GitHub account to sign in again.",
               ),

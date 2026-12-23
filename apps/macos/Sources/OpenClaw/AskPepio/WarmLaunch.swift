@@ -86,7 +86,10 @@ extension DesktopAccount {
 
     /// Only overlap remote verification with an existing workspace. This probe cannot
     /// install, start or authenticate a Gateway. Normal authenticated attach still runs.
-    @MainActor static func runningWorkspace(profile: AppProfile, pid: Int32) async -> Bool {
+    @MainActor static func runningWorkspace(
+        profile: AppProfile, service: AskPepioGatewayListener.RunningService) async -> Bool
+    {
+        let pid = service.pid
         guard !CommandResolver.connectionModeIsRemote(),
               let port = UInt16(exactly: GatewayEnvironment.gatewayPort()),
               ProcessSocketListenerInspector.isListening(pid: pid, port: port),
@@ -96,7 +99,7 @@ extension DesktopAccount {
         // live service without marking the new build's maintenance audit complete.
         let audited = AskPepioStartupChecks.matches(.launchAgent, pid: pid)
         if !audited {
-            guard await AskPepioGatewayListener.matchesInstalledWorkspace(profile: profile, pid: pid, port: port)
+            guard AskPepioGatewayListener.matchesInstalledWorkspace(profile: profile, service: service, port: port)
             else { return false }
         }
         let start = ContinuousClock.now

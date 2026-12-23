@@ -5,7 +5,7 @@ import type { ApplicationContext } from "../../app/context.ts";
 import { page } from "./route.ts";
 
 it.each(["channels", "config"] as const)(
-  "starts config immediately and waits for both reads when %s finishes first",
+  "keeps the full schema off the channel list when %s finishes first",
   async (first) => {
     const channelsLoaded = createDeferred();
     const configLoaded = createDeferred();
@@ -40,6 +40,7 @@ it.each(["channels", "config"] as const)(
     expect(ensureSchemaLoaded).not.toHaveBeenCalled();
 
     reads[first === "channels" ? "config" : "channels"].resolve();
-    await vi.waitFor(() => expect(ensureSchemaLoaded).toHaveBeenCalledOnce());
+    await Promise.all([channelsLoaded.promise, configLoaded.promise]);
+    expect(ensureSchemaLoaded).not.toHaveBeenCalled();
   },
 );

@@ -35,6 +35,7 @@ import {
   rebaseChannelConfigEdits,
 } from "./channel-config-draft.ts";
 import { createChannelDisconnect } from "./channel-disconnect.ts";
+import { ensureChannelOverview } from "./channel-overview.ts";
 import { ChannelsPageContent, type ChannelsPageRender } from "./channels-page-content.tsx";
 import { createChannelPluginPresentation } from "./plugin-presentation-loader.ts";
 import { resolveChannelLabel, resolveChannelOrder } from "./view.tsx";
@@ -245,22 +246,20 @@ export function ChannelsPage(
 
     pluginPresentation.ensure(client);
 
-    const channels = channelCapability.state;
+    ensureChannelOverview(context, channelCapability);
+    if (selectedChannel()) {
+      ensureDetailSchema();
+    }
+  }
+
+  function ensureDetailSchema() {
     const config = context.runtimeConfig.state;
-    if (!channels.channelsSnapshot && !channels.channelsLoading) {
-      void channelCapability.refresh(false);
-    }
     if (
-      hasOperatorPairingAccess(gateway.hello?.auth ?? null) &&
-      !channels.pairingSnapshot &&
-      !channels.pairingLoading
+      context.gateway.snapshot.phase === "connected" &&
+      !config.configSchema &&
+      !config.configSchemaLoading &&
+      !schemaLoadStarted
     ) {
-      void channelCapability.refreshPairing();
-    }
-    if (!config.configSnapshot && !config.configLoading) {
-      void context.runtimeConfig.ensureLoaded();
-    }
-    if (!config.configSchema && !config.configSchemaLoading && !schemaLoadStarted) {
       schemaLoadStarted = true;
       void context.runtimeConfig.ensureSchemaLoaded();
     }
@@ -676,6 +675,7 @@ export function ChannelsPage(
         retireMutation("config");
         retireMutation("whatsapp");
         setSelectedChannel(channel);
+        ensureDetailSchema();
       },
       onDisconnect,
       onCloseDetail: () => void closeChannelDetail(),
@@ -716,6 +716,7 @@ export function ChannelsPage(
       const review = channelCapability.takeConfigReview();
       if (review) {
         setSelectedChannel(review);
+        ensureDetailSchema();
       }
       pluginPresentation.details.sync();
       reconcilePairingFilter(channelCapability.state.pairingSnapshot);

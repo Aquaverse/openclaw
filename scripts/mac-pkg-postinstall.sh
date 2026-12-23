@@ -621,7 +621,13 @@ commit_runtime_upgrade() {
   PREVIOUS_RUNTIME_TARGET=""
 }
 
+PRECLONE_DIR=""
+PRECLONE_PID=""
 rollback_uncommitted_runtime_on_exit() {
+  if [[ -n "$PRECLONE_DIR" ]]; then
+    if [[ -n "$PRECLONE_PID" ]]; then wait "$PRECLONE_PID" || true; fi
+    run_as_console_user /bin/rm -rf "$PRECLONE_DIR" || log "WARN: runtime staging cleanup incomplete"
+  fi
   [[ -n "$RUNTIME_ROLLBACK_DIR" && ( -d "$RUNTIME_ROLLBACK_DIR/node-runtime" || -d "$RUNTIME_ROLLBACK_DIR/cli-package" ) ]] || return 0
   log "Package installation ended before the runtime upgrade committed; restoring the previous CLI runtime."
   if restore_previous_runtime; then
@@ -708,6 +714,19 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "
   fi
   GATEWAY_WAS_LOADED=1
   log "[install] phase=gateway.decision action=stop reason=$GATEWAY_DECISION_REASON"
+  # Only clone the immutable bundle here. The old CLI and live databases
+  # remain untouched until the stop and rollback staging checks succeed.
+  if [[ "$REUSE_INSTALLED_RUNTIME" != 1 && -n "$PREPARED_CLI_PACKAGE" && "$PRODUCT_IDENTITY_PREFIX" == ai.pepio ]]; then
+    PRECLONE_DIR="$(run_as_console_user /usr/bin/mktemp -d "$PREFIX/.pkg-clone.XXXXXXXX" 2>/dev/null || true)"
+    if [[ -n "$PRECLONE_DIR" ]]; then
+      (
+        started=$SECONDS
+        run_as_console_user /bin/cp -cR "$PREPARED_CLI_PACKAGE" "$PRECLONE_DIR/package" || exit 1
+        log "[install] phase=runtime.preclone durationSec=$((SECONDS - started))"
+      ) &
+      PRECLONE_PID=$!
+    fi
+  fi
   STOP_START=$SECONDS
   log "==> Stopping the running Gateway before replacing its CLI runtime..."
   if [[ -x "$OPENCLAW_BIN" ]] \
@@ -742,6 +761,14 @@ fi
 if [[ "$REUSE_INSTALLED_RUNTIME" == "1" ]]; then
   log "Bundled CLI package is already installed and migrated -- reusing $OPENCLAW_BIN."
 else
+  if [[ -n "$PRECLONE_PID" ]]; then
+    if wait "$PRECLONE_PID"; then
+      PREPARED_CLI_PACKAGE="$PRECLONE_DIR/package"
+    else
+      log "[install] phase=runtime.preclone result=fallback"
+    fi
+    PRECLONE_PID=""
+  fi
   log "==> Installing OpenClaw CLI into $PREFIX (this can take a minute)..."
   # This script owns Gateway stop/migration and daemon installation below. Keep
   # install-cli in runtime-only mode so it does not first refresh the loaded

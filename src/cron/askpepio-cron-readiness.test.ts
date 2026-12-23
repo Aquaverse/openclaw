@@ -80,10 +80,11 @@ it("starts the managed scheduler only after the workspace is unlocked and its ke
           wakeMode: "now",
           payload: { kind: "systemEvent", text: "Synthetic report" },
         });
-        const createBound = (source: "user" | "auto", enabled: boolean) =>
+        const createBound = (source: "user" | "auto", enabled: boolean, declarationKey?: string) =>
           service.cron.add(
             {
               name: "Scheduled summary",
+              declarationKey,
               enabled,
               schedule: { kind: "every", everyMs: 3600000 },
               sessionTarget: "isolated",
@@ -102,6 +103,8 @@ it("starts the managed scheduler only after the workspace is unlocked and its ke
             },
           );
         const auto = await createBound("auto", true);
+        const declared = await createBound("auto", true, "weekday-report");
+        const managed = await createBound("auto", true, "plugin:report");
         const paused = await createBound("auto", false);
         const pinned = await createBound("user", true);
         const stop = vi.spyOn(service.cron, "stop");
@@ -114,6 +117,12 @@ it("starts the managed scheduler only after the workspace is unlocked and its ke
         const renewed = await service.cron.readJob(auto.id);
         expect(renewed?.inferenceBinding?.authorizationId).toMatch(/^[a-f0-9]{64}$/);
         expect(renewed?.inferenceBinding?.authorizationId).not.toBe("a".repeat(64));
+        expect((await service.cron.readJob(declared.id))?.inferenceBinding?.authorizationId).toBe(
+          renewed?.inferenceBinding?.authorizationId,
+        );
+        expect((await service.cron.readJob(managed.id))?.inferenceBinding?.authorizationId).toBe(
+          "a".repeat(64),
+        );
         expect(renewed?.inferenceBinding?.source).toBe("auto");
         expect((await service.cron.readJob(paused.id))?.enabled).toBe(false);
         expect((await service.cron.readJob(pinned.id))?.inferenceBinding?.authorizationId).toBe(

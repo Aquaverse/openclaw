@@ -39,8 +39,9 @@ import { resolveReplyToMode } from "../../auto-reply/reply/reply-threading.js";
 import { resolveRuntimeConfigCacheKey } from "../../config/config.js";
 import { captureSessionEntryMetadataRead } from "../../config/sessions/session-entry-source-authority.js";
 import { toErrorObject } from "../../infra/errors.js";
+import { runWithMainThreadTask } from "../../infra/main-thread-stall.js";
 import { pruneMapToMaxSize } from "../../infra/map-size.js";
-import { logDebug, logWarn } from "../../logger.js";
+import { logInfo, logWarn } from "../../logger.js";
 import { stringifyRouteThreadId } from "../../plugin-sdk/channel-route.js";
 import {
   getActivePluginChannelRegistryVersion,
@@ -174,15 +175,17 @@ function scheduleBaseToolsEffectiveRefresh(
   const startedAt = Date.now();
   const task = new Promise<EffectiveToolInventoryResult>((resolve, reject) => {
     setImmediate(() => {
-      void resolveBaseToolsEffectiveInventory(context)
+      void runWithMainThreadTask("gateway:tools.effective:inventory", () =>
+        resolveBaseToolsEffectiveInventory(context),
+      )
         .then((value) => {
           toolsEffectiveCache.delete(key);
           toolsEffectiveCache.set(key, { value, createdAtMs: Date.now() });
           pruneMapToMaxSize(toolsEffectiveCache, TOOLS_EFFECTIVE_CACHE_LIMIT);
           const durationMs = Date.now() - startedAt;
           if (durationMs >= TOOLS_EFFECTIVE_SLOW_LOG_MS) {
-            logDebug(
-              `tools-effective: refresh durationMs=${durationMs} agent=${context.agentId} session=${context.sessionKey} tools=${value.groups.reduce((sum, group) => sum + group.tools.length, 0)}`,
+            logInfo(
+              `tools-effective: refresh durationMs=${durationMs} tools=${value.groups.reduce((sum, group) => sum + group.tools.length, 0)}`,
             );
           }
           resolve(value);
@@ -272,11 +275,20 @@ async function resolveBaseToolsEffectiveInventory(
   context: TrustedToolsEffectiveContext,
 ): Promise<EffectiveToolInventoryResult> {
   const agentDir = resolveAgentDir(context.cfg, context.agentId);
+  const started = performance.now();
   const acquired = await acquireEffectiveToolInventoryRuntimeModelContext({
     ...context,
     agentDir,
   });
   try {
+    const modelMs = Math.round(performance.now() - started);
+    if (modelMs >= TOOLS_EFFECTIVE_SLOW_LOG_MS) {
+      logInfo(`tools-effective: phase=model durationMs=${modelMs}`);
+      // Give waiting sockets a turn before constructing the tool catalog.
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+    }
     return await acquired.run((runtimeModelContext) =>
       resolveEffectiveToolInventory({
         conversationCapabilityProfile: context.capabilityProfile,

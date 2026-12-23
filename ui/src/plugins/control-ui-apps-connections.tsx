@@ -194,7 +194,11 @@ function AppsConnectionsSurface(
       setGithubInitialized(true);
     };
     const stopGateway = context.gateway.subscribe((snapshot) => {
+      const revision = githubClientRevision;
       apply(snapshot);
+      if (revision === githubClientRevision) {
+        return;
+      }
       if (snapshot.hello !== gatewayHello) {
         gatewayHello = snapshot.hello;
         firefliesLogin.reset();

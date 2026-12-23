@@ -6,18 +6,12 @@ export const page = defineSolidPage(
   () => import("./channels-page.tsx").then((module) => module.ChannelsPage),
   {
     loader: (context: ApplicationContext) => {
-      const primaryRefresh = Promise.all([
+      void Promise.all([
         import("../../lib/channels/index.ts").then(({ createChannelCapability }) =>
           context.acquireChannels(createChannelCapability).refresh(false),
         ),
         context.runtimeConfig.ensureLoaded(),
-      ]);
-      void primaryRefresh.then(
-        () => {
-          void context.runtimeConfig.ensureSchemaLoaded();
-        },
-        () => undefined,
-      );
+      ]).catch(() => undefined);
     },
   },
 );

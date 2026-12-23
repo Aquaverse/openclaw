@@ -12,12 +12,12 @@ extension DesktopAccount {
         return version == "NEXUS_PRESET_VERSION=\(number)"
     }
 
-    @MainActor static func nexusListener(profile: AppProfile) async -> Int32? {
+    @MainActor static func nexusListener(profile: AppProfile) async -> AskPepioGatewayListener.RunningService? {
         guard let preset = Bundle.main.url(forResource: "nexus-preset", withExtension: "env"),
               self.hasCurrentPreset(in: profile.stateDirectoryURL(), preset: preset) else { return nil }
         let start = ContinuousClock.now
         defer { AskPepioLaunchTiming.span("nexus.listener", from: start) }
-        return await AskPepioGatewayListener.runningPID(profile: profile)
+        return await AskPepioGatewayListener.runningService(profile: profile)
     }
 
     @MainActor static func prepareNexus(profile: AppProfile, user: UUID, listener: Int32?) async {

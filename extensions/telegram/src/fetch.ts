@@ -263,7 +263,7 @@ function formatErrorCodes(err: unknown): string {
   return codes.length > 0 ? codes.join(",") : "none";
 }
 
-export function shouldRetryTelegramTransportFallback(err: unknown): boolean {
+export function shouldRetryTelegramTransportFallback(err: unknown, directRead = false): boolean {
   if (findTelegramRequestAuthorityError(err)) {
     return false;
   }
@@ -273,6 +273,7 @@ export function shouldRetryTelegramTransportFallback(err: unknown): boolean {
       : "";
   const codes = collectErrorCodes(err);
   return (
+    (directRead && (codes.has("ECONNRESET") || codes.has("ERR_TLS_CERT_ALTNAME_INVALID"))) ||
     FALLBACK_RETRY_ERROR_CODES.some((code) => codes.has(code)) ||
     (message.includes("fetch failed") && codes.size === 0)
   );
@@ -555,7 +556,12 @@ export function resolveTelegramTransport(
     const freshConnection = method === "sendmessage" || method === "sendrichmessage";
     const shouldRetryRequest = (error: unknown) =>
       !closed &&
-      shouldRetryTelegramTransportFallback(error) &&
+      shouldRetryTelegramTransportFallback(
+        error,
+        allowStickyFallback &&
+          !callerProvidedDispatcher &&
+          (method === "getupdates" || method === "getme"),
+      ) &&
       (!freshConnection || isSafeToRetrySendError(error));
     const requestFetch = bindTelegramTransportAuthority(
       sourceFetch,

@@ -165,7 +165,8 @@ export async function repairWorkspaceCronAccounts(
         const prior = job.inferenceBinding;
         if (
           !currentLogin ||
-          job.declarationKey ||
+          // User schedules also carry idempotency keys. Leave namespaced declarations alone.
+          job.declarationKey?.includes(":") ||
           prior?.source !== "auto" ||
           prior.provider !== provider ||
           prior.profileId !== profileId ||

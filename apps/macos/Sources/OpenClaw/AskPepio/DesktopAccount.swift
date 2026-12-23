@@ -135,10 +135,10 @@ enum DesktopAccount {
                         window = nil
                     }
                     AskPepioLaunchTiming.span("dashboard.shell", from: windowStart, "prepared=\(window != nil)")
-                    let pid = await listener
+                    let service = await listener
                     var resume = false
-                    if let pid, !answered, stored.token == session.token,
-                       await self.runningWorkspace(profile: profile, pid: pid), !answered {
+                    if let service, !answered, stored.token == session.token,
+                       await self.runningWorkspace(profile: profile, service: service), !answered {
                         resume = session.canResume(in: directory, current: try self.session(),
                                                    now: Date().timeIntervalSince1970)
                     }
@@ -159,7 +159,7 @@ enum DesktopAccount {
                         try self.restoreVerifiedWorkspace(in: directory, verified: session, current: self.session())
                     }
                     AskPepioLaunchTiming.mark("account.binding")
-                    await self.prepareNexus(profile: profile, user: session.user, listener: pid)
+                    await self.prepareNexus(profile: profile, user: session.user, listener: service?.pid)
                     if resume {
                         Task { @MainActor in await self.finishVerification(owner, session: session) }
                     }

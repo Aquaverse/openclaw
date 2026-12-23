@@ -44,26 +44,34 @@ enum AskPepioGatewayListener {
 
     /// Only attest the current profile's listener. Installation and repair still use the CLI audit.
     static func runningPID(profile: AppProfile) async -> Int32? {
+        await self.runningService(profile: profile)?.pid
+    }
+
+    struct RunningService: Sendable {
+        let pid: Int32
+        fileprivate let registration: String
+    }
+
+    static func runningService(profile: AppProfile) async -> RunningService? {
         guard profile.distribution.identityPrefix == "ai.pepio" else { return nil }
         let target = "gui/\(geteuid())/\(profile.gatewayLaunchAgentLabel)"
         let result = await ShellExecutor.runDetailed(
             command: ["/bin/launchctl", "print", target], cwd: nil, env: nil, timeout: 1)
-        return result.success ? self.runningPID(result.stdout, target: target) : nil
+        guard result.success, let pid = self.runningPID(result.stdout, target: target) else { return nil }
+        return RunningService(pid: pid, registration: result.stdout)
     }
 
-    @MainActor static func matchesInstalledWorkspace(profile: AppProfile, pid: Int32, port: UInt16) async -> Bool {
+    @MainActor static func matchesInstalledWorkspace(
+        profile: AppProfile, service: RunningService, port: UInt16) -> Bool
+    {
         let root = profile.stateDirectoryURL()
-        let target = "gui/\(geteuid())/\(profile.gatewayLaunchAgentLabel)"
-        let result = await ShellExecutor.runDetailed(
-            command: ["/bin/launchctl", "print", target], cwd: nil, env: nil, timeout: 1)
-        guard result.success, self.runningPID(result.stdout, target: target) == pid,
-              let env = try? GatewayLaunchAgentManager.retainedServiceEnvironment(stateDirectory: root, profile: profile),
+        guard let env = try? GatewayLaunchAgentManager.retainedServiceEnvironment(stateDirectory: root, profile: profile),
               env["OPENCLAW_GATEWAY_PORT"] == String(port),
               DesktopAccount.environment(for: profile).allSatisfy({ env[$0.key] == $0.value })
         else { return false }
         let files = GatewayLaunchAgentManager.generatedEnvironmentArtifacts(
             directory: root.appendingPathComponent("service-env"), profile: profile)
-        return result.stdout.contains("\n\targuments = {\n\t\t/bin/sh\n\t\t\(files.wrapper.path)\n\t\t\(files.environment.path)\n")
+        return service.registration.contains("\n\targuments = {\n\t\t/bin/sh\n\t\t\(files.wrapper.path)\n\t\t\(files.environment.path)\n")
     }
 
     // Match src/daemon/launchctl-job.ts: nested jobs and environment entries aren't the service.

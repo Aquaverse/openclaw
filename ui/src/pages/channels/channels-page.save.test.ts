@@ -94,6 +94,21 @@ describe("ChannelsPage save against a file changed elsewhere", () => {
     }),
   });
 
+  it("fetches the schema once when entering a channel rather than on the overview", async () => {
+    const source = createContext(createGateway(["operator.admin", "operator.read"]));
+    source.channels.state.channelsSnapshot = channelSnapshot({
+      channelOrder: ["telegram"],
+      channelLabels: { telegram: "Telegram" },
+      channels: { telegram: { configured: true, running: true, connected: true } },
+    });
+    const page = mountPage(source.context);
+    await settle();
+    expect(source.runtimeConfig.ensureSchemaLoaded).not.toHaveBeenCalled();
+    findButton(page, ".channels-item").click();
+    await settle();
+    expect(source.runtimeConfig.ensureSchemaLoaded).toHaveBeenCalledOnce();
+  });
+
   async function openTelegram(options: { patch?: () => unknown } = {}) {
     let file = configSnapshot(before, "h0");
     const gateway = createGateway(undefined, {
