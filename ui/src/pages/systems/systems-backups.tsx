@@ -3,6 +3,7 @@ import { Errored, For, Loading, Show, latest as latestRead } from "solid-js";
 import { formatUiError } from "../../lib/format-error.ts";
 import { formatByteSize, formatDateTimeMs, formatTimeAgo } from "../../lib/format.ts";
 import { t } from "../../lib/reactive/i18n.ts";
+import { productDisplayName } from "../../product-branding.ts";
 import { createSystemsRead } from "./systems-read.ts";
 import type { Systems } from "./systems-state.ts";
 
@@ -170,7 +171,10 @@ export function SystemsBackups(props: { controller: Systems; onDetails?: () => v
             </ul>
           ) : (
             <p class="systems-backups__hint">
-              {t("systems.backups.empty")} <code>openclaw backup enable --to &lt;location&gt;</code>
+              {t("systems.backups.empty")}{" "}
+              {productDisplayName !== "Ask Pepio" && (
+                <code>openclaw backup enable --to &lt;location&gt;</code>
+              )}
             </p>
           )}
           {

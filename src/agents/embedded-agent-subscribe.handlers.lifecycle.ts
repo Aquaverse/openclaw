@@ -4,6 +4,7 @@ import { emitAgentEvent } from "../infra/agent-events.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { recordSessionCompacted } from "../sessions/session-state-events.js";
 import { extractErrorHttpStatus } from "../shared/assistant-error-format.js";
+import { isPrivacyBlockError } from "../shared/privacy-block.js";
 import {
   hasAcceptedSessionSpawn,
   hasCompletionMessageSessionSpawn,
@@ -427,7 +428,7 @@ export function handleAgentEnd(
       providerRuntimeFailureKind: observedError.providerRuntimeFailureKind,
       providerErrorType: observedError.providerErrorType,
       requestIdHash: observedError.requestIdHash,
-      consoleMessage: `embedded run agent end: runId=${safeRunId} isError=true model=${safeModel} provider=${safeProvider} failoverReason=${failoverReason ?? "unknown"}`,
+      consoleMessage: `embedded run agent end: runId=${safeRunId} isError=true model=${safeModel} provider=${safeProvider} failoverReason=${failoverReason ?? "unknown"}${isPrivacyBlockError(rawError) ? " policy=privacy_blocked" : ""}`,
     });
   }
 

@@ -130,6 +130,27 @@ describe("embedded lifecycle", () => {
       });
     },
   );
+  it.each(["403 privacy_blocked", "403: privacy_blocked; Retry-After: 3 seconds"])(
+    "records a privacy denial without exposing the provider body: %s",
+    async (raw) => {
+      const { ctx, onAgentEvent } = errorContext(raw, {
+        provider: "vllm",
+        errorType: "permission_error",
+        errorCode: "403",
+        errorBody: "PRIVATE_CANARY",
+      });
+      await handleAgentEnd(ctx);
+      expect(warnMeta(ctx).consoleMessage).toContain("privacy_blocked");
+      expect(JSON.stringify(vi.mocked(ctx.log.warn).mock.calls)).not.toContain("PRIVATE_CANARY");
+      expectEvent(onAgentEvent, {
+        phase: "error",
+        livenessState: "blocked",
+        errorObservation: expect.objectContaining({ httpStatus: 403 }),
+        error:
+          "Your organization blocked this request. Check the message and attachments before trying again.",
+      });
+    },
+  );
   it("sanitizes model and provider console control characters", async () => {
     const { ctx } = errorContext("connection refused", {
       provider: "anthropic\u009b\u001b]8;;https://evil.test\u0007",

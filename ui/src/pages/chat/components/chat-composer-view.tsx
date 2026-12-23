@@ -13,6 +13,7 @@ import { shouldHandleNavigationClick } from "../../../lib/navigation-click.ts";
 import { useOptionalApplication } from "../../../lib/reactive/context.ts";
 import { elementRef } from "../../../lib/reactive/element-ref.ts";
 import { t } from "../../../lib/reactive/i18n.ts";
+import { brandProductText } from "../../../product-branding.ts";
 import { PaneSubagentStop } from "../chat-pane-header-view.tsx";
 import type { ChatComposerPlusMenuView } from "../composer-capability-types.ts";
 import "../../../styles/chat/composer-context-strip.css";
@@ -109,7 +110,12 @@ export function renderChatComposerView(
     context().goalComposer.active
       ? t("chat.goals.objectivePlaceholder")
       : (context().slashArgsHint ??
-        t("chat.composer.placeholder", { name: props.assistantName || "agent" })),
+        t("chat.composer.placeholder", {
+          name:
+            props.assistantName === "OpenClaw"
+              ? brandProductText("OpenClaw")
+              : props.assistantName || "agent",
+        })),
   );
   const mirrorCameraPreview = createMemo(
     () =>

@@ -207,7 +207,7 @@ struct ConnectionSettingsView: View {
                     .labelsHidden()
                         .fixedSize()
             } label: {
-                Text("OpenClaw runs")
+                Text(AppDistribution.current.branded(String(localized: "OpenClaw runs")))
                 Text("Own a Gateway on this Mac, or attach to one on another host.")
             }
         } header: {
@@ -391,7 +391,7 @@ struct ConnectionSettingsView: View {
     private var dashboardSettingsSection: some View {
         Section {
             LabeledContent {
-                Button("Open OpenClaw Settings…") { AppNavigationActions.openSettings() }
+                Button(AppDistribution.current.branded(String(localized: "Open OpenClaw Settings…"))) { AppNavigationActions.openSettings() }
             } label: {
                 Text("App settings")
                 Text("""

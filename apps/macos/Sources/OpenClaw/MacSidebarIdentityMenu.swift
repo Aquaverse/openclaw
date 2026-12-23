@@ -39,12 +39,12 @@ struct MacSidebarIdentityMenu: ViewModifier {
                         Button("Manage Gateways…") { AppNavigationActions.openConnection(tab: .gateways) }
                     }
                     Section {
-                        Button("Open OpenClaw") { self.openRoute("/", target: target) }
+                        Button(AppDistribution.current.branded(String(localized: "Open OpenClaw"))) { self.openRoute("/", target: target) }
                         Button("Settings…") { self.openRoute(DashboardRouteMap.appearanceSettingsPath, target: target) }
                         Button("Usage") { self.openRoute(DashboardRouteMap.usagePagePath, target: target) }
                     }
                 }
-                Button("About OpenClaw") { AppNavigationActions.openAbout() }
+                Button(AppDistribution.current.branded(String(localized: "About OpenClaw"))) { AppNavigationActions.openAbout() }
             })
             .task(id: self.target) {
                 guard self.target != nil else { return }

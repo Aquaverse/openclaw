@@ -84,6 +84,8 @@ suite.define(() => {
     await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
       const sessionKey = "agent:main:main";
       const summary = `Your request couldn't be completed: ${PRIVACY_BLOCK_NOTICE}`;
+      const legacy =
+        "Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.";
       const model = {
         id: "private",
         provider: "vllm",
@@ -97,8 +99,20 @@ suite.define(() => {
           { role: "user", content: "Example", timestamp: 1 },
           {
             role: "custom",
-            content: summary,
+            content: legacy,
             timestamp: 2,
+            customType: "run-failed-before-reply",
+            openclawRunError: {
+              runId: "legacy",
+              summary: legacy,
+              cause: { provider: "vllm", failoverReason: "auth" },
+            },
+          },
+          { role: "user", content: "Next example", timestamp: 3 },
+          {
+            role: "custom",
+            content: summary,
+            timestamp: 4,
             customType: "run-failed-before-reply",
             openclawRunError: { runId: "blocked", summary },
           },
@@ -158,8 +172,20 @@ suite.define(() => {
       );
       await page.goto(`${suite.server.baseUrl}chat`);
       const trigger = page.locator(".agent-chat__input .chat-controls__privacy");
-      const failure = page.locator(".chat-run-failure");
-      await failure.getByText(/企业策略已阻止本次请求/).waitFor();
+      const denial = page
+        .locator(".chat-run-failure")
+        .filter({ hasText: "模型服务拒绝了本次请求" });
+      await denial.locator(".chat-run-failure__toggle").click();
+      const details = page.locator(".chat-run-failure__log").filter({ hasText: "模型访问权限" });
+      await details.waitFor();
+      expect(await details.textContent()).not.toMatch(/openclaw/i);
+      expect(await denial.getByText("打开模型").count()).toBe(0);
+      await page.screenshot({ path: `${suite.artifactDir}/permission-denial.png` });
+      await page.keyboard.press("Escape");
+      const failure = page
+        .locator(".chat-run-failure")
+        .filter({ hasText: "企业策略已阻止本次请求" });
+      await failure.locator(".chat-run-failure__title").waitFor();
       expect(await failure.locator(".chat-run-failure__retry").count()).toBe(0);
       const panel = page.getByRole("dialog", { name: "敏感信息脱敏" });
       const capture = async (stage = scope) => {

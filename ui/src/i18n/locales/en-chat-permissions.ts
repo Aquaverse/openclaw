@@ -5,6 +5,8 @@ const catalog = {
   chat: {
     permissions: {
       title: "Grant {permissions}",
+      desktopControlHint:
+        "This request is for desktop control. Reading through connected mail or chat services does not require these permissions.",
       neededOn: "OpenClaw needs access on {node} to continue this action.",
       openApp:
         "Grant access in the OpenClaw Mac app on that device: Settings → This Mac → Permissions. Then tell the agent to try again.",

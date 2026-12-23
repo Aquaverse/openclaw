@@ -1,0 +1,60 @@
+import {
+  isPrivacyBlockError,
+  PRIVACY_BLOCK_NOTICE,
+  REQUEST_DENIED_NOTICE,
+} from "../../../src/shared/privacy-block.js";
+import type { RunFailureCause } from "../../../src/shared/run-failure-notice.js";
+import { productErrorText } from "../product-branding.ts";
+import { formatWebUiIconErrorText } from "./error-presentation.ts";
+
+// Classify only system errors, before branding or translating a historical summary.
+export function serviceFailure(summary: string, locale: string, cause?: RunFailureCause) {
+  const display = formatWebUiIconErrorText(summary);
+  const original = display.trim();
+  const matches = (text: string) => original === text || original.endsWith(`: ${text}`);
+  const zh = locale.startsWith("zh");
+  if (isPrivacyBlockError(original) || matches(PRIVACY_BLOCK_NOTICE)) {
+    return {
+      kind: "blocked",
+      detail: zh ? "企业策略已阻止本次请求。请检查正文和附件后重试。" : PRIVACY_BLOCK_NOTICE,
+    };
+  }
+  const legacyLogin = matches(
+    "Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.",
+  );
+  if (
+    matches(REQUEST_DENIED_NOTICE) ||
+    (cause?.provider === "vllm" && cause.failoverReason === "auth" && legacyLogin)
+  ) {
+    return {
+      kind: "denied",
+      detail: zh
+        ? "请检查当前账号的模型访问权限和企业隐私策略。若仅在开启脱敏后出现，请联系管理员核查请求时间和拒绝原因。"
+        : "Check your account’s model access and organization policies. If this only happens with masking enabled, ask your administrator to check the denial at the time of the request.",
+    };
+  }
+  if (
+    legacyLogin ||
+    matches(
+      "The AI service isn't accepting your login. Sign in again under Models in the OpenClaw app or run `openclaw configure`.",
+    )
+  ) {
+    return {
+      kind: "login",
+      detail: zh ? "请检查模型访问权限和登录状态。" : "Check your model access and sign-in status.",
+    };
+  }
+  if (
+    cause?.failoverReason === "server_error" &&
+    (matches("The AI service is having trouble. Please try again in a moment.") ||
+      /^502(?: Bad Gateway|: Bad Gateway)?$/iu.test(original))
+  ) {
+    return {
+      kind: "server_error",
+      detail: zh
+        ? "模型服务暂时不可用。请稍后重试，重试前先检查已完成的操作。"
+        : "The model service is temporarily unavailable. Check completed actions before retrying later.",
+    };
+  }
+  return { kind: "other", detail: productErrorText(display, locale) };
+}

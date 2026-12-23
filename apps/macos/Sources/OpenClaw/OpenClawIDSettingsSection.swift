@@ -244,7 +244,7 @@ struct OpenClawIDSettingsSection: View {
     @Bindable var model: OpenClawIDSettingsModel
 
     var body: some View {
-        Section("OpenClaw ID") {
+        Section(AppDistribution.current.branded(String(localized: "OpenClaw ID"))) {
             switch self.presentation {
             case let .signIn(removal):
                 if let removal {

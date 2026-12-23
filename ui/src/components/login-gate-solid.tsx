@@ -29,7 +29,11 @@ import { registerEnglishCatalog, t } from "../lib/reactive/i18n.ts";
 import { listen } from "../lib/reactive/listener.ts";
 import { useVisiblePoll } from "../lib/reactive/visible-poll.ts";
 import { defineSolidBridge, type SolidBridgeElement } from "../lib/solid-bridge.ts";
-import { brandProductText, productPublicAssetName } from "../product-branding.ts";
+import {
+  brandProductText,
+  productDisplayName,
+  productPublicAssetName,
+} from "../product-branding.ts";
 import type { JSX as SolidJSX } from "../types/solid-elements.d.ts";
 import {
   type LoginFailureFeedback,
@@ -407,7 +411,7 @@ function FormBody(props: ViewProps & { feedback: LoginFailureFeedback | null }) 
           <Steps feedback={props.feedback} />
           <FailureFooter feedback={props.feedback} />
         </>
-      ) : (
+      ) : productDisplayName === "Ask Pepio" ? null : (
         <details class="login-gate__help">
           <summary class="login-gate__help-title">{t("connection.help.title")}</summary>
           <ol class="login-gate__steps">

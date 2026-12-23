@@ -7,10 +7,11 @@ import {
 } from "../../components/cloud-profile-icon-data.ts";
 import { CloudProfileIcon } from "../../components/solid/cloud-profile-icon.tsx";
 import { Icon, type IconName } from "../../components/solid/icon.tsx";
-import "../../components/tooltip.ts";
 import { MenuHeading } from "../../components/solid/menu-heading.tsx";
+import "../../components/tooltip.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { nativeListener } from "../../lib/solid-native-listener.ts";
+import { productDisplayName } from "../../product-branding.ts";
 import { machineShapeText, type CloudChoiceMenuItemsOptions } from "./cloud-target.ts";
 import {
   cloudMachinesForOs,
@@ -67,7 +68,9 @@ function UnavailableReason(props: {
 }) {
   return (
     <>
-      {props.remediation === "enable-session-hosting" ? (
+      {productDisplayName === "Ask Pepio" ? (
+        props.reason
+      ) : props.remediation === "enable-session-hosting" ? (
         <>
           <div>{t("newSession.sessionHostingAction")}</div>
           <code class="new-session-page__command">

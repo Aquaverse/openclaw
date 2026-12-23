@@ -5,7 +5,7 @@ import {
   stringifyNonErrorCause,
 } from "@openclaw/normalization-core/error-coercion";
 import { asNullableRecord } from "@openclaw/normalization-core/record-coerce";
-import { brandProductText } from "../product-branding.ts";
+import { brandProductText, productErrorText } from "../product-branding.ts";
 import { redactToolDetail } from "./browser-redact.ts";
 import {
   isProgrammingError,
@@ -19,7 +19,7 @@ export { UserFacingError } from "./connection-error.ts";
 export function formatUiError(error: unknown, fallback = ""): string {
   const override = readErrorDisplayOverride(error, fallback);
   if (override !== undefined) {
-    return brandProductText(override);
+    return productErrorText(override);
   }
   // A wrapper keeps its own message and its other causes.
   let message = formatErrorMessage(error);
@@ -31,14 +31,14 @@ export function formatUiError(error: unknown, fallback = ""): string {
       message = message.replace(` | ${cause.message}`, "");
     }
   }
-  return brandProductText(redactToolDetail(message) || fallback);
+  return productErrorText(redactToolDetail(message) || fallback);
 }
 
 /** Technical details are opt-in and redacted, never replaced by recovery copy. */
 export function formatUiErrorDetails(error: unknown): string {
   const message = formatErrorMessage(error);
   const details = asNullableRecord(error)?.details;
-  return brandProductText(
+  return productErrorText(
     redactToolDetail(details == null ? message : `${message}\n${stringifyNonErrorCause(details)}`),
   );
 }

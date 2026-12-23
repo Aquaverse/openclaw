@@ -174,8 +174,8 @@ final class DashboardDeviceSettingsMessageHandler: NSObject, WKScriptMessageHand
         else { return false }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = consent.message
-        alert.informativeText = consent.detail
+        alert.messageText = AppDistribution.current.branded(consent.message)
+        alert.informativeText = AppDistribution.current.branded(consent.detail)
         alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\r"
         alert.addButton(withTitle: String(localized: "Allow")).keyEquivalent = ""
         self.consentAlert = alert

@@ -39,6 +39,7 @@ import { projectGateway } from "../lib/reactive/application.ts";
 import { useApplication } from "../lib/reactive/context.ts";
 import { t } from "../lib/reactive/i18n.ts";
 import { projectOwner } from "../lib/reactive/projection.ts";
+import { productDisplayName } from "../product-branding.ts";
 import { showConfirmDialog } from "./confirm-dialog.ts";
 import type { McpServerForm } from "./mcp-server-form.ts";
 import { McpServersForm } from "./mcp-servers-form.tsx";
@@ -326,7 +327,7 @@ function McpServerRow(props: {
             >
               {t("common.remove")}
             </button>
-            <McpServerCommand server={props.server} />
+            {productDisplayName !== "Ask Pepio" && <McpServerCommand server={props.server} />}
           </div>
         </div>
       </Show>

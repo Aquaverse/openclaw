@@ -1,6 +1,6 @@
-import { t } from "../i18n/index.ts";
+import { i18n, t } from "../i18n/index.ts";
 import type { SidebarRecentSession, SidebarSessionAttention } from "./app-sidebar-session-types.ts";
-import { formatWebUiIconErrorText } from "./error-presentation.ts";
+import { serviceFailure } from "./service-failure.ts";
 import { SESSION_ATTENTION_ICON_NAMES } from "./session-attention-icon-registry.ts";
 
 export function sessionAttentionIconName(attention: SidebarSessionAttention) {
@@ -41,7 +41,7 @@ export function sessionAttentionSubtitle(
       return translate("sessionsView.waitingForApproval");
     case "error":
       return translate("sessionsView.runFailedReason", {
-        reason: formatWebUiIconErrorText(attention.reason),
+        reason: serviceFailure(attention.reason, i18n.getLocale()).detail,
       });
     case "agent":
       return attention.note;

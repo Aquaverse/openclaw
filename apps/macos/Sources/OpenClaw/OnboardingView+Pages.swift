@@ -43,7 +43,7 @@ extension OnboardingView {
         onboardingPage {
             VStack(spacing: 18) {
                 VStack(spacing: 8) {
-                    Text("Welcome to OpenClaw")
+                    Text(AppDistribution.current.branded(String(localized: "Welcome to OpenClaw")))
                         .font(.largeTitle.weight(.semibold))
                     Text("Your personal AI assistant, living on your own Mac.")
                         .font(.title3)
@@ -127,7 +127,7 @@ extension OnboardingView {
             Button("Set up later") { self.selectUnconfiguredGateway() }
                 .buttonStyle(.link)
             if self.selectedConnectionMode == .unconfigured {
-                Text("OpenClaw won’t start anything yet. Set up a connection whenever you’re ready.")
+                Text(AppDistribution.current.branded(String(localized: "OpenClaw won’t start anything yet. Set up a connection whenever you’re ready.")))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -136,7 +136,7 @@ extension OnboardingView {
 
     func findGatewayPage() -> some View {
         onboardingPage {
-            Text("Find your OpenClaw")
+            Text(AppDistribution.current.branded(String(localized: "Find your OpenClaw")))
                 .font(.largeTitle.weight(.semibold))
             Text("How do you reach the computer it runs on?")
                 .foregroundStyle(.secondary)
@@ -308,7 +308,7 @@ extension OnboardingView {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Remote connection")
                         .font(.callout.weight(.semibold))
-                    Text("Verify OpenClaw can reach this gateway.")
+                    Text(AppDistribution.current.branded(String(localized: "Verify OpenClaw can reach this gateway.")))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -646,14 +646,14 @@ extension OnboardingView {
                 if bundled {
                     Divider()
                     VStack(alignment: .leading, spacing: 6) {
-                        Toggle("Keep OpenClaw running when the app is closed", isOn: Binding(
+                        Toggle(AppDistribution.current.branded(String(localized: "Keep OpenClaw running when the app is closed")), isOn: Binding(
                             get: { GatewayProcessManager.shared.gatewayHosting == .service },
                             set: { self.setKeepGatewayRunning($0) }))
                             .disabled(self.installingCLI || self.updatingGatewayHosting ||
                                 !GatewayProcessManager.shared.keepGatewayRunningAvailable)
-                        Text(
+                        Text(AppDistribution.current.branded(
                             "Runs the Gateway as a background service so channels and automations " +
-                                "keep working after you quit OpenClaw.")
+                                "keep working after you quit OpenClaw."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
