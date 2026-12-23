@@ -459,6 +459,7 @@ export async function prepareEmbeddedAttemptSessionBoundary(
       foreignInputs?.omitInput(messages) ?? messages,
       {
         ...buildBoundaryOptions(),
+        trackUserInput: input.trackUserInput,
         onRuntimeContextCarrierRemoved: (removed) => {
           removedRuntimeContext = removed;
         },

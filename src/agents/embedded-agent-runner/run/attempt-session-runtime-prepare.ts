@@ -11,6 +11,7 @@ import { bindCodeModeSessionStore } from "../../code-mode-session-store.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
 import { readGitHubPublicationToolSelection } from "../../github-tool-identity-config.js";
 import { getOpenClawSystemUpdateKind } from "../../internal-runtime-context.js";
+import { modelSupportsPiiReplace } from "../../pii-replace.js";
 import type { AgentSession } from "../../sessions/index.js";
 import { withSessionManagerAppend } from "../../sessions/session-manager-append-admission.js";
 import {
@@ -441,6 +442,14 @@ export async function prepareEmbeddedAttemptSessionRuntime(input: {
           activeSession,
           appendOnlyRuntimeContext: transcriptPolicy.appendOnlyRuntimeContext,
           inHistorySystemUpdates: transcriptPolicy.inHistorySystemUpdates,
+          trackUserInput:
+            attempt.model.api === "openai-completions" &&
+            attempt.config !== undefined &&
+            modelSupportsPiiReplace({
+              config: attempt.config,
+              provider: attempt.model.provider,
+              model: attempt.model.id,
+            }),
           attempt,
           ...preparedSessionManager.userMessageBoundary,
           isRawModelRun: input.isRawModelRun,

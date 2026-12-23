@@ -10,7 +10,12 @@ import type {
 import { isImageWithMediaPayload } from "./media-payload.js";
 import { preparedRequestSuffix } from "./provider-options.js";
 import { transformProviderMessages as transformMessages } from "./provider-transcript-transform.js";
-import type { ProviderContext, ProviderMessage, ProviderModel } from "./provider-types.js";
+import {
+  PROVIDER_USER_TEXT,
+  type ProviderContext,
+  type ProviderMessage,
+  type ProviderModel,
+} from "./provider-types.js";
 import {
   describeToolResultMediaPlaceholder,
   extractToolResultText,
@@ -53,6 +58,7 @@ export function convertMessages(
   compat: ResolvedOpenAICompletionsCompat,
   options: {
     cacheOptOutIndexes?: Set<number>;
+    inputSources?: Map<number, string | null>;
     preserveSystemPromptCacheBoundary?: boolean;
     supportsTools?: boolean;
     declaredToolNames?: ReadonlySet<string>;
@@ -130,6 +136,9 @@ export function convertMessages(
         content: sanitizeSurrogates(runtimeContextContentToText(msg.content)),
       });
       options.cacheOptOutIndexes?.add(params.length - 1);
+      if (!compat.supportsDeveloperRole) {
+        options.inputSources?.set(params.length - 1, null);
+      }
     } else if (msg.role === "user") {
       let userParam: ChatCompletionMessageParam;
       if (typeof msg.content === "string") {
@@ -164,6 +173,15 @@ export function convertMessages(
       }
       if (hasRuntimeContextMarker(msg)) {
         options.cacheOptOutIndexes?.add(params.length);
+      }
+      if (options.inputSources) {
+        const source =
+          msg.operatorMessage || msg.synthetic || hasRuntimeContextMarker(msg)
+            ? null
+            : msg[PROVIDER_USER_TEXT];
+        if (source !== undefined) {
+          options.inputSources.set(params.length, source);
+        }
       }
       params.push(userParam);
     } else if (msg.role === "assistant") {
@@ -347,6 +365,7 @@ export function convertMessages(
         if (supportsTools && textResults.length === 0 && compat.requiresAssistantAfterToolResult) {
           params.push({ role: "assistant", content: "I have processed the tool results." });
         }
+        options.inputSources?.set(params.length, null);
         params.push({
           role: "user",
           content: imageContentParts,

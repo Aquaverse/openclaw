@@ -1,3 +1,4 @@
+import { PROVIDER_USER_TEXT } from "@openclaw/ai/provider-types";
 import { asOptionalObjectRecord } from "@openclaw/normalization-core/record-coerce";
 import { z } from "zod";
 import {
@@ -15,10 +16,7 @@ import {
 import { INTER_SESSION_PROMPT_PREFIX_BASE } from "../../../sessions/input-provenance.js";
 import { hasPersistedMedia, MEDIA_ONLY_USER_TEXT } from "../../../sessions/user-turn-media.js";
 import { buildLateMediaAttachedProjection } from "../../../sessions/user-turn-transcript.js";
-import {
-  readModelPromptProjection,
-  projectRecordedModelPrompt,
-} from "../../../sessions/user-turn-transcript.message.js";
+import { readModelPromptProjection } from "../../../sessions/user-turn-transcript.message.js";
 import type { UserTurnTranscriptRecorder } from "../../../sessions/user-turn-transcript.types.js";
 import { memoizeFrozenPlainDataProjection } from "../../../shared/immutable-data.js";
 import { isTextContentBlock } from "../../content-blocks.js";
@@ -40,6 +38,7 @@ import {
   contentMatchesTimestampOverride,
   findActiveUserMessageIndex,
   hasNonBlankUserText,
+  projectBoundaryPrompt,
   projectPersistedSenderContext,
   resolveUserTranscriptMessages,
 } from "./attempt-history.js";
@@ -143,7 +142,16 @@ function projectRuntimeContextMessages(
     runtimeContextProjections[Number(usesEscapedRuntimeContext(options?.sessionVersion))]![
       Number(Boolean(options?.inHistorySystemUpdates))
     ]!;
-  return messages.map(project);
+  if (!options?.trackUserInput) {
+    return messages.map(project);
+  }
+  return messages.map((message) => {
+    const projected = project(message);
+    // A prompt update loses its operator marker on routes without in-history updates.
+    return message.role === "custom" && projected.role === "user" && !projected.operatorMessage
+      ? { ...projected, [PROVIDER_USER_TEXT]: null }
+      : projected;
+  });
 }
 
 type PromptContextTransform = (
@@ -172,7 +180,7 @@ export function normalizeMessagesForLlmBoundary(
   const normalizedUserMessages = normalizeUserMessagesForLlmBoundary(
     annotateInterSessionUserMessages(
       normalized.map((message, index) =>
-        projectRecordedModelPrompt(message, userTranscriptMessages?.[index]),
+        projectBoundaryPrompt(message, userTranscriptMessages?.[index], options?.trackUserInput),
       ),
     ),
     options,
