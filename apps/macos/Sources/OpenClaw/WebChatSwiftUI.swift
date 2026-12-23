@@ -943,8 +943,9 @@ struct MacChatSurface: View {
     private static let emptyAssistantPrompts: [OpenClawChatView.StarterPrompt] = [
         .init(
             id: "check-status",
-            title: String(localized: "Check OpenClaw status"),
-            prompt: String(localized: "Summarize the current OpenClaw status and tell me what needs attention.")),
+            title: AppDistribution.current.branded(String(localized: "Check OpenClaw status")),
+            prompt: AppDistribution.current.branded(
+                String(localized: "Summarize the current OpenClaw status and tell me what needs attention."))),
         .init(
             id: "show-capabilities",
             title: String(localized: "What can you do?"),

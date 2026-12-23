@@ -13,6 +13,7 @@ import {
   createControlUiE2eSuite,
   holdModuleResponse,
 } from "./control-ui-e2e-suite.test-support.ts";
+import { expectedWindowBrand } from "./document-title.test-support.ts";
 import { renderLoginGate } from "./login-gate-e2e.test-support.ts";
 
 const suite = createControlUiE2eSuite({
@@ -118,6 +119,7 @@ suite.define(() => {
 
   it("reloads a protocol mismatch once, then keeps visible manual recovery", async () => {
     const page = await newPage();
+    await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "en"));
     const artifactDir = createControlUiE2eArtifactDir("protocol-mismatch-recovery");
     const documents: string[] = [];
     page.on("request", (request) => {
@@ -151,6 +153,10 @@ suite.define(() => {
     expect((await failure.textContent())?.toLowerCase()).toContain(
       "this page and the gateway use different versions",
     );
+    if (expectedWindowBrand === "Ask Pepio") {
+      expect(await failure.textContent()).not.toMatch(/openclaw|pnpm ui:dev/i);
+      expect(await failure.locator('a[href*="openclaw.ai"]').count()).toBe(0);
+    }
     const refresh = failure.locator(".login-gate__failure-refresh");
     expect(await refresh.isVisible()).toBe(true);
     await page.clock.runFor(120_000);

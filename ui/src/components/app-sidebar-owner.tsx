@@ -10,6 +10,9 @@ import {
   catalogSessionKeyFromSearch,
 } from "../lib/sessions/catalog-key.ts";
 import type { CatalogProjectGrouping } from "../lib/sessions/catalog-project-grouping.ts";
+import { productDisplayName } from "../product-branding.ts";
+import "./sidebar-attention.tsx";
+import "./tooltip.ts";
 import {
   SidebarAutomationsHeader,
   SidebarCustomizeHeader,
@@ -17,15 +20,13 @@ import {
   SidebarPageHeader,
   SidebarPluginSectionHeader,
 } from "./app-sidebar-panel-headers.tsx";
-import "./sidebar-attention.tsx";
-import "./tooltip.ts";
 import { hidePersonalSidebarCatalog } from "./app-sidebar-personal-navigation.ts";
 import { renderSidebarRail } from "./app-sidebar-rail.tsx";
-import type { SessionCatalogGroupsRenderer } from "./app-sidebar-session-catalog-render.tsx";
 import "../styles/sidebar-reorder.css";
 import "../styles/app-sidebar.css";
 import "../styles/sidebar-rail.css";
 import "../styles/sidebar-pinned-agents.css";
+import type { SessionCatalogGroupsRenderer } from "./app-sidebar-session-catalog-render.tsx";
 import "../styles/sidebar-agent-roster.css";
 import { renderSessionListToolbar } from "./app-sidebar-session-filter-summary.tsx";
 import { renderSessionList as SessionList } from "./app-sidebar-session-list-render.tsx";
@@ -659,6 +660,7 @@ export class AppSidebarOwner extends AppSidebarSessionNavigationElement implemen
             </Show>
             <Show
               when={
+                productDisplayName !== "Ask Pepio" &&
                 this.context.theme.branding.communityLinks &&
                 this.context.config.current.communityInvite
               }

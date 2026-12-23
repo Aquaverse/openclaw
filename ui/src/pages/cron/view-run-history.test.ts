@@ -220,3 +220,38 @@ describe("cron view run history", () => {
     expect(facts.querySelector("img")).toBeNull();
   });
 });
+
+it("shows a legacy sign-in failure once across summary, error and delivery", async () => {
+  const summary =
+    "⚠️ Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.";
+  const error = summary.replace("OpenClaw", "AskPepio");
+  const container = await renderView(
+    {
+      runs: [createRun({ status: "error", summary, error, deliveryError: summary })],
+    },
+    "job",
+  );
+  const entry = getElement(container, ".cron-run-entry", HTMLElement);
+  expect(entry.textContent).not.toMatch(/openclaw/i);
+  expect(entry.textContent?.match(/Check your model access and sign-in status/g)).toHaveLength(1);
+});
+
+it("localizes failed summaries without rewriting successful reports", async () => {
+  onTestFinished(() => i18n.setLocale("en"));
+  await i18n.setLocale("zh-CN");
+  const report = "OpenClaw 项目周报";
+  const container = await renderView({
+    runs: [
+      createRun({
+        ts: 2,
+        status: "error",
+        summary:
+          "⚠️ Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run\u00a0`openclaw configure`.",
+      }),
+      createRun({ ts: 1, summary: report }),
+    ],
+  });
+  expect(container.textContent).toContain("请检查模型访问权限和登录状态。");
+  expect(container.textContent).toContain(report);
+  expect(container.textContent).not.toContain("openclaw configure");
+});

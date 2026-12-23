@@ -12,7 +12,12 @@ import {
 } from "../lib/connection-hints.ts";
 import { formatGatewayHost } from "../lib/gateway-host.ts";
 import { classifyGatewaySecret } from "../lib/gateway-secret-shape.ts";
-import { t } from "../lib/reactive/i18n.ts";
+import { getLocale, t } from "../lib/reactive/i18n.ts";
+import {
+  productDisplayName,
+  productErrorText,
+  isUpstreamProductLink,
+} from "../product-branding.ts";
 
 function isPasswordModeErrorCode(code: string | null): boolean {
   return (
@@ -78,7 +83,7 @@ export type LoginFailureFeedback = {
   refreshAction?: { label: string };
   steps: LoginFailureStep[];
   details?: string[];
-  docsHref: string;
+  docsHref?: string;
   rawError: string;
 };
 
@@ -147,6 +152,19 @@ function buildFeedback(
   const docsHref = params.docsHref ?? "https://docs.openclaw.ai/web/dashboard";
   const rawError = redactLoginFailureError(error);
   const translate = (key: string) => t(`${copy}.${key}`, params.stepParams);
+  const desktop = productDisplayName === "Ask Pepio";
+  const steps: LoginFailureStep[] = [];
+  for (const step of params.stepKeys) {
+    const key = typeof step === "string" ? step : step.key;
+    if (desktop && (key === "stepDevUi" || key === "stepLatest")) {
+      continue;
+    }
+    const text = translate(key);
+    if (desktop && steps.some((item) => item.text === text)) {
+      continue;
+    }
+    steps.push({ text, commands: desktop || typeof step === "string" ? [] : step.commands });
+  }
   return {
     kind: params.kind,
     placement: params.placement ?? "status",
@@ -154,16 +172,12 @@ function buildFeedback(
     field: params.field,
     title: translate(params.titleKey ?? "title"),
     summary: translate(params.summaryKey ?? "summary"),
-    primaryCommand: params.primaryCommand,
+    primaryCommand: desktop ? undefined : params.primaryCommand,
     refreshAction: params.refreshAction,
-    steps: params.stepKeys.map((step) =>
-      typeof step === "string"
-        ? { text: translate(step), commands: [] }
-        : { text: translate(step.key), commands: step.commands },
-    ),
+    steps,
     details: params.detailKeys?.map(translate),
-    docsHref,
-    rawError,
+    docsHref: isUpstreamProductLink(docsHref) ? undefined : docsHref,
+    rawError: productErrorText(rawError, getLocale()),
   };
 }
 

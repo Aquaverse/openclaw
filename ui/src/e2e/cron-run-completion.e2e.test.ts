@@ -32,6 +32,8 @@ suite.define(() => {
       delivery: { mode: "announce", channel: "last" },
       state: {},
     };
+    const legacy =
+      "⚠️ Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.";
     const entries: CronRunsResult["entries"] = [
       {
         ts: Date.UTC(2026, 8, 20, 12, 3),
@@ -67,10 +69,21 @@ suite.define(() => {
         deliveryError: "Synthetic best-effort delivery failure.",
         summary: "This earlier report used an explicitly best-effort delivery policy.",
       },
+      {
+        ts: Date.UTC(2026, 8, 20, 12),
+        jobId: job.id,
+        jobName: job.name,
+        action: "finished",
+        status: "error",
+        completionStatus: "failed",
+        summary: legacy,
+        error: legacy,
+      },
     ];
     await suite.withPage(
       { locale: "en-US", viewport: { width: 1_280, height: 900 } },
       async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "en"));
         const pageErrors: string[] = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
         const gateway = await installMockGateway(page, {
@@ -110,13 +123,19 @@ suite.define(() => {
           await history.waitFor({ state: "visible" });
           const runs = history.locator(".cron-run-entry");
           await expect.poll(() => runs.count()).toBe(entries.length);
+          const failed = runs.nth(3);
+          expect(await failed.textContent()).not.toMatch(/openclaw/i);
+          await failed.locator(".cron-run-entry__header").click();
+          const text = await failed.textContent();
+          expect(text).not.toMatch(/openclaw/i);
+          expect(text?.match(/Check your model access and sign-in status/g)).toHaveLength(1);
           await page.screenshot({ path: path.join(artifactDir, `${scope}-history.png`) });
           const titles = (await runs.locator(".cron-run-entry__title").allTextContents()).map(
             (title) => title.replace(/\s+/g, " ").trim(),
           );
           expect.soft(titles, `${scope} completion labels`).toEqual(
             // The automation's own history does not repeat its name on every run.
-            ["Error", "Unknown", "Completed"].map((label) =>
+            ["Error", "Unknown", "Completed", "Error"].map((label) =>
               scope === "all" ? `${job.name} · ${label}` : label,
             ),
           );

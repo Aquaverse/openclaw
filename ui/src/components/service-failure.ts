@@ -4,13 +4,20 @@ import {
   REQUEST_DENIED_NOTICE,
 } from "../../../src/shared/privacy-block.js";
 import type { RunFailureCause } from "../../../src/shared/run-failure-notice.js";
+import { formatUiExternalText } from "../lib/format-error.ts";
 import { productErrorText } from "../product-branding.ts";
 import { formatWebUiIconErrorText } from "./error-presentation.ts";
 
 // Classify only system errors, before branding or translating a historical summary.
 export function serviceFailure(summary: string, locale: string, cause?: RunFailureCause) {
   const display = formatWebUiIconErrorText(summary);
-  const original = display.trim();
+  // Some saved errors have already had only their app name branded.
+  const original = display
+    .trim()
+    .replace(
+      /in the (?:Ask ?Pepio|OpenClaw) app or run\s+`openclaw configure`\.$/u,
+      "in the OpenClaw app or run `openclaw configure`.",
+    );
   const matches = (text: string) => original === text || original.endsWith(`: ${text}`);
   const zh = locale.startsWith("zh");
   if (isPrivacyBlockError(original) || matches(PRIVACY_BLOCK_NOTICE)) {
@@ -57,4 +64,10 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
     };
   }
   return { kind: "other", detail: productErrorText(display, locale) };
+}
+
+/** Saved diagnostics still need the normal external-text redaction before display. */
+export function formatRunFailure(value: string | null | undefined, locale: string, fallback = "") {
+  const text = formatUiExternalText(value);
+  return text ? serviceFailure(text, locale).detail : fallback;
 }

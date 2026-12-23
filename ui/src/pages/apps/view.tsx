@@ -9,6 +9,7 @@ import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../../lib/external-l
 import "../../styles/apps.css";
 import { COMMUNITY_DISCORD_URL, OFFICIAL_SUPPORT_URL } from "../../lib/product-links.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import { productDisplayName } from "../../product-branding.ts";
 
 registerEnglishCatalog(registerAppsEnglish);
 
@@ -337,7 +338,39 @@ function AppSectionView(props: { section: AppSection; options: AppsProps }) {
   );
 }
 
-export function Apps(props: AppsProps) {
+// Upstream downloads and community sites are not AskPepio distributions.
+export const Apps = productDisplayName === "Ask Pepio" ? AskPepioApps : CompanionApps;
+
+function AskPepioApps(props: AppsProps) {
+  return (
+    <div class="apps-page">
+      <div class="apps-grid">
+        <For
+          each={APP_SECTIONS.flatMap((section) => section.cards).filter(
+            (card) =>
+              card.id === "plugins" || card.id === "macos" || card.id === "chrome-extension",
+          )}
+        >
+          {(card) => (
+            <AppCardView
+              card={{ ...card, ctas: card.ctas.filter((cta) => cta.kind === "internal") }}
+              options={props}
+            />
+          )}
+        </For>
+      </div>
+      <Show when={props.onPairDevice}>
+        {(pair) => (
+          <button type="button" class="apps-card__cta" onClick={() => pair()()}>
+            {t("appsPage.pairDevice")}
+          </button>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+function CompanionApps(props: AppsProps) {
   return (
     <div class="apps-page">
       <section class="apps-hero">

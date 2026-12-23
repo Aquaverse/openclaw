@@ -1,8 +1,8 @@
 import { createMemo, For } from "solid-js";
+import { formatRunFailure } from "../../components/service-failure.ts";
 import { InlineAlert } from "../../components/solid/inline-alert.tsx";
-import { formatUiExternalText } from "../../lib/format-error.ts";
 import { formatMs } from "../../lib/format.ts";
-import { t } from "../../lib/reactive/i18n.ts";
+import { getLocale, t } from "../../lib/reactive/i18n.ts";
 import { errorIdForField, CronSelect, FieldRow } from "./view-fields.tsx";
 import type { CronProps } from "./view-types.ts";
 
@@ -127,7 +127,7 @@ export function EventSourceFields(props: CronProps) {
                     <span>{subscription.status}</span>
                     {subscription.lastError ? (
                       <span class="cron-error-banner">
-                        {formatUiExternalText(subscription.lastError)}
+                        {formatRunFailure(subscription.lastError, getLocale())}
                       </span>
                     ) : undefined}
                     {subscription.truncated ? (

@@ -1,6 +1,8 @@
 // Ways to keep the recovery kit (OCF-286): a text file, the browser's print
 // dialog. Nothing here logs the kit or sends it to a server.
+import { productDisplayName } from "../../product-branding.ts";
 import { reserveExternalWindowForDeferredNavigation } from "../open-external-url.ts";
+import { t } from "../reactive/i18n.ts";
 import type { OpenClawIdKit } from "./link.ts";
 
 /** What the kit page names besides the secret. */
@@ -16,15 +18,15 @@ export type RecoveryKitDetails = {
 // The kit as plain text lines (also what the printed page shows).
 function recoveryKitLines(details: RecoveryKitDetails): string[] {
   return [
-    "OpenClaw Recovery Kit",
+    t("openclawId.kitHeading"),
     "",
-    `Recovery code: ${details.kit.text}`,
-    `Recovery kit ID: ${details.kit.rootFingerprint}`,
-    ...(details.owner ? [`Owner: ${details.owner}`] : []),
-    `Created: ${details.createdAt.toISOString().slice(0, 10)}`,
-    `First claw: https://${details.hostname}`,
+    `${t("openclawId.kitRecoveryCode")}: ${details.kit.text}`,
+    `${t("openclawId.kitOwnerFingerprint")}: ${details.kit.rootFingerprint}`,
+    ...(details.owner ? [`${t("openclawId.kitOwner")}: ${details.owner}`] : []),
+    `${t("openclawId.kitCreated")}: ${details.createdAt.toISOString().slice(0, 10)}`,
+    `${t("openclawId.kitClaw")}: https://${details.hostname}`,
     "",
-    "Anyone with this kit can control the claws it protects. Never share it or read it to anyone.",
+    t("openclawId.kitWarning"),
   ];
 }
 
@@ -34,7 +36,8 @@ export function downloadRecoveryKit(details: RecoveryKitDetails): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "openclaw-recovery-kit.txt";
+  link.download =
+    productDisplayName === "Ask Pepio" ? "askpepio-recovery-kit.txt" : "openclaw-recovery-kit.txt";
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -49,7 +52,7 @@ export function printRecoveryKit(details: RecoveryKitDetails): boolean {
     return false;
   }
   const doc = view.document;
-  doc.title = "OpenClaw Recovery Kit";
+  doc.title = t("openclawId.kitHeading");
   const main = doc.createElement("main");
   main.style.cssText = "font: 14px/1.6 system-ui, sans-serif; padding: 32px; max-width: 560px";
   for (const line of recoveryKitLines(details)) {

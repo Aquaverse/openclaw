@@ -64,14 +64,14 @@ struct StatusMenuHeaderView: View {
 
             Spacer(minLength: 4)
 
-            Toggle(String(localized: "OpenClaw active"), isOn: Binding(
+            Toggle(AppDistribution.current.branded(String(localized: "OpenClaw active")), isOn: Binding(
                 get: { !self.state.isPaused },
                 set: { self.state.isPaused = !$0 }))
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .disabled(self.state.connectionMode == .unconfigured)
-                .accessibilityLabel(String(localized: "OpenClaw active"))
+                .accessibilityLabel(AppDistribution.current.branded(String(localized: "OpenClaw active")))
         }
     }
 
@@ -181,13 +181,13 @@ struct StatusMenuHeaderView: View {
     private var statusTitle: String {
         if self.state.connectionMode == .unconfigured {
             return MacOpenClawIDDeviceStore.shared.lastRemoval() == nil
-                ? String(localized: "OpenClaw Not Configured") : String(localized: "Not connected")
+                ? AppDistribution.current.branded(String(localized: "OpenClaw Not Configured")) : String(localized: "Not connected")
         }
         if self.state.isPaused {
-            return String(localized: "OpenClaw Paused")
+            return AppDistribution.current.branded(String(localized: "OpenClaw Paused"))
         }
         if self.isSleeping {
-            return String(localized: "OpenClaw Sleeping")
+            return AppDistribution.current.branded(String(localized: "OpenClaw Sleeping"))
         }
         if self.dashboardManager.gatewayEntries.count >= 2,
            let primaryName = self.dashboardManager.gatewayEntries.first(where: \.isPrimary)?.name.nonEmpty

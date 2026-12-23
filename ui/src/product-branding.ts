@@ -64,6 +64,16 @@ export function productSettingsCopy(key: string, value: string, locale = "en"): 
   if (/openclaw [a-z]/u.test(value)) {
     const zh = locale.startsWith("zh");
     const field = key.split(".").at(-1);
+    if (key === "login.failure.pairing.stepDashboard") {
+      return zh
+        ? "请联系管理员核对设备和所请求的权限，再批准此次配对。"
+        : "Ask an administrator to verify the device and requested permissions before approving pairing.";
+    }
+    if (key === "login.failure.protocol.stepDashboard") {
+      return zh
+        ? "请确认 AskPepio 和 Gateway 已更新至兼容版本。"
+        : "Check that AskPepio and the Gateway are on compatible versions.";
+    }
     if (key.endsWith("usageRankedToolIndex.description")) {
       return value.replace(/[^.。]*openclaw tools usage[^.。]*[.。]?/u, "").trim();
     }

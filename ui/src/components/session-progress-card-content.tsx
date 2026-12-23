@@ -1,12 +1,12 @@
 import type { ProgressCard, ProgressCardStep, SessionRunStatus } from "@openclaw/gateway-protocol";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import { createMemo, For, Show, useContext, type Accessor } from "solid-js";
-import { formatUiExternalText } from "../lib/format-error.ts";
 import { formatRelativeTimestamp } from "../lib/format.ts";
-import { t } from "../lib/reactive/i18n.ts";
+import { getLocale, t } from "../lib/reactive/i18n.ts";
 import { readVisibleTime } from "../lib/reactive/visible-clock.ts";
 import type { SessionProgressCardRuntime } from "../lib/session-progress-runtime.ts";
 import { ContentPresentation } from "../lib/solid/presentation.ts";
+import { formatRunFailure } from "./service-failure.ts";
 import {
   progressCardPresentation,
   STATUS_LABEL_KEYS,
@@ -198,12 +198,13 @@ export function ProgressRuntime(props: {
     unavailable()
       ? ""
       : truncateUtf16Safe(
-          formatUiExternalText(
+          formatRunFailure(
             props.terminalOutcome === "failed"
               ? props.runtime?.lastRunError
               : props.runtime?.children?.failed
                 ? props.runtime.childError
                 : undefined,
+            getLocale(),
           ),
           240,
         );

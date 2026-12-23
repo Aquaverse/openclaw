@@ -1,10 +1,10 @@
 import { createSignal, createUniqueId, Show } from "solid-js";
 import type { CronJob } from "../../api/types.ts";
+import { formatRunFailure } from "../../components/service-failure.ts";
 import { Icon } from "../../components/solid/icon.tsx";
 import { isCronJobRunning } from "../../lib/cron-status.ts";
-import { formatUiExternalText } from "../../lib/format-error.ts";
 import { createMsFormatter } from "../../lib/format.ts";
-import { t } from "../../lib/reactive/i18n.ts";
+import { getLocale, t } from "../../lib/reactive/i18n.ts";
 
 /** Saved-job diagnostics remain available even when the run is no longer retained. */
 export function FailureDetails(props: { job: CronJob; onReviewRun?: () => void }) {
@@ -13,8 +13,12 @@ export function FailureDetails(props: { job: CronJob; onReviewRun?: () => void }
   const [open, setOpen] = createSignal(false);
   const formatTimestamp = () => createMsFormatter(undefined, t("common.na"));
   const cause = () => {
-    const error = formatUiExternalText(props.job.state.lastError, t("cron.attention.causeUnknown"));
-    const diagnostic = formatUiExternalText(props.job.state.lastDiagnosticSummary);
+    const error = formatRunFailure(
+      props.job.state.lastError,
+      getLocale(),
+      t("cron.attention.causeUnknown"),
+    );
+    const diagnostic = formatRunFailure(props.job.state.lastDiagnosticSummary, getLocale());
     return diagnostic && diagnostic !== error ? `${error} — ${diagnostic}` : error;
   };
   // A stopped job shows that state in its header; caution about repeated effects matters more here.

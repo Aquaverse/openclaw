@@ -3,6 +3,7 @@ import { createMemo, createSignal, createUniqueId, For, onSettled, Show } from "
 import { cronRunEntryMatchesLink } from "../../../../src/cron/run-link.js";
 import type { CronRunLogEntry, CronDeliveryStatus, CronRunsStatusValue } from "../../api/types.ts";
 import { toSanitizedMarkdownHtml } from "../../components/markdown.ts";
+import { formatRunFailure, serviceFailure } from "../../components/service-failure.ts";
 import { iconButtonClass } from "../../components/solid/icon-button.tsx";
 import { Icon } from "../../components/solid/icon.tsx";
 import { Menu } from "../../components/solid/menu.tsx";
@@ -17,7 +18,7 @@ import {
   createCompactMsFormatter,
   formatCompactTokenCount,
 } from "../../lib/format.ts";
-import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import { registerEnglishCatalog, getLocale, t } from "../../lib/reactive/i18n.ts";
 import type { CronProps } from "./view-types.ts";
 registerEnglishCatalog(registerCronEnglish);
 type CronRunsSectionProps = Pick<
@@ -508,14 +509,28 @@ function Run(props: {
       ? (formatDurationCompact(props.entry.durationMs) ??
         formatDurationHuman(props.entry.durationMs, t("common.na")))
       : null;
-  const error = () => formatUiExternalText(props.entry.error);
-  // Older history copied the run error into the delivery error; show each error once.
-  const deliveryError = () => {
-    const text = formatUiExternalText(props.entry.deliveryError);
+  const error = createMemo(() => formatRunFailure(props.entry.error, getLocale()));
+  // A failed run can repeat the same diagnostic in all three fields. Preserve
+  // ordinary Markdown reports, including reports that mention product names.
+  const summary = createMemo(() => {
+    const raw = props.entry.summary;
+    if (!raw || raw.trim() === "NO_REPLY") {
+      return raw ? t("cron.runEntry.noReply") : raw;
+    }
+    if (props.entry.status !== "error" && !props.entry.error) {
+      return raw;
+    }
+    if (raw.trim() === props.entry.error?.trim()) {
+      return "";
+    }
+    const failure = serviceFailure(raw, getLocale());
+    const text = failure.kind === "other" ? raw : failure.detail;
     return text === error() ? "" : text;
+  });
+  const deliveryError = () => {
+    const text = formatRunFailure(props.entry.deliveryError, getLocale());
+    return text === error() || text === summary() ? "" : text;
   };
-  const summary = () =>
-    props.entry.summary?.trim() === "NO_REPLY" ? t("cron.runEntry.noReply") : props.entry.summary;
   const suppressionReason = () =>
     props.entry.deliverySuppressionReason === "silent"
       ? t("cron.runEntry.silent")
@@ -591,7 +606,7 @@ function Run(props: {
         <span class="cron-run-entry__time">{props.formatTimestamp(props.entry.ts)}</span>
       </button>
       <Show
-        when={props.entry.summary || !error()}
+        when={summary() || !error()}
         fallback={
           <div class="cron-run-entry__body">
             <RunError error={error()} />
@@ -604,10 +619,10 @@ function Run(props: {
             <div
               class={[
                 "cron-run-entry__body cron-run-entry__summary",
-                { "cron-run-entry__summary--empty": !props.entry.summary },
+                { "cron-run-entry__summary--empty": !summary() },
               ]}
             >
-              {props.entry.summary
+              {summary()
                 ? flattenMarkdownToPlainText(summary() ?? "")
                 : t("cron.runEntry.noSummary")}
             </div>
@@ -617,7 +632,7 @@ function Run(props: {
             tag="div"
             class={[
               "cron-run-entry__body cron-run-entry__summary chat-text",
-              { "cron-run-entry__summary--empty": !props.entry.summary },
+              { "cron-run-entry__summary--empty": !summary() },
             ]}
             html={toSanitizedMarkdownHtml(summary() || t("cron.runEntry.noSummary"))}
           />

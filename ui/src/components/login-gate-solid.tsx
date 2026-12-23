@@ -158,14 +158,16 @@ function FailureFooter(props: { feedback: LoginFailureFeedback }) {
         <For each={props.feedback.details ?? []}>{(detail) => <p>{detail}</p>}</For>
         <div class="login-gate__failure-raw mono">{props.feedback.rawError}</div>
       </details>
-      <a
-        class="session-link login-gate__failure-docs"
-        href={props.feedback.docsHref}
-        target={EXTERNAL_LINK_TARGET}
-        rel={buildExternalLinkRel()}
-      >
-        {t("common.learnMore")}
-      </a>
+      <Show when={props.feedback.docsHref}>
+        <a
+          class="session-link login-gate__failure-docs"
+          href={props.feedback.docsHref}
+          target={EXTERNAL_LINK_TARGET}
+          rel={buildExternalLinkRel()}
+        >
+          {t("common.learnMore")}
+        </a>
+      </Show>
       <ReportIssueLink />
     </footer>
   );

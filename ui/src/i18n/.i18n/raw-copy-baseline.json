@@ -227,13 +227,6 @@
     },
     {
       "count": 1,
-      "kind": "html-attribute",
-      "name": "title",
-      "path": "ui/src/lib/openclaw-id/kit-export.ts",
-      "text": "OpenClaw Recovery Kit"
-    },
-    {
-      "count": 1,
       "kind": "object-property",
       "name": "label",
       "path": "ui/src/pages/activity/session-activity-view.test-harness.ts",
