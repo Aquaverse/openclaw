@@ -252,7 +252,9 @@ class I18nManager {
 
   public translateActive(key: string): string | undefined {
     const value = this.lookupActive(key.split("."));
-    return typeof value === "string" ? brandProductText(value) : undefined;
+    return typeof value === "string"
+      ? brandProductText(productSettingsCopy(key, value, this.locale))
+      : undefined;
   }
 
   public t(key: string, params?: Record<string, string>): string {
@@ -268,20 +270,22 @@ class I18nManager {
       return key;
     }
 
-    const copy = productSettingsCopy(key, value);
+    const copy = brandProductText(productSettingsCopy(key, value, this.locale));
     if (params) {
       // ?? not ||: an empty-string param is a provided value (render empty),
       // while a missing param keeps the visible {placeholder} for debugging.
-      return brandProductText(copy.replace(/\{(\w+)\}/g, (_, k) => params[k] ?? `{${k}}`));
+      return copy.replace(/\{(\w+)\}/g, (_, k) => params[k] ?? `{${k}}`);
     }
 
-    return brandProductText(copy);
+    return copy;
   }
 }
 
 // Canonical translations take precedence as soon as the locale refresh supplies them.
 const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
   "zh-CN": {
+    "chat.permissions.desktopControlHint":
+      "此请求用于查看和操作 Mac 桌面。通过已连接的邮箱或聊天接口读取内容无需授予这些权限。",
     "chat.modelControls.privacy.version": "企业策略 v{version}",
     "chat.modelControls.privacy.pending": "策略同步中",
     "chat.modelControls.privacy.unavailable": "策略未同步",
@@ -328,6 +332,8 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
       "将移除此渠道所有账号的本地配置。依赖此渠道的对话操作和定时任务可能失败。外部凭据和令牌可能仍然有效，请在服务商的安全设置中撤销授权。",
   },
   "zh-TW": {
+    "chat.permissions.desktopControlHint":
+      "此請求用於查看和操作 Mac 桌面。透過已連接的信箱或聊天服務讀取內容無需授予這些權限。",
     "cron.form.localTime": "本機時間",
     "cron.form.dateTimeHelp": "請按本機時區輸入日期和時間。",
     "common.disconnectImpact":

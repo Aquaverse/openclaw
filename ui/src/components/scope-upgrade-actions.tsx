@@ -1,6 +1,7 @@
 import type { ScopeUpgradeState } from "../app/device-scope-upgrade-availability.ts";
 import { registerSidebarAttentionEnglish } from "../i18n/locales/en-sidebar-attention.ts";
 import { registerEnglishCatalog, t } from "../lib/reactive/i18n.ts";
+import { productDisplayName } from "../product-branding.ts";
 import { sidebarAttentionFocusRef } from "./sidebar-attention-focus.ts";
 
 registerEnglishCatalog(registerSidebarAttentionEnglish);
@@ -18,6 +19,9 @@ export function scopeUpgradeText(state: Exclude<ScopeUpgradeState, { phase: "hid
     case "requesting":
       return t("connection.scopeUpgrade.requesting");
     case "pending":
+      if (productDisplayName === "Ask Pepio") {
+        return t("connection.scopeUpgrade.guidance");
+      }
       return t("connection.scopeUpgrade.pending", {
         command: `openclaw devices approve ${state.requestId}`,
       });

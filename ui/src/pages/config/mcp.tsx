@@ -9,6 +9,7 @@ import { SettingsDisclosure } from "../../components/solid/settings-disclosure.t
 import { SettingsPage } from "../../components/solid/settings-ui.tsx";
 import { registerMcpEnglish } from "../../i18n/locales/en-mcp.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import { productDisplayName } from "../../product-branding.ts";
 
 registerEnglishCatalog(registerMcpEnglish);
 
@@ -33,22 +34,24 @@ export function Mcp(props: McpViewProps) {
         <McpServersCard docsUrl={MCP_DOCS_URL} renderEditor={props.renderServerEditor} />
       </SettingsPage>
       {props.editor}
-      <SettingsPage>
-        <SettingsDisclosure
-          class="mcp-page__commands"
-          title={t("mcpPage.operatorCommands")}
-          description={t("mcpPage.operatorCommandsHint")}
-        >
-          <For each={OPERATOR_COMMANDS}>
-            {(command) => (
-              <div class="settings-row mcp-command">
-                <code>{command}</code>
-                <CopyButton text={command} idleLabel={t("common.copy")} iconFeedback />
-              </div>
-            )}
-          </For>
-        </SettingsDisclosure>
-      </SettingsPage>
+      {productDisplayName !== "Ask Pepio" && (
+        <SettingsPage>
+          <SettingsDisclosure
+            class="mcp-page__commands"
+            title={t("mcpPage.operatorCommands")}
+            description={t("mcpPage.operatorCommandsHint")}
+          >
+            <For each={OPERATOR_COMMANDS}>
+              {(command) => (
+                <div class="settings-row mcp-command">
+                  <code>{command}</code>
+                  <CopyButton text={command} idleLabel={t("common.copy")} iconFeedback />
+                </div>
+              )}
+            </For>
+          </SettingsDisclosure>
+        </SettingsPage>
+      )}
     </section>
   );
 }

@@ -6,6 +6,7 @@ import { formatUiExternalText } from "../../lib/format-error.ts";
 import { useApplication } from "../../lib/reactive/context.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { projectOwner } from "../../lib/reactive/projection.ts";
+import { productDisplayName } from "../../product-branding.ts";
 import type { CustodianSetupActions } from "./custodian-actions.ts";
 import type { CustodianAutoSetup } from "./custodian-auto-setup.ts";
 import type { CustodianSessionStore } from "./custodian-session-store.ts";
@@ -184,9 +185,11 @@ export function CustodianSetupCard(props: {
             <Show
               when={native()?.openAiSetup}
               fallback={
-                <p>
-                  {t("custodian.autoSetup.commandHint")} <code>openclaw onboard</code>
-                </p>
+                productDisplayName !== "Ask Pepio" && (
+                  <p>
+                    {t("custodian.autoSetup.commandHint")} <code>openclaw onboard</code>
+                  </p>
+                )
               }
             >
               <button class="btn" type="button" onClick={() => native()?.openAiSetup?.()}>

@@ -10,6 +10,7 @@ import { SettingsRow, SettingsSection } from "../../components/solid/settings-ui
 import { UpdateRunView } from "../../components/update-run-view.tsx";
 import { registerUpdateActionsEnglish } from "../../i18n/locales/en-update-actions.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import { productDisplayName } from "../../product-branding.ts";
 import type { UpdatesCommandPresentation, UpdatesViewProps } from "./updates-types.ts";
 
 registerEnglishCatalog(registerUpdateActionsEnglish);
@@ -146,7 +147,13 @@ export function RecordedAttempt(
               </div>
             }
           />
-          <Show when={failed() && run()?.target.installationMethod !== "ocm"}>
+          <Show
+            when={
+              productDisplayName !== "Ask Pepio" &&
+              failed() &&
+              run()?.target.installationMethod !== "ocm"
+            }
+          >
             <SettingsRow
               title={t("updates.page.cliFallback")}
               description={t("updates.triage.hostHint")}

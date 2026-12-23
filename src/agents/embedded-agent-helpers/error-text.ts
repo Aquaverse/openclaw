@@ -115,6 +115,7 @@ function classifyAssistantErrorFacts(msg: AssistantMessage, opts?: AssistantErro
     providerRuntimeFailureKind: classifyProviderRuntimeFailureKind(signal, { providerPlugin }),
     storageFailure: classifyGatewayStorageFailure(msg),
     code: signal.code,
+    errorType: signal.errorType,
     rateLimitResetAt:
       signal.retryAfterMs === undefined ? undefined : Date.now() + signal.retryAfterMs,
   };

@@ -11,6 +11,7 @@ import type { ApplicationPlacementStartupStatus } from "../../app/session-placem
 import { handleCopyButton } from "../../components/copy-button-state.ts";
 import { formatWebUiIconErrorText } from "../../components/error-presentation.ts";
 import { ReportIssueLink } from "../../components/report-issue-link.tsx";
+import { serviceFailure } from "../../components/service-failure.ts";
 import { CopyButton } from "../../components/solid/copy-button.tsx";
 import { Icon } from "../../components/solid/icon.tsx";
 import { registerChatComposerEnglish } from "../../i18n/locales/en-chat-composer.ts";
@@ -19,7 +20,7 @@ import { registerNewSessionRuntimeEnglish } from "../../i18n/locales/en-new-sess
 import { formatBytes } from "../../lib/agents/display.ts";
 import { findChatSubmissionMessage } from "../../lib/chat/history-message-identity.ts";
 import { formatUiErrorDetails } from "../../lib/format-error.ts";
-import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import { getLocale, registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
 import { ToastNotice } from "../../lib/toast-notice.tsx";
 import { isChatSendReconnecting } from "./chat-send-presentation.ts";
 import type { ChatComposerNoticesProps, ChatViewNoticesProps } from "./chat-view-notices.tsx";
@@ -309,7 +310,7 @@ function ChatErrorNotice(props: {
 }) {
   const displayError = () =>
     props.detail === undefined
-      ? (props.displayError ?? formatWebUiIconErrorText(props.error))
+      ? serviceFailure(props.displayError ?? props.error, getLocale()).detail
       : formatUiErrorDetails(props.detail);
   // Keep an expanded diagnostic stable across unrelated session refreshes.
   const toast = createMemo(
@@ -318,7 +319,7 @@ function ChatErrorNotice(props: {
         props.summary ??
         (props.detail === undefined
           ? displayError().trim().split(/\r?\n/u)[0]?.trim() || props.error
-          : props.error);
+          : serviceFailure(props.error, getLocale()).detail);
       // Offer details only when they add something beyond the visible message.
       const diagnostic = displayError().trim();
       return {
@@ -353,7 +354,13 @@ function ChatErrorNotice(props: {
       dismissLabel={t("chat.actions.dismissError")}
       detailAction={
         <CopyButton
-          text={formatUiErrorDetails(props.detail ?? props.error)}
+          text={formatUiErrorDetails(
+            props.detail ??
+              (props.displayError !== undefined ||
+              displayError() === formatWebUiIconErrorText(props.error)
+                ? props.error
+                : displayError()),
+          )}
           idleLabel={t("chat.copyError")}
           bare
           iconFeedback
@@ -423,27 +430,32 @@ export function ChatComposerNoticesContent(props: ChatComposerNoticesProps) {
         )}
       </Show>
       <Show when={!hasTranscriptFailure() && !usageLimit() && props.runError}>
-        {(error) => (
-          <>
-            <ChatErrorNotice
-              error={error().summary}
-              action={refresh}
-              onDismiss={props.onDismissRunError}
-              tone={contention() ? "warn" : "danger"}
-              summary={
-                error().kind === "stop"
-                  ? undefined
-                  : t(
-                      contention()
-                        ? "chat.errorBusySummary"
-                        : error().kind === "auth_refresh"
-                          ? "chat.errorSignInSummary"
-                          : "chat.errorReplySummary",
-                    )
-              }
-            />
-          </>
-        )}
+        {(error) => {
+          const failure = () => serviceFailure(error().summary, getLocale());
+          return (
+            <>
+              <ChatErrorNotice
+                error={error().summary}
+                action={refresh}
+                onDismiss={props.onDismissRunError}
+                tone={contention() ? "warn" : "danger"}
+                summary={
+                  error().kind === "stop" ||
+                  failure().kind === "blocked" ||
+                  failure().kind === "denied"
+                    ? undefined
+                    : t(
+                        contention()
+                          ? "chat.errorBusySummary"
+                          : error().kind === "auth_refresh"
+                            ? "chat.errorSignInSummary"
+                            : "chat.errorReplySummary",
+                      )
+                }
+              />
+            </>
+          );
+        }}
       </Show>
       <Show when={props.workspaceConflict}>
         <WorkspaceConflictNotice

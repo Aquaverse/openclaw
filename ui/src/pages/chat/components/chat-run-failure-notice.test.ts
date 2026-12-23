@@ -253,3 +253,44 @@ it.each([
   expect(navigate).toHaveBeenCalledWith("new-session", { search: "?agent=main" });
   expect(onRetryRun).not.toHaveBeenCalled();
 });
+
+it.each([
+  "⚠️ Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.",
+  "The AI service denied this request. Check model access and organization policies.",
+])("displays and copies safe guidance for managed failure %s", async (summary) => {
+  const item = failure(summary);
+  drawNotice({
+    ...item,
+    runError: { ...item.runError, cause: { provider: "vllm", failoverReason: "auth" } },
+  });
+  expect(part("title")?.textContent).toContain("denied");
+  const detail = part("log")?.textContent ?? "";
+  expect(detail).toContain("model access");
+  expect(detail).not.toMatch(/openclaw|configure/i);
+  await copy(detail);
+});
+
+it("keeps a raw managed privacy denial terminal even with a legacy auth cause", () => {
+  const item = failure("403: privacy_blocked");
+  drawNotice(
+    {
+      ...item,
+      runError: { ...item.runError, cause: { provider: "vllm", failoverReason: "auth" } },
+    },
+    { failureActionsRunId: "run-a", onRetryRun: vi.fn() },
+  );
+  expect(part("title")?.textContent).toMatch(/blocked/i);
+  expect(part("retry")).toBeNull();
+  expect(part("log")?.textContent).not.toContain("privacy_blocked");
+});
+
+it("distinguishes a 502 from a policy denial and warns about completed actions", async () => {
+  const item = failure("502 Bad Gateway");
+  drawNotice({
+    ...item,
+    runError: { ...item.runError, cause: { provider: "vllm", failoverReason: "server_error" } },
+  });
+  const detail = part("log")?.textContent ?? "";
+  expect(detail).toContain("Check completed actions");
+  await copy(detail);
+});

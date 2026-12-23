@@ -8,6 +8,8 @@ import { takeControlUiScreenshotFrame } from "../test-helpers/control-ui-e2e-scr
 import { controlUiSessionUrl, installMockGateway } from "../test-helpers/control-ui-e2e.ts";
 import { exactButton, polledClipboard, polledVisible } from "./chat-presentation.test-support.ts";
 import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
+import { expectedWindowBrand } from "./document-title.test-support.ts";
+import { seedSidebarSettings } from "./sidebar-contract.test-support.ts";
 
 const suite = createControlUiE2eSuite({ name: "Control UI chat error details" });
 const sessionKey = "agent:main:main";
@@ -50,8 +52,14 @@ async function expectMobileFit(page: Page, alert: Locator) {
 suite.define(() => {
   it("keeps startup failure guidance visible without inventing recovery activity", async () => {
     await suite.withPage(diagnosticContext, async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "en"));
+      await seedSidebarSettings(page, suite.server.baseUrl, { sidebarAgentsMode: "roster" });
       const runId = "workspace-startup-failure";
       const summary = "The request was interrupted because OpenClaw storage is busy.";
+      const expected = summary.replace(
+        "OpenClaw",
+        expectedWindowBrand === "Ask Pepio" ? "AskPepio" : expectedWindowBrand,
+      );
       await installMockGateway(page, {
         sessionKey,
         historyMessages: [
@@ -81,7 +89,15 @@ suite.define(() => {
       await notice.locator(".chat-run-failure__toggle").click();
       const details = notice.locator(".chat-run-failure__log");
       await details.waitFor();
-      expect(await details.textContent()).toBe(summary);
+      expect(await details.textContent()).toBe(expected);
+      if (expectedWindowBrand === "Ask Pepio") {
+        const composer = page.locator(".agent-chat__composer-combobox textarea").first();
+        expect(await composer.getAttribute("placeholder")).toBe("Message AskPepio");
+        expect(await page.locator(".sidebar-workspace-header__mark img").count()).toBe(1);
+        expect(
+          await page.locator(".sidebar-workspace-header__mark img").getAttribute("src"),
+        ).toContain("askpepio/favicon.svg");
+      }
       if (process.env.OPENCLAW_CAPTURE_UI_PROOF === "1") {
         const directory = createControlUiE2eArtifactDir("startup-failure");
         const frame = await takeControlUiScreenshotFrame(page, page.locator(".shell"), [details], {
@@ -95,12 +111,13 @@ suite.define(() => {
       await page.reload();
       await notice.locator(".chat-run-failure__toggle").click();
       await details.waitFor();
-      expect(await details.textContent()).toBe(summary);
+      expect(await details.textContent()).toBe(expected);
     });
   });
 
   it("keeps archived child failures out of the composer while paging past tool activity", async () => {
     await suite.withPage(diagnosticContext, async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "en"));
       const childKey = "agent:main:dashboard:archived-child";
       const row = {
         key: childKey,
@@ -197,6 +214,7 @@ suite.define(() => {
 
   it("keeps a rejected session-change message visible with recovery guidance and diagnostic details", async () => {
     await suite.withPage(diagnosticContext, async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "en"));
       const prompt = "Continue reviewing the example project";
       const skillPath = "/home/operator/.openclaw/projects/example/.agents/skills/review";
       const diagnostic = `DispatchSessionRefreshRequiredError: Session "${sessionKey}" changed while starting work. Retry.\nroot="${skillPath}" | INVALID_BUNDLE.\npassword=synthetic-password`;

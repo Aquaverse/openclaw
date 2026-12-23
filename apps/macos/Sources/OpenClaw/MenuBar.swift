@@ -176,7 +176,7 @@ struct OpenClawApp: App {
                 }
             }
             CommandGroup(replacing: .appInfo) {
-                Button("About OpenClaw") {
+                Button(AppDistribution.current.branded(String(localized: "About OpenClaw"))) {
                     AppNavigationActions.openAbout()
                 }
             }

@@ -262,7 +262,7 @@ enum PairingCardPresentation {
         switch card.kind {
         case .node: return String(localized: "Unnamed node")
         case .device: return self.isMac(card.platform)
-            ? String(localized: "OpenClaw Mac app") : String(localized: "New device")
+            ? AppDistribution.current.branded(String(localized: "OpenClaw Mac app")) : String(localized: "New device")
         }
     }
 

@@ -39,6 +39,29 @@ describe("renderAssistantRequestFailureCopy", () => {
     );
   });
 
+  it("distinguishes a permission denial from expired credentials and privacy blocks", () => {
+    const fields = {
+      provider: "vllm",
+      stopReason: "error" as const,
+      errorType: "permission_error",
+      errorCode: "403",
+    };
+    expectBoth(
+      "⚠️ The AI service denied this request. Check model access and organization policies.",
+      {
+        ...fields,
+        errorMessage: "403 PRIVATE_DETAIL",
+      },
+    );
+    expectBoth(
+      "Your organization blocked this request. Check the message and attachments before trying again.",
+      {
+        ...fields,
+        errorMessage: "403 privacy_blocked",
+      },
+    );
+  });
+
   const loading = (fields: Parameters<typeof makeAssistant>[0]) =>
     makeAssistant({
       errorCode: "model_load_failed",

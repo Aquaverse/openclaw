@@ -375,7 +375,7 @@ struct DebugSettings: View {
         Section("Paths") {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("OpenClaw project root")
+                    Text(AppDistribution.current.branded(String(localized: "OpenClaw project root")))
                         .font(.caption.weight(.semibold))
                     HStack(spacing: 8) {
                         TextField("Path to openclaw repo", text: self.$gatewayRootInput)
@@ -494,8 +494,8 @@ struct DebugSettings: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(
-                        "Note: macOS may require restarting OpenClaw after enabling Accessibility or Screen Recording.")
+                    Text(AppDistribution.current.branded(String(
+                        localized: "Note: macOS may require restarting OpenClaw after enabling Accessibility or Screen Recording.")))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -508,7 +508,7 @@ struct DebugSettings: View {
                         Button {
                             LaunchAgentManager.shared.restart()
                         } label: {
-                            Label("Restart OpenClaw", systemImage: "arrow.counterclockwise")
+                            Label(AppDistribution.current.branded(String(localized: "Restart OpenClaw")), systemImage: "arrow.counterclockwise")
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)

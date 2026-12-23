@@ -25,11 +25,13 @@ import { useApplication } from "../lib/reactive/context.ts";
 import { elementRef } from "../lib/reactive/element-ref.ts";
 import { t } from "../lib/reactive/i18n.ts";
 import { HoverMarquee } from "../lib/solid/hover-marquee.tsx";
+import { brandProductText } from "../product-branding.ts";
 import { productShellPolicy } from "../product-shell-policy.ts";
 import { renderSidebarNavLink as SidebarNavLink } from "./app-sidebar-nav-menus.tsx";
 import type { AppSidebarSessionNavigationElement } from "./app-sidebar-session-navigation.ts";
 import { iconData, type IconName } from "./icon-data.ts";
 import { HOME_PANEL_TOGGLE_EVENT } from "./panel-toggle-contract.ts";
+import { ProductBrandMark } from "./product-brand-mark.tsx";
 import { SidebarAttention } from "./sidebar-attention.tsx";
 import { formatSidebarBuildSubtitle } from "./sidebar-build-chip-format.ts";
 import { GatewayIdentityPlaceholder } from "./solid/gateway-connection-view.tsx";
@@ -335,7 +337,7 @@ function renderSidebarWorkspaceHeader(host: AppSidebarRenderHost): SolidJSX.Elem
       artwork: url ? { icons: { [saved.icon]: { url } } } : undefined,
     };
   });
-  const name = () => brand().name;
+  const name = () => (brand().name === "OpenClaw" ? brandProductText("OpenClaw") : brand().name);
   const menuOpen = () => host.sidebarMenus.agentMenuPosition !== null;
   return (
     <div class="sidebar-workspace-header sidebar-workspace-header--rail">
@@ -389,7 +391,7 @@ function renderSidebarWorkspaceHeader(host: AppSidebarRenderHost): SolidJSX.Elem
           </span>
         ) : (
           <span class="sidebar-workspace-header__mark" aria-hidden="true">
-            <Icon name="lobster" />
+            <ProductBrandMark size={28} fallback={<Icon name="lobster" />} />
           </span>
         )}
         <span class="sidebar-agent-card__text">

@@ -1,10 +1,10 @@
 import { createMemo, createSignal, lazy, Loading, onSettled, Show } from "solid-js";
 import type { ControlUiSurfaceProps } from "../../../../../src/plugin-sdk/control-ui.js";
-import { PRIVACY_BLOCK_NOTICE } from "../../../../../src/shared/privacy-block.js";
 import type { RunFailureCause } from "../../../../../src/shared/run-failure-notice.js";
 import { formatWebUiIconErrorText } from "../../../components/error-presentation.ts";
 import { providerDisplayLabel } from "../../../components/provider-icon-data.ts";
 import { ReportIssueLink } from "../../../components/report-issue-link.tsx";
+import { serviceFailure } from "../../../components/service-failure.ts";
 import { CopyButton } from "../../../components/solid/copy-button.tsx";
 import { Icon } from "../../../components/solid/icon.tsx";
 import { Popover, type PopoverHandle } from "../../../components/solid/popover.tsx";
@@ -53,16 +53,21 @@ export function ChatRunFailureNotice(props: {
   const [open, setOpen] = createSignal(false);
   const [placement, setPlacement] = createSignal<"bottom" | "top">("bottom");
   let panel: PopoverHandle | undefined;
-  const detail = createMemo(() => formatWebUiIconErrorText(props.summary).trim());
-  // Saved run failures can wrap the canonical notice in a generic failure prefix.
-  const blocked = () =>
-    detail() === PRIVACY_BLOCK_NOTICE || detail().endsWith(`: ${PRIVACY_BLOCK_NOTICE}`);
-  const fixTitle = () => !blocked() && props.cause && FIX_TITLES.get(props.cause.failoverReason!);
+  const original = createMemo(() => formatWebUiIconErrorText(props.summary).trim());
+  const failure = createMemo(() => serviceFailure(props.summary, getLocale(), props.cause));
+  const blocked = () => failure().kind === "blocked";
+  const denied = () => failure().kind === "denied";
+  const detail = () => failure().detail.trim();
+  const fixTitle = () =>
+    !blocked() && !denied() && props.cause && FIX_TITLES.get(props.cause.failoverReason!);
   const title = () => {
     if (blocked()) {
-      return t("chat.modelControls.privacy.blocked");
+      return detail();
     }
     const zh = getLocale().startsWith("zh");
+    if (denied()) {
+      return zh ? "模型服务拒绝了本次请求" : "Model service denied this request";
+    }
     switch (props.cause?.failoverReason) {
       case "rate_limit":
         return zh ? "模型请求已限速，请稍后重试" : "Model rate limit reached. Try again later.";
@@ -178,7 +183,12 @@ export function ChatRunFailureNotice(props: {
               {detail()}
             </pre>
             <span class="chat-run-failure__copy">
-              <CopyButton text={props.summary} idleLabel={t("chat.copyError")} bare iconFeedback />
+              <CopyButton
+                text={detail() === original() ? props.summary : detail()}
+                idleLabel={t("chat.copyError")}
+                bare
+                iconFeedback
+              />
             </span>
           </div>
         </Popover>
