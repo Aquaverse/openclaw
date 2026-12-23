@@ -5,7 +5,7 @@ import { Icon } from "../../../components/solid/icon.tsx";
 import { registerChatPermissionsEnglish } from "../../../i18n/locales/en-chat-permissions.ts";
 import { projectNativeDeviceSettings } from "../../../lib/reactive/application-native.ts";
 import { useOptionalApplication } from "../../../lib/reactive/context.ts";
-import { getLocale, registerEnglishCatalog, t } from "../../../lib/reactive/i18n.ts";
+import { registerEnglishCatalog, t } from "../../../lib/reactive/i18n.ts";
 
 registerEnglishCatalog(registerChatPermissionsEnglish);
 
@@ -118,11 +118,7 @@ export function ChatPermissionCard(props: {
             props.request.capabilities.includes("screenRecording")
           }
         >
-          <p>
-            {getLocale().startsWith("zh")
-              ? "此请求用于查看和操作 Mac 桌面。通过已连接的邮箱或聊天接口读取内容无需授予这些权限。"
-              : "This request is for desktop control. Reading through connected mail or chat services does not require these permissions."}
-          </p>
+          <p>{t("chat.permissions.desktopControlHint")}</p>
         </Show>
         <p>
           {t("chat.permissions.neededOn", { node: props.request.nodeName ?? props.request.nodeId })}
