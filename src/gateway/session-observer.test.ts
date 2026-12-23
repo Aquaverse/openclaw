@@ -139,6 +139,7 @@ it("omits tool result bodies while preserving summarized tool arguments", async 
   await emitEvent(harness, "tool", { phase: "start", name: "read", args: { path: "b" } });
 
   await advance(12_000);
+  expect(harness.completeModel.mock.calls[0]?.[0]?.sessionId).toBe("session-id");
   const prompt = String(harness.completeModel.mock.calls[0]?.[0]?.prompt);
   expect(prompt).not.toContain("test-token");
   expect(prompt).not.toContain(runtimeDetail);

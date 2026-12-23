@@ -2,11 +2,12 @@ import type {
   AgentHarnessIsolatedCompletionParamsV2,
   AgentHarnessIsolatedCompletionResult,
 } from "./harness/types.js";
+import type { IsolatedPrivacyScope } from "./isolated-completion-model-authority.js";
 import { completeWithPreparedSimpleCompletionModel } from "./simple-completion-execution.js";
 
 /** Executes one zero-tool completion using the exact host-prepared model and credential. */
 export async function runHostPreparedIsolatedCompletion(
-  params: AgentHarnessIsolatedCompletionParamsV2,
+  params: AgentHarnessIsolatedCompletionParamsV2 & IsolatedPrivacyScope,
 ): Promise<AgentHarnessIsolatedCompletionResult> {
   if (params.authorization.owner !== "host") {
     throw new Error("Isolated completion requires host-prepared authorization.");
@@ -29,6 +30,7 @@ export async function runHostPreparedIsolatedCompletion(
         tools: [],
       },
       options: {
+        ...(params.privacySessionId ? { metadata: { session_id: params.privacySessionId } } : {}),
         maxTokens: params.streamParams?.maxTokens,
         temperature: params.streamParams?.temperature,
         reasoning: params.thinkLevel,

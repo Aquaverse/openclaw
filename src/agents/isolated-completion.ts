@@ -39,6 +39,7 @@ import {
 } from "./isolated-completion-diagnostics.js";
 import {
   createIsolatedCompletionModelAuthority,
+  isolatedPrivacyScope,
   prepareIsolatedHostAuthorization,
   resolveIsolatedStreamParams,
   type AgentHarnessIsolatedCompletionParams,
@@ -632,8 +633,8 @@ async function runIsolatedCompletionOwned(
                   harness.runIsolatedCompletionV2!({
                     ...commonParams,
                     ...execution,
+                    ...isolatedPrivacyScope(selection, authorization, request, completionId),
                     onResult,
-                    assertCurrent: execution.assertCurrent,
                     timeoutMs: remainingTimeoutMs(),
                     authorization:
                       authorization.owner === "host"

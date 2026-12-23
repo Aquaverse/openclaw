@@ -173,6 +173,40 @@ it.each([
   },
 );
 
+it("scopes managed utility requests to the admitted session or an isolated completion", async () => {
+  const provider = "custom";
+  const id = "utility";
+  const model = { provider, id, api: "openai-completions" };
+  const definition = { ...model, params: { supportsPiiReplace: true } };
+  Object.assign(fixtures.preparedModelRuntime, {
+    config: { models: { providers: { custom: { models: [definition] } } } },
+  });
+  mocks.prepareSimpleCompletionModel.mockResolvedValue({
+    model,
+    auth: { apiKey: "synthetic", mode: "api-key" },
+  });
+  completePrepared.mockResolvedValue(fixtures.isolatedReply().assistant);
+  const request = { provider, model: id, agentHarnessRuntimeOverride: "openclaw" };
+  await runOwnedCompletion({ ...request, sessionId: "chat-a" });
+  await runOwnedCompletion({ ...request, sessionId: "chat-b" });
+  await runOwnedCompletion(request);
+  await runOwnedCompletion(request);
+  definition.params.supportsPiiReplace = false;
+  await runOwnedCompletion({ ...request, sessionId: "chat-a" });
+  const [first, second, standalone, independent, plain] = completePrepared.mock.calls.map(
+    ([params]) => params.options,
+  );
+  const scope = expect.stringMatching(/^[a-f0-9]{64}$/);
+  expect(first.metadata).toEqual({ session_id: scope });
+  expect(second.metadata).toEqual({ session_id: scope });
+  expect(first.metadata.session_id).not.toBe(second.metadata.session_id);
+  expect(first).not.toHaveProperty("sessionId");
+  expect(standalone.metadata).toEqual({ session_id: scope });
+  expect(independent.metadata).toEqual({ session_id: scope });
+  expect(standalone.metadata.session_id).not.toBe(independent.metadata.session_id);
+  expect(plain.metadata).toBeUndefined();
+});
+
 it("keeps disabled diagnostics out of completion acceptance and cleanup", async () => {
   Object.assign(fixtures.preparedModelRuntime, { config: { diagnostics: { enabled: false } } });
   registerCompletion(async () => fixtures.isolatedReply());

@@ -4,6 +4,7 @@ import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { getModelProviderRuntimePluginHandle } from "../../plugins/provider-hook-runtime.js";
 import type { ProviderRuntimeModel } from "../../plugins/provider-runtime-model.types.js";
 import { resolveProviderTextTransforms } from "../../plugins/provider-runtime.js";
+import { resolvePiiSessionForModel } from "../pii-replace.js";
 import { wrapStreamFnTextTransforms } from "../plugin-text-transforms.js";
 import type { ModelCallUrgency } from "../run-trigger.js";
 import type { AgentRuntimePlan } from "../runtime-plan/types.js";
@@ -71,12 +72,17 @@ export async function prepareCompactionSessionAgent(params: {
     workspaceDir: params.effectiveWorkspace,
     model: params.effectiveModel,
   });
+  const privacySessionId = resolvePiiSessionForModel(
+    params.config,
+    params.effectiveModel,
+    params.sessionId,
+  );
   const extraParams = applyExtraParamsToAgent(
     params.session.agent,
     params.config,
     params.provider,
     params.modelId,
-    undefined,
+    privacySessionId ? { metadata: { session_id: privacySessionId } } : undefined,
     providerThinkingLevel,
     params.sessionAgentId,
     params.effectiveWorkspace,

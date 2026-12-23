@@ -145,6 +145,7 @@ export function createSessionObserverCompletion(params: {
           const result = await params.completeModel({
             ...prepared,
             purpose: "session-observer",
+            sessionId: state.sessionId,
             config: params.getConfig(),
             systemPrompt: SESSION_OBSERVER_SYSTEM_PROMPT,
             prompt: buildSessionObserverPrompt(state, notes),

@@ -54,6 +54,7 @@ function disableConfiguredThinking(payload: unknown): void {
 
 type SimpleCompletionModelOptions = {
   headers?: Record<string, string>;
+  metadata?: SimpleStreamOptions["metadata"];
   sessionId?: string;
   maxTokens?: number;
   temperature?: number;

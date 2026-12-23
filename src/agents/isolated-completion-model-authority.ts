@@ -12,7 +12,9 @@ import type {
   AgentHarnessIsolatedCompletionParamsV2,
   AgentHarnessIsolatedCompletionAuthorization,
 } from "./harness/types.js";
+import type { RunIsolatedCompletionParams } from "./isolated-completion-types.js";
 import type { ModelRef } from "./model-ref-shared.js";
+import { resolvePiiSessionForModel } from "./pii-replace.js";
 import {
   unwrapModelHeaderSentinelsForProviderEgress,
   unwrapSecretSentinelsForProviderEgress,
@@ -21,6 +23,26 @@ import {
 export type AgentHarnessIsolatedCompletionParams = Parameters<
   NonNullable<AgentHarness["runIsolatedCompletion"]>
 >[0];
+
+export type IsolatedPrivacyScope = { privacySessionId?: string };
+
+export function isolatedPrivacyScope(
+  selection: { builtIn: boolean },
+  authorization: AgentHarnessIsolatedCompletionAuthorization,
+  request: Pick<RunIsolatedCompletionParams, "sessionId" | "config">,
+  completionId: string,
+): IsolatedPrivacyScope {
+  if (!selection.builtIn || authorization.owner !== "host") {
+    return {};
+  }
+  // One-off completions own a private scope across credential retries.
+  const privacySessionId = resolvePiiSessionForModel(
+    request.config,
+    authorization.model,
+    request.sessionId?.trim() || `isolated-completion-${completionId}`,
+  );
+  return privacySessionId ? { privacySessionId } : {};
+}
 
 export function resolveIsolatedStreamParams(
   {

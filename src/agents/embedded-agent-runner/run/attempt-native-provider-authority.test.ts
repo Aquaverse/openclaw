@@ -17,11 +17,14 @@ import {
   resolveBundledPluginPublicModulePath,
 } from "../../../test-utils/bundled-plugin-public-surface.js";
 import { withOpenClawTestState } from "../../../test-utils/openclaw-test-state.js";
+import { runHostPreparedIsolatedCompletion } from "../../host-prepared-isolated-completion.js";
+import { isolatedPrivacyScope } from "../../isolated-completion-model-authority.js";
 import {
   createAutoCompactionSettings,
   testModel,
 } from "../../sessions/agent-session-loop-correctness.test-support.js";
 import { SessionManager } from "../../sessions/session-manager.js";
+import { prepareCompactionSessionAgent } from "../compaction-session-agent.js";
 import { prepareEmbeddedAttemptTransport } from "./attempt-stream-settle.js";
 import { prepareEmbeddedAttemptTranscriptLifecycle } from "./attempt-transcript-lifecycle-prepare.js";
 import { claimAgentSessionWriter } from "./session-bootstrap.js";
@@ -125,9 +128,51 @@ describe("embedded native provider authority", () => {
           expect((await response.result()).stopReason).toBe("stop");
         }
       }
-      const { session } = await prepare("chat-b", true, true);
+      const { session, config } = await prepare("chat-b", true, true);
       const response = await session.agent.streamFn!(model, { messages });
       expect((await response.result()).stopReason).toBe("stop");
+      await prepareCompactionSessionAgent({
+        session,
+        config,
+        llmRuntime: defaultLlmRuntime,
+        providerStreamFn: undefined,
+        sessionId: "chat-b",
+        effectiveModel: model,
+        resolvedApiKey: "synthetic-key",
+        authStorage: undefined,
+        provider: model.provider,
+        modelId: model.id,
+        thinkLevel: "off",
+        sessionAgentId: "main",
+        effectiveWorkspace: "/workspace",
+        agentDir: "/agent",
+      });
+      const summary = await session.agent.streamFn!(model, { messages });
+      expect((await summary.result()).stopReason).toBe("stop");
+      const authorization = {
+        owner: "host" as const,
+        model,
+        auth: { apiKey: "synthetic-key", mode: "api-key" as const, source: "test" },
+      };
+      const utility = await runHostPreparedIsolatedCompletion({
+        ...isolatedPrivacyScope(
+          { builtIn: true },
+          authorization,
+          { config, sessionId: "chat-b" },
+          "fixture",
+        ),
+        authorization,
+        config: config ?? {},
+        agentId: "main",
+        workspaceDir: "/workspace",
+        agentDir: "/agent",
+        provider: model.provider,
+        modelId: model.id,
+        systemPrompt: "Summarize.",
+        prompt: "hello",
+        timeoutMs: 5000,
+      });
+      expect(utility.assistant.stopReason, utility.assistant.errorMessage).toBe("stop");
     } finally {
       configureAiTransportHost(originalHost);
     }
@@ -142,6 +187,9 @@ describe("embedded native provider authority", () => {
       pii_replace: false,
     });
     expect(bodies[4]?.metadata?.session_id).not.toBe(bodies[0]?.metadata?.session_id);
+    expect(bodies[4]?.metadata?.session_id).toBe(bodies[5]?.metadata?.session_id);
+    expect(bodies[5]?.metadata).toEqual({ session_id: scope });
+    expect(bodies[6]?.metadata).toEqual(bodies[5]?.metadata);
   });
 
   it.each([

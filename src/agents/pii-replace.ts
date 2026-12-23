@@ -29,6 +29,20 @@ export function piiSessionId(sessionId: string): string | undefined {
   return id ? sha256Hex(`openclaw:pii:${id}`) : undefined;
 }
 
+/** Auxiliary routes can use a different model from the conversation that spawned them. */
+export function resolvePiiSessionForModel(
+  config: OpenClawConfig | undefined,
+  model: { api: string; provider: string; id: string },
+  sessionId: string | undefined,
+): string | undefined {
+  return sessionId &&
+    config &&
+    model.api === "openai-completions" &&
+    modelSupportsPiiReplace({ config, provider: model.provider, model: model.id })
+    ? piiSessionId(sessionId)
+    : undefined;
+}
+
 /** A replayed scope pair would take precedence over the current turn's single boolean. */
 export function omitPiiSelection(metadata: Record<string, unknown> | undefined) {
   const inherited = { ...metadata };
