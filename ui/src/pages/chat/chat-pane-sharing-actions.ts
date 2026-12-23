@@ -17,6 +17,7 @@ import {
   parseAgentSessionKey,
 } from "../../lib/sessions/session-key.ts";
 import { showToast } from "../../lib/toast.ts";
+import { productDisplayName } from "../../product-branding.ts";
 import type { ChatHeaderSharingSnapshot } from "./chat-header-viewers-snapshot.ts";
 import { chatHistoryRequests } from "./chat-history-state.ts";
 import { ChatPaneHeaderMemo } from "./chat-pane-header-memo.ts";
@@ -25,6 +26,7 @@ import { ChatPaneSidePanels } from "./chat-pane-side-panels.ts";
 import { resolveChatAgentId } from "./chat-state-route.ts";
 import {
   canManageChatSessionSharing,
+  type AccountSnapshot,
   type PreparedChatSessionSharing,
   type ChatSessionSharingOutcome,
   type ChatSessionSharingProps,
@@ -35,6 +37,15 @@ import { cacheChatSessionSnapshot, readChatSessionSnapshot } from "./session-mes
 registerChatSessionEnglish();
 
 const SESSION_MEMBERS_LIST_METHOD = "session.members.listEvidence";
+const SNAPSHOT_METHOD = "nexus.shares.snapshot";
+
+function usesAccountShares(snapshot: ChatPaneConnectionScope["context"]["gateway"]["snapshot"]) {
+  return (
+    document.documentElement.dataset.askpepioAccount === "true" ||
+    (productDisplayName === "Ask Pepio" &&
+      isGatewayMethodAdvertised(snapshot, SNAPSHOT_METHOD) === true)
+  );
+}
 
 export abstract class ChatPaneSharingActions extends ChatPaneSidePanels {
   private readonly sessionSharingPropsMemo = new ChatPaneHeaderMemo<PreparedChatSessionSharing>();
@@ -109,14 +120,18 @@ export abstract class ChatPaneSharingActions extends ChatPaneSidePanels {
     const visibilityDisabledReason = writeReason("session.visibility.set");
     const memberAddDisabledReason = writeReason("session.members.add");
     const memberRemoveDisabledReason = writeReason("session.members.remove");
+    const state = this.collaboration.sharingStates.get(this.sessionSharingCacheKey(row.key));
     const publicShareDisabledReason =
       !row.sessionId || isIncognitoSessionKey(row.key)
         ? t("chat.sessionSharing.publicUnavailable")
-        : writeReason("session.publicShare.set");
+        : usesAccountShares(snapshot) && !state?.localOnly
+          ? state?.snapshot
+            ? undefined
+            : (state?.error ?? t("sessionsView.actionUnavailable"))
+          : writeReason("session.publicShare.set");
     // Membership and Public need the evidence read; visibility can operate from the session row.
     const openDisabledReason =
       readAccess.allowed || visibilityDisabledReason === undefined ? undefined : readAccess.reason;
-    const state = this.collaboration.sharingStates.get(this.sessionSharingCacheKey(row.key));
     const cached =
       this.state && !state?.result
         ? readChatSessionSnapshot(this.state.chatMessagesBySession, this.state, {
@@ -283,13 +298,41 @@ export abstract class ChatPaneSharingActions extends ChatPaneSidePanels {
               : {}),
           },
         );
-        next = {
-          loading: false,
-          result,
-          ...(result.publicShare ? { publicUrl: this.sessionPublicUrl(scope, currentRow) } : {}),
-        };
+        next = { loading: false, result };
+        if (usesAccountShares(scope.context.gateway.snapshot)) {
+          // Old native grants remain revocable, but never advertise their loopback URL.
+          if (result.publicShare) {
+            next.localOnly = true;
+          } else if (currentRow.sessionId && !isIncognitoSessionKey(currentRow.key)) {
+            next.snapshot = null;
+            const access = readSessionMethodAccess(scope.context.gateway.snapshot, {
+              method: SNAPSHOT_METHOD,
+              requiredScope: "operator.admin",
+            });
+            if (!access.allowed) {
+              next.error = access.reason;
+            } else if (ownsLoadingState() && this.ownsSessionSharing(scope, currentRow)) {
+              try {
+                const snapshot = await scope.client.request<AccountSnapshot>(SNAPSHOT_METHOD, {
+                  action: "status",
+                  sessionKey: currentRow.key,
+                  sessionId: currentRow.sessionId,
+                });
+                next.snapshot = snapshot;
+                next.result = { ...result, publicShare: snapshot.item ?? undefined };
+                next.publicUrl = snapshot.item?.url;
+              } catch (error) {
+                next.error = formatUiError(error);
+              }
+            }
+          }
+        } else if (result.publicShare) {
+          next.publicUrl = this.sessionPublicUrl(scope, currentRow);
+        }
       } catch (error) {
-        next = { ...current, loading: false, error: formatUiError(error) };
+        next = usesAccountShares(scope.context.gateway.snapshot)
+          ? { loading: false, snapshot: null, error: formatUiError(error) }
+          : { ...current, loading: false, error: formatUiError(error) };
       }
       if (!this.ownsSessionSharing(scope, currentRow) || !ownsLoadingState()) {
         if (this.isConnectionScopeCurrent(scope) && ownsLoadingState()) {
@@ -330,6 +373,9 @@ export abstract class ChatPaneSharingActions extends ChatPaneSidePanels {
     scope: ChatPaneConnectionScope,
     currentRow: GatewaySessionRow,
   ): string | undefined {
+    if (usesAccountShares(scope.context.gateway.snapshot)) {
+      return undefined;
+    }
     const gateway = scope.context.gateway;
     const controlUiUrl = gateway.snapshot.hello?.controlUiUrl;
     const linkBase = controlUiUrl ?? scope.client.gatewayUrl ?? gateway.connection.gatewayUrl;
@@ -364,17 +410,26 @@ export abstract class ChatPaneSharingActions extends ChatPaneSidePanels {
     if (!scope || !currentRow || !expectedSessionId) {
       return { status: "unavailable" };
     }
+    const cacheKey = this.sessionSharingCacheKey(currentRow.key);
+    const previous = this.collaboration.sharingStates.get(cacheKey);
+    const managed = usesAccountShares(scope.context.gateway.snapshot);
+    const snapshot = managed && !previous?.localOnly;
+    if (
+      isIncognitoSessionKey(currentRow.key) ||
+      (snapshot && !previous?.snapshot) ||
+      (managed && previous?.localOnly && enabled)
+    ) {
+      return { status: "unavailable" };
+    }
     const access = () =>
       readSessionMethodAccess(scope.context.gateway.snapshot, {
-        method: "session.publicShare.set",
-        requiredScope: "operator.write",
+        method: snapshot ? SNAPSHOT_METHOD : "session.publicShare.set",
+        requiredScope: snapshot ? "operator.admin" : "operator.write",
       }).allowed;
     const isCurrent = () =>
       this.ownsHeaderOutcomeScope(scope) &&
       this.currentSessionSharingRow(scope, currentRow)?.sessionId === expectedSessionId &&
       areUiSessionKeysEquivalent(scope.state.sessionKey, currentRow.key);
-    const cacheKey = this.sessionSharingCacheKey(currentRow.key);
-    const previous = this.collaboration.sharingStates.get(cacheKey);
     if (!access() || !isCurrent() || previous?.loading) {
       return { status: "unavailable" };
     }

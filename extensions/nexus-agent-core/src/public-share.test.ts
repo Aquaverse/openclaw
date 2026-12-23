@@ -7,6 +7,7 @@ import { createTestPluginApi } from "openclaw/plugin-sdk/plugin-test-api";
 import { expect, it, vi } from "vitest";
 import type { OpenClawPluginApi } from "../api.js";
 import { sha256Hex } from "./canonical.js";
+import { chatSnapshot } from "./chat-snapshot.js";
 import { registerPublicShare } from "./public-share-tool.js";
 import { sessionShares, shareSession, shareRequest, shareVaultFile } from "./public-share.js";
 
@@ -177,6 +178,101 @@ it("requires one approval per publication and permits only the assigned live job
     await expect(shareRequest(session, "GET")).rejects.toThrow("Sign in");
     writeFileSync(owner, binding.replace("b".repeat(64), "c".repeat(64)));
     await expect(shareRequest(session, "GET")).rejects.toThrow("Sign in");
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("keeps public chat snapshots bound to one account and session incarnation", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "snapshot-test-"));
+  const root = path.join(dir, "desktop-account");
+  mkdirSync(root);
+  const owner = path.join(root, "browser-owner");
+  writeFileSync(
+    owner,
+    [
+      randomUUID(),
+      "b".repeat(64),
+      "test@example.org",
+      "https://accounts.pepio.ai",
+      "a".repeat(64),
+    ].join("\n"),
+  );
+  vi.stubEnv("OPENCLAW_STATE_DIR", dir);
+  const id = randomUUID();
+  const route = "/share/" + "z".repeat(43);
+  let source = "";
+  const requests: string[] = [];
+  let html = "";
+  let concurrentPublish = false;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const method = init.method;
+    requests.push(method + " " + url);
+    if (method === "DELETE") {
+      source = "";
+      return new Response(null, { status: 204 });
+    }
+    if (method === "POST" || method === "PUT") {
+      source = new Headers(init.headers).get("X-Share-Source") ?? "";
+      if (concurrentPublish) {
+        return new Response(null, { status: 409 });
+      }
+      html = await new Response(init.body).text();
+    }
+    const row = { id, source, name: "chat.html", path: route, expiresAt: null, jobId: null };
+    return Response.json(method === "GET" ? (source ? [row] : []) : row);
+  });
+  try {
+    const session = shareSession();
+    assert(session);
+    const target = { sessionKey: "agent:main:current", sessionId: "current" };
+    const status = await chatSnapshot(session, { ...target, action: "status" });
+    expect(status.item).toBeNull();
+    const publish = {
+      ...target,
+      account: status.account,
+      action: "publish",
+      turns: [{ role: "user", text: "<script>alert(1)</script> & hello" }],
+    };
+    await expect(
+      chatSnapshot(session, { ...publish, turns: [{ role: "system", text: "no" }] }),
+    ).rejects.toThrow();
+    await expect(
+      chatSnapshot(session, { ...publish, sessionKey: "agent:main:dashboard:incognito-test" }),
+    ).rejects.toThrow();
+    await expect(chatSnapshot(session, { ...publish, account: "other" })).rejects.toThrow();
+    const saved = await chatSnapshot(session, publish);
+    expect(saved.item?.url).toBe(session.origin + route);
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &amp; hello");
+    expect(html).not.toContain("<script>");
+    expect((await sessionShares(session, target.sessionKey)).items).toHaveLength(1);
+    expect(
+      (await chatSnapshot(session, { ...target, sessionId: "new", action: "status" })).item,
+    ).toBeNull();
+    await expect(
+      chatSnapshot(session, { ...publish, id: randomUUID(), action: "revoke" }),
+    ).rejects.toThrow();
+    const updated = await chatSnapshot(session, {
+      ...publish,
+      action: "update",
+      id,
+      turns: [{ role: "assistant", text: "Updated" }],
+    });
+    expect(updated.item?.url).toBe(saved.item?.url);
+    expect(html).toContain("Updated");
+    expect(
+      (await chatSnapshot(session, { ...target, account: status.account, action: "revoke", id }))
+        .item,
+    ).toBeNull();
+    expect(requests.filter((request) => !request.startsWith("GET"))).toEqual([
+      "POST " + session.origin + "/v1/shares",
+      "PUT " + session.origin + "/v1/shares/" + id,
+      "DELETE " + session.origin + "/v1/shares/" + id,
+    ]);
+    concurrentPublish = true;
+    await expect(chatSnapshot(session, publish)).rejects.toThrow("409");
   } finally {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();

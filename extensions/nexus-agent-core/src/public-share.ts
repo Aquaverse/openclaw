@@ -31,7 +31,7 @@ export const chatSharePrefix = (sessionKey: string) => "chat:" + sha256Hex(sessi
 export function shareSession() {
   const dir = path.join(resolveStateDir(), "desktop-account");
   if (existsSync(path.join(dir, "sign-in-required"))) {
-    return;
+    return undefined;
   }
   try {
     const [id, secret, , origin, proof] = readFileSync(
@@ -47,11 +47,11 @@ export function shareSession() {
       !/^[a-f0-9]{64}$/.test(proof) ||
       !/^[a-f0-9]{64}$/.test(secret)
     ) {
-      return;
+      return undefined;
     }
     const url = new URL(origin);
     if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-      return;
+      return undefined;
     }
     return { origin: url.origin, binding: secret, authorization: `Share ${id}:${proof}` };
   } catch {
@@ -79,7 +79,14 @@ export async function shareRequest(
   session: Session,
   method: "GET" | "PUT" | "POST" | "DELETE" | "PATCH",
   id?: string,
-  upload?: { name: string; source: string; bytes: Uint8Array; job?: string; grant?: string },
+  upload?: {
+    name: string;
+    source: string;
+    bytes: Uint8Array;
+    job?: string;
+    grant?: string;
+    requireNew?: boolean;
+  },
   permission?: string,
 ): Promise<{ items: Array<Omit<Item, "path"> & { url: string }>; limit: number | null }> {
   if (id !== undefined && !/^[a-f0-9-]{36}$/.test(id)) {
@@ -140,7 +147,12 @@ export async function shareRequest(
   }
   if (!response.ok) {
     // Another publisher can win between list and create, including at the quota boundary.
-    if (method === "POST" && upload && (response.status === 409 || response.status === 413)) {
+    if (
+      method === "POST" &&
+      upload &&
+      !upload.requireNew &&
+      (response.status === 409 || response.status === 413)
+    ) {
       const listing = await shareRequest(session, "GET");
       const existing = listing.items.find((row) => row.source === upload.source);
       if (existing) {

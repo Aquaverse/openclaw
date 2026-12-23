@@ -9,6 +9,7 @@ import { readSessionMethodAccess } from "../../lib/session-method-access.ts";
 import { showToast } from "../../lib/toast.ts";
 import type { ChatPaneConnectionScope } from "./chat-pane-shared.ts";
 import type {
+  AccountSnapshot,
   ChatSessionSharingOutcome,
   ChatSessionSharingState,
 } from "./components/chat-session-sharing-shared.tsx";
@@ -32,6 +33,58 @@ export async function setSessionPublicShare(
   },
 ): Promise<ChatSessionSharingOutcome> {
   const { enabled, expectedSessionId, agentId, previous } = callbacks;
+  if (previous?.snapshot && previous.result) {
+    const { account, item } = previous.snapshot;
+    const sessionKey = currentRow.key;
+    if (!callbacks.isCurrent() || !callbacks.access() || (!enabled && !item)) {
+      return { status: "unavailable" };
+    }
+    let preview;
+    if (enabled) {
+      const { previewAccountSnapshot } = await import("./chat-account-snapshot.ts");
+      preview = await previewAccountSnapshot(
+        {
+          client: scope.client,
+          sessionKey,
+          sessionId: expectedSessionId,
+          agentId,
+          isCurrent: () => callbacks.isCurrent(),
+        },
+        Boolean(item),
+      );
+      if (!preview) {
+        return { status: "cancelled" };
+      }
+    }
+    if (!callbacks.isCurrent() || !callbacks.access()) {
+      return { status: "stale" };
+    }
+    const snapshot = await scope.client.request<AccountSnapshot>("nexus.shares.snapshot", {
+      action: enabled ? (item ? "update" : "publish") : "revoke",
+      account,
+      sessionKey,
+      sessionId: expectedSessionId,
+      id: item?.id,
+      ...preview,
+    });
+    if (!callbacks.isCurrent()) {
+      callbacks.invalidateHydration();
+      return { status: "stale" };
+    }
+    callbacks.setState({
+      loading: false,
+      snapshot,
+      publicUrl: snapshot.item?.url,
+      result: { ...previous.result, publicShare: snapshot.item ?? undefined },
+    });
+    showToast({
+      severity: "success",
+      message: t(
+        enabled ? "chat.sessionSharing.publicEnabled" : "chat.sessionSharing.publicDisabled",
+      ),
+    });
+    return { status: "success" };
+  }
   if (enabled) {
     if (!callbacks.isCurrent() || !callbacks.access()) {
       return { status: "unavailable" };

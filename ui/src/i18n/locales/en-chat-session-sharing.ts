@@ -11,6 +11,13 @@ const catalog = {
       publishDraft: "Publish draft",
       noPeople: "No paired people yet.",
       publicAccess: "Public access",
+      publishSnapshot: "Share a read-only snapshot?",
+      updateSnapshot: "Update snapshot",
+      snapshotNotice:
+        "Review the text below for private information. Ask Pepio will upload this copy for anyone with the link to read without signing in. Attachments and future messages stay private. Revoking the link cannot recall saved copies.",
+      localOnly: "Turn off the previous local link before creating a public snapshot.",
+      emptySnapshot: "There is no conversation text to share.",
+      largeSnapshot: "This conversation exceeds the 20 MB sharing limit.",
       notPublic: "Only signed-in people with access can view this session.",
       enablePublicAccess: "Enable public access…",
       disablePublicAccess: "Disable public access",

@@ -404,6 +404,12 @@ export function loadControlUiSourceCatalog(): TranslationMap {
                       "publicConfirmEnable",
                       "publicEnabled",
                       "publicDisabled",
+                      "publishSnapshot",
+                      "updateSnapshot",
+                      "snapshotNotice",
+                      "localOnly",
+                      "emptySnapshot",
+                      "largeSnapshot",
                     ]
                   : [];
     for (const name of coldKeys) {

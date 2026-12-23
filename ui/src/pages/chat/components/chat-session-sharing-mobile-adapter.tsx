@@ -112,9 +112,11 @@ export function createChatSessionSharingMobileAdapter(
     },
     get description() {
       return t(
-        visibility() === "draft"
-          ? "chat.sessionSharing.publicDraftDescription"
-          : "chat.sessionSharing.publicLinkDescription",
+        source()?.state?.localOnly
+          ? "chat.sessionSharing.localOnly"
+          : visibility() === "draft" && !source()?.state?.snapshot
+            ? "chat.sessionSharing.publicDraftDescription"
+            : "chat.sessionSharing.publicLinkDescription",
       );
     },
     get url() {
@@ -146,6 +148,11 @@ export function createChatSessionSharingMobileAdapter(
       if (current && !publicLink.disabledReason && enabled !== publicLink.enabled) {
         void presentation.select(enabled ? "public:enable" : "public:disable");
       }
+    },
+    get onUpdate() {
+      return source()?.state?.snapshot?.item
+        ? () => void presentation.select("public:update")
+        : undefined;
     },
     onCopy: () => {
       const current = source();
@@ -224,7 +231,9 @@ export function createChatSessionSharingMobileAdapter(
         return presentation.completion();
       },
       get publicLink() {
-        return source()?.onPublicShareChange ? publicLink : undefined;
+        return source()?.onPublicShareChange && source()?.state?.snapshot !== null
+          ? publicLink
+          : undefined;
       },
       get permissions() {
         const current = source();

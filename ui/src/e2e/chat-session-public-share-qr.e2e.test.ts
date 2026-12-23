@@ -119,6 +119,93 @@ async function expectClaw(qr: Locator, page: Page, surface: Locator, url: string
 }
 
 suite.define(() => {
+  it("publishes an Ask Pepio snapshot and encodes only its account URL", async () => {
+    await suite.withPage(
+      { colorScheme: "light", locale: "en-US", viewport: { width: 1280, height: 900 } },
+      async ({ page }) => {
+        const row = sessionRow(sessionKey, "Public snapshot", Date.now(), {
+          sharingRole: "owner",
+          visibility: "shared",
+        });
+        const method = "nexus.shares.snapshot";
+        const url = "https://accounts.pepio.ai/share/" + "z".repeat(43);
+        const empty = { account: "owner", item: null };
+        const saved = { account: "owner", item: { id: "test-share", url, expiresAt: null } };
+        const gateway = await installMockGateway(page, {
+          sessionKey,
+          featureMethods: [
+            "chat.metadata",
+            "chat.startup",
+            "chat.history",
+            "session.members.listEvidence",
+            "session.publicShare.set",
+            method,
+          ],
+          operatorScopes: ["operator.admin", "operator.read", "operator.write"],
+          methodResponses: {
+            "sessions.list": sessionsListResponse([row]),
+            "session.members.listEvidence": {
+              sessionKey,
+              owner,
+              members: [],
+              identities: [owner],
+              role: "owner",
+              allowedVisibilities: ["shared"],
+            },
+            "chat.history": {
+              sessionId: row.sessionId,
+              messages: [
+                { role: "user", content: "An example question" },
+                { role: "assistant", content: "An example reply" },
+              ],
+            },
+            [method]: empty,
+          },
+        });
+        await page.addInitScript(() => {
+          document.addEventListener("DOMContentLoaded", () => {
+            document.documentElement.dataset.askpepioAccount = "true";
+          });
+        });
+        await page.goto(controlUiSessionUrl(suite.server.baseUrl, sessionKey));
+        const trigger = page.locator(".chat-pane__sharing-trigger").filter({ visible: true });
+        const panel = page.locator(".chat-pane__sharing-panel");
+        await trigger.click();
+        const toggle = panel.getByRole("switch");
+        await toggle.click();
+        const dialog = page.getByRole("dialog").filter({ hasText: "An example reply" });
+        await dialog.waitFor();
+        await gateway.setMethodResponse(method, saved);
+        await dialog.getByRole("button", { name: "Make public" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        await gateway.waitForRequest(method, { match: { action: "publish" } });
+        await trigger.click();
+        await expect
+          .poll(() => panel.locator(".chat-pane__sharing-url-text").textContent())
+          .toBe(url);
+        const qr = panel.getByRole("img", { name: "QR code for the public link", exact: true });
+        await qr.waitFor();
+        await expectQrEncodes(qr, url);
+        const update = panel.getByRole("button", { name: "Update snapshot" });
+        const frame = await takeControlUiScreenshotFrame(page, panel, [qr, update], {
+          elements: [panel],
+          animations: "disabled",
+        });
+        await writeFile(suite.artifactDir + "/account-snapshot.png", frame.elements[0]!.png);
+        await update.click();
+        await dialog.getByRole("button", { name: "Update snapshot" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        await gateway.waitForRequest(method, { match: { action: "update" } });
+        await trigger.click();
+        await expect.poll(() => toggle.isEnabled()).toBe(true);
+        await gateway.setMethodResponse(method, empty);
+        await toggle.click();
+        await expect.poll(() => toggle.getAttribute("aria-checked")).toBe("false");
+        expect(await gateway.getRequests("session.publicShare.set")).toHaveLength(0);
+        expect(await gateway.getRequests(method, { action: "revoke" })).toHaveLength(1);
+      },
+    );
+  });
   for (const colorScheme of ["light", "dark"] as const) {
     it(`shows a QR code for the copied public link in the desktop sharing menu (${colorScheme})`, async () => {
       await suite.withPage(
