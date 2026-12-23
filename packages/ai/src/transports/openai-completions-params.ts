@@ -4,10 +4,12 @@ import {
   estimateStringChars,
 } from "@openclaw/normalization-core/cjk-chars";
 import { asPositiveFiniteNumber } from "@openclaw/normalization-core/number-coercion";
+import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { getAiTransportHost } from "../host.js";
 import { convertMessages, hasToolCallHistory } from "../openai-completions-messages.js";
 import { measuredRequestPressure, type OpenAICompletionsOptions } from "../provider-options.js";
 import {
+  PROVIDER_INPUT_SOURCES,
   PROVIDER_MODEL_INPUT,
   type ProviderContext,
   type ProviderModel,
@@ -66,7 +68,7 @@ import {
   sortTransportToolsByName,
   type OpenAIModeModel,
 } from "./openai-transport-shared.js";
-import { supportsModelTools } from "./transport-utils.js";
+import { sha256Hex, supportsModelTools } from "./transport-utils.js";
 
 const OPENAI_COMPLETIONS_INPUT_TOKEN_SAFETY_MARGIN = 1.25;
 const OPENAI_COMPLETIONS_IMAGE_CHAR_ESTIMATE = 8_000;
@@ -253,6 +255,53 @@ export function resolveCompletionsContextOutputBudget(
   return budget.cap;
 }
 
+function directTextStart(text: string, source: string): number {
+  const first = text.indexOf(source);
+  if (first < 0 || !text.includes(source, first + 1)) {
+    return first;
+  }
+  // Prompt hooks join the turn and their context with blank lines. A short
+  // reply can also appear inside a longer instruction.
+  const framed = `\n\n${text}\n\n`;
+  const turn = `\n\n${source}\n\n`;
+  const start = framed.indexOf(turn);
+  return start === framed.lastIndexOf(turn) ? start : -1;
+}
+
+function projectInputSources(messages: unknown[], sources: ReadonlyMap<number, string | null>) {
+  const entries: Array<{ index: number; sha256: string; ranges: [number, number][] }> = [];
+  for (const [index, source] of sources) {
+    const message = asOptionalRecord(messages[index]);
+    if (message?.role !== "user") {
+      continue;
+    }
+    const content = message.content;
+    const text = Array.isArray(content)
+      ? content
+          .map((item) => {
+            const part = asOptionalRecord(item);
+            return part?.type === "text" && typeof part.text === "string" ? part.text : "";
+          })
+          .join("")
+      : content;
+    if (typeof text !== "string" || !text) {
+      continue;
+    }
+    const ranges: [number, number][] = [];
+    if (source !== null) {
+      const start = directTextStart(text, source);
+      if (!source || start < 0) {
+        continue;
+      }
+      // Gateway offsets count Unicode code points, not JavaScript UTF-16 code units.
+      const offset = Array.from(text.slice(0, start)).length;
+      ranges.push([offset, offset + Array.from(source).length]);
+    }
+    entries.push({ index, sha256: sha256Hex(text), ranges });
+  }
+  return entries.length ? { version: 1, messages: entries } : undefined;
+}
+
 export function buildOpenAICompletionsRequest(
   model: OpenAIModeModel,
   context: ProviderContext,
@@ -294,7 +343,11 @@ export function buildOpenAICompletionsRequest(
     input: options?.[PROVIDER_MODEL_INPUT] ?? model.input,
     compat,
   };
+  const inputSources = options?.[PROVIDER_INPUT_SOURCES]
+    ? new Map<number, string | null>()
+    : undefined;
   const convertedMessages = convertMessages(providerModel, context, compat, {
+    inputSources,
     cacheOptOutIndexes,
     supportsTools,
     declaredToolNames: new Set(converted?.projection.tools.map((tool) => tool.name)),
@@ -320,8 +373,9 @@ export function buildOpenAICompletionsRequest(
     stream: (options?.streaming ?? model.params?.streaming) !== false,
     ...resolveOpenAIPromptCacheParams(model, cacheRetention, compat),
   };
-  if (options?.metadata !== undefined) {
-    params.metadata = options.metadata;
+  const input = inputSources && projectInputSources(messages, inputSources);
+  if (input || options?.metadata !== undefined) {
+    params.metadata = input ? { ...options?.metadata, openclaw_input: input } : options?.metadata;
   }
   if (params.stream && compat.supportsUsageInStreaming) {
     params.stream_options = { include_usage: true };

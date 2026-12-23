@@ -16,6 +16,7 @@ export type LlmBoundaryOptions = {
   sessionVersion?: number;
   appendOnlyRuntimeContext?: boolean;
   inHistorySystemUpdates?: boolean;
+  trackUserInput?: boolean;
   timezone?: string;
   includeTimestamp?: boolean;
   projectPersistedSenderContext?: boolean;

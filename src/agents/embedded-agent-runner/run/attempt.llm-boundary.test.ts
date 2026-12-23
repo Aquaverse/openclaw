@@ -1,3 +1,4 @@
+import { PROVIDER_USER_TEXT } from "@openclaw/ai/provider-types";
 import { expectDefined } from "@openclaw/normalization-core";
 import type { ImageContent, UserMessage } from "openclaw/plugin-sdk/llm";
 import { describe, expect, it, vi } from "vitest";
@@ -42,6 +43,34 @@ function contentOf(message: AgentMessage | undefined) {
 }
 
 describe("normalizeMessagesForLlmBoundary", () => {
+  it("tracks only attributed text across replay without changing the transcript or serialized prompt", () => {
+    const history = {
+      ...user("first"),
+      __openclaw: { modelPromptProjection: { version: 1, text: "context\n\nfirst" } },
+    };
+    const control = { ...user("retry"), provenance: { kind: "internal_system" } };
+    const unpaired = user("unknown origin");
+    const current = user([{ type: "text", text: "a" }, image, { type: "text", text: "🙂b" }]);
+    const messages = [history, control, unpaired, current];
+    const boundary = {
+      ...options,
+      userTranscriptContexts: [{ runtimeMessage: current, transcriptMessage: current }],
+    };
+    const tracked = normalizeMessagesForLlmBoundary(messages, {
+      ...boundary,
+      trackUserInput: true,
+    });
+    const ordinary = normalizeMessagesForLlmBoundary(messages, boundary);
+    expect(tracked.map((item) => Reflect.get(item, PROVIDER_USER_TEXT))).toEqual([
+      "first",
+      null,
+      undefined,
+      "a🙂b",
+    ]);
+    expect([...messages, ...ordinary].some((item) => PROVIDER_USER_TEXT in item)).toBe(false);
+    expect(JSON.stringify(tracked)).toBe(JSON.stringify(ordinary));
+  });
+
   it.each(["text", "blocks"] as const)(
     "preserves completion provenance after context-engine reconstruction (%s)",
     (shape) => {

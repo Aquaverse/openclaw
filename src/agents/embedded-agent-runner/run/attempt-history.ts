@@ -1,13 +1,18 @@
+import { PROVIDER_USER_TEXT } from "@openclaw/ai/provider-types";
 import { stableStringify } from "@openclaw/normalization-core";
 import { safeParseJsonRecord } from "@openclaw/normalization-core/json-coercion";
 import { formatContextJsonBlock } from "../../../auto-reply/reply/channel-prompt-context.js";
 import { markInboundContextLabel } from "../../../auto-reply/reply/inbound-context-marker.js";
+import { hasRuntimeContextMarker } from "../../../llm/types.js";
 import { groupPluginRecords as groupRecords } from "../../../plugins/record-groups.js";
 import {
   hasInterSessionUserProvenance,
   INTER_SESSION_PROMPT_PREFIX_BASE,
+  isHostGeneratedInputProvenance,
+  normalizeInputProvenance,
 } from "../../../sessions/input-provenance.js";
-import { isTextContentBlock } from "../../content-blocks.js";
+import { projectRecordedModelPrompt } from "../../../sessions/user-turn-transcript.message.js";
+import { collectTextContentBlocks, isTextContentBlock } from "../../content-blocks.js";
 import type { AgentMessage } from "../../runtime/index.js";
 import type {
   CurrentUserTimestampMatch,
@@ -117,6 +122,43 @@ export function resolveUserTranscriptMessages(
     unusedContexts.delete(context);
   }
   return resolved;
+}
+
+export function projectBoundaryPrompt(
+  message: AgentMessage,
+  transcript: AgentMessage | undefined,
+  trackUserInput: boolean | undefined,
+): AgentMessage {
+  const projected = projectRecordedModelPrompt(message, transcript);
+  if (
+    !trackUserInput ||
+    projected.role !== "user" ||
+    projected.synthetic ||
+    projected.operatorMessage ||
+    hasRuntimeContextMarker(projected)
+  ) {
+    return projected;
+  }
+  const source = transcript ?? message;
+  if (source.role !== "user") {
+    return projected;
+  }
+  const provenance = normalizeInputProvenance(
+    Reflect.get(source, "provenance") ?? Reflect.get(message, "provenance"),
+  );
+  if (isHostGeneratedInputProvenance(provenance)) {
+    return Object.assign({}, projected, { [PROVIDER_USER_TEXT]: null });
+  }
+  // On replay the recorded projection replaces the bare transcript content. A
+  // standalone, unpaired runtime message may already contain plugin context.
+  if (!transcript && projected === message && provenance?.kind !== "external_user") {
+    return projected;
+  }
+  const text =
+    typeof source.content === "string"
+      ? source.content
+      : collectTextContentBlocks(source.content).join("");
+  return text ? Object.assign({}, projected, { [PROVIDER_USER_TEXT]: text }) : projected;
 }
 
 function userContentMatchesTranscriptContext(

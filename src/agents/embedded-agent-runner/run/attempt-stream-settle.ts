@@ -1,4 +1,4 @@
-import { PROVIDER_MODEL_INPUT } from "@openclaw/ai/provider-types";
+import { PROVIDER_INPUT_SOURCES, PROVIDER_MODEL_INPUT } from "@openclaw/ai/provider-types";
 import {
   isAnthropicServerToolClearingEnabled,
   isCompactionReplayCheckpoint,
@@ -533,6 +533,7 @@ export async function prepareEmbeddedAttemptTransport(input: {
       ...options,
       openclawThinkingExplicit: attempt.thinkingExplicit,
       ...(providerInput ? { [PROVIDER_MODEL_INPUT]: providerInput } : {}),
+      [PROVIDER_INPUT_SOURCES]: managedPrivacy && model.api === "openai-completions",
     };
     // Async payload preparation outlives stream admission; managed fetch rechecks Access at egress.
     return withGuardedFetchBeforeRequest(assertAccessCurrent, () =>
