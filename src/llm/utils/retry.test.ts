@@ -30,6 +30,15 @@ function expectRetry(
 }
 
 describe("isRetryableAssistantError", () => {
+  it("does not replay an enterprise privacy denial with another profile or model", () => {
+    expectRetry(
+      "403 privacy_blocked",
+      false,
+      { errorCode: "403", errorType: "permission_error" },
+      true,
+    );
+  });
+
   it.each([undefined, "invalid"])("keeps identity conflicts terminal: %s", (errorBody) => {
     expectRetry(
       "Responses stream changed output item identity; connection reset",

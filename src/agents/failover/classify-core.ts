@@ -11,6 +11,7 @@ import {
   isGenericProviderInternalError,
   parseApiErrorInfo,
 } from "../../shared/assistant-error-format.js";
+import { isPrivacyBlockError } from "../../shared/privacy-block.js";
 import { classifyOAuthRefreshFailure } from "../auth-profiles/oauth-refresh-failure.js";
 import {
   isImageDimensionErrorMessage,
@@ -226,7 +227,10 @@ export function classifyFailoverSignalCore(
   signal: FailoverSignal,
   classifyProviderError?: ProviderErrorClassifier,
 ): FailoverClassification | null {
-  if (resolveExecutionApprovalFailureMessage(signal.message)) {
+  if (
+    isPrivacyBlockError(signal.message) ||
+    resolveExecutionApprovalFailureMessage(signal.message)
+  ) {
     return null;
   }
   const inferredStatus = inferSignalStatus(signal);

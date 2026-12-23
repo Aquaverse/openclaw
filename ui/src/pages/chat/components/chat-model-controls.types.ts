@@ -47,6 +47,8 @@ export type ChatModelControlsProps = {
   fastModeDisplay?: ChatFastModePresentation;
   accessProgramMutationDisabledReason?: string;
   piiReplace?: boolean;
+  privacyAgentId?: string;
+  privacyConnection?: object | null;
   piiReplaceMutationDisabledReason?: string;
   requestedAccessProgram?: CyberAccessProgram;
   daybreakAccessProgram?: Exclude<CyberAccessProgram, "standard">;

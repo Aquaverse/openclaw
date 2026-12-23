@@ -566,6 +566,23 @@ While composing text with an input method in model search, Enter, Escape, and ar
 
 When authentication status is available, each provider heading in the chat model picker says how that provider is signed in: **API** for an API key (or an explicitly selected API-key account), the plan name for a provider with one subscription, and **Subscription** for a provider with several. With several subscriptions, the heading adds the email of an explicitly selected account when the Gateway supplies it, and the **Account** rows show each account's email; automatic selection shows no account identity. Hover a truncated heading to read the full text.
 
+## Sensitive info redaction
+
+For managed AskPepio accounts on supported models, open the shield next to the
+model picker to see the current policy version and read-only rules. Your choice
+applies to the current conversation starting with the next message.
+
+- With **optional redaction**, one switch controls the message and attachments.
+- With **required attachment redaction**, only the message switch is available.
+  Pasted text counts as message content.
+- With **required redaction for everything**, both rows are locked.
+
+Blocking rules check the message and attachments even when optional redaction
+is off. A match stops the entire request. Edit the message or remove the
+affected attachment before sending again. Mandatory keyword rules also remain
+active. If the policy is unavailable, use **Retry** to reload it. The gateway
+applies the current policy on each request.
+
 ## Suggested tasks
 
 Suggested task cards offer **Start in a new session** and **Start in a new

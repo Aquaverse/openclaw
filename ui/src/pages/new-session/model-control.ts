@@ -701,6 +701,8 @@ export class NewSessionModelControl extends NewSessionModelSelection {
           : undefined),
       daybreakAccessProgram: this.daybreakAccessProgram,
       piiReplace: this.piiReplace,
+      privacyAgentId: normalizeAgentId(options.agentId),
+      privacyConnection: client,
       selectedAgentRuntime: this.agentRuntime,
       sessionsResult: options.agent !== undefined ? sourceResult : null,
       stream: null,
@@ -731,9 +733,7 @@ export class NewSessionModelControl extends NewSessionModelSelection {
       onProviderSettings: (provider) =>
         navigateToModelProvider(options.context, options.agentId, provider),
       onModelPickerOpen: () => {
-        const metadataClient = this.metadataClient;
-        const metadataScope = this.metadataScope;
-        if (!this.metadataReader.pending && metadataClient && metadataScope) {
+        if (!this.metadataReader.pending && this.metadataClient && this.metadataScope) {
           void this.metadataReader.read();
         }
         this.catalogTargets.retry(options.context?.gateway.snapshot, this.agentId);

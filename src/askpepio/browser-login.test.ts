@@ -291,6 +291,72 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       clock.mockRestore();
     }
     const refresh = origin + "/__askpepio/models/refresh";
+    const privacy = origin + "/__askpepio/privacy?agent_id=main";
+    const policy = {
+      scope: "attachments",
+      policy_version: 4,
+      preferences: { body_opt_in: false, attachment_opt_in: false },
+      effective: { body: false, attachment: true },
+      rules: {
+        EMAIL: "replace",
+        PHONE: "replace",
+        PERSON: "replace",
+        ID: "replace",
+        CARD: "replace",
+        ADDRESS: "replace",
+        IP: "mask",
+        ACCOUNT: "block",
+        SECRET: "block",
+        PUBLIC_KEY: "block",
+        PRIVATE_KEY: "block",
+        TERM: "off",
+      },
+      has_mandatory_keywords: true,
+      has_block_rules: true,
+    };
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      Response.json({
+        ...policy,
+        effective: { ...policy.effective, private: "hidden" },
+        keywords: ["hidden"],
+      }),
+    );
+    const summary = await request(privacy, { headers: { cookie } });
+    expect(summary.status).toBe(200);
+    expect(summary.headers.get("cache-control")).toBe("no-store");
+    expect(await summary.json()).toEqual(policy);
+    expect(globalThis.fetch).toHaveBeenLastCalledWith(
+      new URL("/v1/gateway/privacy?agent_id=main", "https://accounts.example.test"),
+      expect.objectContaining({
+        headers: {
+          Authorization: `Privacy ${owner}:20c29c199d20c64719bb82465af7d9982b28cdc0d369c606c54f9008ac1dfd82`,
+        },
+        redirect: "error",
+      }),
+    );
+    const beforePrivacy = vi.mocked(globalThis.fetch).mock.calls.length;
+    expect((await request(privacy)).status).toBe(403);
+    expect(
+      (await request(privacy, { headers: { cookie, origin: "https://other.invalid" } })).status,
+    ).toBe(403);
+    expect((await request(privacy, { method: "POST", headers })).status).toBe(403);
+    expect((await request(privacy + "&agent_id=other", { headers })).status).toBe(400);
+    expect((await request(privacy + "%2Fother", { headers })).status).toBe(400);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(beforePrivacy);
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect((await request(privacy, { headers })).status).toBe(204);
+    for (const invalid of [
+      new Response("hidden", { status: 404 }),
+      Response.json({ ...policy, policy_version: 0 }),
+      Response.json({ ...policy, scope: "all" }),
+      Response.json({ ...policy, effective: { body: true, attachment: false } }),
+      Response.json({ ...policy, rules: { EMAIL: "replace" } }),
+    ]) {
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(invalid);
+      const unavailable = await request(privacy, { headers });
+      expect(unavailable.status).toBe(503);
+      expect(await unavailable.text()).toBe("");
+    }
     expect((await request(refresh, { method: "POST", headers })).status).toBe(204);
     expect(
       (
@@ -368,6 +434,40 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     });
     expect(await document.text()).toBe("account data");
     const desktopCookie = document.headers.get("set-cookie")!.split(";")[0];
+    const desktopHeaders = { cookie: desktopCookie };
+    expect((await request(privacy, { headers: desktopHeaders })).status).toBe(403);
+    const desktopProof = randomBytes(32).toString("hex");
+    const bind = (accountOrigin: string, proof: string) =>
+      writeFile(
+        file,
+        [
+          switchedOwner,
+          desktopSecret,
+          "test@example.org",
+          accountOrigin,
+          "share",
+          "models",
+          proof,
+        ].join("\n"),
+      );
+    await bind("https://other.invalid", desktopProof);
+    expect((await request(privacy, { headers: desktopHeaders })).status).toBe(403);
+    await bind("https://accounts.example.test", desktopProof);
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(policy));
+    expect(await (await request(privacy, { headers: desktopHeaders })).json()).toEqual(policy);
+    expect(globalThis.fetch).toHaveBeenLastCalledWith(
+      new URL("/v1/gateway/privacy?agent_id=main", "https://accounts.example.test"),
+      expect.objectContaining({
+        headers: { Authorization: `Privacy ${switchedOwner}:${desktopProof}` },
+      }),
+    );
+    vi.mocked(globalThis.fetch).mockImplementationOnce(async () => {
+      await bind("https://accounts.example.test", randomBytes(32).toString("hex"));
+      return Response.json(policy);
+    });
+    const rotated = await request(privacy, { headers: desktopHeaders });
+    expect(rotated.status).toBe(403);
+    expect(await rotated.text()).toBe("");
     expect(
       (await request(origin + "/check-upgrade", { headers: { origin, cookie: desktopCookie } }))
         .status,

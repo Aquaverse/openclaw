@@ -46,6 +46,23 @@ describe("formatAssistantErrorText", () => {
     expect(formatUserFacingAssistantErrorText(msg)).toBe(expected);
   };
 
+  it("keeps a managed privacy denial distinct from rejected credentials", () => {
+    const message = {
+      ...makeAssistantError("403 privacy_blocked"),
+      stopReason: "error" as const,
+      errorCode: "403",
+      errorType: "permission_error",
+    };
+    expect(classifyAssistantFailoverReason(message)).toBeNull();
+    expectBothCopies(
+      message,
+      "Your organization blocked this request. Check the message and attachments before trying again.",
+    );
+    expect(classifyAssistantFailoverReason({ ...message, errorMessage: "403 Forbidden" })).toBe(
+      "auth",
+    );
+  });
+
   it.each([401, 403])(
     "does not treat an upstream %s with a colliding code as a deployment denial",
     (status) => {

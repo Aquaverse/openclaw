@@ -126,7 +126,10 @@ struct AskPepioAccountRestartTests {
         let shared = original + "\nhttps://accounts.invalid\n" + String(repeating: "a", count: 64)
         try Data(shared.utf8).write(to: binding)
         #expect(a.canResume(in: dir, current: a, now: now))
-        try Data((shared + "\n" + String(repeating: "b", count: 64)).utf8).write(to: binding)
+        let models = shared + "\n" + String(repeating: "b", count: 64)
+        try Data(models.utf8).write(to: binding)
+        #expect(a.canResume(in: dir, current: a, now: now))
+        try Data((models + "\n" + String(repeating: "c", count: 64)).utf8).write(to: binding)
         #expect(a.canResume(in: dir, current: a, now: now))
         #expect(!a.canResume(in: dir, current: a, now: now + 86400))
         var rotated = a

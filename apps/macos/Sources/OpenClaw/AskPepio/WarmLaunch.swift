@@ -24,8 +24,8 @@ extension DesktopAccount.Session {
               let owner = try? String(contentsOf: directory.appendingPathComponent("browser-owner"), encoding: .utf8)
         else { return false }
         let fields = owner.components(separatedBy: "\n")
-        // Legacy binding, sharing proof, or sharing and model discovery proofs.
-        return [3, 5, 6].contains(fields.count) && fields[0] == self.user.uuidString.lowercased() &&
+        // Legacy binding or account proofs for sharing, model discovery and privacy.
+        return [3, 5, 6, 7].contains(fields.count) && fields[0] == self.user.uuidString.lowercased() &&
             fields[1].utf8.count == 64 && fields[1].allSatisfy(\.isHexDigit) && fields[2] == self.email
     }
 }

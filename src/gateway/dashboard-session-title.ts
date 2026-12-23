@@ -4,6 +4,7 @@ import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { AdmittedRunOperatorAuthority } from "../agents/admitted-run-context.js";
 import { resolveAgentWorkspaceDir, resolveNativeModelPrimary } from "../agents/agent-scope.js";
 import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
+import { modelSupportsPiiReplace } from "../agents/pii-replace.js";
 import { resolveSessionModelRef } from "../agents/session-model-ref.js";
 import { resolveSessionRuntimeOverrideForProvider } from "../agents/session-runtime-compat.js";
 import { createCrustaceanSlug } from "../agents/session-slug.js";
@@ -295,6 +296,11 @@ async function generateDashboardSessionTitle(params: {
 }): Promise<string | null> {
   const sourceText = params.sourceText;
   const regularModel = resolveSessionModelRef(params.cfg, params.entry, params.agentId);
+  // Title prompts flatten attachments into text and lack the chat's privacy metadata.
+  // Keep managed titles local, including when a separate utility model is configured.
+  if (modelSupportsPiiReplace({ config: params.cfg, ...regularModel })) {
+    return params.utilityOnly ? null : createCrustaceanSlug();
+  }
   const agentHarnessRuntimeOverride = resolveSessionRuntimeOverrideForProvider({
     provider: regularModel.provider,
     entry: params.entry,

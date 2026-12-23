@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
@@ -7,6 +6,7 @@ import path from "node:path";
 import { parseEnv, promisify } from "node:util";
 import { hasErrnoCode } from "../infra/errno.js";
 import { handleAskPepioBrowser } from "./browser-login.js";
+import { browserSessionProof } from "./browser-session.js";
 import {
   rememberDevWorkspace,
   restoreDevWorkspace,
@@ -96,15 +96,10 @@ async function activateWorkspace(
       await writeFile(path.join(path.dirname(owner), "device-id"), device!, { mode: 0o600 });
     }
     if (typeof login.browser_refresh_token === "string" && env.ASK_PEPIO_ACCOUNTS_BASE_URL) {
-      const digest = createHash("sha256")
-        .update(Buffer.from([255]))
-        .update("browser\0")
-        .update(login.browser_refresh_token)
-        .digest();
       fields.push(
         env.ASK_PEPIO_ACCOUNTS_BASE_URL.trim(),
-        createHash("sha256").update("askpepio-share-v1:").update(digest).digest("hex"),
-        createHash("sha256").update("askpepio-models-v1:").update(digest).digest("hex"),
+        browserSessionProof(login.browser_refresh_token, "share"),
+        browserSessionProof(login.browser_refresh_token, "models"),
       );
     }
     await writeFile(owner + ".pending", fields.join("\n"), { mode: 0o600 });

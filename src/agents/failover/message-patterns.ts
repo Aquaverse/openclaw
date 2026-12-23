@@ -1,4 +1,5 @@
 import { normalizeLowercaseStringOrEmpty } from "@openclaw/normalization-core/string-coerce";
+import { isPrivacyBlockError } from "../../shared/privacy-block.js";
 type ErrorPattern = RegExp | string;
 
 const EXECUTION_APPROVAL_FAILURE_MESSAGES = new Set([
@@ -384,7 +385,9 @@ export function isAuthPermanentErrorMessage(raw: string): boolean {
 }
 export function isAuthErrorMessage(raw: string): boolean {
   return (
-    !resolveExecutionApprovalFailureMessage(raw) && matchesErrorPatterns(raw, ERROR_PATTERNS.auth)
+    !isPrivacyBlockError(raw) &&
+    !resolveExecutionApprovalFailureMessage(raw) &&
+    matchesErrorPatterns(raw, ERROR_PATTERNS.auth)
   );
 }
 export function isOverloadedErrorMessage(raw: string): boolean {

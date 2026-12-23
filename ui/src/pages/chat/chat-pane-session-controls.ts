@@ -328,6 +328,8 @@ export function renderChatPaneComposerControls(params: {
         thinkingSession: settingsSession,
         fastModeTarget: settingsSession,
         piiReplace: settingsSession?.piiReplace,
+        privacyAgentId: resolveChatAgentId(state),
+        privacyConnection: client,
         piiReplaceMutationDisabledReason:
           snapshotReason ?? (piiReplaceAccess.allowed ? undefined : piiReplaceAccess.reason),
         accessProgramMutationDisabledReason: accessProgramAccess.allowed

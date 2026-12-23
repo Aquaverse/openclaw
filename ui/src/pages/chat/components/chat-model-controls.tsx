@@ -1,7 +1,6 @@
-import { createMemo, type Accessor } from "solid-js";
+import { createMemo, Show, type Accessor } from "solid-js";
 import { resolveModelRuntimeRoute } from "../../../../../src/shared/model-runtime-route.js";
 import "../../../components/tooltip.ts";
-import { Icon } from "../../../components/solid/icon.tsx";
 import { t as translate } from "../../../i18n/index.ts";
 import { registerModelControlsEnglish } from "../../../i18n/locales/en-model-controls.ts";
 import {
@@ -41,7 +40,7 @@ import {
   type ChatModelPickerOption,
 } from "./chat-model-picker-options.ts";
 import { ChatModelPicker, type ChatModelPickerParams } from "./chat-model-picker.tsx";
-import { createPiiReplaceSelection } from "./chat-pii-replace-selection.ts";
+import { ChatPrivacyControl } from "./chat-privacy-control.tsx";
 
 registerEnglishCatalog(registerModelControlsEnglish);
 
@@ -70,14 +69,11 @@ function resolveCatalogTriggerStatus(
   return undefined;
 }
 
-function createChatModelControls(
-  props: ChatModelControlsProps,
-  readPiiReplace: Accessor<boolean>,
-): Accessor<{
+function createChatModelControls(props: ChatModelControlsProps): Accessor<{
   model: ChatModelPickerParams;
   effort: ChatEffortPickerParams;
   showEffort: boolean;
-  piiReplace: { visible: boolean; active: boolean; disabled: boolean };
+  piiReplace: { visible: boolean; disabled: boolean };
 }> {
   const catalogEntries = createMemo(() => props.modelCatalog);
   const catalogIndex = createMemo(() => prepareChatModelCatalog(catalogEntries()));
@@ -621,7 +617,6 @@ function createChatModelControls(
     return {
       piiReplace: {
         visible: piiReplaceVisible,
-        active: readPiiReplace(),
         disabled:
           commonDisabled || !hasResolvableModel || Boolean(props.piiReplaceMutationDisabledReason),
       },
@@ -706,32 +701,17 @@ function createChatModelControls(
 }
 
 export function ChatModelControls(props: ChatModelControlsProps & { showEffort?: boolean }) {
-  const piiReplaceSelection = createPiiReplaceSelection(props);
-  const controls = createChatModelControls(props, piiReplaceSelection.read);
-  const piiReplaceTooltip = () =>
-    controls().piiReplace.active
-      ? t("chat.modelControls.piiReplaceEnabled")
-      : t("chat.modelControls.piiReplaceDisabled");
+  const controls = createChatModelControls(props);
   return (
     <div class="chat-controls__session chat-controls__model chat-controls__model-settings">
       <ChatModelPicker {...controls().model} />
-      {controls().piiReplace.visible ? (
-        <openclaw-tooltip
-          prop:content={props.piiReplaceMutationDisabledReason ?? piiReplaceTooltip()}
-        >
-          <button
-            type="button"
-            class={["chat-controls__pii-toggle", { "is-active": controls().piiReplace.active }]}
-            aria-label={piiReplaceTooltip()}
-            aria-pressed={controls().piiReplace.active ? "true" : "false"}
-            disabled={controls().piiReplace.disabled}
-            data-pii-replace={controls().piiReplace.active ? "true" : "false"}
-            onClick={() => piiReplaceSelection.select(!controls().piiReplace.active)}
-          >
-            <Icon name={controls().piiReplace.active ? "shieldCheck" : "shield"} />
-          </button>
-        </openclaw-tooltip>
-      ) : undefined}
+      <Show when={controls().piiReplace.visible}>
+        <ChatPrivacyControl
+          {...props}
+          model={controls().model.triggerModelValue}
+          disabled={controls().piiReplace.disabled}
+        />
+      </Show>
       {props.showEffort !== false && controls().showEffort ? (
         <ChatEffortPicker {...controls().effort} />
       ) : undefined}

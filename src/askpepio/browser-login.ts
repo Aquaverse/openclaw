@@ -29,6 +29,7 @@ import {
   waitForLogin,
 } from "./browser-login-page.js";
 import {
+  readBrowserOwner,
   readBrowserSession,
   writeBrowserSession,
   unexpired,
@@ -39,6 +40,7 @@ import { desktopResourcesInfo } from "./desktop-resources.js";
 import { issuedOrganizations, submitLogin } from "./enterprise-login.js";
 
 const refreshPath = "/__askpepio/models/refresh";
+const privacyPath = "/__askpepio/privacy";
 const logoutPath = "/__askpepio/logout";
 let signingOut = false;
 const { resources, bundled } = desktopResourcesInfo();
@@ -48,7 +50,7 @@ const configured =
   (bundled && existsSync(originFile) ? readFileSync(originFile, "utf8").trim() : "");
 const directory = configured ? path.join(resolveStateDir(), "desktop-account") : "";
 let watcher: FSWatcher | undefined;
-let owner: { id: string; secret: string; email: string } | null | undefined;
+let owner: ReturnType<typeof readBrowserOwner> | undefined;
 const workspaceListeners = new Set<() => void>();
 
 export function onWorkspaceLogout(stop: () => void) {
@@ -91,14 +93,7 @@ function currentOwner() {
       owner = null;
       return owner;
     }
-    const [id = "", secret = "", email = ""] = readFileSync(
-      path.join(directory, "browser-owner"),
-      "utf8",
-    )
-      .trim()
-      .split("\n");
-    owner =
-      /^[0-9a-f-]{36}$/.test(id) && /^[0-9a-f]{64}$/.test(secret) ? { id, secret, email } : null;
+    owner = readBrowserOwner(readFileSync(path.join(directory, "browser-owner"), "utf8"));
   } catch {
     owner = watcher ? null : undefined;
   }
@@ -340,6 +335,7 @@ export async function handleAskPepioBrowser(
     login ||
     pathname === logoutPath ||
     pathname === refreshPath ||
+    pathname === privacyPath ||
     req.headers["sec-fetch-mode"] === "navigate" ||
     req.headers.accept?.includes("text/html")
   ) {
@@ -391,6 +387,19 @@ export async function handleAskPepioBrowser(
         }
       }
     }
+  }
+  if (pathname === privacyPath) {
+    const active = authenticated ? currentOwner() : undefined;
+    const current = captureWorkspaceLogin();
+    const { serveWorkspacePrivacy } = await import("./workspace-privacy.js");
+    await serveWorkspacePrivacy(req, res, {
+      accounts: configured,
+      origin,
+      active,
+      grant,
+      current: () => current() && active?.privacyProof === currentOwner()?.privacyProof,
+    });
+    return true;
   }
   if (pathname === refreshPath) {
     res.setHeader("Cache-Control", "no-store");

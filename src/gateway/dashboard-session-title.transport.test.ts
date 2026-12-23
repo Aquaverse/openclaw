@@ -13,6 +13,7 @@ import { sessionChanges } from "../sessions/session-row-changes.js";
 import * as clientVoice from "../talk/client-voice-session.js";
 import { dashboardTitleRuntimeEntrypoints } from "./dashboard-session-title-runtime.test-support.js";
 import {
+  buildDashboardSessionTitleSource,
   maybeGenerateDashboardSessionTitle,
   prepareDashboardSessionTitle,
 } from "./dashboard-session-title.js";
@@ -30,6 +31,44 @@ import { appendTalkClientTranscript } from "./talk/client-transcript.js";
 const { appendRelayVoiceTranscript, createOrResumeClientVoiceSession } = clientVoice;
 
 describe("generated titles over the real OpenAI-compatible transport", () => {
+  it("keeps managed chat text and attachment contents out of draft and background title requests", async () => {
+    await withTitleProvider("Remote title", async ({ cfg, storePath, requests }) => {
+      cfg.models!.providers![provider]!.models[0]!.params = { supportsPiiReplace: true };
+      const scope = { agentId: "main", sessionKey: "agent:main:dashboard:private", storePath };
+      const sessionId = "private-session";
+      const message = "Summarize private@example.org";
+      const userMessage = buildDashboardSessionTitleSource({
+        message,
+        attachments: [
+          {
+            type: "file",
+            mimeType: "text/plain",
+            content: Buffer.from("attachment@example.org").toString("base64"),
+          },
+        ],
+      });
+      expect(userMessage).toContain("attachment@example.org");
+      const draft = await prepareDashboardSessionTitle({
+        cfg,
+        agentId: scope.agentId,
+        userMessage,
+      });
+      await replaceSessionEntry(scope, { sessionId, updatedAt: 1, piiReplace: false });
+      const saved = await maybeGenerateDashboardSessionTitle({
+        ...scope,
+        cfg,
+        sessionId,
+        userMessage,
+        currentUserMessage: message,
+        retryAfter: Promise.resolve(),
+      });
+      expect(requests).toHaveLength(0);
+      expect(draft).toBeNull();
+      expect(saved).toBe(true);
+      expect(loadSessionEntry(scope)?.displayName).toMatch(/^[a-z]+-[a-z]+$/);
+    });
+  });
+
   it.each(["/topic_proof", "/skill topic-proof"])(
     "names registered skill tasks sent with %s",
     async (command) => {

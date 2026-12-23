@@ -65,7 +65,11 @@ export function ChatEffortPicker(props: ChatEffortPickerParams) {
       : props.fastMode.currentOverride === "auto"
         ? props.fastMode.label
         : t("chat.modelControls.fast");
-    const triggerLabel = showReasoning ? reasoningValueText : t("chat.modelControls.speed");
+    const triggerLabel = !showReasoning
+      ? t("chat.modelControls.speed")
+      : effortIsOff && document.documentElement.dataset.askpepioAccount === "true"
+        ? t("chat.modelControls.privacy.effortOff")
+        : reasoningValueText;
     const describeTrigger = (label: string) =>
       [
         showReasoning

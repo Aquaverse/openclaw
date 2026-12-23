@@ -234,7 +234,12 @@ the picker is open, reopen the action rather than applying a stale selection.
 
 ## New session names
 
-In **New session**, pausing typing for one second prepares a session name in the
+For managed chat models that support sensitive data replacement, the Gateway
+generates a random two-word name locally after submission. It skips draft
+naming and sends no message text or attachments to a model for naming.
+This applies even when you turn off optional replacement.
+
+For other models, pausing typing for one second in **New session** prepares a name in the
 background using only the selected agent's utility model. Preparation sends unsent
 draft text to that provider before submission. It starts after at least 12 characters
 and sends at most the first 1,000 characters; it does not send attachments.

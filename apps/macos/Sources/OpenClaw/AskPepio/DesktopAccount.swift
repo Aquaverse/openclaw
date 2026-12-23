@@ -301,7 +301,10 @@ enum DesktopAccount {
                 seed.append(contentsOf: digest)
                 return SHA256.hash(data: seed).map { String(format: "%02x", $0) }.joined()
             }
-            fieldsToWrite += [origin.absoluteString, proof("askpepio-share-v1:"), proof("askpepio-models-v1:")]
+            fieldsToWrite += [
+                origin.absoluteString, proof("askpepio-share-v1:"), proof("askpepio-models-v1:"),
+                proof("askpepio-privacy-v1:"),
+            ]
         }
         let updated = fieldsToWrite.joined(separator: "\n")
         if updated != previous { try Data(updated.utf8).write(to: owner, options: .atomic) }

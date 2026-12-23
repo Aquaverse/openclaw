@@ -1,5 +1,25 @@
+import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
+
+export function readBrowserOwner(record: string) {
+  const fields = record.trim().split("\n");
+  const [id = "", secret = "", email = "", accountOrigin] = fields;
+  if (!/^[0-9a-f-]{36}$/.test(id) || !/^[0-9a-f]{64}$/.test(secret)) {
+    return null;
+  }
+  // DesktopAccount appends purpose-specific grants after the account service URL.
+  return { id, secret, email, accountOrigin, privacyProof: fields[6] };
+}
+
+export function browserSessionProof(refreshToken: string, purpose: "share" | "models" | "privacy") {
+  const digest = createHash("sha256")
+    .update(Buffer.from([255]))
+    .update("browser\0")
+    .update(refreshToken)
+    .digest();
+  return createHash("sha256").update(`askpepio-${purpose}-v1:`).update(digest).digest("hex");
+}
 
 export type BrowserSession = {
   ap_user_id: string;
@@ -10,7 +30,9 @@ export type BrowserSession = {
 };
 
 export function readBrowserSession(value: unknown): BrowserSession | undefined {
-  if (!isRecord(value)) return;
+  if (!isRecord(value)) {
+    return;
+  }
   const {
     ap_user_id,
     access_expires_at,
@@ -32,8 +54,9 @@ export function readBrowserSession(value: unknown): BrowserSession | undefined {
       refresh_expires_at === null ||
       (typeof refresh_expires_at === "number" && Number.isFinite(refresh_expires_at))
     )
-  )
+  ) {
     return;
+  }
   return {
     ap_user_id,
     access_expires_at,
@@ -75,7 +98,9 @@ const pending = new Map<string, Promise<BrowserSession | null>>();
 export async function renewBrowserSession(accounts: string, grant: BrowserSession) {
   const token = grant.browser_refresh_token;
   const existing = pending.get(token);
-  if (existing) return existing;
+  if (existing) {
+    return existing;
+  }
   const renewal = (async () => {
     const response = await fetch(new URL("/v1/auth/browser/refresh", accounts), {
       method: "POST",
@@ -84,11 +109,16 @@ export async function renewBrowserSession(accounts: string, grant: BrowserSessio
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({ refresh_token: token }),
     });
-    if (response.status === 401) return null;
-    if (!response.ok) throw new Error("Account service unavailable");
+    if (response.status === 401) {
+      return null;
+    }
+    if (!response.ok) {
+      throw new Error("Account service unavailable");
+    }
     const next = readBrowserSession(await response.json());
-    if (!next || next.ap_user_id !== grant.ap_user_id || !unexpired(next.access_expires_at))
+    if (!next || next.ap_user_id !== grant.ap_user_id || !unexpired(next.access_expires_at)) {
       throw new Error("Invalid browser renewal");
+    }
     return next;
   })();
   pending.set(token, renewal);

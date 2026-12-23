@@ -13,6 +13,7 @@ const suite = createControlUiE2eSuite({ name: "Control UI model and effort contr
 suite.define(() => {
   it("shows and persists PII redaction only for an endpoint-capable model", async () => {
     await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "en"));
       const sessionKey = "agent:main:main";
       const model = {
         id: "private-model",

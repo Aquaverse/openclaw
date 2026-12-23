@@ -1,5 +1,6 @@
 import { createMemo, createSignal, lazy, Loading, onSettled, Show } from "solid-js";
 import type { ControlUiSurfaceProps } from "../../../../../src/plugin-sdk/control-ui.js";
+import { PRIVACY_BLOCK_NOTICE } from "../../../../../src/shared/privacy-block.js";
 import type { RunFailureCause } from "../../../../../src/shared/run-failure-notice.js";
 import { formatWebUiIconErrorText } from "../../../components/error-presentation.ts";
 import { providerDisplayLabel } from "../../../components/provider-icon-data.ts";
@@ -52,8 +53,15 @@ export function ChatRunFailureNotice(props: {
   const [open, setOpen] = createSignal(false);
   const [placement, setPlacement] = createSignal<"bottom" | "top">("bottom");
   let panel: PopoverHandle | undefined;
-  const fixTitle = () => props.cause && FIX_TITLES.get(props.cause.failoverReason!);
+  const detail = createMemo(() => formatWebUiIconErrorText(props.summary).trim());
+  // Saved run failures can wrap the canonical notice in a generic failure prefix.
+  const blocked = () =>
+    detail() === PRIVACY_BLOCK_NOTICE || detail().endsWith(`: ${PRIVACY_BLOCK_NOTICE}`);
+  const fixTitle = () => !blocked() && props.cause && FIX_TITLES.get(props.cause.failoverReason!);
   const title = () => {
+    if (blocked()) {
+      return t("chat.modelControls.privacy.blocked");
+    }
     const zh = getLocale().startsWith("zh");
     switch (props.cause?.failoverReason) {
       case "rate_limit":
@@ -75,7 +83,6 @@ export function ChatRunFailureNotice(props: {
       props.summary,
     );
   const openModels = () => (app && fixTitle() ? props.cause?.provider : undefined);
-  const detail = createMemo(() => formatWebUiIconErrorText(props.summary).trim());
   const concise = createMemo(() => {
     const firstLine = detail().split(/\r?\n/u)[0] ?? "";
     return firstLine.length <= 240 ? firstLine : undefined;
@@ -214,7 +221,7 @@ export function ChatRunFailureNotice(props: {
             </button>
           )}
         </Show>
-        <Show when={props.onRetry && !contextFull()}>
+        <Show when={props.onRetry && !contextFull() && !blocked()}>
           <button
             type="button"
             class={["btn btn--sm chat-run-failure__retry", { primary: !openModels() }]}

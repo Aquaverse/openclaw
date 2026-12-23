@@ -3,6 +3,7 @@ import { normalizeOptionalString } from "@openclaw/normalization-core/string-coe
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import { inspectTlsCertificateError } from "../infra/tls-certificate-errors.js";
 import { extractHttpResponseBody } from "./http-error-response.js";
+import { isPrivacyBlockError, PRIVACY_BLOCK_NOTICE } from "./privacy-block.js";
 const ERROR_PAYLOAD_PREFIX_RE =
   /^(?:error|(?:[a-z][\w-]*\s+)?api\s*error|apierror|openai\s*error|anthropic\s*error|gateway\s*error|codex\s*error)(?:\s+\d{3})?[:\s-]+/i;
 const HTTP_STATUS_DELIMITER_RE = /(?:\s*:\s*|\s+)/;
@@ -52,6 +53,7 @@ const PROVIDER_REFUSAL_NOTICE_RE =
 /** Recognize canonical display copy, not refusal or retry authority. */
 export function isProviderRefusalNoticeText(text: string): boolean {
   return (
+    text === PRIVACY_BLOCK_NOTICE ||
     text === PROVIDER_PRECAUTION_NOTICE ||
     text === PROVIDER_LEGACY_MISALIGNMENT_NOTICE ||
     PROVIDER_REFUSAL_NOTICE_RE.test(text)
@@ -61,7 +63,11 @@ export function isProviderRefusalNoticeText(text: string): boolean {
 export function formatProviderRefusalText(message: {
   diagnostics?: unknown;
   errorCode?: unknown;
+  errorMessage?: unknown;
 }): string | undefined {
+  if (isPrivacyBlockError(message.errorMessage)) {
+    return PRIVACY_BLOCK_NOTICE;
+  }
   const refusal = Array.isArray(message.diagnostics)
     ? message.diagnostics.find(
         (diagnostic) => asOptionalRecord(diagnostic)?.type === "provider_refusal",
