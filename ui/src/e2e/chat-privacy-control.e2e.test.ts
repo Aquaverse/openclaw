@@ -9,6 +9,77 @@ import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts"
 const suite = createControlUiE2eSuite({ name: "Control UI enterprise privacy controls" });
 
 suite.define(() => {
+  it("starts a new managed conversation with both optional switches off after a policy retry", async () => {
+    await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
+      const gateway = await installMockGateway(page, {
+        agentModel: "vllm/private",
+        models: [
+          { id: "private", provider: "vllm", name: "Private model", supportsPiiReplace: true },
+        ],
+        featureMethods: ["sessions.create"],
+      });
+      await page.addInitScript(() => {
+        localStorage.setItem("openclaw.i18n.locale", "en");
+        document.addEventListener("DOMContentLoaded", () => {
+          document.documentElement.dataset.askpepioAccount = "true";
+        });
+      });
+      let available = false;
+      await page.route("**/__askpepio/privacy?agent_id=main", (route) =>
+        available
+          ? route.fulfill({
+              json: {
+                scope: "user",
+                policy_version: 5,
+                preferences: { body_opt_in: true, attachment_opt_in: true },
+                effective: { body: true, attachment: true },
+                rules: {
+                  EMAIL: "replace",
+                  PHONE: "replace",
+                  PERSON: "replace",
+                  ID: "mask",
+                  CARD: "mask",
+                  ADDRESS: "replace",
+                  IP: "off",
+                  ACCOUNT: "off",
+                  SECRET: "off",
+                  PUBLIC_KEY: "off",
+                  PRIVATE_KEY: "off",
+                  TERM: "off",
+                  ORGANIZATION: "replace",
+                  DATE_OF_BIRTH: "mask",
+                },
+                has_mandatory_keywords: false,
+                has_block_rules: false,
+              },
+            })
+          : route.fulfill({ status: 503 }),
+      );
+      await page.route("**/__askpepio/privacy/ruleset?agent_id=main", (route) =>
+        route.fulfill({ status: 204 }),
+      );
+      await page.goto(suite.server.baseUrl + "new");
+      const trigger = page.locator(".new-session-page__composer .chat-controls__privacy");
+      await expect.poll(() => trigger.textContent()).toBe("Policy unavailable");
+      await trigger.click();
+      const panel = page.getByRole("dialog", { name: "Sensitive info redaction" });
+      await panel.getByRole("button", { name: "Retry" }).waitFor();
+      available = true;
+      await panel.getByRole("button", { name: "Retry" }).click();
+      await expect.poll(() => trigger.textContent()).toBe("Redaction off");
+      for (const name of ["Redact message", "Redact attachments"]) {
+        expect(await panel.getByRole("switch", { name }).isChecked()).toBe(false);
+      }
+      await trigger.click();
+      await page.locator(".new-session-page__message").fill("example");
+      await gateway.deferNext("sessions.create");
+      await page.getByRole("button", { name: "Start session", exact: true }).click();
+      expect((await gateway.waitForRequest("sessions.create")).params).toMatchObject({
+        piiReplace: false,
+      });
+    });
+  });
+
   it("applies the current enterprise privacy policy in a running chat", async () => {
     await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
       const sessionKey = "agent:main:main";

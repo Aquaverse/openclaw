@@ -6,6 +6,7 @@ import type {
   GatewayAgentRow,
   ModelCatalogEntry,
 } from "../../api/types.ts";
+import { hasWorkspacePrivacy } from "../../lib/chat/askpepio-preflight.ts";
 import type { DurableDraftModelSelection } from "../../lib/chat/composer-draft-store.runtime.ts";
 import {
   normalizeChatFastModeInput,
@@ -103,7 +104,7 @@ export abstract class NewSessionModelSelection {
   contextWindow = "";
   thinkingLevel = "";
   fastMode: FastMode | undefined;
-  piiReplace: PiiReplaceSelection | undefined;
+  private draftPiiReplace?: PiiReplaceSelection;
   cyberAccessProgram: CyberAccessProgram | undefined;
   daybreakAccessProgram: Exclude<CyberAccessProgram, "standard"> | undefined;
 
@@ -147,8 +148,17 @@ export abstract class NewSessionModelSelection {
     this.notify();
   };
 
+  get piiReplace(): PiiReplaceSelection | undefined {
+    // An explicit opt-out also wins over configured model metadata before policy sync.
+    return this.draftPiiReplace ?? (hasWorkspacePrivacy() ? false : undefined);
+  }
+
+  clearDraftPrivacy() {
+    this.draftPiiReplace = undefined;
+  }
+
   protected readonly selectPiiReplace = (value: PiiReplaceSelection) => {
-    this.piiReplace = value;
+    this.draftPiiReplace = value;
     this.notify();
     return true;
   };

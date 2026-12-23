@@ -46,6 +46,42 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("starts each AskPepio draft with optional replacement off, even when the composer is reused", () => {
+  const root = document.documentElement;
+  const previous = root.dataset.askpepioAccount;
+  root.dataset.askpepioAccount = "true";
+  try {
+    const { state } = createRepositoryFixture();
+    const controls = () =>
+      state.modelControl.renderProps({ agentId: "main", context: undefined, sending: false });
+    const create = () =>
+      buildSelectedSessionCreateParams(state, { message: "example", visibility: "normal" });
+    expect(controls().piiReplace).toBe(false);
+    expect(create().piiReplace).toBe(false);
+    for (const choice of [true, "body", "attachments"] as const) {
+      const current = controls();
+      current.onPiiReplaceSelect?.(choice, current.sessionKey);
+      state.modelControl.reset();
+      expect(create().piiReplace).toBe(choice);
+      state.resetDraft();
+      expect(controls().piiReplace).toBe(false);
+      expect(create().piiReplace).toBe(false);
+    }
+    const current = controls();
+    current.onPiiReplaceSelect?.("body", current.sessionKey);
+    state.invalidateGatewayDiscovery(false);
+    expect(create().piiReplace).toBe("body");
+    state.invalidateGatewayDiscovery(true);
+    expect(create().piiReplace).toBe(false);
+  } finally {
+    if (previous === undefined) {
+      delete root.dataset.askpepioAccount;
+    } else {
+      root.dataset.askpepioAccount = previous;
+    }
+  }
+});
+
 it.each([true, "body", "attachments"] as const)(
   "retains PII replacement %s through draft model resets and submission",
   (piiReplace) => {

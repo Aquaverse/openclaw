@@ -475,7 +475,13 @@ export class DraftPlaceState {
     this.callbacks.changed();
   }
 
-  private resetPlaceSelection() {
+  private resetPlaceSelection(scope: "draft" | "agent") {
+    if (scope === "draft") {
+      this.agentSelectedByUser = false;
+      this.folderValue = "";
+      this.modelControl.clearDraftPrivacy();
+      this.cloudMachines.clear();
+    }
     this.deviceFolderValue = null;
     this.suggestedCloudProfile.cancel();
     this.folderValidation.reset();
@@ -486,13 +492,10 @@ export class DraftPlaceState {
   resetDraft() {
     this.routeModelIntentActive = true;
     this.terminalHost.reset();
-    this.agentSelectedByUser = false;
-    this.folderValue = "";
     this.browser.clearProjectSelection();
-    this.resetPlaceSelection();
+    this.resetPlaceSelection("draft");
     this.browser.resetProjectSearch();
     this.modelControl.reset();
-    this.cloudMachines.clear();
     this.callbacks.changed();
   }
 
@@ -500,18 +503,15 @@ export class DraftPlaceState {
     this.suggestedCloudProfile.cancel();
     this.repositoryState.invalidate();
     this.agentsHydrated = false;
+    if (resetHostSelection) {
+      this.agentIdValue = "";
+      this.resetPlaceSelection("draft");
+    }
     this.modelControl.invalidate(resetHostSelection);
     this.browser.close();
     this.folderValidation.reset();
     this.browser.resetProjectSearch();
     this.browser.resetProjects(resetHostSelection);
-    if (resetHostSelection) {
-      this.agentIdValue = "";
-      this.agentSelectedByUser = false;
-      this.folderValue = "";
-      this.resetPlaceSelection();
-      this.cloudMachines.clear();
-    }
     this.callbacks.changed();
   }
 
@@ -577,7 +577,7 @@ export class DraftPlaceState {
     this.callbacks.onError(null);
     this.agentSelectedByUser = true;
     this.browser.clearProjectSelection();
-    this.resetPlaceSelection();
+    this.resetPlaceSelection("agent");
     this.browser.close();
     this.adoptAgentDefaults({ preserveSelectedAgent: true });
   }
