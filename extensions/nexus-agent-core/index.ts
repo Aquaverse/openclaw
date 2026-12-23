@@ -3,6 +3,7 @@
 // Stage 3: the Claim / Evidence ledger behind `claimsEnabled`, evidence bytes behind `evidenceBlobsEnabled` (DESIGN section 13). Stage 0 runtime spikes stay behind `spikesEnabled`. Stage 4: the Preference Store behind `preferencesEnabled` (DESIGN section 11) and the Watcher behind `watchersEnabled` (section 10). Stage 5: the personal file vault behind `vaultEnabled`. Stage 6: Goals behind `goalsEnabled`.
 import path from "node:path";
 import { definePluginEntry } from "./api.js";
+import { chatSnapshot } from "./src/chat-snapshot.js";
 import { NEXUS_CLI_DESCRIPTOR, registerNexusDataCli } from "./src/data-cli.js";
 import { registerPublicShare } from "./src/public-share-tool.js";
 import {
@@ -135,7 +136,7 @@ export default definePluginEntry({
           vaultTombstoneRetentionDays: config.vaultTombstoneRetentionDays,
           vaultPurgeReceiptHashRetentionDays: config.vaultPurgeReceiptHashRetentionDays,
           goalsEnabled: config.goalsEnabled === true,
-          worksEnabled: config.worksEnabled === true,
+          worksEnabled: config.worksEnabled,
           goalMaxActivePerOwner: config.goalMaxActivePerOwner,
           evidenceTaskQuotaBytes: config.evidenceTaskQuotaBytes,
           evidenceOwnerQuotaBytes: config.evidenceOwnerQuotaBytes,
@@ -153,6 +154,27 @@ export default definePluginEntry({
     }
     // Chat publication needs a signed-in account, even when the local vault is off.
     registerPublicShare(api, shareVault);
+    api.registerGatewayMethod(
+      "nexus.shares.snapshot",
+      async ({ params, respond }) => {
+        try {
+          const session = shareSession();
+          if (!session) {
+            throw new ShareSignInRequired();
+          }
+          respond(true, await chatSnapshot(session, params));
+        } catch (error) {
+          respond(false, undefined, {
+            code: "UNAVAILABLE",
+            message:
+              error instanceof ShareSignInRequired
+                ? error.message
+                : "Could not share this snapshot. Reopen sharing and try again.",
+          });
+        }
+      },
+      { scope: "operator.admin" },
+    );
     api.registerGatewayMethod(
       "nexus.shares.manage",
       async ({ params, respond }) => {

@@ -75,6 +75,7 @@ export type ChatSessionSharingMobileProps = {
     copyDisabledReason?: string;
     /** The native action owns confirmation, current authority and error reporting. */
     onChange: (enabled: boolean) => void;
+    onUpdate?: () => void;
     onCopy: () => void;
   };
   /** Omitted when the authoritative projection does not expose this section. */
@@ -187,6 +188,16 @@ export function ChatSessionSharingMobile(props: ChatSessionSharingMobileProps) {
                   >
                     <span class="chat-sharing-mobile__url">{link().url}</span>
                     <Icon name="copy" />
+                  </button>
+                </Show>
+                <Show when={link().onUpdate}>
+                  <button
+                    type="button"
+                    class="btn btn--sm"
+                    disabled={Boolean(link().disabledReason)}
+                    onClick={() => link().onUpdate?.()}
+                  >
+                    {t("chat.sessionSharing.updateSnapshot")}
                   </button>
                 </Show>
                 <Show when={link().enabled && link().url}>

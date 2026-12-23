@@ -934,6 +934,11 @@ openclaw-pending-session-create .chat-pane__header:not(.chat-pane__header--mobil
     white-space: nowrap;
   }
 
+  & .chat-pane__sharing-update {
+    display: flex;
+    margin: 8px auto;
+  }
+
   & .chat-pane__sharing-url > svg {
     width: 14px;
     height: 14px;

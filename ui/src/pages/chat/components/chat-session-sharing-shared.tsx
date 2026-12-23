@@ -38,11 +38,21 @@ type ChatSessionSharingAction =
   | ChatSessionSharingOutcome
   | Promise<void | ChatSessionSharingOutcome>;
 
+export type AccountSnapshot = {
+  account: string;
+  item: { id: string; url: string; expiresAt: string | null } | null;
+};
+
 export type ChatSessionSharingState = {
   loading: boolean;
   /** Completes after the pane publishes or retires its admitted membership read. */
   read?: Promise<void>;
-  result?: SessionMembersListEvidenceResult;
+  result?: Omit<SessionMembersListEvidenceResult, "publicShare"> & {
+    publicShare?: SessionMembersListEvidenceResult["publicShare"] | AccountSnapshot["item"];
+  };
+  /** null means the account could not confirm whether a public copy exists. */
+  snapshot?: AccountSnapshot | null;
+  localOnly?: boolean;
   publicUrl?: string;
   error?: string;
 };
@@ -101,6 +111,12 @@ function selectChatSessionSharingItem(
     }
     if (value === "public:copy" && props.state.result.publicShare) {
       return props.onCopyPublicLink?.();
+    } else if (
+      value === "public:update" &&
+      props.state.snapshot?.item &&
+      !props.publicShareDisabledReason
+    ) {
+      return props.onPublicShareChange?.(true);
     } else if (
       !props.publicShareDisabledReason &&
       (value === "public:enable" || value === "public:disable")

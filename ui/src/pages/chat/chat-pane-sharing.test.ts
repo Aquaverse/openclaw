@@ -31,6 +31,7 @@ const { confirmPublicShare, copyPublicShare } = vi.hoisted(() => ({
 vi.mock("../../components/confirm-dialog.ts", () => ({ showConfirmDialog: confirmPublicShare }));
 vi.mock("../../lib/clipboard.ts", () => ({ copyToClipboard: copyPublicShare }));
 afterEach(() => {
+  delete document.documentElement.dataset.askpepioAccount;
   confirmPublicShare.mockReset();
   copyPublicShare.mockReset();
 });
@@ -191,6 +192,120 @@ const mutations = [
 ] as const;
 
 describe("public session sharing", () => {
+  it("allows retiring a local grant without ever offering the loopback address", async () => {
+    document.documentElement.dataset.askpepioAccount = "true";
+    const row = sessionRow();
+    let local = true;
+    const request = vi.fn(async (method: string, params?: unknown) => {
+      if (method === "session.members.listEvidence") {
+        return {
+          ...sharingResult(row),
+          publicShare: local ? { token: "local", createdAt: 1 } : undefined,
+        };
+      }
+      if (method === "session.publicShare.set" && asOptionalRecord(params)?.enabled === false) {
+        local = false;
+        return { ok: true, sessionKey: row.key };
+      }
+      throw new Error("Sign in to manage shares");
+    });
+    const { pane } = sharingPane(request, undefined, "ws://127.0.0.1:43384");
+    setSharingAuthorization(pane, { methods: [...SHARING_METHODS, "nexus.shares.snapshot"] });
+    await pane.loadSessionSharing(row);
+    expect(sharingState(pane, row)?.localOnly).toBe(true);
+    expect(sharingState(pane, row)?.publicUrl).toBeUndefined();
+    expect(await pane.copySessionPublicLink(row)).toEqual({ status: "unavailable" });
+    await pane.setSessionPublicShare(row, false);
+    expect(local).toBe(false);
+    expect(sharingState(pane, row)?.error).toMatch(/Sign in/);
+    expect(await pane.setSessionPublicShare(row, true)).toEqual({ status: "unavailable" });
+    expect(copyPublicShare).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalledWith(
+      "session.publicShare.set",
+      expect.objectContaining({ enabled: true }),
+    );
+  });
+  it("publishes only approved text to the account and never copies the desktop URL", async () => {
+    document.documentElement.dataset.askpepioAccount = "true";
+    const row = sessionRow();
+    const item = { id: "snapshot", url: "https://accounts.pepio.ai/share/" + "a".repeat(43) };
+    let published = false;
+    let offline = false;
+    const request = vi.fn(async (method: string, params?: unknown) => {
+      if (method === "session.members.listEvidence") {
+        return sharingResult(row);
+      }
+      if (method === "chat.history") {
+        return {
+          sessionId: row.sessionId,
+          messages: [
+            { role: "system", content: "secret" },
+            { role: "user", content: "Question from test@example.org" },
+            {
+              role: "assistant",
+              content: [
+                { type: "thinking", thinking: "secret" },
+                { type: "text", text: "Answer" },
+              ],
+            },
+            { role: "toolResult", content: "secret" },
+          ],
+        };
+      }
+      if (method === "nexus.shares.snapshot") {
+        const action = asOptionalRecord(params)?.action;
+        if (offline) {
+          throw new Error("Offline");
+        }
+        if (action !== "status") {
+          published = action !== "revoke";
+        }
+        return { account: "owner", item: published ? item : null };
+      }
+      throw new Error("Unexpected method " + method);
+    });
+    const { pane } = sharingPane(request, undefined, "ws://127.0.0.1:43384");
+    setSharingAuthorization(pane, {
+      methods: [...SHARING_METHODS, "chat.history", "nexus.shares.snapshot"],
+    });
+    await pane.loadSessionSharing(row);
+    confirmPublicShare.mockResolvedValueOnce(false).mockResolvedValue(true);
+    expect(await pane.setSessionPublicShare(row, true)).toEqual({ status: "cancelled" });
+    expect(published).toBe(false);
+    expect(await pane.setSessionPublicShare(row, true)).toEqual({ status: "success" });
+    expect(request).toHaveBeenCalledWith(
+      "nexus.shares.snapshot",
+      expect.objectContaining({
+        action: "publish",
+        sessionId: row.sessionId,
+        account: "owner",
+        turns: [
+          { role: "user", text: "Question from [redacted]" },
+          { role: "assistant", text: "Answer" },
+        ],
+      }),
+    );
+    expect(JSON.stringify(confirmPublicShare.mock.calls)).not.toMatch(/secret|test@example/);
+    copyPublicShare.mockResolvedValue(true);
+    await pane.copySessionPublicLink(row);
+    expect(copyPublicShare).toHaveBeenCalledWith(item.url, expect.any(Function));
+    offline = true;
+    await pane.loadSessionSharing(row);
+    expect(sharingState(pane, row)?.snapshot).toBeNull();
+    expect(sharingState(pane, row)?.publicUrl).toBeUndefined();
+    expect(sharingState(pane, row)?.error).toContain("Offline");
+    offline = false;
+    await pane.loadSessionSharing(row);
+    await pane.setSessionPublicShare(row, true);
+    expect(request).toHaveBeenCalledWith(
+      "nexus.shares.snapshot",
+      expect.objectContaining({ action: "update", id: item.id }),
+    );
+    await pane.setSessionPublicShare(row, false);
+    expect(published).toBe(false);
+    expect(sharingState(pane, row)?.publicUrl).toBeUndefined();
+    expect(request).not.toHaveBeenCalledWith("session.publicShare.set", expect.anything());
+  });
   it.each([true, false])(
     "confirms publication, copies a mounted link (advertised=%s), and revokes independently of team visibility",
     async (advertised) => {

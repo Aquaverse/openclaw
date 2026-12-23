@@ -480,7 +480,7 @@ function useDesktopSharing(props: ChatSessionSharingProps, controls: MenuControl
         kind: "content",
         id: "link-sharing",
         content: (
-          <section class="chat-pane__sharing-section">
+          <section class="chat-pane__sharing-section" hidden={props.state?.snapshot === null}>
             <div class="chat-pane__sharing-section-label">
               {t("chat.sessionSharing.linkSharing")}
             </div>
@@ -519,27 +519,46 @@ function useDesktopSharing(props: ChatSessionSharingProps, controls: MenuControl
               <div class="chat-pane__sharing-disclosure-body">
                 <p class="chat-pane__sharing-link-description">
                   {t(
-                    visibility() === "draft"
-                      ? "chat.sessionSharing.publicDraftDescription"
-                      : "chat.sessionSharing.publicLinkDescription",
+                    props.state?.localOnly
+                      ? "chat.sessionSharing.localOnly"
+                      : visibility() === "draft" && !props.state?.snapshot
+                        ? "chat.sessionSharing.publicDraftDescription"
+                        : "chat.sessionSharing.publicLinkDescription",
                   )}
                 </p>
-                <button
-                  ref={controls.ref()}
-                  type="button"
-                  data-form-control=""
-                  data-value="public:copy"
-                  class="chat-pane__sharing-url"
-                  disabled={!result()?.publicShare || !props.onCopyPublicLink || busy()}
-                  aria-label={t(copied() ? "common.copied" : "chat.sessionSharing.copyPublicLink")}
-                  title={props.state?.publicUrl}
-                  onClick={() => void select("public:copy")}
-                >
-                  <span class="chat-pane__sharing-url-text">
-                    {props.state?.publicUrl ?? t("chat.sessionSharing.linkUnavailable")}
-                  </span>
-                  <Icon name={copied() ? "check" : "copy"} />
-                </button>
+                <Show when={!props.state?.localOnly}>
+                  <button
+                    ref={controls.ref()}
+                    type="button"
+                    data-form-control=""
+                    data-value="public:copy"
+                    class="chat-pane__sharing-url"
+                    disabled={!result()?.publicShare || !props.onCopyPublicLink || busy()}
+                    aria-label={t(
+                      copied() ? "common.copied" : "chat.sessionSharing.copyPublicLink",
+                    )}
+                    title={props.state?.publicUrl}
+                    onClick={() => void select("public:copy")}
+                  >
+                    <span class="chat-pane__sharing-url-text">
+                      {props.state?.publicUrl ?? t("chat.sessionSharing.linkUnavailable")}
+                    </span>
+                    <Icon name={copied() ? "check" : "copy"} />
+                  </button>
+                </Show>
+                <Show when={props.state?.snapshot?.item}>
+                  <button
+                    ref={controls.ref()}
+                    type="button"
+                    class="btn btn--sm chat-pane__sharing-update"
+                    data-form-control=""
+                    data-value="public:update"
+                    disabled={busy() || Boolean(props.publicShareDisabledReason)}
+                    onClick={() => void select("public:update")}
+                  >
+                    {t("chat.sessionSharing.updateSnapshot")}
+                  </button>
+                </Show>
                 <ChatSessionSharingError
                   completion={copyCompletion()}
                   pending={presentation.busy()}

@@ -152,7 +152,7 @@ export function useChatSessionSharingMenu(
           ) : undefined,
         });
       }
-      if (props.onPublicShareChange) {
+      if (props.onPublicShareChange && props.state?.snapshot !== null) {
         entries.push({
           kind: "content",
           id: "public-title",
@@ -162,23 +162,33 @@ export function useChatSessionSharingMenu(
               <div class="chat-pane__sharing-title">{t("chat.sessionSharing.publicAccess")}</div>
               <div class="chat-pane__sharing-status">
                 {t(
-                  busy() || !result()
-                    ? "common.loading"
-                    : result()?.publicShare
-                      ? "chat.sessionSharing.worldReadable"
-                      : "chat.sessionSharing.notPublic",
+                  props.state?.localOnly
+                    ? "chat.sessionSharing.localOnly"
+                    : busy() || !result()
+                      ? "common.loading"
+                      : result()?.publicShare
+                        ? "chat.sessionSharing.worldReadable"
+                        : "chat.sessionSharing.notPublic",
                 )}
               </div>
             </>
           ),
         });
-        if (result()?.publicShare) {
+        if (result()?.publicShare && !props.state?.localOnly) {
           entries.push({
             id: "public:copy",
             label: t("chat.sessionSharing.copyPublicLink"),
             class: "session-menu__item",
             closeOnSelect: false,
             disabled: busy(),
+          });
+        }
+        if (props.state?.snapshot?.item) {
+          entries.push({
+            id: "public:update",
+            label: t("chat.sessionSharing.updateSnapshot"),
+            class: "session-menu__item",
+            disabled: Boolean(props.publicShareDisabledReason || busy()),
           });
         }
         entries.push({
