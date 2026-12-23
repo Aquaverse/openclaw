@@ -7,19 +7,33 @@ import {
   ShareSignInRequired,
 } from "./public-share.js";
 
-function renderSnapshot(turns: unknown, chinese: boolean) {
+function renderSnapshot(turns: unknown, chinese: boolean, conversationViewer: boolean) {
   if (!Array.isArray(turns) || !turns.length) {
     throw new Error("Empty snapshot");
   }
-  const body = turns
+  const messages = turns.map((turn) => {
+    if (
+      (turn?.role !== "user" && turn?.role !== "assistant") ||
+      typeof turn.text !== "string" ||
+      !turn.text.trim()
+    ) {
+      throw new Error("Invalid turn");
+    }
+    return { role: turn.role, text: turn.text };
+  });
+  if (conversationViewer) {
+    return Buffer.from(
+      JSON.stringify({
+        type: "conversation",
+        version: 1,
+        lang: chinese ? "zh" : "en",
+        messages,
+      }),
+    );
+  }
+  // A server without the viewer serves uploaded bytes directly as a sandboxed file.
+  const body = messages
     .map((turn) => {
-      if (
-        (turn?.role !== "user" && turn?.role !== "assistant") ||
-        typeof turn.text !== "string" ||
-        !turn.text.trim()
-      ) {
-        throw new Error("Invalid turn");
-      }
       const text = turn.text
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
@@ -58,7 +72,7 @@ export async function chatSnapshot(session: Session, params: Record<string, unkn
   if (action !== "status" && params.account !== account) {
     throw new ShareSignInRequired();
   }
-  const { items } = await shareRequest(session, "GET");
+  const { items, conversationViewer } = await shareRequest(session, "GET");
   const item = items.find((entry) => entry.source === source) ?? null;
   if (action === "status") {
     return { account, item };
@@ -73,14 +87,14 @@ export async function chatSnapshot(session: Session, params: Record<string, unkn
   if (action !== "publish" && action !== "update") {
     throw new Error("Unknown snapshot action");
   }
-  const bytes = renderSnapshot(params.turns, params.chinese === true);
+  const bytes = renderSnapshot(params.turns, params.chinese === true, conversationViewer === true);
   const {
     items: [saved],
   } = await shareRequest(session, item ? "PUT" : "POST", item?.id, {
     source,
     // The source identifies a session, so a racing publisher may have approved different text.
     requireNew: !item,
-    name: item?.name ?? `Ask-Pepio-${sha256Hex(sessionId).slice(0, 8)}.html`,
+    name: `Ask-Pepio-${sha256Hex(sessionId).slice(0, 8)}.${conversationViewer ? "json" : "html"}`,
     bytes,
   });
   return { account, item: saved };

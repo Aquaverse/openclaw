@@ -205,7 +205,8 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
   const route = "/share/" + "z".repeat(43);
   let source = "";
   const requests: string[] = [];
-  let html = "";
+  let body = "";
+  let viewer = false;
   let concurrentPublish = false;
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const method = init.method;
@@ -219,10 +220,12 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
       if (concurrentPublish) {
         return new Response(null, { status: 409 });
       }
-      html = await new Response(init.body).text();
+      body = await new Response(init.body).text();
     }
     const row = { id, source, name: "chat.html", path: route, expiresAt: null, jobId: null };
-    return Response.json(method === "GET" ? (source ? [row] : []) : row);
+    return Response.json(method === "GET" ? (source ? [row] : []) : row, {
+      headers: viewer ? { "X-Share-Conversation": "1" } : {},
+    });
   });
   try {
     const session = shareSession();
@@ -245,8 +248,8 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
     await expect(chatSnapshot(session, { ...publish, account: "other" })).rejects.toThrow();
     const saved = await chatSnapshot(session, publish);
     expect(saved.item?.url).toBe(session.origin + route);
-    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &amp; hello");
-    expect(html).not.toContain("<script>");
+    expect(body).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &amp; hello");
+    expect(body).not.toContain("<script>");
     expect((await sessionShares(session, target.sessionKey)).items).toHaveLength(1);
     expect(
       (await chatSnapshot(session, { ...target, sessionId: "new", action: "status" })).item,
@@ -254,14 +257,20 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
     await expect(
       chatSnapshot(session, { ...publish, id: randomUUID(), action: "revoke" }),
     ).rejects.toThrow();
+    viewer = true;
     const updated = await chatSnapshot(session, {
       ...publish,
       action: "update",
       id,
-      turns: [{ role: "assistant", text: "Updated" }],
+      turns: [{ role: "assistant", text: "**Updated**", privateMetadata: "omit" }],
     });
     expect(updated.item?.url).toBe(saved.item?.url);
-    expect(html).toContain("Updated");
+    expect(JSON.parse(body)).toEqual({
+      version: 1,
+      type: "conversation",
+      lang: "en",
+      messages: [{ role: "assistant", text: "**Updated**" }],
+    });
     expect(
       (await chatSnapshot(session, { ...target, account: status.account, action: "revoke", id }))
         .item,
