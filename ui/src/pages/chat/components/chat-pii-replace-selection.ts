@@ -1,19 +1,20 @@
 import { createSignal } from "solid-js";
+import type { PiiReplaceSelection } from "../../../../../src/shared/askpepio-privacy.ts";
 
 type OptimisticPiiReplace = {
   sessionKey: string;
   agentId?: string;
   connection?: object | null;
-  value: boolean;
+  value: PiiReplaceSelection;
 };
 
 /** Keeps a new conversation's PII choice visible until its session row exists. */
 export function createPiiReplaceSelection(params: {
   sessionKey: string;
-  piiReplace?: boolean;
+  piiReplace?: PiiReplaceSelection;
   privacyAgentId?: string;
   privacyConnection?: object | null;
-  onPiiReplaceSelect?: (value: boolean, sessionKey: string) => unknown;
+  onPiiReplaceSelect?: (value: PiiReplaceSelection, sessionKey: string) => unknown;
 }) {
   const [optimistic, setOptimistic] = createSignal<OptimisticPiiReplace>();
   const preference = () => {
@@ -26,8 +27,8 @@ export function createPiiReplaceSelection(params: {
   };
   return {
     preference,
-    read: () => preference() === true,
-    select: async (value: boolean) => {
+    read: () => Boolean(preference()),
+    select: async (value: PiiReplaceSelection) => {
       const selection = {
         sessionKey: params.sessionKey,
         agentId: params.privacyAgentId,

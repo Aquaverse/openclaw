@@ -2,8 +2,18 @@ import { describe, expect, it } from "vitest";
 import { validateSessionsPatchParams, validateSessionsPatchManyParams } from "../index.js";
 
 describe("session patch schema", () => {
-  it.each([true, false, null])("accepts piiReplace=%s", (piiReplace) => {
-    expect(validateSessionsPatchParams({ key: "agent:main:chat", piiReplace })).toBe(true);
+  it.each([true, false, "body", "attachments", null])("accepts piiReplace=%s", (piiReplace) => {
+    const key = "agent:main:chat";
+    expect(validateSessionsPatchParams({ key, piiReplace })).toBe(true);
+    expect(validateSessionsPatchManyParams({ targets: [{ key }], patch: { piiReplace } })).toBe(
+      true,
+    );
+  });
+
+  it("rejects unknown PII replacement scopes", () => {
+    expect(validateSessionsPatchParams({ key: "agent:main:chat", piiReplace: "unknown" })).toBe(
+      false,
+    );
   });
 
   it("rejects the cron-only scheduled memory parent receipt", () => {

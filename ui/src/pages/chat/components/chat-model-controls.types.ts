@@ -1,5 +1,6 @@
 import type { Element } from "solid-js";
 import type { ChatAccountSelection } from "../../../../../packages/gateway-protocol/src/index.ts";
+import type { PiiReplaceSelection } from "../../../../../src/shared/askpepio-privacy.ts";
 import type {
   CyberAccessProgram,
   ModelAuthStatusResult,
@@ -46,7 +47,7 @@ export type ChatModelControlsProps = {
   fastModeTarget?: ChatFastModeTarget;
   fastModeDisplay?: ChatFastModePresentation;
   accessProgramMutationDisabledReason?: string;
-  piiReplace?: boolean;
+  piiReplace?: PiiReplaceSelection;
   privacyAgentId?: string;
   privacyConnection?: object | null;
   piiReplaceMutationDisabledReason?: string;
@@ -57,7 +58,7 @@ export type ChatModelControlsProps = {
     sessionKey: string,
     previous?: Exclude<CyberAccessProgram, "standard">,
   ) => unknown;
-  onPiiReplaceSelect?: (value: boolean, sessionKey: string) => unknown;
+  onPiiReplaceSelect?: (value: PiiReplaceSelection, sessionKey: string) => unknown;
   sending: boolean;
   sessionKey: string;
   selectedSession: SessionsListResult["sessions"][number] | undefined;

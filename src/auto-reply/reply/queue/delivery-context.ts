@@ -133,6 +133,7 @@ export function resolveFollowupDeliveryStorageKey(run: FollowupRun): string {
     execution.traceLevelOverride ?? "",
     execution.thinkLevel ?? "",
     execution.thinkLevelOverride ?? "",
+    execution.piiReplace ?? null,
     execution.fastMode ?? "",
     execution.fastModeOverride === true,
     execution.fastModeAutoOnSecondsOverride === true,

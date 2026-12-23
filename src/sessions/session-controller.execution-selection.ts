@@ -14,6 +14,7 @@ type ExecutionSelectionEntry = Pick<
   | "execNode"
   | "execCwd"
   | "elevatedLevel"
+  | "piiReplace"
   | "authProfileOverride"
   | "authProfileOverrideSource"
   | "authProfileOverrideCompactionCount"
@@ -34,6 +35,7 @@ type ExecutionSelectionRun = {
   agentDir?: string;
   sessionFile: string;
   workspaceDir: string;
+  piiReplace?: SessionEntry["piiReplace"];
   cwd?: string;
   authProfileId?: string;
   authProfileIdSource?: "auto" | "user" | "user-link";
@@ -44,6 +46,7 @@ export function captureReplySessionExecutionSelection(params: {
   config: OpenClawConfig | undefined;
   agentId: string | undefined;
   sessionEntry: Partial<ExecutionSelectionEntry> | undefined;
+  admittedSessionSettings?: Pick<SessionEntry, "piiReplace">;
 }) {
   const { config: cfg, agentId, sessionEntry } = params;
   const agent = cfg && agentId ? resolveAgentConfig(cfg, agentId) : undefined;
@@ -57,6 +60,8 @@ export function captureReplySessionExecutionSelection(params: {
       execNode: sessionEntry?.execNode,
       execCwd: sessionEntry?.execCwd,
       elevatedLevel: sessionEntry?.elevatedLevel,
+      // An admitted turn can have an unset preference even after the session has changed.
+      piiReplace: (params.admittedSessionSettings ?? sessionEntry)?.piiReplace,
       spawnedWorkspaceDir: sessionEntry?.spawnedWorkspaceDir,
       spawnedCwd: sessionEntry?.spawnedCwd,
       sessionRoot: sessionEntry?.sessionRoot,
@@ -114,6 +119,7 @@ export function captureReplyExecutionSelection(params: {
       config: run.config,
       agentId: run.agentId,
       sessionEntry: params.sessionEntry,
+      admittedSessionSettings: run,
     }),
   };
 }

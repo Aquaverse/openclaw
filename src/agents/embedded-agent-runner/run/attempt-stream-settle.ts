@@ -5,6 +5,7 @@ import {
   resolveCompactionReplayEligibility,
   stripCompactionReplayCheckpoint,
 } from "@openclaw/ai/transports";
+import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import type { ModelCompatConfig } from "../../../config/zod-schema.model-compat.js";
 import type { ContextEngineInfo } from "../../../context-engine/types.js";
 import { formatErrorMessage } from "../../../infra/errors.js";
@@ -19,7 +20,7 @@ import type { AgentRunAttemptFailureSource } from "../../agent-run-terminal-outc
 import type { subscribeEmbeddedAgentSession } from "../../embedded-agent-subscribe.js";
 import { resolveSelectedModelCredential } from "../../model-auth-selected-credential.js";
 import { configuredModelSupportsNativeVideo } from "../../model-input.js";
-import { modelSupportsPiiReplace } from "../../pii-replace.js";
+import { modelSupportsPiiReplace, omitPiiSelection, piiSessionId } from "../../pii-replace.js";
 import { wrapStreamFnTextTransforms } from "../../plugin-text-transforms.js";
 import { registerProviderStreamForModel } from "../../provider-stream.js";
 import { resolveModelCallUrgency } from "../../run-trigger.js";
@@ -550,6 +551,10 @@ export async function prepareEmbeddedAttemptTransport(input: {
       provider: attempt.model.provider,
       model: attempt.model.id,
     });
+  const privacySession =
+    managedPrivacy && attempt.model.api === "openai-completions"
+      ? piiSessionId(attempt.sessionId)
+      : undefined;
   session.agent.streamFn = wrapStreamFnWithProviderPromptState({
     streamFn: session.agent.streamFn,
     ...input.providerPromptState,
@@ -561,15 +566,25 @@ export async function prepareEmbeddedAttemptTransport(input: {
           assertRunCurrent();
         }
       : undefined,
-    ...(sessionFork
-      ? {
-          finalizePayload: (payload: Record<string, unknown>) =>
-            applySessionForkRequest(payload, sessionFork, {
-              api: attempt.model.api,
-              allowedTools: attempt.toolExecutionAllow ?? [],
-            }),
-        }
-      : {}),
+    finalizePayload(payload) {
+      if (sessionFork) {
+        applySessionForkRequest(payload, sessionFork, {
+          api: attempt.model.api,
+          allowedTools: attempt.toolExecutionAllow ?? [],
+        });
+      }
+      // Only this session can opt in. Config, payload hooks and forks can carry stale choices.
+      if (privacySession) {
+        payload.metadata = {
+          ...omitPiiSelection({
+            ...asOptionalRecord(effectiveExtraParams.metadata),
+            ...asOptionalRecord(payload.metadata),
+          }),
+          ...attempt.streamParams?.metadata,
+          session_id: privacySession,
+        };
+      }
+    },
   });
   session.agent.streamFn = wrapStreamFnWithProviderReviewContinuation({
     streamFn: session.agent.streamFn,

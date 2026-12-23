@@ -53,6 +53,8 @@ suite.define(() => {
       });
       let scope = "attachments";
       let version = 4;
+      let hasBlockRules = true;
+      let hasMandatoryKeywords = true;
       await page.route("**/__askpepio/privacy?agent_id=main", (route) =>
         scope === "unavailable"
           ? route.fulfill({ status: 503 })
@@ -70,14 +72,14 @@ suite.define(() => {
                   CARD: "mask",
                   ADDRESS: "replace",
                   IP: "off",
-                  ACCOUNT: "block",
-                  SECRET: "block",
-                  PUBLIC_KEY: "block",
-                  PRIVATE_KEY: "block",
+                  ACCOUNT: hasBlockRules ? "block" : "off",
+                  SECRET: hasBlockRules ? "block" : "off",
+                  PUBLIC_KEY: hasBlockRules ? "block" : "off",
+                  PRIVATE_KEY: hasBlockRules ? "block" : "off",
                   TERM: "replace",
                 },
-                has_block_rules: true,
-                has_mandatory_keywords: true,
+                has_block_rules: hasBlockRules,
+                has_mandatory_keywords: hasMandatoryKeywords,
               },
             }),
       );
@@ -87,7 +89,7 @@ suite.define(() => {
       await failure.getByText(/企业策略已阻止本次请求/).waitFor();
       expect(await failure.locator(".chat-run-failure__retry").count()).toBe(0);
       const panel = page.getByRole("dialog", { name: "敏感信息脱敏" });
-      const capture = async () => {
+      const capture = async (stage = scope) => {
         const frame = await takeControlUiScreenshotFrame(
           page,
           page.locator("body"),
@@ -97,20 +99,29 @@ suite.define(() => {
             animations: "disabled",
           },
         );
-        await writeFile(`${suite.artifactDir}/privacy-${scope}.png`, frame.png);
+        const name = `${suite.artifactDir}/privacy-${stage}`;
+        await writeFile(`${name}.png`, frame.png);
+        await writeFile(`${name}-button.png`, frame.elements[0]!.png);
+        await writeFile(`${name}-panel.png`, frame.elements[1]!.png);
       };
-      await trigger.waitFor();
-      await expect.poll(() => trigger.textContent()).toContain("附件强制脱敏 · 正文关");
+      const expectStatus = async (text: string) => {
+        await expect.poll(() => trigger.textContent()).toBe(text);
+        expect(await trigger.getAttribute("aria-label")).toContain(text);
+      };
+      await expectStatus("仅附件脱敏");
       await trigger.click();
       const toggle = panel.getByRole("switch");
+      const body = panel.getByRole("switch", { name: "正文脱敏" });
+      const attachment = panel.getByRole("switch", { name: "附件脱敏" });
       await panel.getByText("企业强制", { exact: true }).waitFor();
+      expect(await attachment.count()).toBe(0);
       await capture();
-      await toggle.click();
+      await body.click();
       expect((await gateway.waitForRequest("sessions.patch")).params).toMatchObject({
         key: sessionKey,
-        piiReplace: true,
+        piiReplace: "body",
       });
-      await expect.poll(() => trigger.textContent()).toContain("附件强制脱敏 · 正文开");
+      await expectStatus("正文和附件脱敏");
       const reopen = async (next: string) => {
         await trigger.click();
         await panel.waitFor({ state: "hidden" });
@@ -122,20 +133,41 @@ suite.define(() => {
         }
       };
       await reopen("all");
+      await expectStatus("企业强制脱敏");
       expect(await toggle.count()).toBe(0);
       expect(await panel.getByText("企业强制", { exact: true }).count()).toBe(2);
       await panel.getByText("企业处理规则").click();
       await panel.getByText("内网 IP").waitFor();
       await capture();
       await reopen("user");
-      await panel.getByRole("switch", { name: "正文和附件脱敏" }).waitFor();
-      expect(await toggle.isChecked()).toBe(true);
+      await expectStatus("仅正文脱敏");
+      expect(await body.isChecked()).toBe(true);
+      expect(await attachment.isChecked()).toBe(false);
+      await panel.getByText("企业处理规则").click();
+      await capture("user-body");
+      await attachment.click();
+      await expectStatus("正文和附件脱敏");
+      expect(await body.isChecked()).toBe(true);
+      expect(await attachment.isChecked()).toBe(true);
       await capture();
-      await toggle.click();
-      expect(
-        (await gateway.waitForRequest("sessions.patch", { match: { piiReplace: false } })).params,
-      ).toMatchObject({ key: sessionKey });
-      await expect.poll(() => trigger.textContent()).toContain("可选脱敏已关");
+      await body.click();
+      await expectStatus("仅附件脱敏");
+      expect(await attachment.isChecked()).toBe(true);
+      await capture("user-attachments");
+      await attachment.click();
+      await expectStatus("仅强制规则");
+      expect(await body.isChecked()).toBe(false);
+      expect(await attachment.isChecked()).toBe(false);
+      await expect
+        .poll(async () => (await gateway.getRequests("sessions.patch")).map(({ params }) => params))
+        .toMatchObject(
+          ["body", true, "attachments", false].map((piiReplace) => ({
+            key: sessionKey,
+            piiReplace,
+          })),
+        );
+      await panel.getByText("始终生效的企业规则").waitFor();
+      await capture("user-off");
       await trigger.click();
       await panel.waitFor({ state: "hidden" });
       await page.route("**/__askpepio/privacy/ruleset?agent_id=main", (route) =>
@@ -166,12 +198,27 @@ suite.define(() => {
       await writeFile(`${suite.artifactDir}/privacy-blocked.png`, frame.png);
       await trigger.click();
       await panel.waitFor();
+      hasMandatoryKeywords = false;
+      await reopen("user");
+      await expectStatus("仅强制规则");
+      expect(await panel.getByText(/强制关键词/).count()).toBe(0);
+      hasBlockRules = false;
+      hasMandatoryKeywords = true;
+      await reopen("user");
+      await expectStatus("仅强制规则");
+      await panel.getByText(/强制关键词/).waitFor();
+      hasMandatoryKeywords = false;
+      await reopen("user");
+      await expectStatus("脱敏已关");
+      expect(await panel.getByText("始终生效的企业规则").count()).toBe(0);
+      await capture("disabled");
       await reopen("unavailable");
       await panel.getByRole("button", { name: "重试" }).waitFor();
       expect(await toggle.count()).toBe(0);
+      await capture();
       scope = "all";
       await panel.getByRole("button", { name: "重试" }).click();
-      await expect.poll(() => trigger.textContent()).toContain("强制全部脱敏");
+      await expectStatus("企业强制脱敏");
     });
   });
 });

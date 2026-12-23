@@ -26,6 +26,7 @@ import type {
 } from "../../cron/scheduled-tool-policy.js";
 import type { ChannelRouteRef } from "../../plugin-sdk/channel-route.js";
 import type { PluginJsonValue as SessionPluginJsonValue } from "../../plugins/host-hook-json.js";
+import type { PiiReplaceSelection } from "../../shared/askpepio-privacy.js";
 import type { SessionBoardFace } from "../../shared/session-types.js";
 import type { DeliveryContext } from "../../utils/delivery-context.types.js";
 import type { TtsAutoMode } from "../types.tts.js";
@@ -507,8 +508,8 @@ type SessionEntryCore = SessionEntryProvenance &
     /** Explicit requested access program; omission follows the model/project default. */
     cyberAccessProgram?: SessionRow["cyberAccessProgram"];
     fastMode?: FastMode;
-    /** Explicit request metadata preference. Omission keeps pii_replace absent. */
-    piiReplace?: boolean;
+    /** Explicit replacement preference for the current session. */
+    piiReplace?: PiiReplaceSelection;
     toolOverrides?: SessionToolOverrides;
     /** Swarm group for collector-mode child sessions. */
     swarmGroupId?: string;

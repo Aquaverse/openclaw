@@ -1,4 +1,5 @@
 import { normalizeOptionalLowercaseString } from "@openclaw/normalization-core/string-coerce";
+import type { PiiReplaceSelection } from "../../../../src/shared/askpepio-privacy.js";
 import { createChangeListeners } from "../../../../src/shared/listeners.js";
 import type {
   SessionCapability,
@@ -33,11 +34,9 @@ const pendingChatPickerPatches = new WeakMap<
   SessionCapability,
   Map<string, PendingChatPickerPatch>
 >();
-const deferredChatPiiReplace = new WeakMap<object, Map<string, boolean>>();
-const materializingDeferredChatPiiReplace = new WeakMap<
-  object,
-  Map<string, { value: boolean; ready: Promise<boolean> }>
->();
+type PendingPiiReplace = { value: PiiReplaceSelection; ready: Promise<boolean> };
+const deferredChatPiiReplace = new WeakMap<object, Map<string, PiiReplaceSelection>>();
+const materializingDeferredChatPiiReplace = new WeakMap<object, Map<string, PendingPiiReplace>>();
 
 function createChatPickerPatchReceipt(sessions: SessionCapability) {
   const scope = sessions.captureConnectionScope();
@@ -108,7 +107,7 @@ export function readDeferredChatPiiReplace(
   host: ChatPickerPatchHost,
   sessionKey: string,
   agentId?: string,
-): boolean | undefined {
+): PiiReplaceSelection | undefined {
   return deferredChatPiiReplace
     .get(host)
     ?.get(resolveChatPickerPatchKey(host, sessionKey, agentId));
@@ -117,11 +116,11 @@ export function readDeferredChatPiiReplace(
 export function setDeferredChatPiiReplace(
   host: ChatPickerPatchHost,
   sessionKey: string,
-  value: boolean,
+  value: PiiReplaceSelection,
   agentId?: string,
 ): void {
   const key = resolveChatPickerPatchKey(host, sessionKey, agentId);
-  const drafts = deferredChatPiiReplace.get(host) ?? new Map<string, boolean>();
+  const drafts = deferredChatPiiReplace.get(host) ?? new Map<string, PiiReplaceSelection>();
   deferredChatPiiReplace.set(host, drafts);
   drafts.set(key, value);
 }
@@ -141,8 +140,7 @@ export function materializeDeferredChatPiiReplace(
     return undefined;
   }
   const materializing =
-    materializingDeferredChatPiiReplace.get(host) ??
-    new Map<string, { value: boolean; ready: Promise<boolean> }>();
+    materializingDeferredChatPiiReplace.get(host) ?? new Map<string, PendingPiiReplace>();
   materializingDeferredChatPiiReplace.set(host, materializing);
   const active = materializing.get(key);
   if (active?.value === value) {

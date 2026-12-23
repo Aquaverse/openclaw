@@ -3,6 +3,7 @@ import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { describe, expect, it } from "vitest";
 import { createTestModelDefinition } from "../commands/test-runtime-config-helpers.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { PiiReplaceSelection } from "../shared/askpepio-privacy.js";
 import { modelSupportsPiiReplace, resolvePiiReplaceRequestMetadata } from "./pii-replace.js";
 import { makeProviderModelFixture } from "./test-helpers/provider-model-fixture.js";
 
@@ -33,6 +34,7 @@ describe("modelSupportsPiiReplace", () => {
     ["enabled", true, { pii_replace: true }],
     ["enabled", false, { pii_replace: false }],
     ["plain", true, undefined],
+    ["plain", "attachments", undefined],
   ] as const)("projects %s with preference %s to %s", (model, piiReplace, expected) => {
     expect(
       resolvePiiReplaceRequestMetadata({
@@ -46,7 +48,7 @@ describe("modelSupportsPiiReplace", () => {
   });
 
   it("sends an opaque session scope across managed chat retries regardless of the PII preference", () => {
-    function metadata(sessionId: string, piiReplace?: boolean, model = "enabled") {
+    function metadata(sessionId: string, piiReplace?: PiiReplaceSelection, model = "enabled") {
       const provider = "vllm";
       const request = buildOpenAICompletionsParams(
         makeProviderModelFixture<"openai-completions">({
@@ -80,6 +82,18 @@ describe("modelSupportsPiiReplace", () => {
     expect(metadata("chat-a", false)).toEqual({
       session_id: first?.session_id,
       pii_replace: false,
+    });
+    expect(metadata("chat-a", "body")).toEqual({
+      session_id: first?.session_id,
+      pii_replace: true,
+      pii_replace_body: true,
+      pii_replace_attachment: false,
+    });
+    expect(metadata("chat-a", "attachments")).toEqual({
+      session_id: first?.session_id,
+      pii_replace: true,
+      pii_replace_body: false,
+      pii_replace_attachment: true,
     });
     expect(metadata("chat-a")).toStrictEqual({ session_id: first?.session_id });
     expect(metadata("chat-a", true, "plain")).toBeUndefined();

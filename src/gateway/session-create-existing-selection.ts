@@ -94,7 +94,7 @@ async function existingSessionSelectionWouldChange(params: {
   existingEntry: SessionEntry;
   loadGatewayModelCatalogSnapshot?: () => Promise<ModelCatalogSnapshot>;
   requestedModel?: string;
-  requestedPiiReplace?: boolean;
+  requestedPiiReplace?: SessionEntry["piiReplace"];
   requestedAgentRuntime?: string;
   requestedContextWindow?: string;
   requestedCyberAccessProgram?: SessionEntry["cyberAccessProgram"] | null;

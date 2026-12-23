@@ -69,7 +69,7 @@ it("sends without waiting for the background roster", async () => {
   }
 });
 
-it.each([true, false])(
+it.each([true, false, "body", "attachments"] as const)(
   "persists a new conversation PII draft (%s) before its first message",
   async (piiReplace) => {
     const patch = createDeferred<SessionsPatchResult>();
@@ -148,11 +148,11 @@ it("retains a new-conversation PII draft when its session patch fails", async ()
     },
     sessionsResult,
   });
-  setDeferredChatPiiReplace(host, host.sessionKey, true, "main");
+  setDeferredChatPiiReplace(host, host.sessionKey, "attachments", "main");
 
   await expect(prepareChatPickerPatch(host, host.sessionKey, "main")).resolves.toBe(false);
 
-  expect(readDeferredChatPiiReplace(host, host.sessionKey)).toBe(true);
+  expect(readDeferredChatPiiReplace(host, host.sessionKey)).toBe("attachments");
 });
 
 it.each(["success", "failure"] as const)(

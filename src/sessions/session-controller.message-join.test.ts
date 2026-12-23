@@ -120,6 +120,11 @@ type JoinCase = {
     bot?: true;
   };
   sessionOnly?: true;
+  privacy?: {
+    active: SessionEntry["piiReplace"];
+    saved: SessionEntry["piiReplace"];
+    incoming: SessionEntry["piiReplace"];
+  };
 };
 type Outcome = "accepted" | "deferred" | "rejected" | "revoked" | "failed";
 const uiTarget = (connId: string, profileId = "join-owner") => ({ connId, profileId });
@@ -146,6 +151,21 @@ it.each<[string, Outcome, JoinCase?]>([
   ["missing selection compatible", "accepted", { legacy: true }],
   ["missing selection expanded caps", "deferred", { legacy: true, caps: "expand" }],
   ["session-only", "accepted", { sessionOnly: true }],
+  [
+    "unchanged body-only replacement",
+    "accepted",
+    { privacy: { active: "body", saved: "body", incoming: "body" } },
+  ],
+  [
+    "changed admitted replacement scope",
+    "deferred",
+    { sessionOnly: true, privacy: { active: "body", saved: "body", incoming: "attachments" } },
+  ],
+  [
+    "replacement enabled after initial admission",
+    "deferred",
+    { privacy: { active: undefined, saved: "attachments", incoming: "attachments" } },
+  ],
   ["current tool policy", "accepted", { mismatch: "tools" }],
   ["saved elevation", "deferred", { mismatch: "elevation" }],
   ["exec configuration", "deferred", { mismatch: "exec" }],
@@ -275,11 +295,13 @@ it.each<[string, Outcome, JoinCase?]>([
         lifecycleRevision: "join-revision",
         updatedAt: 1,
         permissionMode: "full",
+        piiReplace: c.privacy?.saved,
       };
       const storePath = resolveOpenClawAgentSqlitePath({ agentId: "main", env: state.env });
       const address = { agentId: "main", sessionKey: key, storePath };
       await upsertSessionEntryCore({ agentId: "main", sessionKey: key }, entry);
       const run = createQueueTestRun({ prompt: "original work", originatingChannel: "webchat" });
+      run.run.piiReplace = c.privacy?.active;
       Object.assign(run.run, {
         agentId: "main",
         agentDir: state.agentDir(),
@@ -455,6 +477,7 @@ it.each<[string, Outcome, JoinCase?]>([
           prompt: "change the current work",
           run: {
             ...run.run,
+            piiReplace: c.privacy?.incoming,
             ...(c.legacy
               ? {}
               : {
@@ -648,6 +671,7 @@ it.each<[string, Outcome, JoinCase?]>([
                   config: cfg,
                   agentId: "main",
                   sessionEntry: currentEntry,
+                  admittedSessionSettings: incoming.run,
                 })
               : captureReplyExecutionSelection({ run: incoming.run, sessionEntry: currentEntry }),
           },

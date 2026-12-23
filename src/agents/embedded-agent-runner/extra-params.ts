@@ -45,7 +45,7 @@ import {
   sanitizeExtraParamsRecord,
 } from "../model-extra-params.js";
 import { createOpenAICompletionsPayloadPolicyWrapper } from "../openai-completions-payload-policy.js";
-import { modelSupportsPiiReplace } from "../pii-replace.js";
+import { modelSupportsPiiReplace, omitPiiSelection } from "../pii-replace.js";
 import type { ModelCallUrgency } from "../run-trigger.js";
 import type { AgentRuntimeTransport } from "../runtime-plan/types.js";
 import type { StreamFn } from "../runtime/index.js";
@@ -617,7 +617,10 @@ export function applyExtraParamsToAgent(
       ? stripRequestScopedExtraParams(effectiveExtraParams)
       : effectiveExtraParams;
   if (override && managedSession) {
-    override.metadata = { ...asOptionalRecord(effectiveExtraParams.metadata), ...metadata };
+    override.metadata = {
+      ...omitPiiSelection(asOptionalRecord(effectiveExtraParams.metadata)),
+      ...metadata,
+    };
   }
   const streamParams = override ? { ...baseExtraParams, ...override } : baseExtraParams;
   const wrappedStreamFn = createStreamFnWithExtraParams(agent.streamFn, streamParams, provider);

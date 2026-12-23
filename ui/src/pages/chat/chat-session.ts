@@ -1,6 +1,7 @@
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { splitTrailingAuthProfile } from "../../../../src/agents/model-ref-profile.js";
 import { normalizeThinkLevel } from "../../../../src/auto-reply/thinking.shared.js";
+import type { PiiReplaceSelection } from "../../../../src/shared/askpepio-privacy.js";
 import type {
   CyberAccessProgram,
   GatewaySessionRow,
@@ -248,7 +249,7 @@ export function switchChatSetting(
   selection:
     | { kind: "cyberAccessProgram"; value: CyberAccessProgram | null }
     | { kind: "fastMode"; value: "" | "on" | "off" | "auto" | "ultrafast" }
-    | { kind: "piiReplace"; value: boolean }
+    | { kind: "piiReplace"; value: PiiReplaceSelection }
     | { kind: "thinkingLevel" | "contextWindow"; value: string },
   targetSessionKey = host.sessionKey,
 ): Promise<boolean> {

@@ -37,6 +37,13 @@ export const SessionPermissionModeSchema = Type.Union([
   Type.Literal("full"),
 ]);
 
+/** Booleans control both sources together. A named source opts in only that source. */
+export const PiiReplaceSelectionSchema = Type.Union([
+  Type.Boolean(),
+  Type.Literal("body"),
+  Type.Literal("attachments"),
+]);
+
 export const SessionRepositorySourceSchema = closedObject({
   url: Type.String({ minLength: 1, maxLength: 2048 }),
   ref: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
@@ -150,7 +157,7 @@ export const SessionRowSchema = Type.Object(
     /** Shared dashboard default; absent means split. */
     boardPresentation: Type.Optional(Type.Union([Type.Literal("split"), Type.Literal("expanded")])),
     /** Explicit per-session PII replacement preference; omission means no request metadata. */
-    piiReplace: Type.Optional(Type.Boolean()),
+    piiReplace: Type.Optional(PiiReplaceSelectionSchema),
     displayName: Type.Optional(Type.String()),
     /** A title request is currently in flight; runtime-only, never persisted. */
     titlePending: Type.Optional(Type.Boolean()),

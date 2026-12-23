@@ -46,45 +46,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("retains the PII replacement choice through draft model resets and submission", () => {
-  const { state } = createRepositoryFixture();
-  const initial = state.modelControl.renderProps({
-    agentId: "main",
-    context: undefined,
-    sending: false,
-  });
-  expect(initial.onPiiReplaceSelect).toBeTypeOf("function");
-  expect(initial.onPiiReplaceSelect?.(true, initial.sessionKey)).toBe(true);
-  expect(
-    state.modelControl.renderProps({ agentId: "main", context: undefined, sending: false })
-      .piiReplace,
-  ).toBe(true);
-  expect(
-    buildSelectedSessionCreateParams(state, { message: "first turn", visibility: "normal" }),
-  ).toMatchObject({ piiReplace: true });
+it.each([true, "body", "attachments"] as const)(
+  "retains PII replacement %s through draft model resets and submission",
+  (piiReplace) => {
+    const { state } = createRepositoryFixture();
+    const readControls = () =>
+      state.modelControl.renderProps({
+        agentId: "main",
+        context: undefined,
+        sending: false,
+      });
+    const createParams = () =>
+      buildSelectedSessionCreateParams(state, { message: "first turn", visibility: "normal" });
+    const initial = readControls();
+    expect(createParams()).not.toHaveProperty("piiReplace");
+    expect(initial.onPiiReplaceSelect?.(piiReplace, initial.sessionKey)).toBe(true);
+    expect(readControls().piiReplace).toBe(piiReplace);
+    expect(createParams()).toMatchObject({ piiReplace });
 
-  // Model and agent discovery reset independently while the same /new draft remains open.
-  // Only an explicit user choice may change this composer setting.
-  state.modelControl.reset();
-  expect(
-    state.modelControl.renderProps({ agentId: "main", context: undefined, sending: false })
-      .piiReplace,
-  ).toBe(true);
-  expect(
-    buildSelectedSessionCreateParams(state, { message: "first turn", visibility: "normal" }),
-  ).toMatchObject({ piiReplace: true });
+    // Model and agent discovery reset independently while the same /new draft remains open.
+    // Only an explicit user choice may change this composer setting.
+    state.modelControl.reset();
+    const retained = readControls();
+    expect(retained.piiReplace).toBe(piiReplace);
+    expect(createParams()).toMatchObject({ piiReplace });
 
-  const retained = state.modelControl.renderProps({
-    agentId: "main",
-    context: undefined,
-    sending: false,
-  });
-  expect(retained.onPiiReplaceSelect?.(false, retained.sessionKey)).toBe(true);
-  expect(
-    state.modelControl.renderProps({ agentId: "main", context: undefined, sending: false })
-      .piiReplace,
-  ).toBe(false);
-});
+    expect(retained.onPiiReplaceSelect?.(false, retained.sessionKey)).toBe(true);
+    expect(readControls().piiReplace).toBe(false);
+    expect(createParams()).toMatchObject({ piiReplace: false });
+  },
+);
 
 it("reuses runtime resolution until model inputs change, including mutable defaults", async () => {
   const local = { id: "local", source: "model" as const };

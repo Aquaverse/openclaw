@@ -63,7 +63,7 @@ export type QueuedAgentRunParams = {
   cyberAccessProgram?: SessionEntry["cyberAccessProgram"];
   fastMode?: FastMode;
   /** Snapshotted per-session preference; candidate routing still verifies transport support. */
-  piiReplace?: boolean;
+  piiReplace?: SessionEntry["piiReplace"];
   /** Effective auto fast-mode cutoff for this run, in seconds. */
   fastModeAutoOnSeconds?: number;
   timeoutMs: number;

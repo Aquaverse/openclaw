@@ -1326,6 +1326,20 @@ describe("followup queue collect routing", () => {
     expect(q.calls[1]?.prompt).not.toContain("first");
   });
 
+  it("collects messages only within the same PII replacement scope", async () => {
+    const q = createQueueCase({}, 2);
+    q.enqueue({ prompt: "first", originatingChannel: "webchat" }, { piiReplace: "body" });
+    q.enqueue({ prompt: "second", originatingChannel: "webchat" }, { piiReplace: "body" });
+    q.enqueue({ prompt: "third", originatingChannel: "webchat" }, { piiReplace: "attachments" });
+
+    await q.drain();
+    expect(q.calls.map((call) => call.run.piiReplace)).toEqual(["body", "attachments"]);
+    expect(q.calls[0]?.prompt).toContain("first");
+    expect(q.calls[0]?.prompt).toContain("second");
+    expect(q.calls[0]?.prompt).not.toContain("third");
+    expect(q.calls[1]?.prompt).toBe("third");
+  });
+
   it("splits collect batches when exec context changes", async () => {
     const q = createQueueCase({}, 2);
     q.slack("first", {

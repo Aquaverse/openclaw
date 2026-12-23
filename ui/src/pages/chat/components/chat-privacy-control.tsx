@@ -11,6 +11,7 @@ import {
 import {
   parseAskPepioPrivacyPolicy,
   type AskPepioPrivacyPolicy,
+  type PiiReplaceSelection,
 } from "../../../../../src/shared/askpepio-privacy.ts";
 import { Icon } from "../../../components/solid/icon.tsx";
 import { Popover, type PopoverHandle } from "../../../components/solid/popover.tsx";
@@ -23,6 +24,8 @@ import type { ChatModelControlsProps } from "./chat-model-controls.types.ts";
 import { createPiiReplaceSelection } from "./chat-pii-replace-selection.ts";
 
 const copy = (key: string) => t(`chat.modelControls.privacy.${key}`);
+const sources = ["body", "attachment"] as const;
+type Source = (typeof sources)[number];
 
 async function readPolicy(agentId: string, signal: AbortSignal) {
   try {
@@ -81,10 +84,10 @@ function PrivacyRules(props: { policy: AskPepioPrivacyPolicy }) {
 function ManagedPrivacyControl(props: {
   agentId: string;
   connected: boolean;
-  preference?: boolean;
+  preference?: PiiReplaceSelection;
   disabled: boolean;
   disabledReason?: string;
-  onChange: (checked: boolean) => Promise<void>;
+  onChange: (selection: PiiReplaceSelection) => Promise<void>;
   legacy: () => Element;
 }) {
   const id = createUniqueId();
@@ -113,28 +116,57 @@ function ManagedPrivacyControl(props: {
     };
   });
   let panel: PopoverHandle | undefined;
-  const body = () =>
-    policy()?.scope === "all" || (props.preference ?? policy()?.effective.body ?? false);
-  const status = () => {
-    switch (policy()?.scope) {
-      case "all":
-        return copy("all");
-      case "attachments":
-        return copy(body() ? "bodyOn" : "bodyOff");
-      case "user":
-        return copy(body() ? "enabled" : "disabled");
-      default:
-        return copy("unavailable");
+  const locked = (source: Source) =>
+    policy()?.scope === "all" || (source === "attachment" && policy()?.scope === "attachments");
+  const optedIn = (source: Source) => {
+    const selection = props.preference;
+    if (selection === undefined) {
+      // Changing the message switch must not save a forced attachment rule as a personal choice.
+      const current = policy();
+      return source === "attachment" && current?.scope === "attachments"
+        ? current.preferences.attachment_opt_in
+        : (current?.effective[source] ?? false);
     }
+    return typeof selection === "boolean"
+      ? selection
+      : selection === (source === "body" ? "body" : "attachments");
   };
+  const change = (source: Source, checked: boolean) => {
+    if (props.disabled || !policy() || locked(source)) {
+      return false;
+    }
+    const body = source === "body" ? checked : optedIn("body");
+    const attachment = source === "attachment" ? checked : optedIn("attachment");
+    void props.onChange(body === attachment ? body : body ? "body" : "attachments");
+    return true;
+  };
+  const body = () => locked("body") || optedIn("body");
+  const attachment = () => locked("attachment") || optedIn("attachment");
+  const hasRequiredRules = () => policy()?.has_block_rules || policy()?.has_mandatory_keywords;
+  const status = createMemo(() => {
+    const current = policy();
+    if (!current) {
+      return copy("unavailable");
+    }
+    if (current.scope === "all") {
+      return copy("all");
+    }
+    if (body()) {
+      return copy(attachment() ? "enabled" : "bodyOnly");
+    }
+    if (attachment()) {
+      return copy("attachmentsOnly");
+    }
+    return copy(hasRequiredRules() ? "requiredOnly" : "disabled");
+  });
+  const triggerLabel = () => `${t("chat.modelControls.piiReplace")} · ${status()}`;
   const lock = () => (
     <span class="chat-privacy__locked">
       <Icon name="lock" />
       {copy("locked")}
     </span>
   );
-  const label = () => copy(policy()?.scope === "user" ? "both" : "body");
-  const active = () => Boolean(policy() && (policy()?.scope !== "user" || body()));
+  const active = () => Boolean(policy() && (body() || attachment()));
   return (
     <Loading
       fallback={
@@ -152,12 +184,15 @@ function ManagedPrivacyControl(props: {
           lazy
           placement="top-end"
           label={t("chat.modelControls.piiReplace")}
-          triggerAriaLabel={`${t("chat.modelControls.piiReplace")} · ${status()}`}
+          triggerAriaLabel={triggerLabel()}
+          triggerTitle={triggerLabel()}
           triggerClass={["chat-controls__privacy", { "is-active": active() }]}
           class="chat-controls__settings-popover chat-privacy"
           trigger={
             <>
-              <Icon name={active() ? "shieldCheck" : "shield"} />
+              <Icon
+                name={policy()?.scope === "all" ? "lock" : active() ? "shieldCheck" : "shield"}
+              />
               <span>{status()}</span>
               <Icon name="chevronDown" />
             </>
@@ -196,44 +231,33 @@ function ManagedPrivacyControl(props: {
           >
             {(value) => (
               <>
-                <div class="chat-privacy__row">
-                  <span>{label()}</span>
-                  <Show when={value().scope !== "all"} fallback={lock()}>
-                    <Switch
-                      size="sm"
-                      ariaLabel={label()}
-                      checked={body()}
-                      disabled={props.disabled}
-                      onChange={(checked) => {
-                        if (props.disabled || !policy() || policy()?.scope === "all") {
-                          return false;
-                        }
-                        void props.onChange(checked);
-                        return true;
-                      }}
-                    />
-                  </Show>
-                </div>
-                <Show when={value().scope !== "user"}>
-                  <div class="chat-privacy__row">
-                    <span>{copy("attachment")}</span>
-                    {lock()}
-                  </div>
-                </Show>
+                <For each={sources}>
+                  {(source) => (
+                    <div class="chat-privacy__row">
+                      <span>{copy(source)}</span>
+                      <Show when={!locked(source)} fallback={lock()}>
+                        <Switch
+                          size="sm"
+                          ariaLabel={copy(source)}
+                          checked={optedIn(source)}
+                          disabled={props.disabled}
+                          onChange={(checked) => change(source, checked)}
+                        />
+                      </Show>
+                    </div>
+                  )}
+                </For>
                 <div class="chat-privacy__muted">
                   {value().scope === "all"
                     ? copy("required")
                     : (props.disabledReason ?? copy("help"))}
                 </div>
-                <Show
-                  when={
-                    value().scope === "attachments" ||
-                    value().has_block_rules ||
-                    value().has_mandatory_keywords
-                  }
-                >
+                <Show when={value().scope !== "all"}>
+                  <div class="chat-privacy__muted">{copy("pasted")}</div>
+                </Show>
+                <Show when={hasRequiredRules()}>
                   <div class="chat-privacy__note">
-                    {value().scope === "attachments" && <div>{copy("pasted")}</div>}
+                    <strong>{copy("always")}</strong>
                     {value().has_block_rules && <div>{copy("blocks")}</div>}
                     {value().has_mandatory_keywords && <div>{copy("mandatory")}</div>}
                   </div>
@@ -296,7 +320,9 @@ export function ChatPrivacyControl(
         aria-pressed={piiReplaceSelection.read() ? "true" : "false"}
         disabled={props.disabled}
         data-pii-replace={piiReplaceSelection.read() ? "true" : "false"}
-        onClick={() => piiReplaceSelection.select(!piiReplaceSelection.read())}
+        onClick={() => {
+          void piiReplaceSelection.select(!piiReplaceSelection.read());
+        }}
       >
         <Icon name={piiReplaceSelection.read() ? "shieldCheck" : "shield"} />
       </button>

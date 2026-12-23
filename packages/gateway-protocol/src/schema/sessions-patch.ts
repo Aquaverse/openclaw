@@ -7,6 +7,7 @@ import { NonEmptyString, SessionLabelString } from "./primitives.js";
 import { SessionCommunicationPatchSchema } from "./sessions-communication.js";
 import {
   CyberAccessProgramSchema,
+  PiiReplaceSelectionSchema,
   SessionPermissionModeSchema,
   SessionToolOverridesSchema,
 } from "./sessions-row.js";
@@ -63,8 +64,8 @@ const SessionsPatchMutationProperties = {
   fastMode: Type.Optional(
     Type.Union([Type.Boolean(), Type.Literal("auto"), Type.Literal("ultrafast"), Type.Null()]),
   ),
-  /** Per-session PII replacement preference. Omitted inherits the unset default; null clears it. */
-  piiReplace: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
+  /** Omission preserves the current preference. Null clears it. */
+  piiReplace: Type.Optional(Type.Union([PiiReplaceSelectionSchema, Type.Null()])),
   toolOverrides: Type.Optional(Type.Union([SessionToolOverridesSchema, Type.Null()])),
   verboseLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
   traceLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),

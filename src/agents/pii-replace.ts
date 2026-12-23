@@ -4,6 +4,7 @@ import {
   resolveMergedModelProviderConfig,
 } from "../config/model-provider-config.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { PiiReplaceSelection } from "../shared/askpepio-privacy.js";
 import { canonicalizeProviderModelId } from "./provider-model-route.js";
 
 /** Installer-authored route capability; session preference alone never enables transport metadata. */
@@ -22,24 +23,46 @@ export function modelSupportsPiiReplace(params: {
   return model?.params?.supportsPiiReplace === true;
 }
 
+// The privacy cache follows the admitted session, not the channel key or run ID.
+export function piiSessionId(sessionId: string): string | undefined {
+  const id = sessionId.trim();
+  return id ? sha256Hex(`openclaw:pii:${id}`) : undefined;
+}
+
+/** A replayed scope pair would take precedence over the current turn's single boolean. */
+export function omitPiiSelection(metadata: Record<string, unknown> | undefined) {
+  const inherited = { ...metadata };
+  delete inherited.pii_replace;
+  delete inherited.pii_replace_body;
+  delete inherited.pii_replace_attachment;
+  return inherited;
+}
+
 export function resolvePiiReplaceRequestMetadata(params: {
   config: OpenClawConfig;
   provider: string;
   model: string;
   sessionId: string;
-  piiReplace: boolean | undefined;
+  piiReplace: PiiReplaceSelection | undefined;
 }): Record<string, unknown> | undefined {
   if (!modelSupportsPiiReplace(params)) {
     return undefined;
   }
   // The gateway may enforce PII even without an explicit user preference.
-  // Derive its cache scope from the admitted session, never the channel key or run ID.
-  const sessionId = params.sessionId.trim();
-  if (!sessionId && params.piiReplace === undefined) {
-    return undefined;
+  const sessionId = piiSessionId(params.sessionId);
+  const selection = params.piiReplace;
+  const metadata = sessionId ? { session_id: sessionId } : undefined;
+  if (selection === undefined) {
+    return metadata;
   }
+  if (typeof selection === "boolean") {
+    return { ...metadata, pii_replace: selection };
+  }
+  // Older gateways only read pii_replace. Protect both sources there for either opt-in.
   return {
-    ...(sessionId ? { session_id: sha256Hex(`openclaw:pii:${sessionId}`) } : {}),
-    ...(params.piiReplace !== undefined ? { pii_replace: params.piiReplace } : {}),
+    ...metadata,
+    pii_replace: true,
+    pii_replace_body: selection === "body",
+    pii_replace_attachment: selection === "attachments",
   };
 }

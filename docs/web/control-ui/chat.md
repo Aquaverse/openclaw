@@ -568,14 +568,20 @@ When authentication status is available, each provider heading in the chat model
 
 ## Sensitive info redaction
 
-For managed AskPepio accounts on supported models, open the shield next to the
-model picker to see the current policy version and read-only rules. Your choice
-applies to the current conversation starting with the next message.
+For managed AskPepio accounts on supported models, open **Sensitive info redaction**
+next to the model picker to see the current policy version and read-only rules.
+Changes apply to this conversation starting with the next message. Pasted text
+counts as message content.
 
-- With **optional redaction**, one switch controls the message and attachments.
+- With **optional redaction**, use **Redact message** and **Redact attachments**
+  independently. For example, turn on just **Redact attachments** to protect
+  uploaded files while leaving ordinary message text unchanged.
 - With **required attachment redaction**, only the message switch is available.
-  Pasted text counts as message content.
 - With **required redaction for everything**, both rows are locked.
+
+An existing conversation's single saved setting applies to both switches until
+you change it. Older model gateways that only support the single setting redact
+both sources when either switch is on.
 
 Blocking rules check the message and attachments even when optional redaction
 is off. A match stops the entire request. Edit the message or remove the

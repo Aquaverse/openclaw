@@ -3,7 +3,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { captureAdmittedChatSendSessionSettings } from "./chat-send-session-settings.js";
 
 describe("captureAdmittedChatSendSessionSettings", () => {
-  it.each([true, false] as const)(
+  it.each([true, false, "body", "attachments"] as const)(
     "freezes the admitted PII replacement preference at %s",
     (piiReplace) => {
       const entry = {

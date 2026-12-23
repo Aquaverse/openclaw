@@ -36,7 +36,14 @@ describe("sessions.create schema", () => {
     );
   });
 
-  it.each([true, false])("accepts piiReplace=%s for the first turn", (piiReplace) => {
-    expect(validateSessionsCreateParams({ agentId: "main", piiReplace })).toBe(true);
+  it.each([true, false, "body", "attachments"])(
+    "accepts piiReplace=%s for the first turn",
+    (piiReplace) => {
+      expect(validateSessionsCreateParams({ agentId: "main", piiReplace })).toBe(true);
+    },
+  );
+
+  it.each([null, "attachment", "true"])("rejects piiReplace=%s for creation", (piiReplace) => {
+    expect(validateSessionsCreateParams({ agentId: "main", piiReplace })).toBe(false);
   });
 });

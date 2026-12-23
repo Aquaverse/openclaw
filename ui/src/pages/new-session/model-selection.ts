@@ -1,3 +1,4 @@
+import type { PiiReplaceSelection } from "../../../../src/shared/askpepio-privacy.js";
 import { createChangeListeners } from "../../../../src/shared/listeners.js";
 import type {
   CyberAccessProgram,
@@ -102,7 +103,7 @@ export abstract class NewSessionModelSelection {
   contextWindow = "";
   thinkingLevel = "";
   fastMode: FastMode | undefined;
-  piiReplace: boolean | undefined;
+  piiReplace: PiiReplaceSelection | undefined;
   cyberAccessProgram: CyberAccessProgram | undefined;
   daybreakAccessProgram: Exclude<CyberAccessProgram, "standard"> | undefined;
 
@@ -146,7 +147,7 @@ export abstract class NewSessionModelSelection {
     this.notify();
   };
 
-  protected readonly selectPiiReplace = (value: boolean) => {
+  protected readonly selectPiiReplace = (value: PiiReplaceSelection) => {
     this.piiReplace = value;
     this.notify();
     return true;

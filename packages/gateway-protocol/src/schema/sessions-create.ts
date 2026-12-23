@@ -6,6 +6,7 @@ import { NonEmptyString, SessionLabelString } from "./primitives.js";
 import { SessionCommunicationPolicySchema } from "./sessions-communication.js";
 import {
   CyberAccessProgramSchema,
+  PiiReplaceSelectionSchema,
   SessionDeviceFolderSchema,
   SessionPermissionModeSchema,
   SessionRepositorySourceSchema,
@@ -55,7 +56,7 @@ export const SessionsCreateParamsSchema = closedObject({
     Type.Union([Type.Boolean(), Type.Literal("auto"), Type.Literal("ultrafast")]),
   ),
   permissionMode: Type.Optional(SessionPermissionModeSchema),
-  piiReplace: Type.Optional(Type.Boolean()),
+  piiReplace: Type.Optional(PiiReplaceSelectionSchema),
   communication: Type.Optional(SessionCommunicationPolicySchema),
   toolOverrides: Type.Optional(SessionToolOverridesSchema),
   incognito: Type.Optional(Type.Boolean()),

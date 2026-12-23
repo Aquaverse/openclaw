@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
+import { configureAiTransportHost, getDefaultAiTransportHost } from "@openclaw/ai";
 import { defaultLlmRuntime } from "@openclaw/ai/internal/runtime";
 import type { OpenClawPluginDefinition } from "openclaw/plugin-sdk/plugin-entry";
 import { registerSingleProviderPlugin } from "openclaw/plugin-sdk/plugin-test-runtime";
@@ -34,6 +35,115 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.restoreAllMocks());
 
 describe("embedded native provider authority", () => {
+  it("binds managed chat requests to the admitted session after payload hooks and fork replay", async () => {
+    const handle = { provider: "custom" };
+    const model = attachModelProviderRuntimePluginHandle(
+      { ...testModel, provider: handle.provider, api: "openai-completions" as const },
+      handle,
+    );
+    const bodies: Array<{ metadata?: Record<string, unknown> }> = [];
+    const send: typeof fetch = async (input, init) => {
+      bodies.push(await new Request(input, init).json());
+      return new Response(
+        'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    };
+    const originalHost = getDefaultAiTransportHost();
+    vi.spyOn(globalThis, "fetch").mockImplementation(send);
+    const messages = [{ role: "user" as const, content: "hello", timestamp: 0 }];
+    const prepare = async (sessionId: string, managed: boolean, fork = false) => {
+      const { input } = await createFixture({ exerciseTerminalMerges: false });
+      const session = input.prepared.sessionRuntime.agentSession.activeSession;
+      bindStreamLlmRuntime(session.agent.streamFn!, defaultLlmRuntime);
+      const definition = { ...model, params: { supportsPiiReplace: managed } };
+      const staleSelection = {
+        pii_replace: true,
+        pii_replace_body: true,
+        pii_replace_attachment: true,
+      };
+      Object.assign(input.attempt, {
+        sessionId,
+        model,
+        modelId: model.id,
+        provider: model.provider,
+        resolvedApiKey: "synthetic-key",
+        config: {
+          plugins: { enabled: false },
+          ...(managed && { agents: { defaults: { params: { metadata: staleSelection } } } }),
+          models: { providers: { custom: { baseUrl: model.baseUrl, models: [definition] } } },
+        },
+        ...(fork && {
+          sessionForkRequest: {
+            preparedRequest: {
+              ...bodies[0],
+              metadata: {
+                ...bodies[0]?.metadata,
+                pii_replace: true,
+                pii_replace_body: true,
+                pii_replace_attachment: false,
+              },
+            },
+            ownOutputLimit: false,
+          },
+          streamParams: { metadata: { pii_replace: false } },
+        }),
+      });
+      await prepareEmbeddedAttemptTransport({
+        attempt: input.attempt,
+        session,
+        settingsManager: createAutoCompactionSettings(),
+        providerThinkingLevel: undefined,
+        sessionAgentId: "main",
+        workspaceDir: input.agentDir,
+        workspaceOnly: true,
+        agentDir: input.agentDir,
+        abortSignal: input.runAbortController.signal,
+        getProviderRuntimeHandle: () => handle,
+        sandboxSessionKey: "agent:main:main",
+        codeModeControlsEnabled: false,
+        providerPromptState: { state: {}, effectiveContextTokenBudget: 32_768 },
+      });
+      return { session, config: input.attempt.config };
+    };
+    configureAiTransportHost({ ...originalHost, buildModelFetch: () => send });
+    try {
+      const onPayload = () => ({
+        model: model.id,
+        messages: [{ role: "user", content: "hello" }],
+        stream: true,
+        metadata: { session_id: "untrusted", no_retention: true },
+      });
+      for (const [managed, attempts] of [
+        [true, 2],
+        [true, 1],
+        [false, 1],
+      ] as const) {
+        const { session } = await prepare("chat-a", managed);
+        for (let i = 0; i < attempts; i++) {
+          const response = await session.agent.streamFn!(model, { messages }, { onPayload });
+          expect((await response.result()).stopReason).toBe("stop");
+        }
+      }
+      const { session } = await prepare("chat-b", true, true);
+      const response = await session.agent.streamFn!(model, { messages });
+      expect((await response.result()).stopReason).toBe("stop");
+    } finally {
+      configureAiTransportHost(originalHost);
+    }
+    const scope = expect.stringMatching(/^[a-f0-9]{64}$/);
+    expect(bodies[0]?.metadata).toEqual({ no_retention: true, session_id: scope });
+    expect(bodies[1]?.metadata).toEqual(bodies[0]?.metadata);
+    expect(bodies[2]?.metadata).toEqual(bodies[0]?.metadata);
+    expect(bodies[3]?.metadata).toEqual({ no_retention: true, session_id: "untrusted" });
+    expect(bodies[4]?.metadata).toEqual({
+      no_retention: true,
+      session_id: scope,
+      pii_replace: false,
+    });
+    expect(bodies[4]?.metadata?.session_id).not.toBe(bodies[0]?.metadata?.session_id);
+  });
+
   it.each([
     { kind: "cron root", key: "agent:main:cron:native-fence", rotate: false },
     { kind: "cron root", key: "agent:main:cron:native-fence", rotate: true },

@@ -201,6 +201,7 @@ export function createChatSendMessageInjectionStarter(params: {
             config: cfg,
             agentId,
             sessionEntry: entry,
+            admittedSessionSettings: params.admittedSessionSettings,
           }),
           selectedRoute: resolvedSessionModel,
           fallbackAvailability: resolveModelFallbackAvailability({

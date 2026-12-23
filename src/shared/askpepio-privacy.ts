@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** A boolean applies to both sources. A named source is the only one opted in. */
+export type PiiReplaceSelection = boolean | "body" | "attachments";
+
 const category = z.enum([
   "EMAIL",
   "PHONE",
