@@ -88,7 +88,11 @@ export async function shareRequest(
     requireNew?: boolean;
   },
   permission?: string,
-): Promise<{ items: Array<Omit<Item, "path"> & { url: string }>; limit: number | null }> {
+): Promise<{
+  items: Array<Omit<Item, "path"> & { url: string }>;
+  limit: number | null;
+  conversationViewer?: boolean;
+}> {
   if (id !== undefined && !/^[a-f0-9-]{36}$/.test(id)) {
     throw new Error("Invalid share ID");
   }
@@ -174,7 +178,11 @@ export async function shareRequest(
     return { id: shareId, source, name, url: session.origin + route, jobId, expiresAt };
   });
   const limit = Number(response.headers.get("X-Share-Limit"));
-  return { items, limit: Number.isSafeInteger(limit) && limit > 0 ? limit : null };
+  return {
+    items,
+    limit: Number.isSafeInteger(limit) && limit > 0 ? limit : null,
+    conversationViewer: response.headers.get("X-Share-Conversation") === "1",
+  };
 }
 
 export async function shareVaultFile(
