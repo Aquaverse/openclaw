@@ -54,6 +54,25 @@ struct BundledRuntime: Sendable {
         let commit: String
         let builtAt: String
         let buildId: String
+
+        func isNewer(than candidate: Self) -> Bool {
+            if let installed = Semver.parse(self.version), let incoming = Semver.parse(candidate.version),
+               installed != incoming
+            {
+                return installed > incoming
+            }
+            // Local builds can share both the release version and the commit.
+            let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+            guard let installed = try? format.parse(self.builtAt),
+                  let incoming = try? format.parse(candidate.builtAt) else { return false }
+            return installed > incoming
+        }
+    }
+
+    func readBuildInfo() throws -> BuildInfo {
+        try JSONDecoder().decode(
+            BuildInfo.self,
+            from: Data(contentsOf: self.packageRoot.appendingPathComponent("dist/build-info.json")))
     }
 
     static func launch(
@@ -97,9 +116,7 @@ struct BundledRuntime: Sendable {
         let info = bundle.infoDictionary ?? [:]
         let appBuild = ArtifactBuildInfo(infoDictionary: info)
         do {
-            let build = try JSONDecoder().decode(
-                BuildInfo.self,
-                from: Data(contentsOf: runtime.packageRoot.appendingPathComponent("dist/build-info.json")))
+            let build = try runtime.readBuildInfo()
             guard build.version == appBuild.version,
                   build.commit == appBuild.gitCommit,
                   build.builtAt == appBuild.buildTimestamp,

@@ -255,6 +255,45 @@ struct BundledRuntimeTests {
             .allSatisfy { !$0.contains(".partial-") && $0 != "broken-build" })
     }
 
+    @Test func `runtime order compares versions before build dates`() {
+        let installed = BundledRuntime.BuildInfo(
+            version: "2026.11.10", commit: "a", builtAt: "2026-08-26T00:00:00.000Z", buildId: "first")
+        let older = BundledRuntime.BuildInfo(
+            version: "2026.11.9", commit: "b", builtAt: "2026-08-27T00:00:00.000Z", buildId: "second")
+        #expect(installed.isNewer(than: older))
+        #expect(!older.isNewer(than: installed))
+        #expect(!installed.isNewer(than: installed))
+    }
+
+    @Test func `a stale Ask Pepio app cannot downgrade the active runtime`() async throws {
+        let home = try makeTempDirForTests()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let distribution = AppDistribution(infoDictionary: [
+            "OpenClawProductIdentityPrefix": "ai.pepio",
+            "OpenClawProductStateDirectoryName": ".askpepio",
+        ])
+        let profile = AppProfile(environment: [:], bundledDefaultProfile: "nexus", distribution: distribution)
+        let root = profile.stateDirectoryURL(homeDirectory: home).appendingPathComponent("runtime")
+        func seed(_ name: String, _ timestamp: String) async throws {
+            let app = home.appendingPathComponent("\(name).app")
+            _ = try self.makeBundle(at: app, builtAt: timestamp, buildID: name, command: "unused")
+            let bundle = try #require(Bundle(url: app))
+            _ = try await BundledRuntime.seed(bundle: bundle, profile: profile, homeDirectory: home, environment: [:])
+        }
+        try await seed("original", "2026-08-26T00:00:00.000Z")
+        try await seed("active", "2026-08-27T00:00:00.000Z")
+        await #expect(throws: BundledRuntime.SeedError.self) {
+            try await seed("stale", "2026-08-25T00:00:00.000Z")
+        }
+        let files = FileManager.default
+        #expect(try files.destinationOfSymbolicLink(atPath: root.appendingPathComponent("current").path) == "active")
+        #expect(try files.destinationOfSymbolicLink(atPath: root.appendingPathComponent("previous").path) == "original")
+        let resources = root.appendingPathComponent("askpepio-app-resources")
+        #expect(try files.destinationOfSymbolicLink(atPath: resources.path) ==
+            home.appendingPathComponent("active.app/Contents/Resources").path)
+        #expect(!files.fileExists(atPath: root.appendingPathComponent("stale").path))
+    }
+
     @Test func `seeding replaces only the managed CLI wrapper and preserves operator commands`() async throws {
         let home = try makeTempDirForTests()
         defer { try? FileManager.default.removeItem(at: home) }

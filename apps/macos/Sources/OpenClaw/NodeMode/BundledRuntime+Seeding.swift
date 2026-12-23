@@ -5,12 +5,14 @@ extension BundledRuntime {
     enum SeedError: LocalizedError {
         case invalidBuildID
         case invalidCurrent
+        case newerRuntimeInstalled
         case runtimeProbe(String)
 
         var errorDescription: String? {
             switch self {
             case .invalidBuildID: "The app's runtime build ID is invalid. Reinstall OpenClaw.app."
             case .invalidCurrent: "The seeded runtime link is invalid. Retry OpenClaw setup."
+            case .newerRuntimeInstalled: "A newer AskPepio Gateway is installed. Open the newer app to continue."
             case let .runtimeProbe(detail): "The bundled Bun runtime could not start: \(detail)"
             }
         }
@@ -34,16 +36,20 @@ extension BundledRuntime {
         let directory = profile.stateDirectoryURL(homeDirectory: homeDirectory).appendingPathComponent("runtime")
         guard let buildID = try self.buildLink("current", in: directory) else { return nil }
         let runtime = Self(root: directory.appendingPathComponent(buildID))
-        let build = try JSONDecoder().decode(
-            BuildInfo.self, from: Data(contentsOf: runtime.packageRoot.appendingPathComponent("dist/build-info.json")))
-        guard build.buildId == buildID,
-              FileManager.default.isExecutableFile(atPath: runtime.bun.path),
-              FileManager.default.isReadableFile(atPath: runtime.sqliteLibrary.path),
-              FileManager.default
-                  .isReadableFile(atPath: runtime.packageRoot.appendingPathComponent("openclaw.mjs").path)
-        else { throw SeedError.invalidCurrent }
+        _ = try runtime.validateSeed(buildID: buildID)
         // A newly updated app must still recognize the old seed so PostUpdate can reseed it.
         return runtime
+    }
+
+    private func validateSeed(buildID: String) throws -> BuildInfo {
+        let build = try self.readBuildInfo()
+        guard build.buildId == buildID,
+              FileManager.default.isExecutableFile(atPath: self.bun.path),
+              FileManager.default.isReadableFile(atPath: self.sqliteLibrary.path),
+              FileManager.default
+                  .isReadableFile(atPath: self.packageRoot.appendingPathComponent("openclaw.mjs").path)
+        else { throw SeedError.invalidCurrent }
+        return build
     }
 
     @concurrent
@@ -59,6 +65,14 @@ extension BundledRuntime {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let previous = try self.buildLink("current", in: directory)
+        // Check before moving any links or handing a replacement to the service manager.
+        // A missing or damaged seed must still be repairable from the signed app.
+        if profile.distribution.identityPrefix == "ai.pepio", let previous, previous != buildID,
+           let installed = try? Self(root: directory.appendingPathComponent(previous)).validateSeed(buildID: previous),
+           try installed.isNewer(than: source.readBuildInfo())
+        {
+            throw SeedError.newerRuntimeInstalled
+        }
         if !fileManager.fileExists(atPath: target.path) {
             let partial = directory.appendingPathComponent("\(buildID).partial-\(UUID().uuidString)")
             defer { try? fileManager.removeItem(at: partial) }
