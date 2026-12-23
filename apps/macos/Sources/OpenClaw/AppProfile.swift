@@ -117,7 +117,9 @@ struct AppProfile: Equatable, Sendable {
     }
 
     var instanceLockName: String {
-        self.name.map { "\(self.distribution.identityPrefix).mac.profile.\($0)" }
+        // Branded default and nexus publish runtime links in the same state directory.
+        let lockProfile = self.name ?? (self.distribution.stateDirectoryName == nil ? nil : "nexus")
+        return lockProfile.map { "\(self.distribution.identityPrefix).mac.profile.\($0)" }
             ?? "\(self.distribution.identityPrefix).mac"
     }
 

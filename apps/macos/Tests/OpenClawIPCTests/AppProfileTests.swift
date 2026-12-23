@@ -79,6 +79,10 @@ struct AppProfileTests {
         #expect(profile.instanceLockName == "ai.pepio.mac.profile.nexus")
         #expect(profile.instanceLockURL(systemTemporaryDirectory: URL(fileURLWithPath: "/tmp")).path ==
             "/tmp/askpepio-\(geteuid())-app-instances/ai.pepio.mac.profile.nexus.lock")
+        let unprofiled = AppProfile(environment: ["OPENCLAW_PROFILE": "default"], distribution: distribution)
+        let other = AppProfile(environment: ["OPENCLAW_PROFILE": "ap-other"], distribution: distribution)
+        #expect(unprofiled.instanceLockURL() == profile.instanceLockURL())
+        #expect(other.instanceLockURL() != profile.instanceLockURL())
         #expect(distribution.branded("OpenClaw needs an AI account") ==
             "AskPepio needs an AI account")
         #expect(distribution.branded("No product name here") == "No product name here")
