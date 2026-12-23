@@ -325,6 +325,11 @@ public actor GatewayChannelActor {
     private func makeUpgradeRequest() async throws -> URLRequest {
         self.workerEdgeCredentials = nil
         var request = URLRequest(url: self.url)
+        // Native clients authenticate in the Gateway handshake. Ambient localhost cookies
+        // belong to browser sessions and can cause a native upgrade to be rejected as one.
+        if let host = self.url.host, LoopbackHost.isLoopbackHost(host) {
+            request.httpShouldHandleCookies = false
+        }
         // Custom headers can contain service tokens or Authorization values. Do not even read
         // the provider for cleartext routes, where credentials would be exposed in transit.
         guard self.url.scheme?.lowercased() == "wss" else { return request }

@@ -2776,6 +2776,19 @@ struct GatewayNodeSessionTests {
     }
 
     @Test
+    func `native loopback upgrades omit ambient browser cookies`() async throws {
+        for host in ["127.0.0.1", "localhost", "[::1]"] {
+            let session = FakeGatewayWebSocketSession()
+            let gateway = GatewayNodeSession()
+            try await gateway.connectForTest(
+                testURL("ws://\(host):43384"), options: nodeConnectOptions(), session: session)
+            let request = try #require(session.latestRequest())
+            #expect(!request.httpShouldHandleCookies)
+            await gateway.disconnect()
+        }
+    }
+
+    @Test
     func `cleartext upgrade never reads or attaches custom headers`() async throws {
         let session = FakeGatewayWebSocketSession()
         let gateway = GatewayNodeSession()
@@ -2790,6 +2803,7 @@ struct GatewayNodeSessionTests {
 
         let request = try #require(session.latestRequest())
         #expect(secret.readCount() == 0)
+        #expect(request.httpShouldHandleCookies)
         #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
         await gateway.disconnect()
     }

@@ -105,7 +105,8 @@ extension DesktopAccount {
         let start = ContinuousClock.now
         defer { AskPepioLaunchTiming.span("gateway.resumeProbe", from: start) }
         struct Readiness: Decodable { let coreReady: Bool }
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
+        request.httpShouldHandleCookies = false
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               response.url == url, let http = response as? HTTPURLResponse,
               [200, 503].contains(http.statusCode),
