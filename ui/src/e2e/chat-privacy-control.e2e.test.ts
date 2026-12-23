@@ -78,6 +78,8 @@ suite.define(() => {
                   PRIVATE_KEY: hasBlockRules ? "block" : "off",
                   TERM: "replace",
                 },
+                additional_rules:
+                  scope === "all" ? { ORGANIZATION: "replace", DATE_OF_BIRTH: "mask" } : undefined,
                 has_block_rules: hasBlockRules,
                 has_mandatory_keywords: hasMandatoryKeywords,
               },
@@ -219,6 +221,9 @@ suite.define(() => {
       scope = "all";
       await panel.getByRole("button", { name: "重试" }).click();
       await expectStatus("企业强制脱敏");
+      await panel.getByText("企业处理规则").click();
+      expect(await panel.locator('dt:has-text("替换") + dd').textContent()).toContain("组织名称");
+      expect(await panel.locator('dt:has-text("遮盖") + dd').textContent()).toContain("出生日期");
     });
   });
 });

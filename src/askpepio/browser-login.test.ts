@@ -337,6 +337,18 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     expect(summary.status).toBe(200);
     expect(summary.headers.get("cache-control")).toBe("no-store");
     expect(await summary.json()).toEqual(policy);
+    for (const extra of [
+      { ORGANIZATION: "replace" },
+      { DATE_OF_BIRTH: "mask" },
+      { ORGANIZATION: "block", DATE_OF_BIRTH: "off" },
+    ]) {
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+        Response.json({ ...policy, rules: { ...policy.rules, ...extra } }),
+      );
+      const extended = await request(privacy, { headers: { cookie } });
+      expect(extended.status).toBe(200);
+      expect(await extended.json()).toEqual({ ...policy, additional_rules: extra });
+    }
     expect(globalThis.fetch).toHaveBeenLastCalledWith(
       new URL("/v1/gateway/privacy?agent_id=main", "https://accounts.example.test"),
       expect.objectContaining({
@@ -385,6 +397,15 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       Response.json({ ...policy, scope: "all" }),
       Response.json({ ...policy, effective: { body: true, attachment: false } }),
       Response.json({ ...policy, rules: { EMAIL: "replace" } }),
+      Response.json({ ...policy, rules: { ...policy.rules, UNKNOWN: "off" } }),
+      Response.json({ ...policy, rules: { ...policy.rules, DATE_OF_BIRTH: "unknown" } }),
+      Response.json({
+        ...policy,
+        rules: { ...policy.rules, ORGANIZATION: "block" },
+        additional_rules: { ORGANIZATION: "off" },
+      }),
+      Response.json({ ...policy, additional_rules: { EMAIL: "off" } }),
+      Response.json({ ...policy, additional_rules: { ORGANIZATION: "unknown" } }),
     ]) {
       vi.mocked(globalThis.fetch).mockResolvedValueOnce(invalid);
       const unavailable = await request(privacy, { headers });
@@ -487,8 +508,14 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     await bind("https://other.invalid", desktopProof);
     expect((await request(privacy, { headers: desktopHeaders })).status).toBe(403);
     await bind("https://accounts.example.test", desktopProof);
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(policy));
-    expect(await (await request(privacy, { headers: desktopHeaders })).json()).toEqual(policy);
+    const desktopPolicy = {
+      ...policy,
+      additional_rules: { ORGANIZATION: "replace", DATE_OF_BIRTH: "mask" },
+    };
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(desktopPolicy));
+    expect(await (await request(privacy, { headers: desktopHeaders })).json()).toEqual(
+      desktopPolicy,
+    );
     expect(globalThis.fetch).toHaveBeenLastCalledWith(
       new URL("/v1/gateway/privacy?agent_id=main", "https://accounts.example.test"),
       expect.objectContaining({

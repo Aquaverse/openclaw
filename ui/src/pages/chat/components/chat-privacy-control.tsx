@@ -47,7 +47,7 @@ async function readPolicy(agentId: string, signal: AbortSignal) {
 
 function PrivacyRules(props: { policy: AskPepioPrivacyPolicy }) {
   const groups = createMemo(() => {
-    const items = Object.entries(props.policy.rules);
+    const items = Object.entries({ ...props.policy.rules, ...props.policy.additional_rules });
     const separator = getLocale().startsWith("zh") ? "、" : ", ";
     return ["replace", "mask", "block", "off"]
       .map((action) => ({

@@ -319,6 +319,8 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
     "chat.modelControls.privacy.PUBLIC_KEY": "公钥",
     "chat.modelControls.privacy.PRIVATE_KEY": "私钥",
     "chat.modelControls.privacy.TERM": "企业关键词",
+    "chat.modelControls.privacy.ORGANIZATION": "组织名称",
+    "chat.modelControls.privacy.DATE_OF_BIRTH": "出生日期",
     "chat.modelControls.privacy.blocked": "企业策略已阻止本次请求。请检查正文和附件后重试。",
     "chat.modelControls.privacy.effortOff": "思考关",
     "cron.form.localTime": "本地时间",

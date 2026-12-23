@@ -152,6 +152,8 @@ const enModelControls = {
         PUBLIC_KEY: "Public keys",
         PRIVATE_KEY: "Private keys",
         TERM: "Company keywords",
+        ORGANIZATION: "Organization names",
+        DATE_OF_BIRTH: "Dates of birth",
         blocked:
           "Your organization blocked this request. Check the message and attachments before trying again.",
         effortOff: "Thinking off",
