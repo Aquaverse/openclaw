@@ -19,6 +19,7 @@ import type { AgentRunAttemptFailureSource } from "../../agent-run-terminal-outc
 import type { subscribeEmbeddedAgentSession } from "../../embedded-agent-subscribe.js";
 import { resolveSelectedModelCredential } from "../../model-auth-selected-credential.js";
 import { configuredModelSupportsNativeVideo } from "../../model-input.js";
+import { modelSupportsPiiReplace } from "../../pii-replace.js";
 import { wrapStreamFnTextTransforms } from "../../plugin-text-transforms.js";
 import { registerProviderStreamForModel } from "../../provider-stream.js";
 import { resolveModelCallUrgency } from "../../run-trigger.js";
@@ -541,9 +542,24 @@ export async function prepareEmbeddedAttemptTransport(input: {
   // Install inside provider/config wrappers so their full onPayload chain runs
   // before admission hashes the request body that the built-in transport sends.
   const sessionFork = attempt.sessionForkRequest;
+  const managedPrivacy =
+    attempt.config &&
+    modelSupportsPiiReplace({
+      config: attempt.config,
+      provider: attempt.model.provider,
+      model: attempt.model.id,
+    });
   session.agent.streamFn = wrapStreamFnWithProviderPromptState({
     streamFn: session.agent.streamFn,
     ...input.providerPromptState,
+    validatePayload: managedPrivacy
+      ? async (payload) => {
+          const { checkWorkspacePayload } = await import("../../../askpepio/block-payload.js");
+          await checkWorkspacePayload(payload, input.sessionAgentId);
+          input.abortSignal.throwIfAborted();
+          assertRunCurrent();
+        }
+      : undefined,
     ...(sessionFork
       ? {
           finalizePayload: (payload: Record<string, unknown>) =>

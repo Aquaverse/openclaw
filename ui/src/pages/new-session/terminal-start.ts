@@ -1,6 +1,10 @@
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import { pathForTerminalSession } from "../../app-route-paths.ts";
 import { registerNewSessionSetupEnglish } from "../../i18n/locales/en-new-session-setup.ts";
+import {
+  allowWorkspaceSubmission,
+  hasWorkspacePrivacy,
+} from "../../lib/chat/askpepio-preflight.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import {
   readSessionMethodAccess,
@@ -75,6 +79,13 @@ export async function submitDraftInTerminal(options: {
   place.browser.close();
   options.closeTransientUi();
   try {
+    if (
+      initialMessage &&
+      hasWorkspacePrivacy() &&
+      !(await allowWorkspaceSubmission(agentId, initialMessage, undefined, submission.isCurrent))
+    ) {
+      return;
+    }
     let cwd = terminalInput.cwd;
     if (terminalInput.worktree) {
       const created = await createManagedWorktree(client, {

@@ -213,6 +213,7 @@ export function wrapStreamFnWithProviderPromptState(params: {
   recordEvent?: (type: string, data?: Record<string, unknown>) => void;
   /** Last edit before the body is recorded and sent; a session fork replays its parent here. */
   finalizePayload?: (payload: Record<string, unknown>) => void;
+  validatePayload?: (payload: unknown) => Promise<void>;
 }): StreamFn {
   return async (model, context, options) => {
     params.state.lastAttempt = undefined; // Custom transports must not leave a stale candidate.
@@ -232,6 +233,9 @@ export function wrapStreamFnWithProviderPromptState(params: {
         }
         if (modelRequestBodyState(observedOptions).enabled) {
           return finalPayload;
+        }
+        if (params.validatePayload) {
+          await params.validatePayload(finalPayload);
         }
         await recordProviderPrompt({
           state: params.state,
@@ -276,6 +280,9 @@ export function wrapStreamFnWithProviderPromptState(params: {
     };
     markModelPayloadObserver(observedOptions.onPayload!, originalOnPayload);
     modelRequestBodyState(observedOptions).encode = async (payload) => {
+      if (params.validatePayload) {
+        await params.validatePayload(payload);
+      }
       const encoded = await recordProviderPrompt({
         state: params.state,
         model,

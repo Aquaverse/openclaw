@@ -136,6 +136,36 @@ suite.define(() => {
         (await gateway.waitForRequest("sessions.patch", { match: { piiReplace: false } })).params,
       ).toMatchObject({ key: sessionKey });
       await expect.poll(() => trigger.textContent()).toContain("可选脱敏已关");
+      await trigger.click();
+      await panel.waitFor({ state: "hidden" });
+      await page.route("**/__askpepio/privacy/ruleset?agent_id=main", (route) =>
+        route.fulfill({
+          json: {
+            schema_version: 1,
+            policy_version: version,
+            categories: ["ACCOUNT"],
+            keywords: [],
+            identifiers: [],
+          },
+        }),
+      );
+      const draft = page.locator(".agent-chat__composer-combobox textarea").first();
+      const message = "登录账号：demo";
+      await draft.fill(message);
+      await draft.press("Enter");
+      const blocked = page.locator(".app-toast").filter({ hasText: "企业策略已阻止本次请求" });
+      await blocked.waitFor({ timeout: 5000 });
+      expect(await gateway.getRequests("chat.send")).toEqual([]);
+      expect(await draft.inputValue()).toBe(message);
+      const frame = await takeControlUiScreenshotFrame(
+        page,
+        page.locator("body"),
+        [blocked, trigger, draft],
+        { animations: "disabled" },
+      );
+      await writeFile(`${suite.artifactDir}/privacy-blocked.png`, frame.png);
+      await trigger.click();
+      await panel.waitFor();
       await reopen("unavailable");
       await panel.getByRole("button", { name: "重试" }).waitFor();
       expect(await toggle.count()).toBe(0);

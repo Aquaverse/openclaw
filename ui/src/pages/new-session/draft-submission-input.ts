@@ -1,4 +1,8 @@
 import type { ApplicationContext } from "../../app/context.ts";
+import {
+  allowWorkspaceSubmission,
+  hasWorkspacePrivacy,
+} from "../../lib/chat/askpepio-preflight.ts";
 import { formatChatSelectionQuote } from "../../lib/chat/chat-selection-quote.ts";
 import type { ChatAttachment, HumanMention } from "../../lib/chat/chat-types.ts";
 import { resolveCurrentUserIdentity } from "../../lib/chat/current-user-identity.ts";
@@ -99,7 +103,22 @@ export function prepareDraftSubmission(
       ? pending.createParams
       : buildSelectedSessionCreateParams(place, { message, visibility: draft.visibility }));
   const { hello, selfUser } = context.gateway.snapshot;
+  const hasInitialTurn = Boolean(message || apiAttachments?.length);
+  const selectedAgent = place.agentId;
   return {
+    checkPrivacy:
+      hasInitialTurn && hasWorkspacePrivacy()
+        ? (signal: AbortSignal) =>
+            allowWorkspaceSubmission(
+              submissionAgentId,
+              message,
+              apiAttachments,
+              () =>
+                !signal.aborted &&
+                context.gateway.snapshot.client === client &&
+                place.agentId === selectedAgent,
+            )
+        : undefined,
     turn: {
       text: message,
       mentions,
@@ -125,6 +144,6 @@ export function prepareDraftSubmission(
     client,
     recoveryScope,
     completeInBackground,
-    hasInitialTurn: Boolean(message || apiAttachments?.length),
+    hasInitialTurn,
   };
 }

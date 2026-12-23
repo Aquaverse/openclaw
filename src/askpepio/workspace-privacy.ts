@@ -7,6 +7,7 @@ import {
   type BrowserSession,
   type readBrowserOwner,
 } from "./browser-session.js";
+import { readClientRuleset } from "./client-ruleset.js";
 
 async function readWorkspacePrivacy(
   accounts: string,
@@ -42,6 +43,7 @@ export async function serveWorkspacePrivacy(
   req: IncomingMessage,
   res: ServerResponse,
   session: {
+    ruleset: boolean;
     accounts: string;
     origin: string;
     active: ReturnType<typeof readBrowserOwner> | undefined;
@@ -77,9 +79,9 @@ export async function serveWorkspacePrivacy(
     res.writeHead(403).end();
     return;
   }
-  const policy = await readWorkspacePrivacy(accounts, active.id, proof, agentId).catch(
-    () => undefined,
-  );
+  const policy = session.ruleset
+    ? await readClientRuleset(accounts, active.id, proof, agentId)
+    : await readWorkspacePrivacy(accounts, active.id, proof, agentId).catch(() => undefined);
   if (!current()) {
     res.writeHead(403).end();
   } else if (policy === null) {

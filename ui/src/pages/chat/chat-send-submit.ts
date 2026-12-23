@@ -25,7 +25,6 @@ import {
   requireChatSessionAction,
   shouldQueueLocalSlashCommand,
 } from "./chat-commands.ts";
-import { captureChatConnectionOwner } from "./chat-connection-owner.ts";
 import { chatGoalCreationObjective, replaceExistingChatGoal } from "./chat-goals.ts";
 import { isInitialChatHistoryUnavailable, setChatError } from "./chat-history-state.ts";
 import { loadChatHistory } from "./chat-history.ts";
@@ -63,6 +62,7 @@ import {
 } from "./chat-send-support.ts";
 import { getPendingChatPickerPatch, prepareChatPickerPatch } from "./chat-settings-patches.ts";
 import {
+  captureChatSubmitGuard,
   withChatSubmitGuard,
   withChatSubmitHandoff,
   type ChatSubmitGuard,
@@ -70,7 +70,6 @@ import {
 import { attachmentBatchRejection } from "./components/chat-attachment-admission.ts";
 import { recordNonTranscriptInputHistory } from "./input-history.ts";
 import {
-  captureOutboxPayloadOwner,
   outboxPayloadError,
   prepareOutboxPayload,
   retireOutboxPayload,
@@ -135,20 +134,14 @@ export async function handleSendChat(
   const submittedAtMs = performance.now();
   const submittedSessionKey = host.sessionKey;
   const submittedSessionId = host.currentSessionId;
-  const submittedConnectionIsCurrent = captureChatConnectionOwner(host, false);
-  const submittedOwnerIsCurrent = captureOutboxPayloadOwner(host);
   let expectedLeafEntryId = resolveDisplayedLeafEntryId(host);
   const attachmentsToSend = snapshotChatAttachments(
     messageOverride == null ? host.chatAttachments : (opts?.attachmentsOverride ?? []),
   );
-  const submitGuardOptions = {
-    attachments: messageOverride == null ? attachmentsToSend : [],
-    scope: resolveUiConversationIdentity(host, submittedSessionKey),
-    isCurrent: () =>
-      submittedOwnerIsCurrent() &&
-      submittedConnectionIsCurrent() &&
-      host.sessionKey === submittedSessionKey,
-  };
+  const submitGuardOptions = captureChatSubmitGuard(
+    host,
+    messageOverride == null ? attachmentsToSend : [],
+  );
   const clearComposer = (retainAttachments: "none" | "annotations" | "all" = "none") =>
     messageOverride == null
       ? clearSubmittedComposerState(
@@ -212,6 +205,18 @@ export async function handleSendChat(
     return undefined;
   }
 
+  const stopping =
+    !intent &&
+    isChatStopCommand(userMessage) &&
+    (userMessage.startsWith("/") || hasAbortableSessionRun(host));
+  if (
+    !stopping &&
+    submitGuardOptions.checkPrivacy &&
+    !(await submitGuardOptions.checkPrivacy(userMessage, attachmentsToSend))
+  ) {
+    return undefined;
+  }
+
   const goalObjective =
     intent?.kind === "session-goal-start"
       ? userMessage
@@ -263,10 +268,7 @@ export async function handleSendChat(
 
   if (!intent) {
     // Natural stop aliases require a run; explicit /stop is always available.
-    if (
-      isChatStopCommand(userMessage) &&
-      (userMessage.startsWith("/") || hasAbortableSessionRun(host))
-    ) {
+    if (stopping) {
       if (host.connected && !requireChatSessionAction(host, "abort")) {
         return undefined;
       }

@@ -12,6 +12,7 @@ import {
 } from "../../../packages/ai/src/transports/model-request-body.js";
 import { createOpenAICompletionsTransportStreamFn } from "../../../packages/ai/src/transports/openai-completions-transport.js";
 import { createDeferred } from "../../../test/helpers/promise.js";
+import { assertPayloadAllowed } from "../../askpepio/block-payload.js";
 import {
   onInternalDiagnosticEvent,
   resetDiagnosticEventsForTest,
@@ -33,6 +34,63 @@ afterEach(() => {
   configureAiTransportHost(originalHost);
   resetDiagnosticEventsForTest();
   vi.restoreAllMocks();
+});
+
+it("blocks enterprise identifiers added by a payload hook before any provider request", async () => {
+  const model = makeProviderModelFixture<"openai-completions">({
+    id: "fixture-model",
+    provider: "openai",
+    api: "openai-completions",
+    baseUrl: "https://provider.invalid/v1",
+  });
+  const send = vi.fn<typeof fetch>(
+    async () =>
+      new Response(
+        'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        { headers: { "content-type": "text/event-stream" } },
+      ),
+  );
+  configureAiTransportHost({ ...originalHost, buildModelFetch: () => send });
+  const state: ProviderPromptState = {};
+  const wrapped = wrapStreamFnWithProviderPromptState({
+    streamFn: createOpenAICompletionsTransportStreamFn(),
+    state,
+    effectiveContextTokenBudget: 128_000,
+    validatePayload: async (payload) =>
+      assertPayloadAllowed(payload, {
+        schema_version: 1,
+        policy_version: 3,
+        categories: [],
+        keywords: [],
+        identifiers: [{ prefix: "EMP-", digits: 4 }],
+      }),
+  });
+  const request = async (content: string) => {
+    const stream = await wrapped(
+      model,
+      { messages: [{ role: "user", content: "hello", timestamp: 0 }] },
+      {
+        apiKey: "synthetic-fixture-key",
+        onPayload: () => ({
+          model: model.id,
+          stream: true,
+          messages: [
+            { role: "user", content: "hello" },
+            { role: "tool", content },
+          ],
+        }),
+      },
+    );
+    return stream.result();
+  };
+  expect(await request("EMP-1234")).toMatchObject({
+    stopReason: "error",
+    errorMessage: "403 privacy_blocked",
+  });
+  expect(send).not.toHaveBeenCalled();
+  expect(state.lastAttempt).toBeUndefined();
+  expect((await request("approved")).stopReason).toBe("stop");
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it("encodes the final large provider body off-thread and shares its exact bytes with diagnostics and retry admission", async () => {

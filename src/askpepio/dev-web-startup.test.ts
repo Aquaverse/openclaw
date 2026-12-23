@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { openNodeSqliteDatabase } from "../infra/node-sqlite.js";
+import { browserSessionProof } from "./browser-session.js";
 import { rememberDevWorkspace, selectDevWorkspace } from "./dev-account-storage.js";
 import { prepareDevWebAccount, runDevWebAccounts } from "./dev-web-startup.js";
 
@@ -227,6 +228,7 @@ it.each([false, true])(
         accounts,
         expect.stringMatching(/^[a-f0-9]{64}$/),
         expect.stringMatching(/^[a-f0-9]{64}$/),
+        browserSessionProof("fixture", "privacy"),
       ]);
       expect(record).not.toContain("fixture");
       expect(service).toHaveBeenCalledTimes(enterprise ? 2 : 1);

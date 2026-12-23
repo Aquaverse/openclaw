@@ -41,6 +41,7 @@ import { issuedOrganizations, submitLogin } from "./enterprise-login.js";
 
 const refreshPath = "/__askpepio/models/refresh";
 const privacyPath = "/__askpepio/privacy";
+const rulesetPath = privacyPath + "/ruleset";
 const logoutPath = "/__askpepio/logout";
 let signingOut = false;
 const { resources, bundled } = desktopResourcesInfo();
@@ -310,6 +311,7 @@ export async function handleAskPepioBrowser(
   const lang: AccountLanguage = /^zh(?:-|$)/i.test(preferred) ? "zh-CN" : "en";
   const copy = browserAccountCopy[lang];
   const login = pathname === loginPath;
+  const privacy = pathname === privacyPath || pathname === rulesetPath;
   // Non-browser service transports retain their own Gateway authentication.
   if (
     !login &&
@@ -335,7 +337,7 @@ export async function handleAskPepioBrowser(
     login ||
     pathname === logoutPath ||
     pathname === refreshPath ||
-    pathname === privacyPath ||
+    privacy ||
     req.headers["sec-fetch-mode"] === "navigate" ||
     req.headers.accept?.includes("text/html")
   ) {
@@ -388,11 +390,12 @@ export async function handleAskPepioBrowser(
       }
     }
   }
-  if (pathname === privacyPath) {
+  if (privacy) {
     const active = authenticated ? currentOwner() : undefined;
     const current = captureWorkspaceLogin();
     const { serveWorkspacePrivacy } = await import("./workspace-privacy.js");
     await serveWorkspacePrivacy(req, res, {
+      ruleset: pathname === rulesetPath,
       accounts: configured,
       origin,
       active,

@@ -1,3 +1,8 @@
+import { t } from "../../i18n/index.ts";
+import {
+  allowWorkspaceSubmission,
+  hasWorkspacePrivacy,
+} from "../../lib/chat/askpepio-preflight.ts";
 import type { ChatAttachment, ChatQueueItem } from "../../lib/chat/chat-types.ts";
 import { sameQueuedDeliveryVersion } from "../../lib/chat/outbox-store-codec.ts";
 import {
@@ -8,12 +13,17 @@ import { listen } from "../../lib/reactive/listener.ts";
 import { visibleSessionMatches } from "../../lib/sessions/navigation.ts";
 import { resolveUiConversationIdentity } from "../../lib/sessions/session-key.ts";
 import { generateUUID } from "../../lib/uuid.ts";
-import { isInitialChatHistoryUnavailable } from "./chat-history-state.ts";
+import { buildChatApiAttachments } from "./attachment-api.ts";
+import { captureChatConnectionOwner } from "./chat-connection-owner.ts";
+import { isInitialChatHistoryUnavailable, setChatError } from "./chat-history-state.ts";
 import type { QueuedChatSendResult } from "./chat-outbox-drain.ts";
 import { chatOutboxOwner } from "./chat-outbox-owner.ts";
 import { readQueuedMessageById } from "./chat-queue.ts";
+import { chatSubmitKey } from "./chat-send-composer.ts";
 import type { ChatHost } from "./chat-send-contract.ts";
+import { annotationMessageContext } from "./chat-send-support.ts";
 import { chatAttachmentDraftSignature } from "./composer-draft.ts";
+import { captureOutboxPayloadOwner } from "./outbox-payloads.ts";
 import { hasDirectSessionRun, isChatBusy } from "./run-lifecycle.ts";
 
 const submissionActionIds = new WeakMap<Event, string>();
@@ -105,6 +115,46 @@ export async function withChatSubmitHandoff(
   } finally {
     submission?.release();
   }
+}
+
+export function captureChatSubmitGuard(host: ChatHost, attachments: ChatAttachment[]) {
+  const { sessionKey, currentSessionId } = host;
+  const connectionCurrent = captureChatConnectionOwner(host, false);
+  const payloadCurrent = captureOutboxPayloadOwner(host);
+  const scope = resolveUiConversationIdentity(host, sessionKey);
+  const isCurrent = () => payloadCurrent() && connectionCurrent() && host.sessionKey === sessionKey;
+  const options = { attachments, scope, isCurrent };
+
+  async function checkPrivacy(message: string, submitted: ChatAttachment[]) {
+    if (!message && !submitted.length) {
+      return true;
+    }
+    const key = chatSubmitKey(host, "message", message, submitted);
+    const current = () =>
+      isCurrent() &&
+      host.currentSessionId === currentSessionId &&
+      visibleSessionMatches(host, scope.sessionKey, scope.agentId);
+    return withChatSubmitGuard(host, key, options, async () => {
+      const text = [...submitted.map(annotationMessageContext), message]
+        .filter(Boolean)
+        .join("\n\n");
+      const files = submitted.filter((item) => !item.selectionAnnotation);
+      try {
+        return await allowWorkspaceSubmission(
+          scope.agentId,
+          text,
+          buildChatApiAttachments(files),
+          current,
+        );
+      } catch {
+        if (current()) {
+          setChatError(host, t("chat.sendErrors.outboxPayloadMissing"));
+        }
+        return false;
+      }
+    });
+  }
+  return { ...options, checkPrivacy: hasWorkspacePrivacy() ? checkPrivacy : undefined };
 }
 
 export async function withChatSubmitGuard<T>(

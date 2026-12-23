@@ -407,8 +407,7 @@ export class DraftSubmissionFlow {
       startup?.background ?? (backgroundRequested && this.visibilityValue !== "draft");
     const context = this.read().context;
     if (!context || (!startup && !this.canSubmit())) {
-      this.noteBlockedSubmitAttempt();
-      return;
+      return this.noteBlockedSubmitAttempt();
     }
     this.blockedSubmitAttempt = false;
     if (
@@ -417,8 +416,7 @@ export class DraftSubmissionFlow {
         pending.attachments?.length ||
         startup?.params.attachments?.length)
     ) {
-      this.error = uploadsDisabledMessage();
-      this.callbacks.changed();
+      this.setError(uploadsDisabledMessage());
       return;
     }
     const input = prepareDraftSubmission(context, this, this.place, startup, background);
@@ -453,10 +451,12 @@ export class DraftSubmissionFlow {
     try {
       const started = this.startedSession.current;
       if (started && this.startedSession.isCurrent(context, this.place.agentId)) {
-        await this.startedSession.navigate(context, started);
-        return;
+        return await this.startedSession.navigate(context, started);
       }
       this.startedSession.current = null;
+      if (input.checkPrivacy && !(await input.checkPrivacy(requestSignal))) {
+        return requestSignal.aborted ? undefined : this.sessionStartup.clear();
+      }
       if (
         !background &&
         this.callbacks.retainForHandoff &&

@@ -100,6 +100,7 @@ async function activateWorkspace(
         env.ASK_PEPIO_ACCOUNTS_BASE_URL.trim(),
         browserSessionProof(login.browser_refresh_token, "share"),
         browserSessionProof(login.browser_refresh_token, "models"),
+        browserSessionProof(login.browser_refresh_token, "privacy"),
       );
     }
     await writeFile(owner + ".pending", fields.join("\n"), { mode: 0o600 });

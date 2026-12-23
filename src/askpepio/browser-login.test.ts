@@ -11,6 +11,14 @@ import path from "node:path";
 import { text } from "node:stream/consumers";
 import { expect, it, vi } from "vitest";
 
+function loginCookie(response: IncomingMessage): string {
+  const cookie = response.headers["set-cookie"]?.[0]?.split(";")[0];
+  if (!cookie) {
+    throw new Error("Missing workspace login cookie");
+  }
+  return cookie;
+}
+
 it("admits only the verified desktop owner and invalidates the browser grant on account change", async () => {
   const state = await mkdtemp(path.join(os.tmpdir(), "askpepio-web-account-"));
   const directory = path.join(state, "desktop-account");
@@ -213,7 +221,11 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     expect(
       vi
         .mocked(globalThis.fetch)
-        .mock.calls.some(([url]) => String(url).endsWith("/organizations")),
+        .mock.calls.some(([url]) =>
+          (typeof url === "string" ? url : url instanceof URL ? url.href : url.url).endsWith(
+            "/organizations",
+          ),
+        ),
     ).toBe(false);
     const challenge = randomUUID();
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(
@@ -267,7 +279,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       expect.objectContaining({ body: expect.stringContaining('"code":"012345"') }),
     );
     expect(admitted.statusCode).toBe(303);
-    const cookie = (admitted.headers["set-cookie"] ?? [])[0].split(";")[0];
+    const cookie = loginCookie(admitted);
     const headers = { origin, cookie };
     const originalTab = await request(origin + "/chat/old-session", { headers });
     expect(originalTab.headers.get("cache-control")).toContain("no-store");
@@ -343,6 +355,28 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     expect((await request(privacy + "&agent_id=other", { headers })).status).toBe(400);
     expect((await request(privacy + "%2Fother", { headers })).status).toBe(400);
     expect(globalThis.fetch).toHaveBeenCalledTimes(beforePrivacy);
+    const ruleset = origin + "/__askpepio/privacy/ruleset?agent_id=main";
+    expect((await request(ruleset)).status).toBe(403);
+    expect(
+      (await request(ruleset, { headers: { cookie, origin: "https://other.invalid" } })).status,
+    ).toBe(403);
+    expect((await request(ruleset + "&agent_id=other", { headers })).status).toBe(400);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(beforePrivacy);
+    const clientRules = {
+      schema_version: 1,
+      policy_version: 4,
+      categories: ["IP"],
+      keywords: [{ term: "sample", match: "exact" }],
+      identifiers: [{ prefix: "EX-", digits: 3 }],
+    };
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(clientRules));
+    const received = await request(ruleset, { headers: { cookie } });
+    expect(received.headers.get("cache-control")).toBe("no-store");
+    expect(await received.json()).toEqual(clientRules);
+    expect(globalThis.fetch).toHaveBeenLastCalledWith(
+      new URL("/v1/gateway/privacy/ruleset?agent_id=main", "https://accounts.example.test"),
+      expect.objectContaining({ redirect: "error" }),
+    );
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
     expect((await request(privacy, { headers })).status).toBe(204);
     for (const invalid of [
@@ -468,6 +502,13 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     const rotated = await request(privacy, { headers: desktopHeaders });
     expect(rotated.status).toBe(403);
     expect(await rotated.text()).toBe("");
+    vi.mocked(globalThis.fetch).mockImplementationOnce(async () => {
+      await bind("https://accounts.example.test", randomBytes(32).toString("hex"));
+      return Response.json(clientRules);
+    });
+    const stale = await request(ruleset, { headers: desktopHeaders });
+    expect(stale.status).toBe(403);
+    expect(await stale.text()).toBe("");
     expect(
       (await request(origin + "/check-upgrade", { headers: { origin, cookie: desktopCookie } }))
         .status,
@@ -476,7 +517,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     vi.stubEnv("ASKPEPIO_DEV_WEB_MANAGED", "1");
     verified = switchedOwner;
     const newSession = await verify();
-    const sessionCookie = newSession.headers["set-cookie"]![0].split(";")[0];
+    const sessionCookie = loginCookie(newSession);
     const logoutUrl = origin + "/__askpepio/logout";
     const stop = vi.spyOn(process, "kill").mockReturnValue(true);
     const release = onWorkspaceLogout(stopCron);
