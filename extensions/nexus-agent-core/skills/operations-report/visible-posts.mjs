@@ -1,12 +1,39 @@
 // Pass this function to browser evaluate on an authorized X profile or Replies tab.
 // Only visible post cards. No internal API, cookies, hidden app state or login handling.
-export function visiblePosts() {
+export function visiblePosts({ date, expectedHandle, pages = 1 } = {}) {
   const profile = location.pathname.split("/")[1].toLowerCase();
   if (
     !["x.com", "www.x.com", "twitter.com", "www.twitter.com"].includes(location.hostname) ||
-    !/^[a-z0-9_]{1,15}$/.test(profile)
+    !/^\/[a-z0-9_]{1,15}(?:\/with_replies)?\/?$/i.test(location.pathname) ||
+    (expectedHandle !== undefined && expectedHandle.replace(/^@/, "").toLowerCase() !== profile)
   ) {
     throw new Error("Open an X profile");
+  }
+  if (pages !== 1) {
+    if (!Number.isInteger(pages) || pages < 1 || pages > 10 || !date || !expectedHandle) {
+      throw new Error("Supply a report date, original handle and 1-10 pages");
+    }
+    return (async () => {
+      const initial = visiblePosts({ date, expectedHandle });
+      const cards = new Map(initial.cards.map((card) => [card.url, card]));
+      let idle = 0;
+      for (let i = 1; i < pages && idle < 2; i++) {
+        window.scrollBy(0, Math.floor(window.innerHeight * 0.8));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 750);
+        });
+        const next = visiblePosts({ date, expectedHandle });
+        if (next.source !== initial.source) {
+          throw new Error("X profile tab changed during scan");
+        }
+        const size = cards.size;
+        for (const card of next.cards) {
+          cards.set(card.url, card);
+        }
+        idle = size === cards.size ? idle + 1 : 0;
+      }
+      return { ...initial, cards: [...cards.values()] };
+    })();
   }
   const capturedAt = new Date().toISOString();
   const count = (element) => {
@@ -41,6 +68,7 @@ export function visiblePosts() {
     });
   }
   return {
+    date,
     handle: profile,
     coverage: "partial",
     source: location.origin + location.pathname,

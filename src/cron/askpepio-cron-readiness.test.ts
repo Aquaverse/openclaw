@@ -107,6 +107,8 @@ it("starts the managed scheduler only after the workspace is unlocked and its ke
         const managed = await createBound("auto", true, "plugin:report");
         const paused = await createBound("auto", false);
         const pinned = await createBound("user", true);
+        const github = await import("../agents/github-oauth-client.js");
+        const refreshGithub = vi.spyOn(github, "clearGitHubCredentialVerificationCache");
         const stop = vi.spyOn(service.cron, "stop");
         await state.writeText("desktop-account/sign-in-required", baseUrl!);
         await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
@@ -114,6 +116,8 @@ it("starts the managed scheduler only after the workspace is unlocked and its ke
         await unlink(marker);
         await service.cron.start();
         expect((await service.cron.status()).enabled).toBe(true);
+        expect(refreshGithub).toHaveBeenCalledOnce();
+        refreshGithub.mockRestore();
         const renewed = await service.cron.readJob(auto.id);
         expect(renewed?.inferenceBinding?.authorizationId).toMatch(/^[a-f0-9]{64}$/);
         expect(renewed?.inferenceBinding?.authorizationId).not.toBe("a".repeat(64));

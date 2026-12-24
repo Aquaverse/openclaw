@@ -23,9 +23,19 @@ test("two sources, one literal row, stable on rerun", () => {
   assert.deepEqual(plan({ values, events: [base] }).writes, []);
 });
 test("only updates the original row and preserves other fields", () => {
-  const receipts = [{ id: "repo#1", owner: "A", thread: "mail1", sentId: "1", due: base.due }];
+  const receipts = [
+    {
+      id: "repo#1",
+      owner: "A",
+      thread: "mail1",
+      recipient: "a@example.org",
+      sentId: "1",
+      due: base.due,
+    },
+  ];
   const reply = {
     thread: "mail1",
+    sender: "a@example.org",
     id: "repo#1",
     at: "2026-12-22T04:00:00Z",
     reply: true,
@@ -87,4 +97,87 @@ test("prior owner's reminder cannot settle the new assignment", () => {
   };
   assert.equal(plan({ ...input, events: [assignment, reply] }).writes.length, 0);
   assert.equal(plan({ ...input, events: [{ ...reply, owner: "B" }] }).writes.length, 0);
+});
+
+test("persist review separately, suppress tomorrow's reminder and protect custom columns", () => {
+  const conflict = plan({ values, events: [{ ...base, status: "阻塞" }] });
+  assert.deepEqual(
+    conflict.reviewWrites.map((w) => w.range),
+    ["L1:M1", "L2:M2"],
+  );
+  const sheet = values.map((row) => row.slice());
+  for (const [i, w] of conflict.reviewWrites.entries()) {
+    sheet[i].push(...w.values[0].map((c) => c.slice(1)));
+  }
+  const again = plan({ values: sheet, events: [], followUp: [base.id] });
+  assert.equal(again.weekly[0].status, "待核");
+  assert.deepEqual(again.drafts, []);
+  assert.deepEqual(again.reviewWrites, []);
+  const fixed = plan({
+    values: sheet,
+    events: [{ ...base, at: "2026-12-24T00:00:00Z", resolved: true }],
+  });
+  assert.deepEqual(fixed.reviewWrites, [{ range: "L2:M2", values: [["", ""]] }]);
+  sheet[0][11] = "custom";
+  assert.throws(() => plan({ values: sheet, events: [] }), /layout/);
+  const missing = plan({ events: [{ ...base, owner: undefined }] });
+  assert.equal(missing.weekly[0].status, "待核");
+  assert.match(missing.reviewWrites[1].values[0][1], /负责人/);
+});
+
+test("ignore a mismatched sender or obsolete reminder and require evidence after write", () => {
+  const receipt = {
+    id: base.id,
+    thread: "t",
+    owner: "A",
+    due: base.due,
+    sentId: "sent",
+    recipient: "a@example.org",
+  };
+  const reply = {
+    id: base.id,
+    thread: "t",
+    source: "mail#2",
+    reply: true,
+    sender: receipt.recipient,
+    at: "2026-12-23T00:00:00Z",
+    status: "阻塞",
+  };
+  for (const change of [
+    { ...receipt, due: "2026-12-20" },
+    { ...receipt, recipient: "b@example.org" },
+  ]) {
+    assert.deepEqual(plan({ values, receipts: [change], events: [reply] }).writes, []);
+  }
+  const result = plan({ values, receipts: [receipt], events: [reply] });
+  assert.equal(result.writes.length, 1);
+  const readback = values.map((row) => row.slice());
+  readback[1] = result.writes[0].values[0].map((c) => c.slice(1));
+  assert.deepEqual(plan({ values: readback, receipts: [receipt], events: [reply] }).writes, []);
+});
+
+test("block dispatch on uncertain delivery, stale readback or a moved row", () => {
+  const input = {
+    values,
+    events: [{ ...base, at: "2026-12-24T09:00:00Z", status: "阻塞" }],
+    followUp: [base.id],
+  };
+  const pending = plan({ ...input, readback: values });
+  assert.equal(pending.verified, false);
+  assert.deepEqual(pending.drafts, []);
+  assert.deepEqual(pending.writes, []);
+  const sheet = values.map((row) => row.slice());
+  sheet[1] = plan(input).writes[0].values[0].map((c) => c.slice(1));
+  const done = plan({ ...input, readback: sheet });
+  assert.equal(done.verified, true);
+  assert.equal(done.drafts.length, 1);
+  assert.deepEqual(
+    plan({
+      ...input,
+      readback: sheet,
+      receipts: [{ id: base.id, due: base.due, owner: "A", status: "unknown" }],
+    }).drafts,
+    [],
+  );
+  assert.equal(plan({ ...input, readback: [sheet[0], sheet[2], sheet[1]] }).verified, false);
 });

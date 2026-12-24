@@ -49,10 +49,18 @@ export function createWorkspaceCronLifecycle(cfg: OpenClawConfig, storePath: str
         return;
       }
       if (managed) {
+        const github = await import("../agents/github-oauth-client.js");
+        if (stopped()) {
+          return;
+        }
         if (!account.activeWorkspaceModelEndpoint()) {
           throw new AskPepioCronLoginPending();
         }
-        unsubscribe ??= account.onWorkspaceLogout(() => cron.stop());
+        if (!unsubscribe) {
+          // Re-resolve existing credentials after login, never grant or copy a connection.
+          unsubscribe = account.onWorkspaceLogout(() => cron.stop());
+          github.clearGitHubCredentialVerificationCache();
+        }
       }
       proactiveJobId = await repairWorkspaceCronAccounts(cfg, cron, storePath);
       if (

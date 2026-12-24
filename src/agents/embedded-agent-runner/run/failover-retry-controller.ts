@@ -409,23 +409,24 @@ export function createEmbeddedRunFailoverRetryController(input: {
       const retryCount = transientRetryCount;
       // A proxy timeout (including HTTP 504) has already consumed a request window.
       // Let the outer candidate loop rotate now. Never replay a side-effecting turn.
-      const cronTimeout = params.trigger === "cron" && retry.reason === "timeout";
+      const timeout = retry.reason === "timeout";
       // Managed routes share a Virtual Key. A long local retry chain can
       // exhaust the proxy quota before another candidate gets a chance.
       const workspaceLimit =
-        rateLimit &&
+        (rateLimit || timeout) &&
         provider === "vllm" &&
         params.config &&
         modelSupportsPiiReplace({ config: params.config, provider, model: modelId });
+      const boundedTimeout = timeout && (params.trigger === "cron" || workspaceLimit);
       const rotateNow = fallbackConfigured && params.isFinalFallbackAttempt !== true;
       // Two minute-long upstream waits cannot fit the transient retry window.
-      // Keep a fast timeout retry, but leave a long one to the scheduler's backoff.
+      // Keep a fast timeout retry, but avoid repeating a long wait in chat or cron.
       const spentProxyWindow =
-        cronTimeout &&
+        boundedTimeout &&
         provider === "vllm" &&
         monotonicNow() - runStartMonotonicMs >= MAX_TRANSIENT_RETRY_TIME_MS / 2;
       const retryBudget = Math.min(
-        cronTimeout || workspaceLimit
+        boundedTimeout || workspaceLimit
           ? retry.failoverEligible === false || rotateNow || spentProxyWindow
             ? 0
             : 1

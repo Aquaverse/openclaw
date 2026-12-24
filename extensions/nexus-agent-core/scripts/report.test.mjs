@@ -206,3 +206,87 @@ test("link an existing report, draft once per new symptom, and require a real se
   assert.ok(result.tracking[1].source.includes("feedback#3"));
   assert.equal(report(input).tracking[1].status, "未核对现有问题");
 });
+
+test("reconcile X profile pages by original roster and retry only incomplete accounts", () => {
+  const roster = [{ handle: "a" }, { handle: "b" }];
+  const page = {
+    date,
+    handle: "a",
+    source: "https://x.com/a",
+    coverage: "complete",
+    cards: [post("a", 1, "original", 101)],
+  };
+  const input = {
+    date,
+    accounts: roster,
+    posts: [],
+    captures: [
+      page,
+      { ...page, source: "https://x.com/a/with_replies" },
+      { date, handle: "b", source: "https://x.com/b", coverage: "403", cards: [] },
+    ],
+  };
+  const result = report(input);
+  assert.equal(result.detail.length, 1);
+  assert.equal(result.summary[0].coverage, "complete");
+  assert.match(html(result), /访问受限（403）/);
+  assert.match(html(report({ ...input, captures: [page] })), /部分采集/);
+  assert.equal(result.retry[0].coverage, "403");
+  assert.equal(result.summary[1].publishGap, null);
+  assert.deepEqual(
+    result.retry.map((x) => x.handle),
+    ["b"],
+  );
+  const changed = report({
+    ...input,
+    captures: [{ ...page, handle: "redacted" }, input.captures[1]],
+  });
+  assert.equal(changed.summary[0].publishGap, null);
+  assert.ok(changed.review.length);
+  const altered = report({
+    date,
+    accounts: [{ handle: "altered", coverage: "complete", source: "https://x.com/a" }],
+    posts: [],
+  });
+  assert.equal(altered.summary[0].publishGap, null);
+});
+
+test("bounded visible X scan preserves earlier cards and never assumes a complete day", async (t) => {
+  const old = globalThis.location;
+  let page = 0;
+  globalThis.location = new URL("https://x.com/example");
+  globalThis.document = {
+    querySelectorAll: () => [
+      {
+        querySelector(selector) {
+          if (selector.startsWith("time")) {
+            return {
+              dateTime: "2026-12-20T08:00:00Z",
+              closest: () => ({ getAttribute: () => "/example/status/" + page }),
+            };
+          }
+        },
+      },
+    ],
+  };
+  globalThis.window = {
+    innerHeight: 900,
+    scrollBy() {
+      page++;
+    },
+  };
+  t.after(() => {
+    if (old) {
+      globalThis.location = old;
+    } else {
+      delete globalThis.location;
+    }
+    delete globalThis.document;
+    delete globalThis.window;
+  });
+  const scan = await visiblePosts({ date, expectedHandle: "@example", pages: 2 });
+  assert.equal(scan.cards.length, 2);
+  assert.equal(scan.date, date);
+  assert.equal(scan.coverage, "partial");
+  assert.throws(() => visiblePosts({ date, expectedHandle: "other" }), /profile/);
+});

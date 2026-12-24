@@ -27,15 +27,39 @@ function timestamp(value) {
   }
   return Date.parse(value);
 }
-export function plan({ values = [], events, channels = {}, receipts = [], followUp = [] }) {
+export function plan({
+  values = [],
+  readback,
+  events,
+  channels = {},
+  receipts = [],
+  followUp = [],
+}) {
   if (!Array.isArray(events) || !Array.isArray(values)) {
     throw new Error("Expected events and sheet rows");
   }
+  const reviewHeader = ["核对状态", "待确认原因"];
+  const hasReview = reviewHeader.every((v, i) => values[0]?.[11 + i] === v);
+  if (!hasReview && values.some((row) => row.slice(11, 13).some(Boolean))) {
+    throw new Error("Unknown sheet layout in L:M; use a separate worksheet");
+  }
+  const reviewWrites = [];
+  const resolved = new Set();
   const rows = new Map(),
     review = [],
     writes = [];
-  const change = (row, cells) =>
-    writes.push({ range: "A" + row + ":K" + row, values: [cells.map((v) => (v ? "'" + v : ""))] });
+  const expected = readback === undefined ? undefined : values.map((row) => row.slice(0, 13));
+  const change = (row, cells, check = false) => {
+    const range = check ? "L" + row + ":M" + row : "A" + row + ":K" + row;
+    const target = check ? reviewWrites : writes;
+    target.push({ range, values: [cells.map((v) => (v ? "'" + v : ""))] });
+    if (expected) {
+      const snapshot = (expected[row - 1] ??= []);
+      cells.forEach((cell, i) => {
+        snapshot[(check ? 11 : 0) + i] = cell;
+      });
+    }
+  };
   if (!values.length) {
     change(1, columns);
   } else if (columns.some((v, i) => v !== values[0][i])) {
@@ -71,6 +95,10 @@ export function plan({ values = [], events, channels = {}, receipts = [], follow
     const sources = new Set(row[9].split("\n").filter(Boolean));
     let conflict = "";
     for (const entry of group.toSorted((a, b) => a.time - b.time)) {
+      const prior = row[10] ? timestamp(row[10]) : -1;
+      if (entry.time < prior) {
+        continue;
+      }
       if (
         entry.reply &&
         (!existing ||
@@ -78,15 +106,21 @@ export function plan({ values = [], events, channels = {}, receipts = [], follow
           (entry.owner !== undefined && text(entry.owner) !== row[2]) ||
           !text(entry.thread) ||
           !receipts.some(
-            (r) => r.id === id && r.thread === entry.thread && r.owner === row[2] && r.sentId,
+            (r) =>
+              r.id === id &&
+              r.thread === entry.thread &&
+              r.owner === row[2] &&
+              r.sentId &&
+              r.due === row[4] &&
+              text(r.recipient) &&
+              text(r.recipient).toLowerCase() === text(entry.sender).toLowerCase(),
           ))
       ) {
         conflict = "回复无法关联已有任务";
         break;
       }
-      const prior = row[10] ? timestamp(row[10]) : -1;
-      if (entry.time < prior) {
-        continue;
+      if (!entry.reply && entry.resolved === true && entry.time > prior) {
+        resolved.add(id);
       }
       if (text(entry.status) === "已完成" && row[5] !== "已完成" && !text(entry.evidence)) {
         conflict = "缺少本次交付凭证";
@@ -136,15 +170,35 @@ export function plan({ values = [], events, channels = {}, receipts = [], follow
       change(index, row);
     }
     const task = Object.fromEntries(fields.map((key, i) => [key, row[i]]));
-    if (review.some((r) => r.id === task.id)) {
-      task.status = "待核";
-      task.next = "确认来源冲突，暂停催办";
-    }
     const missing = ["owner", "priority", "due", "status", "next"].filter(
       (key) => !task[key] && task.status !== "已完成",
     );
-    if (missing.length) {
-      review.push({ id: task.id, missing });
+    const priorReview = values[index - 1]?.[11];
+    const previous = values[index - 1]?.[12] ?? "";
+    const conflict = review.find((r) => r.id === task.id)?.reason;
+    // An unrelated run must not silently clear an unresolved dispute.
+    const retained =
+      priorReview && !resolved.has(task.id) && !previous.startsWith("缺少字段：")
+        ? previous || "请确认原记录"
+        : "";
+    const reason =
+      conflict ||
+      retained ||
+      (missing.length
+        ? "缺少字段：" + missing.map((key) => columns[fields.indexOf(key)]).join("、")
+        : "");
+    if (reason) {
+      if (!conflict) {
+        review.push({ id: task.id, reason, missing });
+      }
+      task.status = "待核";
+      task.next = "请核对：" + reason;
+    }
+    if (reason !== previous || Boolean(priorReview) !== Boolean(reason)) {
+      if (!hasReview && !reviewWrites.length) {
+        change(1, reviewHeader, true);
+      }
+      change(index, reason ? ["待核", reason] : ["", ""], true);
     }
     weekly.push({ ...task, sources: row[9].split("\n") });
   }
@@ -154,10 +208,21 @@ export function plan({ values = [], events, channels = {}, receipts = [], follow
   weekly.sort(
     (a, b) => (a.priority || "~").localeCompare(b.priority || "~") || a.due.localeCompare(b.due),
   );
+  // Read back formatted A:M. A moved row or a partial Sheets write requires
+  // replanning against the new sheet, never replaying the original ranges.
+  const verified =
+    expected &&
+    readback.length === expected.length &&
+    expected.every((row, i) =>
+      [...columns, ...reviewHeader].every(
+        (_, col) => (readback[i]?.[col] ?? "") === (row[col] ?? ""),
+      ),
+    );
   const drafts = [];
   for (const id of new Set(followUp)) {
     const task = weekly.find((t) => t.id === id);
     if (
+      verified === false ||
       !task ||
       review.some((r) => r.id === id) ||
       !["进行中", "未开始", "阻塞", "待处理"].includes(task.status)
@@ -165,7 +230,13 @@ export function plan({ values = [], events, channels = {}, receipts = [], follow
       continue;
     }
     if (
-      receipts.some((r) => r.id === id && r.owner === task.owner && r.due === task.due && r.sentId)
+      receipts.some(
+        (r) =>
+          r.id === id &&
+          r.owner === task.owner &&
+          r.due === task.due &&
+          (r.sentId || r.status === "unknown" || r.status === "pending"),
+      )
     ) {
       continue;
     }
@@ -198,7 +269,16 @@ export function plan({ values = [], events, channels = {}, receipts = [], follow
       ].join(" · "),
     )
     .join("\n");
-  return { writes, weekly, review, missingChannels, drafts, summary };
+  return {
+    verified,
+    writes: expected ? [] : writes,
+    reviewWrites: expected ? [] : reviewWrites,
+    weekly,
+    review,
+    missingChannels,
+    drafts,
+    summary,
+  };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(JSON.stringify(plan(JSON.parse(readFileSync(0, "utf8")))));

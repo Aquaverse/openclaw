@@ -426,25 +426,7 @@ it("bounds cron timeout retries on the last model and never replays unsafe attem
 it.each([false, true])(
   "bounds managed 429 retries and keeps fallback available: %s",
   async (fallbackConfigured) => {
-    controller = createRetryController({
-      fallbackConfigured,
-      runtime: { provider: "vllm", modelId: "managed" },
-      runParams: {
-        config: {
-          models: {
-            providers: {
-              vllm: {
-                baseUrl: "https://models.invalid/v1",
-                apiKey: "vllm:manual",
-                models: [
-                  createTestModelDefinition("managed", { params: { supportsPiiReplace: true } }),
-                ],
-              },
-            },
-          },
-        },
-      },
-    });
+    controller = managedController(fallbackConfigured);
     if (!fallbackConfigured) {
       await checkRetry({ reason: "rate_limit", retryAfterMs: 2000 });
     }
@@ -452,3 +434,41 @@ it.each([false, true])(
     expect(sleep).toHaveBeenCalledTimes(fallbackConfigured ? 0 : 1);
   },
 );
+
+it.each([true, false])(
+  "limits managed chat 504 retries before fallback (%s)",
+  async (fallbackConfigured) => {
+    controller = managedController(fallbackConfigured);
+    await checkRetry(
+      { reason: "timeout", message: "504 Gateway Timeout", failoverEligible: false },
+      false,
+    );
+    if (!fallbackConfigured) {
+      await checkRetry({ reason: "timeout", failoverEligible: true });
+    }
+    await checkRetry({ reason: "timeout", failoverEligible: true }, false);
+    expect(sleep).toHaveBeenCalledTimes(fallbackConfigured ? 0 : 1);
+  },
+);
+
+function managedController(fallbackConfigured: boolean) {
+  return createRetryController({
+    fallbackConfigured,
+    runtime: { provider: "vllm", modelId: "managed" },
+    runParams: {
+      config: {
+        models: {
+          providers: {
+            vllm: {
+              baseUrl: "https://models.invalid/v1",
+              apiKey: "vllm:manual",
+              models: [
+                createTestModelDefinition("managed", { params: { supportsPiiReplace: true } }),
+              ],
+            },
+          },
+        },
+      },
+    },
+  });
+}

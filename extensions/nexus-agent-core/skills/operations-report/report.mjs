@@ -1,13 +1,9 @@
 // Local evidence processing only. The caller supplies authorized observations.
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { collectPages, handle } from "./coverage.mjs";
 import { trackFeedback } from "./tracking.mjs";
 import { weekly } from "./weekly.mjs";
-const handle = (s) =>
-  String(s ?? "")
-    .trim()
-    .replace(/^@/, "")
-    .toLowerCase();
 function localDay(stamp) {
   if (!/(?:Z|[+-]\d\d:\d\d)$/.test(stamp) || !Number.isFinite(Date.parse(stamp))) {
     return "";
@@ -24,7 +20,8 @@ export function report({
   checkedProjects,
   date,
   accounts,
-  posts,
+  posts = [],
+  captures,
   targets = {},
   funnel = [],
   interactions = [],
@@ -46,7 +43,8 @@ export function report({
   }
   const records = new Map(),
     conflicts = new Set();
-  for (const p of posts) {
+  const captured = collectPages(byHandle, captures, date, localDay, review);
+  for (const p of [...posts, ...captured]) {
     const match =
       /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([a-z0-9_]{1,15})\/status\/(\d+)\/?(?:[?#].*)?$/i.exec(
         p.url,
@@ -124,7 +122,11 @@ export function report({
       handle: name,
       group: a.group ?? "matrix",
       owner: a.owner,
-      coverage: a.coverage ?? "unknown",
+      coverage: complete
+        ? "complete"
+        : a.coverage === "complete"
+          ? "review"
+          : (a.coverage ?? "unknown"),
       source: a.source,
       original: complete ? items.filter((x) => x.type === "original").length : null,
       quote: complete ? items.filter((x) => x.type === "quote").length : null,
@@ -213,6 +215,25 @@ export function report({
   return {
     date,
     summary,
+    retry: summary
+      .filter((row) => row.coverage !== "complete")
+      .map((row) => ({
+        handle: row.handle,
+        coverage: row.coverage,
+        tabs:
+          byHandle
+            .get(row.handle)
+            .missing?.map((tab) => (tab === "posts" ? "帖子" : "回复"))
+            .join("、") || "核对原始来源",
+        action:
+          row.coverage === "403" || row.coverage === "blocked"
+            ? "访问受限，请核对权限或使用已授权导出"
+            : row.coverage === "login"
+              ? "重新登录后补采"
+              : row.coverage === "review"
+                ? "核对原始账号、日期和帖子链接"
+                : "补采缺失页面，确认全天覆盖范围",
+      })),
     detail,
     review,
     conversion,
@@ -265,6 +286,8 @@ const labels = {
   handle: "账号",
   owner: "负责人",
   group: "分组",
+  tabs: "待补采页面",
+  action: "下一步",
   coverage: "采集范围",
   source: "来源",
   followers: "粉丝数",
@@ -303,8 +326,28 @@ const labels = {
   attribution: "归因",
   reason: "待核原因",
 };
+const coverageLabels = new Map([
+  ["complete", "已完整采集"],
+  ["partial", "部分采集"],
+  ["403", "访问受限（403）"],
+  ["login", "需要登录"],
+  ["blocked", "访问受限"],
+  ["review", "待核对"],
+  ["unknown", "未确认"],
+]);
 export function html(
-  { date, summary, detail, review, conversion, analysis, tracking = [], relations = [], week = [] },
+  {
+    date,
+    summary,
+    detail,
+    review,
+    conversion,
+    analysis,
+    retry = [],
+    tracking = [],
+    relations = [],
+    week = [],
+  },
   editable = false,
 ) {
   const section = (title, rows) =>
@@ -322,7 +365,7 @@ export function html(
                     "<td>" +
                     (k === "url" && /^https:\/\/x\.com\/[a-z0-9_]+\/status\/\d+$/i.test(v)
                       ? '<a href="' + escape(v) + '">' + escape(v) + "</a>"
-                      : escape(v)) +
+                      : escape(k === "coverage" ? (coverageLabels.get(v) ?? v) : v)) +
                     "</td>",
                 )
                 .join("") +
@@ -332,6 +375,7 @@ export function html(
   return `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>运营日报 · ${escape(date)}</title>
 <style>body{margin:4%;background:#faf9f6;color:#173439;font:15px/1.55 system-ui}h2{margin-top:32px}div{overflow:auto;border:1px solid #ddd;border-radius:12px}table{border-collapse:collapse;background:white;width:100%}td,th{padding:12px 16px;text-align:left;white-space:pre-wrap;min-width:6em;overflow-wrap:anywhere;border-bottom:1px solid #eee}th{background:#164b50;color:white}a{color:#005f72}tr:hover{background:#eef7f6}</style>
 <h1>运营日报 · ${escape(date)}</h1><p>UTC+8 · 共 ${summary.length} 个账号 · 采集不全 ${summary.filter((a) => a.coverage !== "complete").length} 个 · 收录 ${detail.length} 条记录 · 待核记录 ${review.length} 条。待核项不按零计算。浏览量为本次采集快照。</p>
+${section("待补采与核对", retry)}
 <h2>复盘与行动</h2><section style="white-space:pre-wrap;overflow-wrap:anywhere;background:white;padding:18px;border-radius:12px">${escape(analysis)}</section>
 ${section(
   "矩阵与团队",
@@ -371,7 +415,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (input.previousDays) {
     result.week = weekly([...input.previousDays.map(report), result], input.targets);
   }
-  for (const key of ["summary", "detail", "review", "conversion", "relations", "tracking"]) {
+  for (const key of [
+    "summary",
+    "retry",
+    "detail",
+    "review",
+    "conversion",
+    "relations",
+    "tracking",
+  ]) {
     writeFileSync(key + ".csv", "\uFEFF" + csv(result[key]), { flag: "wx" });
   }
   writeFileSync("edit-local.html", html(result, true), { flag: "wx" });
@@ -379,6 +431,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log(
     JSON.stringify({
       accounts: result.summary.length,
+      retry: result.retry,
       incomplete: result.summary.filter((a) => a.coverage !== "complete").length,
       posts: result.detail.length,
       review: result.review.length,
