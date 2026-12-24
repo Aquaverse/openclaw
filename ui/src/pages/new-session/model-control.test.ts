@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createDeferred as deferred } from "../../../../test/helpers/promise.js";
 import type { GatewayAgentRow, ModelCatalogEntry } from "../../api/types.ts";
 import { flush } from "../../test-helpers/solid-settle.ts";
@@ -877,3 +877,19 @@ it.each([undefined, "daybreak_blue"] as const)(
     );
   },
 );
+
+it("rereads a cached draft catalog after workspace discovery and retires a withdrawn draft choice", async () => {
+  document.documentElement.dataset.askpepioAccount = "true";
+  onTestFinished(() => {
+    delete document.documentElement.dataset.askpepioAccount;
+  });
+  const { context, control, request } = setup([luna]);
+  const props = () => control.renderProps({ agentId: "main", context, sending: false });
+  control.load(context, "main", true);
+  await vi.waitFor(() => expect(props().modelCatalog.map((row) => row.id)).toEqual([luna.id]));
+  await props().onModelSelect?.("openai/" + luna.id, props().sessionKey);
+  request.mockResolvedValue({ models: [{ ...sol, supportsPiiReplace: true }] });
+  props().onModelPickerOpen?.(true);
+  await vi.waitFor(() => expect(props().modelCatalog.map((row) => row.id)).toEqual([sol.id]));
+  expect(control.selected).toBe("");
+});

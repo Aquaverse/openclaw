@@ -1,4 +1,5 @@
 // Shared legacy model allowlist detection for runtime, doctor, and config writes.
+import { workspaceModelIds } from "../askpepio/workspace-model-selection.js";
 import { isRecord } from "../utils.js";
 import { createModelPolicyRefValidator } from "./model-policy-ref.js";
 import type { OpenClawConfig } from "./types.openclaw.js";
@@ -58,7 +59,26 @@ export function materializeModelPolicyAllowlist(
         root: previousConfig,
         defaults: isRecord(previousAgents) ? previousAgents.defaults : undefined,
       });
-  if (allow && !allow.every(createModelPolicyRefValidator(cfg.agents?.defaults?.models))) {
+  // AskPepio replaces the managed provider's picker on every successful listing.
+  // Freezing the pre-write IDs here would strand upgraded accounts on the old list.
+  // Retain dynamic legacy semantics only when all other restrictions are unchanged.
+  const dynamicWorkspace =
+    allow &&
+    Object.keys(cfg.models?.providers ?? {}).some((provider) => {
+      const prefix = provider + "/";
+      if (!allow.some((ref) => ref.startsWith(prefix)) || !workspaceModelIds(cfg, provider)) {
+        return false;
+      }
+      const others = new Set(allow.filter((ref) => !ref.startsWith(prefix)));
+      const next = Object.keys(cfg.agents?.defaults?.models ?? {}).filter(
+        (ref) => !ref.startsWith(prefix),
+      );
+      return others.size === next.length && next.every((ref) => others.has(ref));
+    });
+  if (
+    allow &&
+    (dynamicWorkspace || !allow.every(createModelPolicyRefValidator(cfg.agents?.defaults?.models)))
+  ) {
     // Bare refs depend on the effective agent/provider catalog. Without that context,
     // keep the entire legacy map active; a partial/empty explicit policy can widen access.
     const migrations = { ...cfg.meta?.migrations };

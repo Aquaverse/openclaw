@@ -9,6 +9,38 @@ import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts"
 const suite = createControlUiE2eSuite({ name: "Control UI enterprise privacy controls" });
 
 suite.define(() => {
+  it("keeps policy and model discovery reachable with an empty workspace catalog", async () => {
+    await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
+      const gateway = await installMockGateway(page, { agentModel: "vllm/old", models: [] });
+      await page.addInitScript(() => {
+        localStorage.setItem("openclaw.i18n.locale", "en");
+        document.addEventListener("DOMContentLoaded", () => {
+          document.documentElement.dataset.askpepioAccount = "true";
+        });
+      });
+      await page.route("**/__askpepio/privacy?agent_id=main", (route) =>
+        route.fulfill({ status: 503 }),
+      );
+      let refreshed = false;
+      await page.route("**/__askpepio/models/refresh", (route) => {
+        refreshed = true;
+        return route.fulfill({ status: 204, headers: { "X-AskPepio-Models-Changed": "false" } });
+      });
+      await page.goto(suite.server.baseUrl + "chat");
+      const composer = page.locator(".agent-chat__input");
+      const privacy = composer.locator(".chat-controls__privacy");
+      await expect.poll(() => privacy.textContent()).toBe("Policy unavailable");
+      const trigger = composer.locator("[data-chat-model-select]");
+      await expect.poll(() => trigger.getAttribute("data-chat-model-empty")).toBe("true");
+      const before = (await gateway.getRequests("models.list")).length;
+      await trigger.click();
+      await expect.poll(() => refreshed).toBe(true);
+      await expect
+        .poll(async () => (await gateway.getRequests("models.list")).length)
+        .toBeGreaterThan(before);
+    });
+  });
+
   it("starts a new managed conversation with both optional switches off after a policy retry", async () => {
     await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
       const gateway = await installMockGateway(page, {

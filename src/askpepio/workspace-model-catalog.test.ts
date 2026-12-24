@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { upsertAuthProfileWithLockOrThrow } from "../agents/auth-profiles/profiles.js";
+import { resolveConfiguredModelPolicyAllow } from "../agents/model-selection-shared.js";
 import { readConfigFileSnapshot } from "../config/io.js";
 import * as fetchGuard from "../infra/net/fetch-guard.js";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
@@ -138,6 +139,11 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
     expect(updated).not.toContain("fixture-current");
     const snapshot = await readConfigFileSnapshot();
     expect(snapshot.valid).toBe(true);
+    expect(resolveConfiguredModelPolicyAllow({ cfg: snapshot.sourceConfig }).refs).toEqual([
+      "other/local",
+      "vllm/openai/new",
+      "vllm/old",
+    ]);
     expect(snapshot.sourceConfig.agents?.defaults?.models).toEqual({
       "other/local": {},
       "vllm/openai/new": {},
@@ -156,7 +162,12 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
     await refresh();
     expect(fetchModels).toHaveBeenCalledTimes(2);
     expect(await read()).toBe(updated);
-    for (const data of [{ data: [] }, { data: [{ id: "bad" }, {}] }, { models: ["bad"] }]) {
+    for (const data of [
+      { data: [] },
+      { data: [{ id: "*" }] },
+      { data: [{ id: "bad" }, {}] },
+      { models: ["bad"] },
+    ]) {
       fetchModels.mockResolvedValueOnce(Response.json(data));
       await expect(refresh()).rejects.toThrow();
       expect(await read()).toBe(updated);
@@ -175,8 +186,19 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
     active = true;
     fetchModels.mockResolvedValueOnce(Response.json({ data: [{ id: "openai/new" }] }));
     await refresh();
-    expect((await readConfigFileSnapshot()).sourceConfig.agents?.defaults?.model).toEqual({
-      primary: "vllm/openai/new",
-    });
+    const refreshed = (await readConfigFileSnapshot()).sourceConfig;
+    expect(refreshed.agents?.defaults?.model).toEqual({ primary: "vllm/openai/new" });
+    expect(resolveConfiguredModelPolicyAllow({ cfg: refreshed }).refs).toEqual([
+      "other/local",
+      "vllm/openai/new",
+    ]);
+    const managed = JSON.parse(await read());
+    const policy = { allow: ["other/local", "vllm/openai/new"] };
+    managed.agents.defaults.modelPolicy = policy;
+    await writeFile(file, JSON.stringify(managed));
+    await refresh();
+    expect((await readConfigFileSnapshot()).sourceConfig.agents?.defaults?.modelPolicy).toEqual(
+      policy,
+    );
   });
 });

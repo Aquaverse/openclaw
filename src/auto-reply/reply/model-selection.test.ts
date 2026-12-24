@@ -5,6 +5,7 @@ import { getContextWindowCaches } from "../../agents/context-cache.js";
 import { loadProviderScopedThinkingCatalog } from "../../agents/model-catalog.runtime.js";
 import type { ModelCatalogSnapshot } from "../../agents/model-catalog.types.js";
 import { prepareOperatorModelPolicy } from "../../agents/operator-model-policy.js";
+import { resolveSessionModelRef } from "../../agents/session-model-ref.js";
 import { makeConfiguredModel } from "../../agents/test-helpers/provider-model-fixture.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
@@ -163,6 +164,58 @@ function selectSession(
     ...options,
   });
 }
+
+it("retires only withdrawn, unlocked workspace pins after a catalog upgrade", async () => {
+  const cfg: OpenClawConfig = {
+    meta: { migrations: { modelPolicyAllowlist: true } },
+    agents: {
+      defaults: { model: "vllm/current", models: { "vllm/current": {}, "vllm/other": {} } },
+    },
+    auth: { profiles: { "vllm:manual": { provider: "vllm", mode: "api_key" } } },
+    models: {
+      providers: {
+        vllm: {
+          apiKey: "vllm:manual",
+          baseUrl: "https://models.example.test/v1",
+          models: ["current", "other"].map((id) =>
+            makeConfiguredModel({ id, params: { supportsPiiReplace: true } }),
+          ),
+        },
+      },
+    },
+  };
+  for (const [pin, locked, expected] of [
+    ["old/current", false, "current"],
+    ["other", false, "other"],
+    ["old/current", true, "old/current"],
+  ] as const) {
+    const entry = makeEntry({
+      providerOverride: "vllm",
+      modelOverride: pin,
+      modelOverrideSource: "user",
+      modelSelectionLocked: locked,
+      piiReplace: true,
+    });
+    const selected = await selectSession(cfg, "vllm", "current", entry, {
+      provider: "vllm",
+      model: pin,
+    });
+    expect(selected).toMatchObject({
+      provider: "vllm",
+      model: expected,
+      resetModelOverride: pin !== expected,
+    });
+    expect(entry.modelOverride).toBe(pin === expected ? pin : undefined);
+    expect(entry.piiReplace).toBe(true);
+    expect(
+      resolveSessionModelRef(
+        cfg,
+        { ...entry, modelOverride: pin, providerOverride: "vllm", modelOverrideSource: "user" },
+        "main",
+      ),
+    ).toEqual({ provider: "vllm", model: expected });
+  }
+});
 
 describe("catalog and thinking selection", () => {
   it("chooses the first allowed catalog row when the configured default is unavailable", async () => {

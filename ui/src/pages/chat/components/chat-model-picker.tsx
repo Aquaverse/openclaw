@@ -135,7 +135,8 @@ function ModelPickerPopover(params: ChatModelPickerParams) {
           if (
             !controller.signal.aborted &&
             response.ok &&
-            response.headers.get("X-AskPepio-Models-Changed") === "true"
+            // Startup might already have written this catalog while the pane held an older snapshot.
+            response.headers.has("X-AskPepio-Models-Changed")
           ) {
             await params.onOpen?.(true);
           }

@@ -282,7 +282,7 @@ export function ChatPrivacyControl(
     | "piiReplace"
     | "piiReplaceMutationDisabledReason"
     | "onPiiReplaceSelect"
-  > & { model?: string; disabled: boolean },
+  > & { model?: string; disabled: boolean; supported: boolean },
 ) {
   const piiReplaceSelection = createPiiReplaceSelection(props);
   const piiReplaceTooltip = () =>
@@ -338,7 +338,7 @@ export function ChatPrivacyControl(
           disabled={props.disabled}
           disabledReason={props.piiReplaceMutationDisabledReason}
           onChange={piiReplaceSelection.select}
-          legacy={basicToggle}
+          legacy={() => (props.supported ? basicToggle() : null)}
         />
       )}
     </Show>

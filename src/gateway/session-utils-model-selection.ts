@@ -5,6 +5,7 @@ import {
 import type { AgentHarnessSessionRuntimeOwnership } from "../agents/harness/types.js";
 import type { ModelManifestNormalizationContext } from "../agents/model-ref-shared.js";
 import { resolveSessionConfiguredDefault } from "../agents/session-model-ref.js";
+import { withdrawnWorkspaceModel } from "../askpepio/workspace-model-selection.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import {
   resolveStoredModelOverrideCore,
@@ -57,7 +58,11 @@ export function resolveSessionSelectedModelRef(
     allowPluginNormalization: params.allowPluginNormalization,
     manifestPlugins: params.manifestPlugins,
   });
-  if (!storedOverride) {
+  if (
+    !storedOverride ||
+    (!params.source.entry?.modelSelectionLocked &&
+      withdrawnWorkspaceModel(params.cfg, storedOverride, configuredDefault))
+  ) {
     return { ...configuredDefault, storedOverrideSource: null };
   }
   return {

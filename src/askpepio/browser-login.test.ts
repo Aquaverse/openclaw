@@ -11,10 +11,14 @@ import path from "node:path";
 import { text } from "node:stream/consumers";
 import { expect, it, vi } from "vitest";
 
-function loginCookie(response: IncomingMessage): string {
-  const cookie = response.headers["set-cookie"]?.[0]?.split(";")[0];
+function responseCookie(response: IncomingMessage | Response): string {
+  const header =
+    response.headers instanceof Headers
+      ? response.headers.get("set-cookie")
+      : response.headers["set-cookie"]?.[0];
+  const cookie = header?.split(";")[0];
   if (!cookie) {
-    throw new Error("Missing workspace login cookie");
+    throw new Error("Missing expected workspace cookie");
   }
   return cookie;
 }
@@ -279,7 +283,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       expect.objectContaining({ body: expect.stringContaining('"code":"012345"') }),
     );
     expect(admitted.statusCode).toBe(303);
-    const cookie = loginCookie(admitted);
+    const cookie = responseCookie(admitted);
     const headers = { origin, cookie };
     const originalTab = await request(origin + "/chat/old-session", { headers });
     expect(originalTab.headers.get("cache-control")).toContain("no-store");
@@ -391,6 +395,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     );
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
     expect((await request(privacy, { headers })).status).toBe(204);
+    const diagnostics = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const invalid of [
       new Response("hidden", { status: 404 }),
       Response.json({ ...policy, policy_version: 0 }),
@@ -412,6 +417,11 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       expect(unavailable.status).toBe(503);
       expect(await unavailable.text()).toBe("");
     }
+    const warnings = diagnostics.mock.calls.flat().join(" ");
+    diagnostics.mockRestore();
+    expect(warnings).toContain("upstreamStatus=404");
+    expect(warnings).toContain("reason=invalid-response");
+    expect(warnings).not.toMatch(/hidden|fixture|Privacy |example.test/);
     expect((await request(refresh, { method: "POST", headers })).status).toBe(204);
     expect(
       (
@@ -488,7 +498,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       headers: { accept: "text/html", cookie, "x-askpepio-desktop": instant + "." + mac },
     });
     expect(await document.text()).toBe("account data");
-    const desktopCookie = document.headers.get("set-cookie")!.split(";")[0];
+    const desktopCookie = responseCookie(document);
     const desktopHeaders = { cookie: desktopCookie };
     expect((await request(privacy, { headers: desktopHeaders })).status).toBe(403);
     const desktopProof = randomBytes(32).toString("hex");
@@ -507,6 +517,15 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       );
     await bind("https://other.invalid", desktopProof);
     expect((await request(privacy, { headers: desktopHeaders })).status).toBe(403);
+    // A pre-privacy desktop record is rebound after background verification.
+    await bind("https://accounts.example.test", "");
+    const unbound = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect((await request(privacy, { headers: desktopHeaders })).status).toBe(403);
+      expect(unbound).toHaveBeenCalledWith(expect.stringContaining("reason=missing-proof"));
+    } finally {
+      unbound.mockRestore();
+    }
     await bind("https://accounts.example.test", desktopProof);
     const desktopPolicy = {
       ...policy,
@@ -544,7 +563,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
     vi.stubEnv("ASKPEPIO_DEV_WEB_MANAGED", "1");
     verified = switchedOwner;
     const newSession = await verify();
-    const sessionCookie = loginCookie(newSession);
+    const sessionCookie = responseCookie(newSession);
     const logoutUrl = origin + "/__askpepio/logout";
     const stop = vi.spyOn(process, "kill").mockReturnValue(true);
     const release = onWorkspaceLogout(stopCron);
@@ -560,7 +579,7 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       const page = await request(logoutUrl + "?lang=zh-CN", { headers: { cookie: sessionCookie } });
       expect(page.headers.get("content-language")).toBe("zh-CN");
       expect(await page.text()).toContain("退出并返回邮箱登录");
-      const savedLanguage = page.headers.get("set-cookie")!.split(";")[0];
+      const savedLanguage = responseCookie(page);
       const nextLogin = await request(loginUrl, {
         headers: { cookie: savedLanguage, "accept-language": "en-US" },
       });

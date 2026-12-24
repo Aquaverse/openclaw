@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 import { createComponent } from "solid-js";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { ModelCatalogResult } from "../../../api/types.ts";
 import { createSessionsListResult } from "../../../test-helpers/chat-model.ts";
 import { installModelPickerLayout } from "../../../test-helpers/model-picker-layout.ts";
@@ -137,4 +137,20 @@ it("retains permitted runtime alternatives without offering denied ones", async 
   });
   expect(control("runtime", "permitted-route")).not.toBeNull();
   expect(control("runtime", "denied-route")).toBeNull();
+});
+
+it("reads enterprise privacy even when the upgraded catalog no longer has the pinned model", async () => {
+  document.documentElement.dataset.askpepioAccount = "true";
+  const request = vi.fn(async () => new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", request);
+  onTestFinished(() => {
+    delete document.documentElement.dataset.askpepioAccount;
+    vi.unstubAllGlobals();
+  });
+  const { container } = await mountControls({ models });
+  expect(request).toHaveBeenCalledWith("/__askpepio/privacy?agent_id=main", expect.anything());
+  expect(container.querySelector(".chat-controls__privacy")).not.toBeNull();
+  expect(
+    container.querySelector('[data-chat-model-option="fixture/forbidden-current"]'),
+  ).toBeNull();
 });

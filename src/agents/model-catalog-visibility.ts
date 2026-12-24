@@ -3,6 +3,7 @@
  * combines explicit policy, configured models, defaults, and runtime
  * auth-backed availability.
  */
+import { workspaceModelIds } from "../askpepio/workspace-model-selection.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { PluginMetadataSnapshot } from "../plugins/plugin-metadata-snapshot.types.js";
 import { dedupeByKey } from "../shared/dedupe-by-key.js";
@@ -125,6 +126,17 @@ export async function prepareLogicalVisibleModelCatalog(
     routeVariants: params.routeVariants?.length ? params.routeVariants : chatCatalog,
     keyOf,
   });
+  // Discovery and retained rows may predate the account's last catalog commit.
+  // Only narrow the visible projection, never grant additional model access.
+  const workspace = new Map<string, Set<string>>();
+  if (params.view !== "all") {
+    for (const provider of Object.keys(params.cfg.models?.providers ?? {})) {
+      const ids = workspaceModelIds(params.cfg, provider);
+      if (ids) {
+        workspace.set(provider, ids);
+      }
+    }
+  }
   const { configuredKeys, retainedKeys } = policy;
   const retainedKey = params.retainedModel
     ? keyOf({ provider: params.retainedModel.provider, id: params.retainedModel.model })
@@ -302,6 +314,7 @@ export async function prepareLogicalVisibleModelCatalog(
     return publish(
       projectEntries([...preferred, ...kept, ...retained, ...routeBacked]).filter(
         (entry) =>
+          workspace.get(entry.provider)?.has(entry.id) !== false &&
           (params.view === "configured" ||
             policy.allows({ provider: entry.provider, model: entry.id })) &&
           (publicationKeyOf(entry) === retainedKey ||

@@ -407,6 +407,9 @@ export async function handleAskPepioBrowser(
   if (pathname === refreshPath) {
     res.setHeader("Cache-Control", "no-store");
     if (startup || !authenticated || req.method !== "POST" || req.headers.origin !== origin) {
+      console.warn(
+        `[AskPepio] picker discovery status=403 reason=${startup ? "startup" : !authenticated ? "unauthenticated" : "origin-or-method"}`,
+      );
       res.writeHead(403).end();
       return true;
     }

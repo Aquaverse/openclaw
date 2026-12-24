@@ -1,29 +1,10 @@
 import { isValidAgentId } from "@openclaw/normalization-core/agent-id";
 import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
-import { readResponseWithLimit } from "../infra/http-body.js";
 import { parseClientRuleset, type ClientRuleset } from "../shared/askpepio-client-rules.js";
+import { downloadPrivacy } from "./privacy-request.js";
 
 type Result = ClientRuleset | null | undefined;
 const cache = new Map<string, { until: number; request: Promise<Result> }>();
-
-async function download(url: URL, user: string, proof: string): Promise<Result> {
-  const response = await fetch(url, {
-    headers: { Authorization: `Privacy ${user}:${proof}` },
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(5000),
-  });
-  if (response.status === 204) {
-    return null;
-  }
-  if (response.status !== 200) {
-    await response.body?.cancel();
-    return undefined;
-  }
-  return parseClientRuleset(
-    JSON.parse((await readResponseWithLimit(response, 256 * 1024)).toString("utf8")),
-  );
-}
 
 export async function readClientRuleset(
   accounts: string,
@@ -52,7 +33,7 @@ export async function readClientRuleset(
       cache.delete(id);
     }
   }
-  const request = download(url, user, proof).catch(() => undefined);
+  const request = downloadPrivacy("ruleset", url, user, proof, parseClientRuleset);
   cache.set(key, { request, until: now + 60_000 });
   const result = await request;
   if (result === undefined && cache.get(key)?.request === request) {

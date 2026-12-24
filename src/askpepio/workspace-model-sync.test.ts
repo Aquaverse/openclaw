@@ -105,9 +105,14 @@ it("discovers each workspace with its own Virtual Key and keeps its last catalog
       ).toEqual(["gpt-6.1-sol", "second-" + i]);
       for (const available of [false, true]) {
         online = available;
-        expect(
-          await syncWorkspaceModelWindow(await readConfigFileSnapshot(), { warn: vi.fn() }),
-        ).toBe(false);
+        const warn = vi.fn();
+        expect(await syncWorkspaceModelWindow(await readConfigFileSnapshot(), { warn })).toBe(
+          false,
+        );
+        if (!available) {
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining("startup discovery failed"));
+          expect(warn.mock.calls.flat().join(" ")).not.toMatch(/synthetic|example.invalid/);
+        }
         expect(await readFile(file, "utf8")).toBe(saved);
         expect(JSON.parse(saved).models.providers.vllm.models[0]).toMatchObject({
           contextWindow: 922000,

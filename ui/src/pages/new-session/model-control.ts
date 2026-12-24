@@ -31,7 +31,6 @@ import {
   type NewSessionModelLoadOptions,
 } from "./model-selection.ts";
 import {
-  reconcileDraftModelSelection,
   createEmptyDraftModelMetadata,
   isDraftAccountModelAvailable,
   resolveDraftModelControls,
@@ -136,16 +135,8 @@ export class NewSessionModelControl extends NewSessionModelSelection {
               }
             }
             this.initialModelPending = false;
-            if (!this.draftAccount && result.modelSelectionPolicy?.restricted && this.selected) {
-              const selection = reconcileDraftModelSelection({
-                model: this.selected,
-                agentRuntime: this.agentRuntime,
-                thinkingLevel: this.thinkingLevel,
-                fastMode: this.fastMode,
-                modelSelectionPolicy: result.modelSelectionPolicy,
-                catalog: result.models,
-              });
-              this.applyModelSelection(selection);
+            if (!this.draftAccount && this.selected) {
+              this.reconcileCatalogSelection(result);
             }
             this.restoringPreference = false;
             this.notify();
@@ -732,8 +723,11 @@ export class NewSessionModelControl extends NewSessionModelSelection {
       onModelSetup: () => options.context?.navigate("model-setup"),
       onProviderSettings: (provider) =>
         navigateToModelProvider(options.context, options.agentId, provider),
-      onModelPickerOpen: () => {
-        if (!this.metadataReader.pending && this.metadataClient && this.metadataScope) {
+      onModelPickerOpen: (refreshed) => {
+        if (refreshed && client && scope && ownsSelection()) {
+          invalidateModelCatalogCache(client, scope);
+          void this.metadataReader.read();
+        } else if (!this.metadataReader.pending && this.metadataClient && this.metadataScope) {
           void this.metadataReader.read();
         }
         this.catalogTargets.retry(options.context?.gateway.snapshot, this.agentId);

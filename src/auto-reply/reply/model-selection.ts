@@ -35,6 +35,7 @@ import {
 import { OPENAI_PROVIDER_ID } from "../../agents/openai-routing.js";
 import { resolveOperatorModelDefault } from "../../agents/operator-model-policy.js";
 import { resolveEffectiveAgentRuntime } from "../../agents/thinking-runtime.js";
+import { withdrawnWorkspaceModel } from "../../askpepio/workspace-model-selection.js";
 import { resolveCollapsedSessionAuthPinSource } from "../../config/sessions/auth-profile-override-provenance.js";
 import { SessionWorkStartInvalidatedError } from "../../config/sessions/lifecycle.js";
 import { hasSessionAutoModelSelection } from "../../config/sessions/model-override-provenance.js";
@@ -268,6 +269,13 @@ export async function createModelSelectionState(params: {
         model: effectiveStoredModelOverride.model,
       }
     : undefined;
+  const withdrawn =
+    storedOverrideRef &&
+    !modelSelectionLocked &&
+    withdrawnWorkspaceModel(cfg, storedOverrideRef, {
+      provider: primaryProvider,
+      model: primaryModel,
+    });
   const isStaleStoredOverride = (
     entry: SessionEntry | undefined,
     override: storedModelOverrides.StoredModelOverride | null,
@@ -355,9 +363,9 @@ export async function createModelSelectionState(params: {
     // A degraded catalog cannot prove a pin is disallowed. Preserve it while the turn falls back
     // to primary, then re-evaluate after discovery recovers; config-proven stale pins still reset.
     const shouldResetOverride =
-      (staleDirectStoredOverride || !overrideAllowed) && !modelSelectionLocked;
+      (withdrawn || staleDirectStoredOverride || !overrideAllowed) && !modelSelectionLocked;
     const overrideTemporarilyUnavailable =
-      shouldResetOverride && !staleDirectStoredOverride && !catalogAuthoritative;
+      shouldResetOverride && !withdrawn && !staleDirectStoredOverride && !catalogAuthoritative;
     storedOverrideResetForRun = shouldResetOverride;
     if (overrideTemporarilyUnavailable) {
       resetModelOverrideRef = key;
@@ -405,6 +413,9 @@ export async function createModelSelectionState(params: {
       }
       resetModelOverride = resetApplied;
       if (resetApplied) {
+        if (withdrawn) {
+          console.info("[AskPepio] session model reset reason=withdrawn target=workspace-default");
+        }
         resetModelOverrideRef = key;
         resetModelOverrideReason = staleDirectStoredOverride ? "stale" : "disallowed";
       }
@@ -425,6 +436,9 @@ export async function createModelSelectionState(params: {
   // Scheduled model choices stay turn-local. Ordinary
   // turns retain stored choices except stale automatic fallback pins.
   const skipStoredOverride =
+    (withdrawn &&
+      storedOverride?.model === storedOverrideRef.model &&
+      (storedOverride.provider ?? defaultProvider) === storedOverrideRef.provider) ||
     params.skipStoredModelOverride === true ||
     params.hasResolvedTurnModelOverride === true ||
     (resetModelOverride && staleDirectStoredOverride && storedOverride?.source === "session");

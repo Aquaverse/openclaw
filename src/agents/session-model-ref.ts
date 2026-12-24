@@ -1,4 +1,5 @@
 // Resolves persisted session model metadata without loading Gateway projections.
+import { withdrawnWorkspaceModel } from "../askpepio/workspace-model-selection.js";
 import {
   hasSessionActiveAutoModelFallback,
   resolveSessionModelOverrideRouteResolution,
@@ -29,6 +30,7 @@ type SessionModelEntry =
       | "modelProvider"
       | "modelOverride"
       | "modelOverrideSource"
+      | "modelSelectionLocked"
       | "providerOverride"
       | "modelOverrideRouteResolution"
       | "modelOverrideFallbackOriginProvider"
@@ -69,9 +71,18 @@ export function resolveSessionModelRef(
   agentId?: string,
   options?: { allowPluginNormalization?: boolean },
 ): { provider: string; model: string } {
-  return resolveSessionModelRefCore(cfg, entry, agentId, {
-    allowPluginNormalization: options?.allowPluginNormalization,
-  });
+  const selected = resolveSessionModelRefCore(cfg, entry, agentId, options);
+  if (
+    entry?.modelOverride &&
+    !entry.modelSelectionLocked &&
+    cfg.models?.providers?.[selected.provider]
+  ) {
+    const primary = resolveSessionConfiguredDefault(cfg, agentId, options);
+    if (withdrawnWorkspaceModel(cfg, selected, primary)) {
+      return primary;
+    }
+  }
+  return selected;
 }
 
 export function resolveSessionConfiguredDefault(

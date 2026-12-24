@@ -81,6 +81,7 @@ suite.define(() => {
     "opens setup directly from an empty automatic-account model control in /%s",
     async (route) => {
       await suite.withPage({ viewport: { width: 1240, height: 794 } }, async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "en"));
         await installMockGateway(page, {
           // A configured default keeps /new on its composer; without one it already
           // shows the full-page model setup action rather than a model picker.
@@ -229,6 +230,7 @@ suite.define(() => {
   it("keeps a large pending model catalog usable in /chat", async () => {
     const contextOptions = { viewport: { width: 1280, height: 900 }, hasTouch: true };
     await suite.withPage(contextOptions, async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "en"));
       const models = Array.from({ length: 1_000 }, (_, index) => ({
         id: `model-${index}`,
         name: `Model ${String(index).padStart(4, "0")}`,
@@ -608,6 +610,7 @@ suite.define(() => {
     "keeps independent model and effort controls within the %s composer",
     async (route) => {
       await suite.withPage({ viewport: { width: 393, height: 852 } }, async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "en"));
         const longName =
           "Long catalog display name for a model with a very large context window and detailed reasoning capabilities";
         const thinkingLevels = [
@@ -857,6 +860,7 @@ suite.define(() => {
     "keeps $provider $capability capabilities reachable without a model-menu bridge",
     async ({ provider, reasoning }) => {
       await suite.withPage({ viewport: { width: 320, height: 852 } }, async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "en"));
         const gateway = await installMockGateway(page, {
           agentModel: `${provider}/basic`,
           models: [

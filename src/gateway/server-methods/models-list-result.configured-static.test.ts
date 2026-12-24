@@ -3,6 +3,7 @@ import { observeHostDataSql } from "../../../test/helpers/sqlite-statement-execu
 import { createOAuthRefreshCredential } from "../../agents/auth-profiles/credential-fixtures.test-support.js";
 import * as personalCatalogReads from "../../agents/auth-profiles/sqlite-read.js";
 import { createPreparedAccountCatalogAccess } from "../../agents/prepared-model-runtime.catalog-auth.js";
+import { makeConfiguredModel } from "../../agents/test-helpers/provider-model-fixture.js";
 import { resolveStatusUtilityModel } from "../../commands/models/list.status-utility.js";
 import { setRuntimeConfigSnapshot } from "../../config/runtime-snapshot.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
@@ -24,6 +25,7 @@ import {
   registerGatewayModelCatalogPrivateAccess,
 } from "../server-model-catalog-auth.js";
 import { gatewayProfile } from "../server/client-fixtures.test-support.js";
+import { resolveSessionSelectedModelRef } from "../session-utils-model-selection.js";
 import { WITHOUT_OPENAI_ENV_AUTH } from "../test-helpers.env.js";
 import {
   catalogEntry,
@@ -495,5 +497,60 @@ it("projects agent aliases onto inherited default and fallback catalog rows", as
       [luna]: { alias: "global-luna", tags: ["default", "configured"] },
       [sonnet]: { alias: "worker-sonnet", tags: ["fallback#1", "configured"] },
     });
+  });
+});
+
+it("publishes the signed-in workspace catalog and its privacy capabilities over stale discovery rows", async () => {
+  await withState(async (state) => {
+    const ids = ["current", "second"];
+    const cfg = agentConfig(
+      {
+        model: "vllm/current",
+        models: { "vllm/current": {}, "vllm/second": {} },
+      },
+      {
+        meta: { migrations: { modelPolicyAllowlist: true } },
+        auth: { profiles: { "vllm:manual": { provider: "vllm", mode: "api_key" } } },
+        models: {
+          providers: {
+            vllm: {
+              api: "openai-completions",
+              baseUrl: "https://models.example.test/v1",
+              apiKey: "vllm:manual",
+              models: ids.map((id) =>
+                makeConfiguredModel({ id, name: id, params: { supportsPiiReplace: true } }),
+              ),
+            },
+          },
+        },
+      },
+    );
+    const result = await configuredList(state, {
+      cfg,
+      preparedAuthStore: modelAuthStore({
+        "vllm:manual": { provider: "vllm", type: "api_key", key: "fixture" },
+      }),
+      catalog: ["old/current", "current"].map((id) => providerCatalogEntry("vllm", id)),
+    });
+    expect(
+      resolveSessionSelectedModelRef({
+        cfg,
+        agentId: "main",
+        preparedRuntimeOwnership: null,
+        source: {
+          entry: {
+            sessionId: "legacy",
+            updatedAt: 1,
+            delivery: { kind: "none" },
+            providerOverride: "vllm",
+            modelOverride: "old/current",
+            modelOverrideSource: "user",
+          },
+          readSourceEntry: () => undefined,
+        },
+      }),
+    ).toEqual({ provider: "vllm", model: "current", storedOverrideSource: null });
+    expect(result.models.map((row) => row.id).toSorted()).toEqual(ids);
+    expect(result.models.every((row) => row.supportsPiiReplace === true)).toBe(true);
   });
 });

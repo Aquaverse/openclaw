@@ -9,11 +9,17 @@ import type { ModelDefinitionConfig } from "../config/types.models.js";
 import type { ConfigFileSnapshot } from "../config/types.openclaw.js";
 import { readResponseWithLimit } from "../infra/http-body.js";
 import { fetchWithSsrFGuard } from "../infra/net/fetch-guard.js";
-import { ssrfPolicyFromHttpBaseUrlFakeIpHostnameAllowlist } from "../infra/net/ssrf.js";
+import {
+  SsrFBlockedError,
+  ssrfPolicyFromHttpBaseUrlFakeIpHostnameAllowlist,
+} from "../infra/net/ssrf.js";
 import { accountModelPicker, modelContextWindow } from "./model-window.mjs";
 
-class ModelDiscoveryResponseError extends Error {
-  constructor(readonly status: number) {
+class ModelDiscoveryError extends Error {
+  constructor(
+    readonly reason: "http" | "invalid-endpoint" | "empty" | "invalid-model" | "missing-credential",
+    readonly status?: number,
+  ) {
     super("Model discovery failed");
   }
 }
@@ -25,7 +31,7 @@ function positive(value: unknown) {
 async function listModels(endpoint: string, key: string, signal?: AbortSignal) {
   const url = new URL(endpoint);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-    throw new Error("Invalid workspace model endpoint");
+    throw new ModelDiscoveryError("invalid-endpoint");
   }
   url.pathname =
     url.pathname.replace(/\/+$/, "") + (url.pathname.endsWith("/v1") ? "/models" : "/v1/models");
@@ -46,19 +52,19 @@ async function listModels(endpoint: string, key: string, signal?: AbortSignal) {
   let body: unknown;
   try {
     if (!response.ok) {
-      throw new ModelDiscoveryResponseError(response.status);
+      throw new ModelDiscoveryError("http", response.status);
     }
     body = JSON.parse((await readResponseWithLimit(response, 4 * 1024 * 1024)).toString("utf8"));
   } finally {
     await release();
   }
   if (!isRecord(body) || !Array.isArray(body.data) || !body.data.length) {
-    throw new Error("Empty model catalog");
+    throw new ModelDiscoveryError("empty");
   }
   const rows = new Map<string, { contextWindow?: number; maxTokens?: number }>();
   for (const row of body.data) {
-    if (!isRecord(row) || typeof row.id !== "string" || !row.id || row.id.trim() !== row.id) {
-      throw new Error("Invalid model ID");
+    if (!isRecord(row) || typeof row.id !== "string" || !row.id || /[\s*]/u.test(row.id)) {
+      throw new ModelDiscoveryError("invalid-model");
     }
     if (rows.has(row.id)) {
       continue;
@@ -104,7 +110,7 @@ export async function refreshWorkspaceModels(
   const [id, provider] = match;
   const credential = await findPersistedAuthProfileCredentialAsync({ profileId: id + ":manual" });
   if (credential?.type !== "api_key" || credential.provider !== id || !credential.key?.trim()) {
-    throw new Error("Missing workspace model credential");
+    throw new ModelDiscoveryError("missing-credential");
   }
   if (!current()) {
     return false;
@@ -139,7 +145,8 @@ export async function refreshWorkspaceModels(
   const picker = accountModelPicker(id, ids, defaults?.models ?? {});
   const selected = typeof defaults?.model === "string" ? defaults.model : defaults?.model?.primary;
   const prefix = id + "/";
-  const replaceDefault = selected?.startsWith(prefix) && !rows.has(selected.slice(prefix.length));
+  const replaceDefault =
+    !selected || (selected.startsWith(prefix) && !rows.has(selected.slice(prefix.length)));
   if (
     !replaceDefault &&
     isDeepStrictEqual(models, provider.models) &&
@@ -181,33 +188,62 @@ export async function refreshWorkspaceModels(
     },
   });
   console.info(
-    `[AskPepio] model catalog write durationMs=${Date.now() - writeStart} count=${ids.length}`,
+    `[AskPepio] model catalog write durationMs=${Date.now() - writeStart} count=${ids.length} defaultReplaced=${replaceDefault}`,
   );
   return true;
 }
 
 // Return only a change signal. The scoped models.list reader owns client visibility.
-export async function refreshPickerCatalog(target: string, current: () => boolean) {
+export async function refreshPickerCatalog(
+  target: string,
+  current: () => boolean,
+  options?: {
+    signal?: AbortSignal;
+    snapshot?: ConfigFileSnapshot;
+    source: "startup";
+    log: { warn: (message: string) => void };
+  },
+) {
   const start = Date.now();
+  const source = options?.source ?? "picker";
+  const warn = (message: string) => (options ? options.log.warn(message) : console.warn(message));
   let count = 0;
   try {
     const changed = await refreshWorkspaceModels(target, current, {
+      signal: options?.signal,
+      snapshot: options?.snapshot,
       onListed: (total) => {
         count = total;
       },
     });
     if (!current() || count === 0) {
-      console.warn("[AskPepio] picker discovery skipped: workspace or provider unavailable");
+      warn(
+        `[AskPepio] ${source} discovery skipped reason=${!current() ? "workspace-changed" : "provider-unavailable"} durationMs=${Date.now() - start}`,
+      );
       return null;
     }
     console.info(
-      `[AskPepio] picker discovery count=${count} changed=${changed} durationMs=${Date.now() - start}`,
+      `[AskPepio] ${source} discovery count=${count} changed=${changed} durationMs=${Date.now() - start}`,
     );
     return { changed };
   } catch (error) {
-    const status = error instanceof ModelDiscoveryResponseError ? error.status : "unknown";
-    console.warn(
-      `[AskPepio] picker discovery failed status=${status} count=${count} durationMs=${Date.now() - start}`,
+    const status = error instanceof ModelDiscoveryError ? (error.status ?? "none") : "none";
+    const reason =
+      error instanceof ModelDiscoveryError
+        ? error.reason
+        : error instanceof SsrFBlockedError
+          ? "blocked-destination"
+          : error instanceof SyntaxError
+            ? "invalid-response"
+            : error instanceof Error && error.name === "TimeoutError"
+              ? "timeout"
+              : !current()
+                ? "workspace-changed"
+                : count
+                  ? "config-write"
+                  : "request";
+    warn(
+      `[AskPepio] ${source} discovery failed status=${status} reason=${reason} count=${count} durationMs=${Date.now() - start}`,
     );
     return null;
   }

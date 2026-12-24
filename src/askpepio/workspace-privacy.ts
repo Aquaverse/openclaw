@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isValidAgentId } from "@openclaw/normalization-core/agent-id";
-import { readResponseWithLimit } from "../infra/http-body.js";
 import { parseAskPepioPrivacyPolicy } from "../shared/askpepio-privacy.js";
 import {
   browserSessionProof,
@@ -8,6 +7,7 @@ import {
   type readBrowserOwner,
 } from "./browser-session.js";
 import { readClientRuleset } from "./client-ruleset.js";
+import { downloadPrivacy } from "./privacy-request.js";
 
 async function readWorkspacePrivacy(
   accounts: string,
@@ -20,23 +20,7 @@ async function readWorkspacePrivacy(
     throw new Error("Invalid account service");
   }
   url.searchParams.set("agent_id", agentId);
-  const response = await fetch(url, {
-    headers: { Authorization: `Privacy ${user}:${proof}` },
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(5000),
-  });
-  // Only an authenticated legacy account receives 204. A missing route is not legacy.
-  if (response.status === 204) {
-    return null;
-  }
-  if (response.status !== 200) {
-    await response.body?.cancel();
-    return undefined;
-  }
-  return parseAskPepioPrivacyPolicy(
-    JSON.parse((await readResponseWithLimit(response, 16 * 1024)).toString("utf8")),
-  );
+  return downloadPrivacy("summary", url, user, proof, parseAskPepioPrivacyPolicy);
 }
 
 export async function serveWorkspacePrivacy(
@@ -52,23 +36,32 @@ export async function serveWorkspacePrivacy(
   },
 ) {
   const { accounts, origin, active, grant, current } = session;
+  const operation = session.ruleset ? "ruleset" : "summary";
+  const reject = (reason: string, status = 403) => {
+    console.warn(`[AskPepio] privacy operation=${operation} status=${status} reason=${reason}`);
+    res.writeHead(status).end();
+  };
   res.setHeader("Cache-Control", "no-store");
   if (
     !active ||
     req.method !== "GET" ||
     (req.headers.origin !== undefined && req.headers.origin !== origin) ||
-    (req.headers["sec-fetch-site"] !== undefined &&
-      req.headers["sec-fetch-site"] !== "same-origin") ||
-    ((typeof grant === "boolean" || active.accountOrigin !== undefined) &&
-      active.accountOrigin !== accounts)
+    (req.headers["sec-fetch-site"] !== undefined && req.headers["sec-fetch-site"] !== "same-origin")
   ) {
-    res.writeHead(403).end();
+    reject(!active ? "unauthenticated" : "origin-or-method");
+    return;
+  }
+  if (
+    (typeof grant === "boolean" || active.accountOrigin !== undefined) &&
+    active.accountOrigin !== accounts
+  ) {
+    reject(active.accountOrigin ? "account-origin-mismatch" : "missing-account-binding");
     return;
   }
   const query = URL.parse(req.url ?? "/", origin)?.searchParams;
   const agentId = query?.get("agent_id");
   if (!agentId || query?.size !== 1 || agentId !== agentId.trim() || !isValidAgentId(agentId)) {
-    res.writeHead(400).end();
+    reject("invalid-agent", 400);
     return;
   }
   const proof =
@@ -76,14 +69,14 @@ export async function serveWorkspacePrivacy(
       ? active.privacyProof
       : browserSessionProof(grant.browser_refresh_token, "privacy");
   if (!proof || !/^[a-f0-9]{64}$/.test(proof) || !current()) {
-    res.writeHead(403).end();
+    reject(!proof ? "missing-proof" : "invalid-or-rotated-proof");
     return;
   }
   const policy = session.ruleset
     ? await readClientRuleset(accounts, active.id, proof, agentId)
     : await readWorkspacePrivacy(accounts, active.id, proof, agentId).catch(() => undefined);
   if (!current()) {
-    res.writeHead(403).end();
+    reject("workspace-changed");
   } else if (policy === null) {
     res.writeHead(204).end();
   } else if (policy) {

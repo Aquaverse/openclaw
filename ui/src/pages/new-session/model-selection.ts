@@ -5,6 +5,7 @@ import type {
   FastMode,
   GatewayAgentRow,
   ModelCatalogEntry,
+  ModelCatalogResult,
 } from "../../api/types.ts";
 import { hasWorkspacePrivacy } from "../../lib/chat/askpepio-preflight.ts";
 import type { DurableDraftModelSelection } from "../../lib/chat/composer-draft-store.runtime.ts";
@@ -197,6 +198,32 @@ export abstract class NewSessionModelSelection {
     this.daybreakAccessProgram = undefined;
     this.selectionOrigin = "none";
     this.fastModeSelected = false;
+  }
+
+  protected reconcileCatalogSelection(result: ModelCatalogResult) {
+    const workspace =
+      hasWorkspacePrivacy() &&
+      !result.pendingProviders?.length &&
+      !result.refreshFailed &&
+      result.models.some(
+        (row) => row.supportsPiiReplace && this.selected.startsWith(row.provider + "/"),
+      ) &&
+      !result.models.some((row) => this.selected === row.provider + "/" + row.id);
+    if (!result.modelSelectionPolicy?.restricted && !workspace) {
+      return;
+    }
+    const selection = reconcileDraftModelSelection({
+      model: this.selected,
+      agentRuntime: this.agentRuntime,
+      thinkingLevel: this.thinkingLevel,
+      fastMode: this.fastMode,
+      modelSelectionPolicy: result.modelSelectionPolicy,
+      catalog: result.models,
+    });
+    if (selection.repaired && !selection.model) {
+      this.contextWindow = "";
+    }
+    this.applyModelSelection(selection);
   }
 
   protected applyModelSelection(selection: ReturnType<typeof reconcileDraftModelSelection>) {

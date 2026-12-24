@@ -21,8 +21,13 @@ export async function syncWorkspaceModelWindow(
       return false;
     }
     try {
-      const { refreshWorkspaceModels } = await import("./workspace-model-catalog.js");
-      return await refreshWorkspaceModels(target, current, signal ? { signal } : { snapshot });
+      const { refreshPickerCatalog } = await import("./workspace-model-catalog.js");
+      const result = await refreshPickerCatalog(target, current, {
+        source: "startup",
+        log,
+        ...(signal ? { signal } : { snapshot }),
+      });
+      return result?.changed ?? false;
     } catch {
       if (current()) {
         log.warn(

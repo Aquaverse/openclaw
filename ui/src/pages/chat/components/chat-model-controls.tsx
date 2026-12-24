@@ -73,8 +73,9 @@ function createChatModelControls(props: ChatModelControlsProps): Accessor<{
   model: ChatModelPickerParams;
   effort: ChatEffortPickerParams;
   showEffort: boolean;
-  piiReplace: { visible: boolean; disabled: boolean };
+  piiReplace: { visible: boolean; supported: boolean; disabled: boolean };
 }> {
+  const managed = document.documentElement.dataset.askpepioAccount === "true";
   const catalogEntries = createMemo(() => props.modelCatalog);
   const catalogIndex = createMemo(() => prepareChatModelCatalog(catalogEntries()));
   const selectCatalog = createMemo(() => prepareChatModelSelectCatalog(catalogEntries()));
@@ -153,7 +154,7 @@ function createChatModelControls(props: ChatModelControlsProps): Accessor<{
     const modelCatalog = catalogEntries();
     const catalog = catalogIndex();
     const uninitialized = initialized === false;
-    const catalogOwnsChoices = retired || uninitialized || policy?.restricted === true;
+    const catalogOwnsChoices = managed || retired || uninitialized || policy?.restricted === true;
     const selectionScopeLabel = MODEL_SELECTION_SCOPE_LABELS.get(modelSelectionTarget ?? "");
     const providerAuth = new Map<string, ModelProviderAuthLabel>();
     const headingKey = (id: string) => {
@@ -319,6 +320,7 @@ function createChatModelControls(props: ChatModelControlsProps): Accessor<{
     if (
       defaultModel &&
       (sessionModelPinned || policy?.restricted) &&
+      (!managed || defaultCatalogEntry || policy?.restricted) &&
       !retired &&
       !uninitialized &&
       !modelOptions.some((option) => option.isDefault)
@@ -601,7 +603,7 @@ function createChatModelControls(props: ChatModelControlsProps): Accessor<{
       catalog.entry(currentOverride || defaultModel),
       triggerRuntime,
     );
-    const piiReplaceVisible = piiReplaceModel?.supportsPiiReplace === true;
+    const supported = piiReplaceModel?.supportsPiiReplace === true;
     const effortDisabled =
       commonDisabled ||
       (!(showAccessProgram && hasAccessSelection) &&
@@ -616,9 +618,13 @@ function createChatModelControls(props: ChatModelControlsProps): Accessor<{
     const reserveEffortPicker = !hasResolvableModel && !(showAccessProgram && hasAccessSelection);
     return {
       piiReplace: {
-        visible: piiReplaceVisible,
+        visible: managed || supported,
+        supported,
         disabled:
-          commonDisabled || !hasResolvableModel || Boolean(props.piiReplaceMutationDisabledReason),
+          !supported ||
+          commonDisabled ||
+          !hasResolvableModel ||
+          Boolean(props.piiReplaceMutationDisabledReason),
       },
       showEffort: !confirmedEmptyCatalog || Boolean(showAccessProgram && hasAccessSelection),
       model: {
@@ -658,7 +664,9 @@ function createChatModelControls(props: ChatModelControlsProps): Accessor<{
         triggerModelValue: triggerModelValue || undefined,
         triggerStatusLabel: props.modelSelectionLocked ? undefined : catalogTriggerStatus,
         onModelSetup:
-          policy?.restricted || retired || uninitialized ? undefined : props.onModelSetup,
+          managed || policy?.restricted || retired || uninitialized
+            ? undefined
+            : props.onModelSetup,
         onProviderSettings:
           policy?.restricted || retired || uninitialized ? undefined : props.onProviderSettings,
         onOpen: props.onModelPickerOpen,
@@ -709,6 +717,7 @@ export function ChatModelControls(props: ChatModelControlsProps & { showEffort?:
         <ChatPrivacyControl
           {...props}
           model={controls().model.triggerModelValue}
+          supported={controls().piiReplace.supported}
           disabled={controls().piiReplace.disabled}
         />
       </Show>
