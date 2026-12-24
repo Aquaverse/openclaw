@@ -421,6 +421,7 @@ async function resolveReplyFromConfig(
         applyMediaUnderstandingIfNeeded({
           ctx: finalized,
           ...workspaceContext,
+          providerDocumentUrls: optsWithSkillFilter?.providerDocumentUrls,
           activeModel: {
             provider,
             model,

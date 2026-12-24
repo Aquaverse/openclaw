@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { ErrorCodes, errorShape } from "../../../packages/gateway-protocol/src/index.js";
+import { modelSupportsPiiReplace } from "../../agents/pii-replace.js";
 import { clearAgentRunContext } from "../../infra/agent-run-registry.js";
 import { measureDiagnosticsTimelineSpan } from "../../infra/diagnostics-timeline.js";
 import { readPersistedMediaFacts, type MediaFact } from "../../media/media-facts.js";
@@ -54,6 +55,7 @@ export async function prepareChatSendAttachments(params: {
   let offloadedRefs: OffloadedRef[] = [];
   let mediaPathOffloads: MediaFact[] = [];
   let explicitOriginTargetsPlugin = false;
+  let providerDocumentUrls: string[] | undefined;
   let prepareAttachmentsMs: number | undefined;
 
   try {
@@ -91,6 +93,12 @@ export async function prepareChatSendAttachments(params: {
             });
             return imageSupport.value;
           };
+          const selection = admission.admittedSessionSettings?.piiReplace;
+          const protect =
+            (selection === true || selection === "attachments") &&
+            !explicitOriginTargets.acp &&
+            !explicitOriginTargetsPlugin &&
+            modelSupportsPiiReplace({ config: cfg, ...resolvedSessionModel });
           const parsed = await parseMessageWithAttachments(inboundMessage, normalizedAttachments, {
             maxBytes: resolveChatAttachmentMaxBytes(cfg),
             log: context.logGateway,
@@ -99,15 +107,25 @@ export async function prepareChatSendAttachments(params: {
             signal: activeRunAbort.controller.signal,
             assertCurrent: assertInputCurrent,
           });
-          // The parser owns MIME classification. An unresolved capability means no image was seen,
-          // so post-processing must not trigger catalog discovery for a non-image attachment.
+          // Only protected PDFs need a vision check beyond the parser's image check.
+          offloadedRefs = parsed.offloadedRefs;
+          if (protect) {
+            const pdfs = offloadedRefs.filter((ref) => ref.mimeType === "application/pdf");
+            if (imageSupport.value === false || (pdfs.length && !(await resolveSupportsImages()))) {
+              throw new Error(
+                "Please select a model with image input to send protected images or PDFs.",
+              );
+            }
+            if (pdfs.length) {
+              providerDocumentUrls = pdfs.map((ref) => ref.mediaRef);
+            }
+          }
           const parsedSupportsImages = imageSupport.value !== false;
           parsedMessage = parsedSupportsImages
             ? parsed.message
             : stripImageMediaMarkers(parsed.message, parsed.offloadedRefs);
           parsedImages = parsed.images;
           imageOrder = parsed.imageOrder;
-          offloadedRefs = parsed.offloadedRefs;
           // The accepted input keeps durable originals. The turn's media preparation
           // owns the final workspace, cancellation, and visible staging failures.
           mediaPathOffloads = offloadedRefs
@@ -174,6 +192,7 @@ export async function prepareChatSendAttachments(params: {
       offloadedRefs,
       parsedImages,
       parsedMessage,
+      ...(providerDocumentUrls ? { providerDocumentUrls } : {}),
       prepareAttachmentsMs,
     },
   };

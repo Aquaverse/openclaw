@@ -29,8 +29,8 @@ it("discovers each workspace with its own Virtual Key and keeps its last catalog
     }
     return Response.json({
       data: [
-        { id: "gpt-6.1-sol", model_info: { max_input_tokens: 922000 } },
-        { id: "second-" + login.owner, max_input_tokens: 64000 },
+        { id: "gpt-6.1-sol", model_info: { max_input_tokens: 922000, supports_vision: true } },
+        { id: "second-" + login.owner, max_input_tokens: 64000, supports_vision: false },
       ],
     });
   });

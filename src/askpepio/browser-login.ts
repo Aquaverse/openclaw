@@ -417,13 +417,14 @@ export async function handleAskPepioBrowser(
     const target = activeWorkspaceModelEndpoint();
     try {
       if (target && current()) {
-        const { refreshPickerCatalog } = await import("./workspace-model-catalog.js");
-        const result = await refreshPickerCatalog(target, current);
+        const catalog = await import("./workspace-model-catalog.js");
+        const result = await catalog.refreshPickerCatalog(target, current);
+        const updated = await catalog.refreshConfiguredVision(target, current);
         if (!result) {
           res.writeHead(503).end();
           return true;
         }
-        res.setHeader("X-AskPepio-Models-Changed", String(result.changed));
+        res.setHeader("X-AskPepio-Models-Changed", String(result.changed || updated));
       } else {
         console.warn("[AskPepio] picker discovery skipped: no active workspace endpoint");
       }

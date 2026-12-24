@@ -4,7 +4,11 @@ import { describe, expect, it } from "vitest";
 import { createTestModelDefinition } from "../commands/test-runtime-config-helpers.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { PiiReplaceSelection } from "../shared/askpepio-privacy.js";
-import { modelSupportsPiiReplace, resolvePiiReplaceRequestMetadata } from "./pii-replace.js";
+import {
+  modelSupportsPiiReplace,
+  preparePiiPayload,
+  resolvePiiReplaceRequestMetadata,
+} from "./pii-replace.js";
 import { makeProviderModelFixture } from "./test-helpers/provider-model-fixture.js";
 
 describe("modelSupportsPiiReplace", () => {
@@ -98,4 +102,47 @@ describe("modelSupportsPiiReplace", () => {
     expect(metadata("chat-a")).toStrictEqual({ session_id: first?.session_id });
     expect(metadata("chat-a", true, "plain")).toBeUndefined();
   });
+});
+
+it("ignores inherited PDF opt-ins and rejects attachment-only delivery to a text model", async () => {
+  const attempt = {
+    sessionId: "test-session",
+    model: makeProviderModelFixture<"openai-completions">({
+      provider: "example",
+      id: "text",
+      api: "openai-completions",
+      baseUrl: "https://example.invalid/v1",
+    }),
+    media: [{ contentType: "application/pdf", url: "media://inbound/current.pdf" }],
+  };
+  const signal = new AbortController().signal;
+  const project = await preparePiiPayload(
+    {
+      ...attempt,
+      streamParams: {
+        metadata: { pii_replace: true, pii_replace_body: true, pii_replace_attachment: false },
+      },
+    },
+    { pii_replace_attachment: true },
+    signal,
+  );
+  const payload = {
+    metadata: { pii_replace_attachment: true },
+    messages: [{ role: "user", content: "test" }],
+  };
+  project?.(payload);
+  expect(payload.messages[0].content).toBe("test");
+  expect(payload.metadata.pii_replace_attachment).toBe(false);
+  await expect(
+    preparePiiPayload(
+      {
+        ...attempt,
+        streamParams: {
+          metadata: { pii_replace: true, pii_replace_body: false, pii_replace_attachment: true },
+        },
+      },
+      undefined,
+      signal,
+    ),
+  ).rejects.toThrow("image input");
 });

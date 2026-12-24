@@ -28,21 +28,17 @@ function positive(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
-async function listModels(endpoint: string, key: string, signal?: AbortSignal) {
-  const url = new URL(endpoint);
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-    throw new ModelDiscoveryError("invalid-endpoint");
-  }
-  url.pathname =
-    url.pathname.replace(/\/+$/, "") + (url.pathname.endsWith("/v1") ? "/models" : "/v1/models");
+async function fetchRows(url: URL, key: string, loopback: boolean, signal?: AbortSignal) {
   const { response, release } = await fetchWithSsrFGuard({
     url: url.href,
     // Custom workspace endpoints must keep the default DNS restrictions.
-    policy:
-      url.href === "https://snapshot-alpha.sending.me/v1/models"
+    policy: loopback
+      ? { allowedHostnames: [url.hostname] }
+      : url.href === "https://snapshot-alpha.sending.me/v1/models" ||
+          url.href === "https://snapshot-alpha.sending.me/model_group/info"
         ? ssrfPolicyFromHttpBaseUrlFakeIpHostnameAllowlist(url.href)
         : undefined,
-    requireHttps: true,
+    requireHttps: !loopback,
     maxRedirects: 0,
     timeoutMs: 15000,
     capture: false,
@@ -61,8 +57,34 @@ async function listModels(endpoint: string, key: string, signal?: AbortSignal) {
   if (!isRecord(body) || !Array.isArray(body.data) || !body.data.length) {
     throw new ModelDiscoveryError("empty");
   }
-  const rows = new Map<string, { contextWindow?: number; maxTokens?: number }>();
-  for (const row of body.data) {
+  return body.data as unknown[];
+}
+
+type ModelLimits = { contextWindow?: number; maxTokens?: number; vision?: boolean };
+
+async function listModels(
+  endpoint: string,
+  key: string,
+  current: () => boolean,
+  signal?: AbortSignal,
+  custom = false,
+) {
+  const url = new URL(endpoint);
+  // Only an operator-configured local PII route may use the loopback exception.
+  const loopback = custom && ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
+  if (
+    (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw new ModelDiscoveryError("invalid-endpoint");
+  }
+  const base = url.pathname.replace(/\/+$/, "").replace(/\/v1$/, "");
+  url.pathname = base + "/v1/models";
+  const rows = new Map<string, ModelLimits>();
+  for (const row of await fetchRows(url, key, loopback, signal)) {
     if (!isRecord(row) || typeof row.id !== "string" || !row.id || /[\s*]/u.test(row.id)) {
       throw new ModelDiscoveryError("invalid-model");
     }
@@ -70,12 +92,121 @@ async function listModels(endpoint: string, key: string, signal?: AbortSignal) {
       continue;
     }
     const info = isRecord(row.model_info) ? row.model_info : undefined;
+    const vision = row.supports_vision ?? info?.supports_vision;
     rows.set(row.id, {
+      vision: typeof vision === "boolean" ? vision : undefined,
       contextWindow: modelContextWindow(row),
       maxTokens: positive(row.max_output_tokens) ?? positive(info?.max_output_tokens),
     });
   }
+  if (current() && [...rows.values()].some((row) => row.vision === undefined)) {
+    // Group metadata may describe more models than the user's callable list.
+    url.pathname = base + "/model_group/info";
+    try {
+      for (const group of await fetchRows(url, key, loopback, signal)) {
+        if (
+          isRecord(group) &&
+          typeof group.model_group === "string" &&
+          typeof group.supports_vision === "boolean"
+        ) {
+          const row = rows.get(group.model_group);
+          if (row) {
+            row.vision ??= group.supports_vision;
+          }
+        }
+      }
+    } catch {
+      signal?.throwIfAborted();
+      // Older gateways can still supply an authoritative model list.
+    }
+  }
   return rows;
+}
+
+function withVision(model: ModelDefinitionConfig, vision: boolean | undefined) {
+  if (vision === undefined || Boolean(model.input?.includes("image")) === vision) {
+    return model;
+  }
+  const input: ModelDefinitionConfig["input"] = (model.input ?? ["text"]).filter(
+    (value) => value !== "image",
+  );
+  if (vision) {
+    input.push("image");
+  }
+  return { ...model, input };
+}
+
+export async function refreshConfiguredVision(
+  account: string | undefined,
+  current: () => boolean,
+  signal?: AbortSignal,
+) {
+  const snapshot = await readConfigFileSnapshot();
+  if (!snapshot.valid || !snapshot.hash || !current()) {
+    return false;
+  }
+  const config = snapshot.sourceConfig;
+  const updates = new Map<string, ModelDefinitionConfig[]>();
+
+  for (const [id, provider] of Object.entries(config.models?.providers ?? {})) {
+    const endpoint = provider.baseUrl.replace(/\/+$/, "");
+    const profileId = id + ":manual";
+    if (
+      endpoint === account ||
+      provider.api !== "openai-completions" ||
+      (provider.apiKey ?? profileId) !== profileId ||
+      config.auth?.profiles?.[profileId]?.provider !== id ||
+      !provider.models.some((row) => row.params?.supportsPiiReplace === true)
+    ) {
+      continue;
+    }
+    if (!current()) {
+      return false;
+    }
+    try {
+      const auth = await findPersistedAuthProfileCredentialAsync({ profileId });
+      if (auth?.type !== "api_key" || auth.provider !== id || !auth.key?.trim() || !current()) {
+        continue;
+      }
+      const rows = await listModels(endpoint, auth.key.trim(), current, signal, true);
+      // Keep the operator's provider, aliases, picker and default intact.
+      const models = provider.models.map((model) =>
+        model.params?.supportsPiiReplace === true &&
+        (!model.baseUrl || model.baseUrl.replace(/\/+$/, "") === endpoint)
+          ? withVision(model, rows.get(model.id)?.vision ?? false)
+          : model,
+      );
+      if (!isDeepStrictEqual(models, provider.models)) {
+        updates.set(id, models);
+      }
+    } catch {
+      signal?.throwIfAborted();
+      console.warn("[AskPepio] configured vision discovery unavailable");
+    }
+  }
+  if (!current() || !updates.size) {
+    return false;
+  }
+  await mutateConfigFile({
+    baseHash: snapshot.hash,
+    afterWrite: { mode: "auto" },
+    writeOptions: {
+      beforeCommit() {
+        if (!current()) {
+          throw new Error("Workspace changed");
+        }
+      },
+    },
+    mutate(draft) {
+      for (const [id, models] of updates) {
+        const provider = draft.models?.providers?.[id];
+        if (provider) {
+          provider.models = models;
+        }
+      }
+    },
+  });
+  return true;
 }
 
 export async function refreshWorkspaceModels(
@@ -115,7 +246,7 @@ export async function refreshWorkspaceModels(
   if (!current()) {
     return false;
   }
-  const rows = await listModels(endpoint, credential.key.trim(), options?.signal);
+  const rows = await listModels(endpoint, credential.key.trim(), current, options?.signal);
   if (!current()) {
     return false;
   }
@@ -127,7 +258,7 @@ export async function refreshWorkspaceModels(
     if (old?.baseUrl && old.baseUrl.replace(/\/+$/, "") !== endpoint) {
       return old;
     }
-    const model = old ?? {
+    const model: ModelDefinitionConfig = old ?? {
       id: modelId,
       name: modelId,
       reasoning: false,
@@ -136,7 +267,7 @@ export async function refreshWorkspaceModels(
       maxTokens: limits.maxTokens ?? resolveDefaultModelMaxTokens(limits.contextWindow),
     };
     return {
-      ...model,
+      ...withVision(model, limits.vision ?? false),
       ...(limits.contextWindow ? { contextWindow: limits.contextWindow } : {}),
       params: { ...model.params, supportsPiiReplace: true },
     };

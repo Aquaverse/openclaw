@@ -906,6 +906,26 @@ describe("applyMediaUnderstanding", () => {
     expect(ctx.Body).toContain("[2 more attachments skipped]");
   });
 
+  it("skips duplicate PDF text and page rendering only for the provider-owned document", async () => {
+    const url = "media://inbound/scan.pdf";
+    const ctx: MsgContext = {
+      Body: "see attached",
+      media: [
+        { ...(await attachment("scan.pdf", "%PDF-1.4\n", "application/pdf")), url },
+        await attachment("note.txt", "second attachment", "text/plain"),
+      ],
+    };
+    const result = await applyMediaUnderstanding({
+      ctx,
+      cfg: createMediaDisabledConfig(),
+      providerDocumentUrls: [url],
+    });
+    expect(result.extractedFileImages).toEqual([]);
+    expect(ctx.Body).toContain("second attachment");
+    expect(ctx.Body).not.toContain("scan.pdf");
+    expect(extractFileContentFromBufferMock).toHaveBeenCalledTimes(1);
+  });
+
   it("returns rendered PDF page images for a scanned document", async () => {
     const { renderInboundDocumentContext } = await import("./file-context.js");
     const images = ["page-1-bytes", "page-2-bytes"].map((data) => ({

@@ -57,6 +57,7 @@ export async function applyMediaUnderstanding(params: {
   activeModel?: ActiveMediaModel;
   execution?: MediaExecutionContext;
   /** Limit utility processing while preserving native image and video inputs. */
+  providerDocumentUrls?: readonly string[];
   processingMode?: "audio-only" | "files-only" | "audio-and-files";
   /** Render local paths immediately only when the caller owns the final tool surface. */
   selfServeLocalPaths?: boolean;
@@ -149,7 +150,7 @@ export async function applyMediaUnderstanding(params: {
     }
     const outputs: MediaUnderstandingOutput[] = [];
     const decisions: MediaUnderstandingDecision[] = [];
-    const audioAttachmentIndexes = new Set<number>();
+    const claimedFileIndexes = new Set<number>();
     for (const entry of results) {
       decisions.push(entry.decision);
       if (entry.decision.capability !== "audio") {
@@ -161,7 +162,7 @@ export async function applyMediaUnderstanding(params: {
       const audioOutputsByAttachmentIndex = new Map<number, MediaUnderstandingOutput>();
       for (const output of entry.outputs) {
         audioOutputsByAttachmentIndex.set(output.attachmentIndex, output);
-        audioAttachmentIndexes.add(output.attachmentIndex);
+        claimedFileIndexes.add(output.attachmentIndex);
       }
       // Capability results retain image/audio/video order. Project audio in the
       // runner's selected order so placeholders honor attachments.prefer and
@@ -222,6 +223,13 @@ export async function applyMediaUnderstanding(params: {
     // Only skip file extraction for attachments that have a real (non-synthetic)
     // audio transcription. Synthetic placeholders should not prevent file extraction
     // for tiny audio-MIME files that could be recovered as text via forcedTextMime.
+    // The provider receives these exact originals. Local extraction would also
+    // send the same document as page images or expose its text outside the file.
+    for (const attachment of attachments) {
+      if (attachment.url && params.providerDocumentUrls?.includes(attachment.url)) {
+        claimedFileIndexes.add(attachment.index);
+      }
+    }
     const fileContext =
       params.processingMode === "audio-only"
         ? { blocks: [], images: [], localPathSelfServeUpgrades: [] }
@@ -230,8 +238,7 @@ export async function applyMediaUnderstanding(params: {
             cache,
             cfg,
             limits: resolveFileExtractionLimits(cfg),
-            skipAttachmentIndexes:
-              audioAttachmentIndexes.size > 0 ? audioAttachmentIndexes : undefined,
+            skipAttachmentIndexes: claimedFileIndexes.size > 0 ? claimedFileIndexes : undefined,
             // Placement is the caller's fact. Absent an authoritative host-readable
             // placement, suppress — a wrong path is worse than the plain marker (#122411).
             selfServePathsEnabled: params.selfServeLocalPaths === true,

@@ -1,10 +1,12 @@
 import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
+import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import {
   findConfiguredProviderModel,
   resolveMergedModelProviderConfig,
 } from "../config/model-provider-config.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { PiiReplaceSelection } from "../shared/askpepio-privacy.js";
+import type { EmbeddedRunAttemptParams } from "./embedded-agent-runner/run/types.js";
 import { canonicalizeProviderModelId } from "./provider-model-route.js";
 
 /** Installer-authored route capability; session preference alone never enables transport metadata. */
@@ -78,5 +80,56 @@ export function resolvePiiReplaceRequestMetadata(params: {
     pii_replace: true,
     pii_replace_body: selection === "body",
     pii_replace_attachment: selection === "attachments",
+  };
+}
+
+// Finalize only the admitted managed Completions request. Hooks or a session fork
+// may carry stale metadata, so only the current turn can opt in to attachment PII.
+export async function preparePiiPayload(
+  attempt: Pick<
+    EmbeddedRunAttemptParams,
+    "sessionId" | "config" | "streamParams" | "model" | "inputAttachmentMedia" | "media"
+  >,
+  defaults: unknown,
+  signal: AbortSignal,
+) {
+  const session = piiSessionId(attempt.sessionId);
+  if (!session) {
+    return undefined;
+  }
+  const selection = attempt.streamParams?.metadata;
+  const protectAttachments = selection?.pii_replace_attachment ?? selection?.pii_replace;
+  const media = attempt.inputAttachmentMedia ?? attempt.media;
+  let attachPdfs: ((payload: Record<string, unknown>) => void) | undefined;
+  if (
+    protectAttachments === true &&
+    media?.some(
+      (fact) =>
+        fact.contentType === "application/pdf" &&
+        !fact.source &&
+        fact.url?.startsWith("media://inbound/"),
+    )
+  ) {
+    if (!attempt.model.input.includes("image")) {
+      throw new Error("PDF attachments require a model with image input");
+    }
+    const { prepareVisionPdfs } = await import("../askpepio/vision-pdf.js");
+    const { resolveChatAttachmentMaxBytes } = await import("../gateway/chat-attachment-policy.js");
+    attachPdfs = await prepareVisionPdfs(
+      media,
+      resolveChatAttachmentMaxBytes(attempt.config ?? {}),
+      signal,
+    );
+  }
+  return (payload: Record<string, unknown>) => {
+    attachPdfs?.(payload);
+    payload.metadata = {
+      ...omitPiiSelection({
+        ...asOptionalRecord(defaults),
+        ...asOptionalRecord(payload.metadata),
+      }),
+      ...selection,
+      session_id: session,
+    };
   };
 }

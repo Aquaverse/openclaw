@@ -11,23 +11,33 @@ export async function syncWorkspaceModelWindow(
   deferRefresh?: (refresh: WorkspaceModelRefresh) => void,
 ) {
   const target = activeWorkspaceModelEndpoint()?.trim().replace(/\/+$/, "");
-  if (!target || !snapshot.valid || !snapshot.hash) {
+  const configured = Object.values(snapshot.sourceConfig.models?.providers ?? {}).some(
+    (provider) =>
+      provider.baseUrl.replace(/\/+$/, "") !== target &&
+      provider.models.some((model) => model.params?.supportsPiiReplace === true),
+  );
+  if ((!target && !configured) || !snapshot.valid || !snapshot.hash) {
     return false;
   }
-  const sameLogin = captureWorkspaceLogin();
+  const sameLogin = target ? captureWorkspaceLogin() : () => !activeWorkspaceModelEndpoint();
   const refresh = async (signal?: AbortSignal) => {
     const current = () => !signal?.aborted && sameLogin();
     if (!current()) {
       return false;
     }
     try {
-      const { refreshPickerCatalog } = await import("./workspace-model-catalog.js");
-      const result = await refreshPickerCatalog(target, current, {
-        source: "startup",
-        log,
-        ...(signal ? { signal } : { snapshot }),
-      });
-      return result?.changed ?? false;
+      const { refreshPickerCatalog, refreshConfiguredVision } =
+        await import("./workspace-model-catalog.js");
+      const result =
+        target &&
+        (await refreshPickerCatalog(target, current, {
+          source: "startup",
+          log,
+          ...(signal ? { signal } : { snapshot }),
+        }));
+      const updated =
+        configured && current() && (await refreshConfiguredVision(target, current, signal));
+      return updated || Boolean(result && result.changed);
     } catch {
       if (current()) {
         log.warn(

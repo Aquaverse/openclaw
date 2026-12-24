@@ -379,6 +379,7 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
                   ...(admission.admittedSessionSettings
                     ? { admittedSessionSettings: admission.admittedSessionSettings }
                     : {}),
+                  providerDocumentUrls: attachments.providerDocumentUrls,
                   runId: clientRunId,
                   operatorAuthority: admission.operatorAuthority,
                   deferWorkspaceBootstrap,

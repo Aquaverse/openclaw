@@ -9,7 +9,7 @@ import * as fetchGuard from "../infra/net/fetch-guard.js";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { closeOpenClawAgentDatabasesAsync } from "../state/openclaw-agent-db.js";
 import { closeOpenClawStateDatabaseAsync } from "../state/openclaw-state-db.js";
-import { refreshWorkspaceModels } from "./workspace-model-catalog.js";
+import { refreshWorkspaceModels, refreshConfiguredVision } from "./workspace-model-catalog.js";
 
 async function withCatalog(run: (file: string) => Promise<void>) {
   const state = await mkdtemp(path.join(os.tmpdir(), "pep-catalog-"));
@@ -75,7 +75,7 @@ it("allows Fake-IP DNS only for the AskPepio catalog and rejects mixed private a
     expect(fetchModels).not.toHaveBeenCalled();
     answers = [fakeV4, fakeV6];
     await expect(refresh(endpoint)).resolves.toBe(true);
-    expect(fetchModels).toHaveBeenCalledOnce();
+    expect(fetchModels).toHaveBeenCalledTimes(2);
     expect((await readConfigFileSnapshot()).sourceConfig.agents?.defaults?.models).toEqual({
       "vllm/new": {},
     });
@@ -89,6 +89,15 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
     let active = true;
     const refresh = () => refreshWorkspaceModels(endpoint + "/", () => active);
     const fetchModels = vi.fn(async (url: URL | string, options: RequestInit) => {
+      if (String(url) === "https://models.example.invalid/model_group/info") {
+        return Response.json({
+          data: [
+            { model_group: "openai/new", supports_vision: true },
+            { model_group: "old", supports_vision: true },
+            { model_group: "unlisted", supports_vision: true },
+          ],
+        });
+      }
       expect(String(url)).toBe(endpoint + "/models");
       expect(options.method).toBe("GET");
       expect(options.redirect).toBe("manual");
@@ -153,14 +162,15 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
     expect(snapshot.sourceConfig.models?.providers?.vllm?.models).toMatchObject([
       {
         id: "openai/new",
+        input: ["text", "image"],
         contextWindow: 120000,
         maxTokens: 8000,
         params: { supportsPiiReplace: true },
       },
-      { id: "old", name: "Original", contextWindow: 64000 },
+      { id: "old", name: "Original", input: ["text", "image"], contextWindow: 64000 },
     ]);
     await refresh();
-    expect(fetchModels).toHaveBeenCalledTimes(2);
+    expect(fetchModels).toHaveBeenCalledTimes(4);
     expect(await read()).toBe(updated);
     for (const data of [
       { data: [] },
@@ -200,5 +210,64 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
     expect((await readConfigFileSnapshot()).sourceConfig.agents?.defaults?.modelPolicy).toEqual(
       policy,
     );
+  });
+});
+
+it("updates vision only on eligible configured routes without importing other key-visible models", async () => {
+  await withCatalog(async (file) => {
+    const cfg = {
+      auth: { profiles: { "custom:manual": { provider: "custom", mode: "api_key" } } },
+      models: {
+        providers: {
+          custom: {
+            api: "openai-completions",
+            baseUrl: "http://127.0.0.1:4000/v1",
+            apiKey: "custom:manual",
+            models: [
+              { id: "vision", name: "custom name", params: { supportsPiiReplace: true } },
+              { id: "other", name: "other", input: ["text"] },
+              {
+                id: "alternate",
+                name: "alternate",
+                baseUrl: "https://different.invalid",
+                params: { supportsPiiReplace: true },
+              },
+            ],
+          },
+        },
+      },
+    };
+    await writeFile(file, JSON.stringify(cfg));
+    await upsertAuthProfileWithLockOrThrow({
+      profileId: "custom:manual",
+      credential: { type: "api_key", provider: "custom", key: "fixture" },
+    });
+    let vision = true;
+    const fetchModels = vi.fn(async (url: URL | string, options: RequestInit) => {
+      expect(new Headers(options.headers).get("authorization")).toBe("Bearer fixture");
+      if (String(url) === "http://127.0.0.1:4000/v1/models") {
+        return Response.json({ data: [{ id: "vision" }, { id: "other" }, { id: "extra" }] });
+      }
+      expect(String(url)).toBe("http://127.0.0.1:4000/model_group/info");
+      return Response.json({
+        data: [
+          { model_group: "vision", supports_vision: vision },
+          { model_group: "other", supports_vision: true },
+        ],
+      });
+    });
+    vi.stubGlobal("fetch", fetchModels);
+    const read = async () =>
+      (await readConfigFileSnapshot()).sourceConfig.models?.providers?.custom.models;
+    expect(await refreshConfiguredVision(undefined, () => true)).toBe(true);
+    const models = await read();
+    expect(models?.map((row) => row.id)).toEqual(["vision", "other", "alternate"]);
+    expect(models?.[0].input).toEqual(["text", "image"]);
+    expect(models?.[1].input).toEqual(["text"]);
+    expect(models?.[2].input).toBeUndefined();
+    vision = false;
+    expect(await refreshConfiguredVision(undefined, () => true)).toBe(true);
+    expect((await read())?.[0].input).toEqual(["text"]);
+    expect(fetchModels).toHaveBeenCalledTimes(4);
   });
 });
