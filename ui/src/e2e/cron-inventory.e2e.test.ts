@@ -13,6 +13,7 @@ import {
   createChatFlowE2eSuite,
   installMockGateway,
 } from "./chat-flow.test-support.ts";
+import { cronSidebarFeatureMethods } from "./cron-fixtures.test-support.ts";
 
 const suite = createChatFlowE2eSuite();
 const sessionKey = "agent:main:cron-inventory-proof";
@@ -95,6 +96,37 @@ function runtime(job: CronJob, action: "started" | "finished", revision: number)
 }
 
 suite.define(() => {
+  it("refreshes the automation sidebar after a hidden inventory change", async () => {
+    await suite.withPage(pageOptions, async ({ page }) => {
+      const gateway = await installMockGateway(page, {
+        featureMethods: cronSidebarFeatureMethods,
+        featureEvents: [changed],
+        methodResponses: {
+          "cron.list": inventory([held]),
+          "cron.status": { enabled: true, jobs: 2 },
+        },
+      });
+      await page.goto(`${suite.server.baseUrl}automations?activity`);
+      const sidebar = page.locator(".sidebar-automations");
+      await sidebar.getByText(held.name, { exact: true }).waitFor();
+      const present = (visible: boolean) =>
+        page.evaluate(
+          (value) => {
+            Object.defineProperty(document, "visibilityState", { configurable: true, value });
+            document.dispatchEvent(new Event("visibilitychange"));
+          },
+          visible ? "visible" : "hidden",
+        );
+      await present(false);
+      const updated = { ...held, name: "Updated while hidden" };
+      await gateway.setMethodResponse("cron.list", inventory([updated], "inventory-2"));
+      await gateway.emitGatewayEvent(changed, undefined);
+      await present(true);
+      await expect.poll(() => sidebar.textContent()).toContain(updated.name);
+      expect(await sidebar.textContent()).not.toContain("Cron inventory");
+    });
+  });
+
   it("shows the scheduler's next run when hovering an automation row", async () => {
     await suite.withPage({ locale: "en-US", timezoneId: "UTC" }, async ({ page }) => {
       const { row } = await fixture(page);

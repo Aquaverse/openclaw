@@ -14,6 +14,7 @@ import { formatCronCadence } from "../lib/presenter.ts";
 import { projectGateway } from "../lib/reactive/application.ts";
 import { useApplication } from "../lib/reactive/context.ts";
 import { registerEnglishCatalog, t } from "../lib/reactive/i18n.ts";
+import { createDocumentVisibility } from "../lib/reactive/platform.ts";
 import { createSectionItemsSource, sectionLocation } from "../lib/section-navigation.ts";
 import { resolveSessionNavigationAgentId } from "../lib/sessions/route-navigation.ts";
 import { normalizeAgentId } from "../lib/sessions/session-key.ts";
@@ -50,6 +51,7 @@ export function SidebarAutomations(props: {
 }): JSX.Element {
   const app = useApplication();
   const gateway = projectGateway(app.gateway);
+  const visible = createDocumentVisibility();
   const [revision, setRevision] = createSignal(0);
   onSettled(() =>
     app.gateway.subscribeEvents((event) => {
@@ -60,6 +62,11 @@ export function SidebarAutomations(props: {
   );
   const inventory = createMemo(
     async (): Promise<{ jobs: CronCompactJob[]; error: string | null }> => {
+      // Inventory admission pauses in the background. Re-read the current
+      // connection on return even when no further cron event is emitted.
+      if (!visible()) {
+        return { jobs: [], error: null };
+      }
       revision();
       gateway.revision();
       const snapshot = app.gateway.snapshot;
@@ -86,6 +93,15 @@ export function SidebarAutomations(props: {
           offset = page.nextOffset;
         }
       } catch (error) {
+        if (
+          error instanceof DOMException &&
+          error.name === "AbortError" &&
+          (document.visibilityState === "hidden" ||
+            app.gateway.snapshot.client !== snapshot.client ||
+            app.gateway.snapshot.hello !== snapshot.hello)
+        ) {
+          return { jobs: [], error: null };
+        }
         return { jobs: [], error: formatUiError(error) };
       }
     },

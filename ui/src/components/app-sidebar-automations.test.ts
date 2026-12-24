@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { GatewayBrowserClient } from "../api/gateway.ts";
 import { sectionListsItems } from "../lib/section-navigation.ts";
 import "../test-helpers/app-sidebar-suite.ts";
@@ -68,4 +68,29 @@ it("keeps a failed compact inventory reachable and retries its own read", async 
   );
   expect(inventory.read.mock.calls.length).toBeGreaterThan(reads);
   expect(sidebar.textContent).not.toContain("Compact inventory unavailable");
+});
+
+it("resumes a backgrounded inventory without showing cancellation or requiring Retry", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  onTestFinished(() => visibility.mockRestore());
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof inventory.read>>>();
+  inventory.read.mockReturnValueOnce(pending.promise);
+  const gateway = createGatewayHarness({} as GatewayBrowserClient);
+  gateway.publish({ hello: gatewayHelloForMethods(["cron.list"]) });
+  const context = createContext(gateway.gateway, createSessionsHarness("main", []).sessions);
+  const { sidebar } = await mountSidebarContext(context);
+  const reads = inventory.read.mock.calls.length;
+  Object.assign(sidebar, { connected: true, navigationView: "automations" });
+  await sidebar.updateComplete;
+  await waitForSolid(() => expect(inventory.read.mock.calls.length).toBeGreaterThan(reads));
+  visibility.mockReturnValue("hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+  pending.reject(new DOMException("Cron inventory is no longer presented", "AbortError"));
+  await sidebar.updateComplete;
+  visibility.mockReturnValue("visible");
+  document.dispatchEvent(new Event("visibilitychange"));
+  await waitForSolid(() =>
+    expect(sidebar.querySelectorAll(".sidebar-automations a[href*='?job=']")).toHaveLength(250),
+  );
+  expect(sidebar.textContent).not.toContain("Cron inventory");
 });
