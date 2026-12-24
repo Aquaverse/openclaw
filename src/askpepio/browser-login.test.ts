@@ -353,6 +353,29 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       expect(extended.status).toBe(200);
       expect(await extended.json()).toEqual({ ...policy, additional_rules: extra });
     }
+    const additional = { ORGANIZATION: "replace", DATE_OF_BIRTH: "mask" };
+    const extensions = {
+      WECHAT_ID: "off",
+      US_BANK_NUMBER: "mask",
+      US_DRIVER_LICENSE: "replace",
+      US_SSN: "block",
+      DE_TAX_ID: "mask",
+      DE_SV_NUMBER: "replace",
+      IBAN_CODE: "block",
+      OTHER_IP: "off",
+      FUTURE_ID_2: "block",
+    };
+    const complete = { ...policy, additional_rules: additional, extended_rules: extensions };
+    for (const payload of [
+      complete,
+      { ...policy, rules: { ...policy.rules, ...additional, ...extensions } },
+      { ...policy, additional_rules: { ...additional, ...extensions } },
+    ]) {
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(payload));
+      const response = await request(privacy, { headers: { cookie } });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(complete);
+    }
     expect(globalThis.fetch).toHaveBeenLastCalledWith(
       new URL("/v1/gateway/privacy?agent_id=main", "https://accounts.example.test"),
       expect.objectContaining({
@@ -402,7 +425,14 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       Response.json({ ...policy, scope: "all" }),
       Response.json({ ...policy, effective: { body: true, attachment: false } }),
       Response.json({ ...policy, rules: { EMAIL: "replace" } }),
-      Response.json({ ...policy, rules: { ...policy.rules, UNKNOWN: "off" } }),
+      Response.json({ ...policy, rules: { ...policy.rules, "BAD.KEY": "off" } }),
+      Response.json({ ...policy, extended_rules: { US_SSN: "unknown" } }),
+      Response.json({ ...policy, extended_rules: { FUTURE_ID: false } }),
+      Response.json({ ...policy, extended_rules: { EMAIL: "replace" } }),
+      Response.json({
+        ...complete,
+        rules: { ...policy.rules, US_SSN: "off" },
+      }),
       Response.json({ ...policy, rules: { ...policy.rules, DATE_OF_BIRTH: "unknown" } }),
       Response.json({
         ...policy,

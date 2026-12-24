@@ -102,6 +102,14 @@ suite.define(() => {
       for (const name of ["Redact message", "Redact attachments"]) {
         expect(await panel.getByRole("switch", { name }).isChecked()).toBe(false);
       }
+      await panel.getByText("Organization rules").click();
+      const identity = panel.getByRole("group", { name: "Identity and documents" });
+      expect(await identity.locator('dt:has-text("Mask") + dd').textContent()).toContain(
+        "Dates of birth",
+      );
+      expect(await panel.getByRole("group", { name: "Tax and social insurance" }).count()).toBe(0);
+      await panel.getByRole("group", { name: "Company information" }).scrollIntoViewIfNeeded();
+      await panel.screenshot({ path: `${suite.artifactDir}/privacy-english.png` });
       await trigger.click();
       await page.locator(".new-session-page__message").fill("example");
       await gateway.deferNext("sessions.create");
@@ -170,6 +178,8 @@ suite.define(() => {
       });
       let scope = "attachments";
       let version = 4;
+      let legacyActions = true;
+      let futureRule = false;
       let hasBlockRules = true;
       let hasMandatoryKeywords = true;
       await page.route("**/__askpepio/privacy?agent_id=main", (route) =>
@@ -186,7 +196,7 @@ suite.define(() => {
                   PHONE: "replace",
                   PERSON: "replace",
                   ID: "mask",
-                  CARD: "mask",
+                  CARD: legacyActions ? "mask" : "replace",
                   ADDRESS: "replace",
                   IP: "off",
                   ACCOUNT: hasBlockRules ? "block" : "off",
@@ -197,6 +207,20 @@ suite.define(() => {
                 },
                 additional_rules:
                   scope === "all" ? { ORGANIZATION: "replace", DATE_OF_BIRTH: "mask" } : undefined,
+                extended_rules:
+                  scope === "all"
+                    ? {
+                        WECHAT_ID: "replace",
+                        US_BANK_NUMBER: legacyActions ? "mask" : "replace",
+                        US_DRIVER_LICENSE: "mask",
+                        US_SSN: "block",
+                        DE_TAX_ID: legacyActions ? "off" : "block",
+                        DE_SV_NUMBER: legacyActions ? "replace" : "block",
+                        IBAN_CODE: legacyActions ? "block" : "replace",
+                        OTHER_IP: "off",
+                        ...(futureRule && { FUTURE_ID_2: "block" }),
+                      }
+                    : undefined,
                 has_block_rules: hasBlockRules,
                 has_mandatory_keywords: hasMandatoryKeywords,
               },
@@ -269,6 +293,60 @@ suite.define(() => {
       expect(await panel.getByText("企业强制", { exact: true }).count()).toBe(2);
       await panel.getByText("企业处理规则").click();
       await panel.getByText("内网 IP").waitFor();
+      const rules = panel.locator(".chat-privacy__rules");
+      const group = (name: string) => rules.getByRole("group", { name, exact: true });
+      expect(await rules.getByRole("heading").allTextContents()).toEqual([
+        "身份与证件",
+        "联系方式与地址",
+        "金融账户",
+        "税务与社保",
+        "账号与凭据",
+        "网络地址",
+        "企业信息",
+      ]);
+      for (const name of ["金融账户", "税务与社保"]) {
+        const actionSummary = group(name).locator("summary");
+        expect(await actionSummary.textContent()).toContain("阻止发送");
+        expect(await group(name).locator("dl").isVisible()).toBe(false);
+        await actionSummary.click();
+      }
+      for (const [name, action, names] of [
+        ["身份与证件", "替换", "姓名"],
+        ["身份与证件", "遮盖", "出生日期、身份证号、美国驾照号码"],
+        ["联系方式与地址", "替换", "手机号、电子邮箱、微信号、地址"],
+        ["金融账户", "遮盖", "银行卡号、美国银行账号"],
+        ["金融账户", "阻止发送", "国际银行账号"],
+        ["税务与社保", "不处理", "德国税号"],
+        ["税务与社保", "替换", "德国社会保险号"],
+        ["税务与社保", "阻止发送", "美国社会保障号"],
+        ["账号与凭据", "阻止发送", "登录账号、密码和凭据、公钥、私钥"],
+        ["网络地址", "不处理", "内网 IP、其他 IP"],
+        ["企业信息", "替换", "组织名称、企业关键词"],
+      ] as const) {
+        expect(
+          await group(name).locator("dt", { hasText: action }).locator("+ dd").textContent(),
+        ).toBe(names);
+      }
+      expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await capture("legacy-actions");
+      legacyActions = false;
+      await reopen("all");
+      await group("金融账户").waitFor();
+      for (const [name, action, names] of [
+        ["金融账户", "替换", "银行卡号、美国银行账号、国际银行账号"],
+        ["税务与社保", "阻止发送", "德国税号、德国社会保险号、美国社会保障号"],
+      ] as const) {
+        expect(await group(name).locator("summary").count()).toBe(0);
+        expect(await group(name).locator("dt").allTextContents()).toEqual([action]);
+        expect(await group(name).locator("dd").allTextContents()).toEqual([names]);
+        expect(
+          await group(name)
+            .locator("dd")
+            .evaluate(
+              (el) => el.clientHeight <= Number.parseFloat(getComputedStyle(el).lineHeight),
+            ),
+        ).toBe(true);
+      }
       await capture();
       await reopen("user");
       await expectStatus("仅正文脱敏");
@@ -348,11 +426,25 @@ suite.define(() => {
       expect(await toggle.count()).toBe(0);
       await capture();
       scope = "all";
+      futureRule = true;
+      hasBlockRules = true;
       await panel.getByRole("button", { name: "重试" }).click();
       await expectStatus("企业强制脱敏");
       await panel.getByText("企业处理规则").click();
-      expect(await panel.locator('dt:has-text("替换") + dd').textContent()).toContain("组织名称");
-      expect(await panel.locator('dt:has-text("遮盖") + dd').textContent()).toContain("出生日期");
+      expect(await group("企业信息").locator('dt:has-text("替换") + dd').textContent()).toContain(
+        "组织名称",
+      );
+      expect(await group("身份与证件").locator('dt:has-text("遮盖") + dd').textContent()).toContain(
+        "出生日期",
+      );
+      expect(await group("其他类型").locator('dt:has-text("阻止发送") + dd').textContent()).toBe(
+        "FUTURE_ID_2",
+      );
+      expect(await rules.textContent()).not.toContain("chat.modelControls");
+      await page.setViewportSize({ width: 400, height: 760 });
+      await group("其他类型").scrollIntoViewIfNeeded();
+      expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await panel.screenshot({ path: `${suite.artifactDir}/privacy-narrow.png` });
     });
   });
 });

@@ -45,19 +45,57 @@ async function readPolicy(agentId: string, signal: AbortSignal) {
   }
 }
 
+const privacyGroups = {
+  identity: ["PERSON", "DATE_OF_BIRTH", "ID", "US_DRIVER_LICENSE"],
+  contact: ["PHONE", "EMAIL", "WECHAT_ID", "ADDRESS"],
+  finance: ["CARD", "US_BANK_NUMBER", "IBAN_CODE"],
+  tax: ["DE_TAX_ID", "DE_SV_NUMBER", "US_SSN"],
+  credentials: ["ACCOUNT", "SECRET", "PUBLIC_KEY", "PRIVATE_KEY"],
+  network: ["IP", "OTHER_IP"],
+  company: ["ORGANIZATION", "TERM"],
+};
+const groupedCategories = new Set(Object.values(privacyGroups).flat());
+
+type PrivacyRuleRow = { action: string; names: string[] };
+
+function RuleActions(props: { rows: PrivacyRuleRow[]; separator: string }) {
+  return (
+    <dl>
+      <For each={props.rows}>
+        {(row) => (
+          <>
+            <dt data-action={row.action}>{copy(row.action)}</dt>
+            <dd>{row.names.join(props.separator)}</dd>
+          </>
+        )}
+      </For>
+    </dl>
+  );
+}
+
 function PrivacyRules(props: { policy: AskPepioPrivacyPolicy }) {
+  const separator = () => (getLocale().startsWith("zh") ? "、" : ", ");
   const groups = createMemo(() => {
-    const items = Object.entries({ ...props.policy.rules, ...props.policy.additional_rules });
-    const separator = getLocale().startsWith("zh") ? "、" : ", ";
-    return ["replace", "mask", "block", "off"]
-      .map((action) => ({
-        action: copy(action),
-        names: items
-          .filter(([, value]) => value === action)
-          .map(([key]) => copy(key))
-          .join(separator),
+    const rules: AskPepioPrivacyPolicy["rules"] = {
+      ...props.policy.rules,
+      ...props.policy.additional_rules,
+      ...props.policy.extended_rules,
+    };
+    const other = Object.keys(rules).filter((key) => !groupedCategories.has(key));
+    return Object.entries({ ...privacyGroups, other })
+      .map(([group, keys]) => ({
+        title: copy(`groups.${group}`),
+        combined: group === "finance" || group === "tax",
+        rows: ["replace", "mask", "block", "off"]
+          .map((action) => ({
+            action,
+            names: keys
+              .filter((key) => rules[key] === action)
+              .map((key) => (group === "other" ? key : copy(key))),
+          }))
+          .filter((row) => row.names.length),
       }))
-      .filter((row) => row.names);
+      .filter((group) => group.rows.length);
   });
   return (
     <details class="chat-privacy__rules">
@@ -66,16 +104,31 @@ function PrivacyRules(props: { policy: AskPepioPrivacyPolicy }) {
         <span class="chat-privacy__muted">{copy("readonly")}</span>
         <Icon name="chevronDown" />
       </summary>
-      <dl>
-        <For each={groups()}>
-          {(row) => (
-            <>
-              <dt>{row.action}</dt>
-              <dd>{row.names}</dd>
-            </>
-          )}
-        </For>
-      </dl>
+      <For each={groups()}>
+        {(group) => (
+          <div class="chat-privacy__group" role="group" aria-label={group.title}>
+            <h4>{group.title}</h4>
+            <Show
+              when={group.combined && group.rows.length > 1}
+              fallback={<RuleActions rows={group.rows} separator={separator()} />}
+            >
+              <details class="chat-privacy__mixed">
+                <summary>
+                  <For each={group.rows}>
+                    {(row) => (
+                      <span data-action={row.action}>
+                        {copy(row.action)} ×{row.names.length}
+                      </span>
+                    )}
+                  </For>
+                  <Icon name="chevronDown" />
+                </summary>
+                <RuleActions rows={group.rows} separator={separator()} />
+              </details>
+            </Show>
+          </div>
+        )}
+      </For>
     </details>
   );
 }

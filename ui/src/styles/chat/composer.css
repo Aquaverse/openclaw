@@ -20,10 +20,8 @@
   transform-origin: bottom;
 }
 
-.oc-overlay.chat-picker-overlay {
-  /* The shared closed-popover rule still hides this; only the menu's own list scrolls. */
-  display: flex;
-  flex-direction: column;
+.oc-overlay.chat-picker-overlay,
+.oc-overlay.chat-privacy {
   /* Fit above the composer before flipping into the space below its controls. */
   max-height: min(var(--oc-overlay-max-height, 420px), calc(100dvh - 16px));
   position-try-fallbacks:
@@ -35,6 +33,12 @@
     --chat-picker-fill flip-inline,
     --chat-picker-fill flip-block,
     --chat-picker-fill flip-block flip-inline;
+}
+
+.oc-overlay.chat-picker-overlay {
+  /* The shared closed-popover rule still hides this; only the menu's own list scrolls. */
+  display: flex;
+  flex-direction: column;
   padding: 0;
   border: 0;
   background: transparent;
@@ -340,12 +344,14 @@
 }
 
 .chat-controls__privacy[aria-expanded="true"] svg:last-child,
-.chat-privacy__rules[open] summary svg {
+.chat-privacy__rules[open] > summary svg,
+.chat-privacy__mixed[open] > summary svg {
   transform: rotate(180deg);
 }
 
 .chat-controls__settings-popover.chat-privacy {
-  width: 332px;
+  --oc-overlay-max-height: 680px;
+  width: 456px;
   padding: 12px 16px;
   color: var(--text);
   font-size: 13px;
@@ -372,7 +378,7 @@
 }
 
 .chat-privacy__heading strong,
-.chat-privacy__rules summary > span:first-child {
+.chat-privacy__rules > summary > span:first-child {
   margin-inline-end: auto;
 }
 
@@ -411,24 +417,82 @@
 }
 
 .chat-privacy__rules summary {
-  padding-top: 10px;
+  padding: 10px 0 4px;
   cursor: default;
   list-style: none;
+  font-weight: 600;
 }
 
-.chat-privacy__rules dl {
+.chat-privacy__group {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 6px 12px;
-  margin: 8px 0 0;
-  padding-top: 8px;
+  grid-template-columns: min(7.5em, 26%) minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 0;
   border-top: 1px solid var(--border);
   font-size: 12px;
+  line-height: 20px;
 }
 
-.chat-privacy__rules dd {
+.chat-privacy__group h4 {
   margin: 0;
-  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.chat-privacy__group dl {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  align-items: start;
+  gap: 5px 9px;
+  margin: 0;
+}
+
+.chat-privacy__group [data-action] {
+  --rule-color: var(--muted);
+
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--rule-color) 10%, transparent);
+  color: color-mix(in srgb, var(--rule-color) 75%, var(--text-strong));
+  text-align: center;
+  font-weight: 500;
+}
+
+.chat-privacy__group [data-action="replace"] {
+  --rule-color: var(--ok);
+}
+
+.chat-privacy__group [data-action="mask"] {
+  --rule-color: var(--info);
+}
+
+.chat-privacy__group [data-action="block"] {
+  --rule-color: var(--danger);
+}
+
+.chat-privacy__group dd {
+  margin: 0;
+}
+
+.chat-privacy__mixed summary {
+  flex-wrap: wrap;
+  padding: 0;
+}
+
+.chat-privacy__mixed summary span {
+  padding: 0 5px;
+}
+
+.chat-privacy__mixed summary svg {
+  margin-inline-start: auto;
+}
+
+.chat-privacy__mixed dl {
+  margin-top: 6px;
+}
+
+.chat-privacy__rules:lang(en) .chat-privacy__group dl {
+  grid-template-columns: 8em minmax(0, 1fr);
 }
 
 .agent-chat__attach-menu-option,

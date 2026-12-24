@@ -4,11 +4,9 @@ import { z } from "zod";
 export type PiiReplaceSelection = boolean | "body" | "attachments";
 
 const action = z.enum(["replace", "mask", "block", "off"]);
-const additionalRules = z.strictObject({
-  ORGANIZATION: action.optional(),
-  DATE_OF_BIRTH: action.optional(),
-});
-const rules = additionalRules.extend({
+const category = z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/);
+const ruleMap = z.record(category, action);
+const baseRules = z.object({
   EMAIL: action,
   PHONE: action,
   PERSON: action,
@@ -30,8 +28,9 @@ const policy = z
     policy_version: z.int().positive(),
     preferences: z.object({ body_opt_in: z.boolean(), attachment_opt_in: z.boolean() }),
     effective: z.object({ body: z.boolean(), attachment: z.boolean() }),
-    rules,
-    additional_rules: additionalRules.optional(),
+    rules: ruleMap,
+    additional_rules: ruleMap.optional(),
+    extended_rules: ruleMap.optional(),
     has_mandatory_keywords: z.boolean(),
     has_block_rules: z.boolean(),
   })
@@ -47,18 +46,33 @@ export function parseAskPepioPrivacyPolicy(raw: unknown): AskPepioPrivacyPolicy 
   if (!parsed) {
     return undefined;
   }
-  // Accept both account-service formats. Older clients require exactly 12 keys in rules.
-  for (const key of additionalRules.keyof().options) {
-    const inline = parsed.rules[key];
-    if (inline === undefined) {
-      continue;
-    }
-    const extra = (parsed.additional_rules ??= {});
-    if (extra[key] !== undefined && extra[key] !== inline) {
-      return undefined;
-    }
-    extra[key] = inline;
-    delete parsed.rules[key];
+  const { rules: inline, additional_rules, extended_rules, ...summary } = parsed;
+  const rules = baseRules.safeParse(inline).data;
+  if (!rules) {
+    return undefined;
   }
-  return parsed;
+  // Freeze both legacy maps. New categories never enter a strict older client's maps.
+  const additional: z.infer<typeof ruleMap> = {};
+  const extended: z.infer<typeof ruleMap> = {};
+  for (const source of [inline, additional_rules, extended_rules]) {
+    for (const [key, value] of Object.entries(source ?? {})) {
+      if (Object.hasOwn(rules, key)) {
+        if (source !== inline) {
+          return undefined;
+        }
+        continue;
+      }
+      const target = key === "ORGANIZATION" || key === "DATE_OF_BIRTH" ? additional : extended;
+      if (target[key] !== undefined && target[key] !== value) {
+        return undefined;
+      }
+      target[key] = value;
+    }
+  }
+  return {
+    ...summary,
+    rules,
+    ...(Object.keys(additional).length && { additional_rules: additional }),
+    ...(Object.keys(extended).length && { extended_rules: extended }),
+  };
 }
