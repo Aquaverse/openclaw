@@ -135,3 +135,30 @@ it("prunes expired AskPepio rolls only for the branded logger and preserves othe
     expect(await fs.readdir(root)).toEqual([other]);
   });
 });
+
+it("keeps ten days of AskPepio daily logs and archives without extending generic retention", async () => {
+  await withTempDir("pepio-retention-", async (root) => {
+    const now = new Date("2026-12-24T12:00:00Z");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
+    try {
+      for (const [name, days] of [
+        ["askpepio-2026-12-14.1.log", 10],
+        ["askpepio-2026-12-22.log", 2],
+        ["askpepio-2026-12-13.log", 11],
+        ["openclaw-dev-2026-12-22.log", 2],
+      ] as const) {
+        const file = path.join(root, name);
+        await fs.writeFile(file, "");
+        const modified = new Date(now.getTime() - days * 86_400_000);
+        await fs.utimes(file, modified, modified);
+      }
+      prepareFileLogTarget(path.join(root, "askpepio-2026-12-24.log"), true);
+      expect((await fs.readdir(root)).toSorted()).toEqual([
+        "askpepio-2026-12-14.1.log",
+        "askpepio-2026-12-22.log",
+      ]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});

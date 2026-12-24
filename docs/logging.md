@@ -41,8 +41,10 @@ these defaults.
 The date uses the gateway host's local timezone. When `logs/` is unsafe or
 unavailable (and always on Windows), OpenClaw uses `tmp/openclaw-<uid>` under
 the same state directory instead (`tmp/openclaw` without a numeric user ID).
-It never falls back to another Gateway's logs. Dated log files are pruned after
-24 hours.
+It never falls back to another Gateway's logs. The default retention period for
+dated logs is 24 hours. AskPepio keeps its daily `askpepio-YYYY-MM-DD.log` files
+and numbered archives for 10 days after their last modification. Cleanup runs
+when the logger prepares a rolling file. Size-based rotation still applies.
 
 After upgrading from the host-wide `/tmp/openclaw/` default, use `openclaw logs`
 to discover the active path or update external file collectors to the selected

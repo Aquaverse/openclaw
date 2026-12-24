@@ -6,7 +6,7 @@ import { resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js";
 import { LOG_PREFIX, LOG_SUFFIX } from "./log-file-shared.js";
 
 const MAX_ROTATED_LOG_FILES = 5;
-const MAX_LOG_AGE_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 function rotatedLogPath(file: string, index: number): string {
   const ext = path.extname(file);
@@ -64,21 +64,22 @@ function pruneOldRollingLogs(file: string): void {
   const askPepio = ASKPEPIO_DAILY_LOG.test(path.basename(file));
   try {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
-    const cutoff = Date.now() - MAX_LOG_AGE_MS;
+    const now = Date.now();
     for (const entry of entries) {
       if (!entry.isFile()) {
         continue;
       }
+      const branded = askPepio && ASKPEPIO_DAILY_LOG.test(entry.name);
       if (
         !(entry.name.startsWith(`${LOG_PREFIX}-`) && entry.name.endsWith(LOG_SUFFIX)) &&
-        !(askPepio && ASKPEPIO_DAILY_LOG.test(entry.name))
+        !branded
       ) {
         continue;
       }
       const fullPath = path.join(dir, entry.name);
       try {
         const stat = fs.statSync(fullPath);
-        if (stat.mtimeMs < cutoff) {
+        if (now - stat.mtimeMs > (branded ? 10 : 1) * DAY_MS) {
           fs.rmSync(fullPath, { force: true });
         }
       } catch {
