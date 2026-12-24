@@ -61,12 +61,16 @@ suite.define(() => {
         expect(await gateway.getRequests("cron.list")).toMatchObject([
           { params: { userJobsOnly: true } },
         ]);
+        await gateway.deferNext("cron.status");
+        await gateway.emitGatewayEvent("cron", {});
+        await expect.poll(async () => (await gateway.getRequests("cron.status")).length).toBe(2);
         await page.locator(".schedule-tabs button").last().click();
         await page.locator('.schedule-card[data-status="attention"]').waitFor();
         expect(await page.locator(".schedule-card").count()).toBe(1);
         await page.locator(".schedule-tabs button").first().click();
         await page.locator(".schedule-open").first().click();
         await page.locator(".cron-page--detail").waitFor();
+        await gateway.resolveDeferred("cron.status", { enabled: true, jobs: 5 });
         expect(await page.locator(".schedule-facts .schedule-following time").count()).toBe(3);
         await page.screenshot({ path: path.join(dir, "detail.png") });
         await page.locator('[data-test-id="cron-edit"]').click();

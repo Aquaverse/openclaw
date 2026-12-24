@@ -45,6 +45,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
   let clientRevision = -1;
   let requestRevision = 0;
   let displayedIdentityFingerprint: string | null = null;
+  let verificationFailed = false;
   let verificationRequested = false;
   let verificationQueued = false;
   let confirmationPending = false;
@@ -79,6 +80,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
     finish: (owner, succeeded) => finishMutation(owner, succeeded),
     applySuccess: (owner, result, refreshError) => {
       if (owner.target.kind === "personal" && "personal" in result) {
+        verificationFailed = false;
         personal = result.personal;
       } else if (owner.target.kind === "shared" && "githubStatus" in result) {
         applyMutationStatus(
@@ -156,6 +158,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
         (authorizable && !params.authorizable));
     const presentationChanged = clientChanged || ownerChanged || scopeChanged || accessLost;
     if (presentationChanged) {
+      verificationFailed = false;
       verificationRequested = false;
     }
     if (contextChanged) {
@@ -427,7 +430,10 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
         if (!isCurrent(owner)) {
           return;
         }
-        personal = result.personal;
+        verificationFailed = result.personal.state === "unavailable" && !result.personal.account;
+        if (!verificationFailed || !personal?.account) {
+          personal = result.personal;
+        }
         system = result.system;
         if (result.personal.pending && authorizable) {
           deviceAuthorization.restore(owner, result.personal.pending);
@@ -443,6 +449,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
       }
     } catch (cause) {
       if (isCurrent(owner)) {
+        verificationFailed = true;
         throw cause;
       }
     } finally {
@@ -633,6 +640,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
       status,
       personal,
       system,
+      verificationFailed,
       loading: loading(),
       busy: busy(),
       error,

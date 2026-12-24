@@ -12,8 +12,10 @@ const enGitHubConnections = {
       "Each agent uses its own account if it has one, otherwise the shared agent account, for its commands, its dashboard GitHub data, and Publish PR unless you choose My GitHub. Changes apply to new replies; active replies keep their current account.",
     mine: en.githubConnections.mine,
     system: en.githubConnections.system,
-    personalUse: "Only when you publish a PR with it. Agents never use it.",
-    personalDescription: "Your account when you choose it to publish a PR.",
+    personalUse:
+      "Chats and scheduled tasks use this account first to read and search repositories, including private repositories it can access.",
+    personalDescription:
+      "Used for GitHub reads and searches in chats and scheduled tasks, and for publishing PRs when you select it.",
     systemUse: "Agents without their own account, including their dashboards and Publish PR",
     systemDescription:
       "Used by every agent without its own account for its commands, authenticated dashboard data, and Publish PR unless you choose My GitHub.",
@@ -40,13 +42,14 @@ const enGitHubConnections = {
     disconnectDescription:
       "Stops unfinished personal publication. Published work stays intact; revoke the app grant separately in GitHub settings.",
     adminManaged: "Managed by admins",
-    personalSetupHint: "Only My GitHub changes. Agents keep their accounts.",
+    personalSetupHint:
+      "Your chats and scheduled tasks will use this account for GitHub reads and searches. Agent command accounts stay unchanged.",
     systemSetupHint:
       "Agents without their own account switch to the new account for new replies, including their dashboard data and Publish PR. Agents with their own account keep it.",
     continue: "Continue with GitHub",
     usage: "Where these accounts are used",
     usageDescription:
-      "My GitHub is used only when you choose it to publish a PR. You need write access to the session, and work must be finished and accepted. Agent commands, model actions, previews, and cloud devices keep the agent’s account. Connecting My GitHub changes no defaults.",
+      "Chats and scheduled tasks use My GitHub first to read and search repositories. You can also choose it to publish a PR. You need write access to the session, and work must be finished and accepted. Agent commands, previews, and cloud devices keep the agent’s account. Connecting My GitHub changes no defaults.",
     details: "Account details",
     agentTitle: "GitHub account",
     agentDescription:

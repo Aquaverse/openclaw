@@ -162,7 +162,10 @@ export const CONNECTION_MESSAGES = {
   "connections.slackBotIdentity": ["机器人身份", "Bot identity"],
   "connections.slackPersonalIdentity": ["个人账号身份", "Personal account"],
   "connections.github": ["GitHub", "GitHub"],
-  "connections.githubDescription": ["管理我的 GitHub 连接。", "Manage my GitHub connection."],
+  "connections.githubDescription": [
+    "对话和定时任务会优先使用你连接的 GitHub 账号读取和搜索仓库，包括该账号有权访问的私有仓库。",
+    "Chats and scheduled tasks use your connected GitHub account first to read and search repositories, including private repositories it can access.",
+  ],
   "connections.fireflies": ["Fireflies", "Fireflies"],
   "connections.firefliesDescription": [
     "授权 Fireflies 账户，读取会议总结和完整记录。",

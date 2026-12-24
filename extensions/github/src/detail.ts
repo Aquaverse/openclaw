@@ -19,8 +19,8 @@ import {
 } from "./github-api.js";
 import type { ControlUiGitHubPreviewIdentity } from "./preview-contract.js";
 import {
-  assertPublicGitHubRepository,
-  isPublicGitHubRepository,
+  assertReadableGitHubRepository,
+  canReadGitHubRepository,
   parseControlUiGitHubPreviewResponse,
 } from "./preview.js";
 import {
@@ -86,7 +86,7 @@ function redirectedRepositoryUrl(url: URL, suffix: string): string {
   return GITHUB_API_ORIGIN + match[1];
 }
 
-async function readPublicRepository(
+async function readAccessibleRepository(
   url: string,
   fetchImpl: typeof fetch,
   identity: ControlUiGitHubPreviewIdentity | undefined,
@@ -101,7 +101,7 @@ async function readPublicRepository(
   });
   const id = isRecord(repository) ? optionalNumber(repository, "id") : undefined;
   if (
-    !isPublicGitHubRepository(repository) ||
+    !canReadGitHubRepository(repository, identity) ||
     id === undefined ||
     !Number.isSafeInteger(id) ||
     id <= 0 ||
@@ -287,7 +287,7 @@ async function loadGitHubDetailWithIdentity(
   const assertDelivery = async (result: CachedDocument) => {
     if (identity?.token && !session) {
       for (const url of result.repositoryUrls) {
-        await readPublicRepository(url, fetchImpl, identity, result.repositoryId);
+        await readAccessibleRepository(url, fetchImpl, identity, result.repositoryId);
       }
     }
     await identity?.revalidate();
@@ -325,10 +325,10 @@ async function loadGitHubDetailWithIdentity(
     const repositoryId = session
       ? await readSessionGitHubRepository(session, fetchImpl)
       : identity?.token
-        ? await readPublicRepository(repositoryUrl, fetchImpl, identity, source?.repositoryId)
+        ? await readAccessibleRepository(repositoryUrl, fetchImpl, identity, source?.repositoryId)
         : undefined;
     if (!identity?.token) {
-      await assertPublicGitHubRepository(repositoryUrl, fetchImpl, undefined, identity);
+      await assertReadableGitHubRepository(repositoryUrl, fetchImpl, undefined, identity);
     }
     const readPage: ReadDetailPage = async (url) => {
       const suffix = new URL(url).pathname.slice(new URL(repositoryUrl).pathname.length);
@@ -338,7 +338,7 @@ async function loadGitHubDetailWithIdentity(
           : identity?.token
             ? async (redirect) => {
                 const redirected = redirectedRepositoryUrl(redirect, suffix);
-                await readPublicRepository(redirected, fetchImpl, identity, repositoryId);
+                await readAccessibleRepository(redirected, fetchImpl, identity, repositoryId);
                 repositoryUrls.add(redirected);
               }
             : undefined,
@@ -590,7 +590,7 @@ export function loadGitHubDetail(
     const load = async (selected: ControlUiGitHubPreviewIdentity | undefined) => {
       const { loadGitHubJobLog } = await import("./job-logs.js");
       return loadGitHubJobLog(target, selected, fetchImpl, async (expectedId) =>
-        readPublicRepository(
+        readAccessibleRepository(
           `${GITHUB_API_ORIGIN}/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`,
           fetchImpl,
           selected,

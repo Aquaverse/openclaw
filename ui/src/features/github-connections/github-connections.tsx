@@ -329,7 +329,7 @@ export function GitHubConnections(
     const account = personalState.personal;
     const agentList = listSelectableAgents(agents.read().agentsList?.agents ?? []);
     const config = currentConfigObject(runtimeConfig.read().state);
-    const connected = account?.state === "connected";
+    const connected = account?.state === "connected" && !personalState.verificationFailed;
     const reconnectRequired =
       account?.state === "unavailable" ||
       account?.refreshState === "expired" ||
@@ -357,13 +357,15 @@ export function GitHubConnections(
         systemState.authorizationActive ||
         personalState.busy ||
         systemState.busy,
-      personalLabel: !observedProfileId
-        ? t("githubConnections.signInRequired")
-        : reconnectRequired
-          ? t("githubConnections.reconnectRequired")
-          : connected
-            ? t("githubConnections.connected")
-            : t("githubConnections.disconnected"),
+      personalLabel: personalState.verificationFailed
+        ? t("githubConnections.statusUnavailable")
+        : !observedProfileId
+          ? t("githubConnections.signInRequired")
+          : reconnectRequired
+            ? t("githubConnections.reconnectRequired")
+            : connected
+              ? t("githubConnections.connected")
+              : t("githubConnections.disconnected"),
     };
   });
   const personalView = personal.read;
@@ -516,7 +518,13 @@ export function GitHubConnections(
                   <GitHubUnloadedStatus request={personalView()} />
                 ) : (
                   <SettingsStatus
-                    kind={view().reconnectRequired ? "warn" : view().connected ? "ok" : "muted"}
+                    kind={
+                      view().reconnectRequired || personalView().verificationFailed
+                        ? "warn"
+                        : view().connected
+                          ? "ok"
+                          : "muted"
+                    }
                     label={view().personalLabel}
                   />
                 ),

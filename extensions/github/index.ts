@@ -15,7 +15,7 @@ const GITHUB_READ_PARAMETERS = {
       type: "string",
       minLength: 1,
       maxLength: 4096,
-      description: "Public github.com issue, pull request, commit, or Actions workflow-job URL.",
+      description: "GitHub.com issue, pull request, commit, or Actions workflow-job URL.",
     },
     refresh: {
       type: "boolean",
@@ -31,7 +31,7 @@ const GITHUB_SEARCH_PARAMETERS = {
   properties: {
     repository: {
       type: "string",
-      description: "Public github.com repository as owner/repo.",
+      description: "GitHub.com repository as owner/repo.",
     },
     query: {
       type: "string",
@@ -61,6 +61,9 @@ async function wrappedGitHubResult(
   );
 }
 
+const readAccountHint =
+  " Chats and scheduled tasks prefer the user's connected GitHub account. If it is missing or lacks repository access, another authorized read tool such as the user's configured gh may be used.";
+
 export default definePluginEntry({
   id: "github",
   name: "GitHub",
@@ -73,7 +76,8 @@ export default definePluginEntry({
           name: "github_read",
           label: "Read GitHub",
           description:
-            "Read a known public GitHub issue, pull request, commit, or Actions workflow-job URL. Returns the description, bounded discussion and review comments, file changes, PR checks, or the bounded end of a completed job log with its run and commit identity. Inspect partial and truncation flags before treating the result as complete. The Gateway reads GitHub; no credentials or network access are needed in the sandbox. Does not search or modify GitHub.",
+            "Read a known GitHub issue, pull request, commit, or Actions workflow-job URL. Returns the description, bounded discussion and review comments, file changes, PR checks, or the bounded end of a completed job log with its run and commit identity. Inspect partial and truncation flags before treating the result as complete. The Gateway reads GitHub; no credentials or network access are needed in the sandbox. Private repositories require a personal connection. Does not search or modify GitHub." +
+            readAccountHint,
           parameters: GITHUB_READ_PARAMETERS,
           async execute(_toolCallId, input, signal) {
             context.assertInvocationCurrent();
@@ -81,7 +85,7 @@ export default definePluginEntry({
             const parsed = parseGitHubReadParams(input);
             if (!parsed) {
               throw new Error(
-                "Provide a public github.com issue, pull request, commit, or Actions workflow-job URL.",
+                "Provide a github.com issue, pull request, commit, or Actions workflow-job URL.",
               );
             }
             const document = await api.runtime.gateway.request(
@@ -103,7 +107,8 @@ export default definePluginEntry({
           name: "github_search",
           label: "Search GitHub",
           description:
-            "Find public issues or pull requests in one chosen GitHub repository. Choose kind=issue or kind=pull; search each separately when you need both. Returns up to 20 matches, newest updated first, and nextPage, incomplete, and limited flags. Returns item URLs for further reading. The Gateway searches; sandbox credentials and network access are not needed. Does not search private repositories or modify GitHub.",
+            "Find issues or pull requests in one chosen GitHub repository. Choose kind=issue or kind=pull; search each separately when you need both. Returns up to 20 matches, newest updated first, and nextPage, incomplete, and limited flags. Returns item URLs for further reading. The Gateway searches; sandbox credentials and network access are not needed. Private repositories require the requesting user’s connected GitHub account and repository access. Does not modify GitHub." +
+            readAccountHint,
           parameters: GITHUB_SEARCH_PARAMETERS,
           async execute(_toolCallId, input, signal) {
             context.assertInvocationCurrent();
@@ -111,7 +116,7 @@ export default definePluginEntry({
             const params = parseGitHubSearchParams(input);
             if (!params) {
               throw new Error(
-                "Provide a public owner/repo repository, shorter plain-text keywords without search syntax, valid kind/state filters, and a page from 1 to 50.",
+                "Provide an owner/repo repository, shorter plain-text keywords without search syntax, valid kind/state filters, and a page from 1 to 50.",
               );
             }
             const result = await api.runtime.gateway.request("tools.github.search", params, {

@@ -417,10 +417,14 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
     options: { coalesce?: boolean; event?: unknown; refresh?: boolean } = {},
   ) {
     // Scope and tab setters can share this turn; optional reads follow their committed surface.
-    onSettled(() => void presentation.runTask((current) => loadCronRuns(current, options)));
+    onSettled(() => {
+      if (cron.canRefreshRuns?.()) {
+        void presentation.runRefresh((current) => loadCronRuns(current, options));
+      }
+    });
     await Promise.all([
-      presentation.runTask((current) => loadCronStatus(current, options)),
-      presentation.runTask((current) =>
+      presentation.runRefresh((current) => loadCronStatus(current, options)),
+      presentation.runRefresh((current) =>
         loadCronJobsPage(current, { ...options, tableFilters: true }),
       ),
     ]);

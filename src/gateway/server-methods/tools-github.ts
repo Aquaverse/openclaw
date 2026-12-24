@@ -33,6 +33,7 @@ import { getActiveSecretsRuntimeConfigSnapshot } from "../../secrets/runtime-sta
 import { consumeGitHubSetupHandoff } from "../../secrets/store/secret-store.js";
 import { getAsyncWorkSignal } from "../../shared/async-work-scope.js";
 import { GitHubCliUnavailableError } from "../github-cli-preflight.js";
+import { preparePersonalGitHubReader } from "../github-personal-reader.js";
 import { gitHubPublicApi } from "../github-public-api.js";
 import { prepareGitHubReaderIdentity } from "../github-reader-identity.js";
 import { updateGitHubToolIdentityConfig } from "../github-tool-identity-config.js";
@@ -95,11 +96,10 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
     }
   };
   try {
-    const { identity, assertSelected } = await prepareGitHubReaderIdentity(
-      context,
-      caller.agentId,
-      assertActive,
-    );
+    const personal = await preparePersonalGitHubReader(options, assertActive);
+    const { identity, assertSelected } = personal
+      ? { identity: personal, assertSelected: personal.assertSelected }
+      : await prepareGitHubReaderIdentity(context, caller.agentId, assertActive);
     const document =
       operation.type === "read"
         ? await gitHubPublicApi.loadGitHubDetail(

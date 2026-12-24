@@ -65,14 +65,32 @@ export function createCronPresentation(deps: CronPresentationDeps) {
   } | null>(null);
   const isCurrentPresentation = (view: ReturnType<typeof presentation>) =>
     view.state === deps.currentState() && view.epoch === deps.connection.epoch;
-  async function runCronTask<T>(task: (cronState: CronState) => Promise<T>): Promise<T> {
+  // Keep every inventory event, but publish concurrent read progress only once
+  // per microtask. A slow status request must not delay a ready list.
+  let queued: CronState | undefined;
+  function publishRefresh(state: CronState) {
+    if (queued === state || state !== deps.currentState()) {
+      return;
+    }
+    queued = state;
+    queueMicrotask(() => {
+      if (queued === state) {
+        queued = undefined;
+        deps.publish(state);
+      }
+    });
+  }
+  async function runCronTask<T>(
+    task: (cronState: CronState) => Promise<T>,
+    publish = deps.publish,
+  ): Promise<T> {
     const cronState = deps.currentState();
     try {
       const result = task(cronState);
-      deps.publish(cronState);
+      publish(cronState);
       return await result;
     } finally {
-      deps.publish(cronState);
+      publish(cronState);
     }
   }
 
@@ -230,6 +248,7 @@ export function createCronPresentation(deps: CronPresentationDeps) {
     loadModels: loadModelSuggestions,
     resetModels,
     runTask: runCronTask,
+    runRefresh: (task: (state: CronState) => Promise<unknown>) => runCronTask(task, publishRefresh),
     async mutate(
       view: ReturnType<typeof presentation>,
       pending: Promise<unknown>,
