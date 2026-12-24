@@ -30,6 +30,8 @@ suite.define(() => {
         ].map((name, i) =>
           createCronJob(String(i + 1), name, {
             enabled: i !== 4,
+            payload: { kind: "agentTurn", message: "run", timeoutSeconds: 480 },
+            delivery: { mode: "none" },
             schedule: {
               kind: "cron",
               expr: ["0 12 * * *", "30 8 * * 1-5", "0 10 * * 3", "0 16 * * 5", "0 9 * * *"][i]!,
@@ -65,7 +67,12 @@ suite.define(() => {
         await page.locator(".schedule-tabs button").first().click();
         await page.locator(".schedule-open").first().click();
         await page.locator(".cron-page--detail").waitFor();
+        expect(await page.locator(".schedule-facts .schedule-following time").count()).toBe(3);
         await page.screenshot({ path: path.join(dir, "detail.png") });
+        await page.locator('[data-test-id="cron-edit"]').click();
+        await page.locator(".cron-prompt__name").waitFor();
+        expect(await page.locator(".cron-advanced").count()).toBe(0);
+        await page.locator('[data-test-id="cron-cancel"]').click();
         await page.locator('[data-test-id="cron-back"]').click();
         await page.locator(".schedule-board").waitFor();
         for (const width of [1280, 820, 400]) {
@@ -81,6 +88,8 @@ suite.define(() => {
         const dialog = page.getByRole("dialog");
         await dialog.locator(".cron-page--create").waitFor({ timeout: 3000 });
         expect(await page.locator(".schedule-board").count()).toBe(1);
+        expect(await dialog.locator(".cron-advanced").count()).toBe(0);
+        expect(await dialog.locator(".schedule-following time").count()).toBe(3);
         expect(await dialog.locator(".cron-prompt__name").inputValue()).toBe("每日工作简报");
         expect(await dialog.locator(".schedule-clock input").inputValue()).toBe("08:30");
         expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -88,6 +97,13 @@ suite.define(() => {
         await page.locator(".schedule-clock input").fill("09:45");
         await page.locator(".schedule-clock input").blur();
         await page.locator(".cron-schedule-summary").filter({ hasText: "09:45" }).waitFor();
+        await expect
+          .poll(() => dialog.locator(".schedule-following time").allTextContents())
+          .toEqual([
+            expect.stringContaining("09:45"),
+            expect.stringContaining("09:45"),
+            expect.stringContaining("09:45"),
+          ]);
         await page.screenshot({ animations: "disabled", path: path.join(dir, "editor.png") });
         await page.locator('[data-test-id="cron-cancel"]').click();
         await page.locator(".schedule-board").waitFor();
@@ -100,6 +116,8 @@ suite.define(() => {
         expect(await items.allTextContents()).toEqual(["编辑", "删除"]);
         await items.first().click();
         await dialog.locator('[data-panel-mode="job"]').waitFor();
+        expect(await dialog.locator(".cron-advanced").count()).toBe(0);
+        expect(await dialog.locator(".schedule-following time").count()).toBe(3);
         await page.screenshot({ animations: "disabled", path: path.join(dir, "edit-dialog.png") });
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
@@ -108,9 +126,14 @@ suite.define(() => {
         await items.first().click();
         await dialog.locator(".cron-prompt__name").fill("调整午间邮件摘要");
         await dialog.locator('[data-test-id="cron-submit"]').click({ timeout: 5000 });
-        expect((await gateway.waitForRequest("cron.update")).params).toMatchObject({
+        const update = (await gateway.waitForRequest("cron.update")).params;
+        expect(update).toMatchObject({
           id: "1",
-          patch: { name: "调整午间邮件摘要" },
+          patch: {
+            name: "调整午间邮件摘要",
+            delivery: { mode: "none" },
+            payload: { kind: "agentTurn", timeoutSeconds: 480 },
+          },
         });
         await dialog.waitFor({ state: "hidden", timeout: 5000 });
         expect(await gateway.getRequests("cron.add")).toHaveLength(0);

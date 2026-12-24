@@ -7,6 +7,7 @@ import { ModelPicker } from "../../components/solid/model-picker.tsx";
 import { SanitizedHtml } from "../../components/solid/sanitized-html.tsx";
 import { registerPreferencesEnglish } from "../../i18n/locales/en-preferences.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import { productShellPolicy } from "../../product-shell-policy.ts";
 import { CronScratchEditor } from "./scratch-editor.tsx";
 import { Advanced } from "./view-delivery.tsx";
 import {
@@ -151,13 +152,15 @@ export function Editor(props: EditorProps & { dialog?: boolean }) {
             ]}
           />
         </div>
-        <Advanced
-          {...props}
-          mode={props.mode}
-          isAgentTurn={isAgentTurn()}
-          supportsAnnounce={supportsAnnounce()}
-          selectedDeliveryMode={selectedDeliveryMode()}
-        />
+        {!productShellPolicy.userAutomationsOnly ? (
+          <Advanced
+            {...props}
+            mode={props.mode}
+            isAgentTurn={isAgentTurn()}
+            supportsAnnounce={supportsAnnounce()}
+            selectedDeliveryMode={selectedDeliveryMode()}
+          />
+        ) : null}
         {blockedByValidation() ? (
           <div class="cron-form-status" role="status" aria-live="polite">
             <div class="cron-form-status__title">{t("cron.form.cantAddYet")}</div>
