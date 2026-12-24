@@ -150,7 +150,18 @@ function Compose(props: CronProps) {
         <span>{copy("试试这些", "Try these", "Vorlagen")}</span>
         <For each={presets()}>
           {(item) => (
-            <button type="button" onClick={() => update(item[1])}>
+            <button
+              type="button"
+              disabled={props.busy || !props.connected}
+              onClick={() => {
+                const draft = scheduleDraft(item[1]);
+                if (draft) {
+                  props.onOpenCreate({ ...draft, name: item[0] });
+                } else {
+                  update(item[1]);
+                }
+              }}
+            >
               {item[0]}
             </button>
           )}
@@ -303,7 +314,12 @@ export function ScheduleOverview(props: CronProps) {
                       >
                         <Icon name="play" />
                       </button>
-                      <JobMenu {...props} job={job()} />
+                      <JobMenu
+                        {...props}
+                        job={job()}
+                        canManage={can()}
+                        onEdit={() => props.onSelectJob(job(), null, true)}
+                      />
                       <EnabledSwitch {...props} job={job()} compact />
                     </div>
                   </Show>

@@ -74,7 +74,7 @@ export function AdminRequired(props: CronProps) {
 }
 // Run now and pause/resume are visible controls (rows and detail header);
 // the menu only carries the low-traffic actions.
-export function JobMenu(props: CronJobActionProps & { job: CronJob }) {
+export function JobMenu(props: CronJobActionProps & { job: CronJob; onEdit?: () => void }) {
   const id = createUniqueId();
   const displayName = () => props.job.displayName ?? props.job.name;
   return (
@@ -88,12 +88,19 @@ export function JobMenu(props: CronJobActionProps & { job: CronJob }) {
       trigger={sessionIcon("moreHorizontal", 12, ROW_GLYPH_STROKE)}
       placement="bottom-end"
       items={[
-        {
-          id: "clone",
-          label: t("cron.actions.clone"),
-          class: "cron-job-menu__item",
-          disabled: props.busy || !(props.canCreate ?? props.canManage),
-        },
+        props.onEdit
+          ? {
+              id: "edit",
+              label: t("cron.detail.edit"),
+              class: "cron-job-menu__item",
+              disabled: props.busy || !props.connected || !props.canManage,
+            }
+          : {
+              id: "clone",
+              label: t("cron.actions.clone"),
+              class: "cron-job-menu__item",
+              disabled: props.busy || !(props.canCreate ?? props.canManage),
+            },
         {
           id: "remove",
           label: t("cron.actions.remove"),
@@ -107,6 +114,9 @@ export function JobMenu(props: CronJobActionProps & { job: CronJob }) {
           return;
         }
         switch (item.id) {
+          case "edit":
+            props.onEdit?.();
+            break;
           case "clone":
             if (!(props.canCreate ?? props.canManage)) {
               return;

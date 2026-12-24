@@ -16,7 +16,7 @@ const suite = createControlUiE2eSuite({
   unavailableMessage: () => "Chromium required",
 });
 suite.define(() => {
-  it("opens a draft from the schedule overview without saving", async () => {
+  it("opens preset and edit dialogs over the list and updates only the selected job", async () => {
     const dir = createControlUiE2eArtifactDir("schedules");
     await suite.withPage(
       { locale: "zh-CN", viewport: { width: 1366, height: 850 } },
@@ -78,22 +78,48 @@ suite.define(() => {
           ).toBe(true);
         }
         await page.locator(".schedule-presets button").first().click();
-        await page.locator(".schedule-compose button").click();
-        await page.locator(".cron-page--create").waitFor();
+        const dialog = page.getByRole("dialog");
+        await dialog.locator(".cron-page--create").waitFor({ timeout: 3000 });
+        expect(await page.locator(".schedule-board").count()).toBe(1);
+        expect(await dialog.locator(".cron-prompt__name").inputValue()).toBe("每日工作简报");
+        expect(await dialog.locator(".schedule-clock input").inputValue()).toBe("08:30");
+        expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         await page.locator(".schedule-clock select").selectOption("*");
         await page.locator(".schedule-clock input").fill("09:45");
         await page.locator(".schedule-clock input").blur();
         await page.locator(".cron-schedule-summary").filter({ hasText: "09:45" }).waitFor();
-        await page.screenshot({ path: path.join(dir, "editor.png") });
+        await page.screenshot({ animations: "disabled", path: path.join(dir, "editor.png") });
         await page.locator('[data-test-id="cron-cancel"]').click();
         await page.locator(".schedule-board").waitFor();
+        expect(await gateway.getRequests("cron.add")).toHaveLength(0);
+        await dialog.waitFor({ state: "hidden" });
+        await page.setViewportSize({ width: 1280, height: 860 });
+        await page.locator(".schedule-card .cron-job-menu__trigger").first().click();
+        const items = page.locator(".cron-job-menu__item:visible");
+        await items.first().waitFor();
+        expect(await items.allTextContents()).toEqual(["编辑", "删除"]);
+        await items.first().click();
+        await dialog.locator('[data-panel-mode="job"]').waitFor();
+        await page.screenshot({ animations: "disabled", path: path.join(dir, "edit-dialog.png") });
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        expect(await gateway.getRequests("cron.update")).toHaveLength(0);
+        await page.locator(".schedule-card .cron-job-menu__trigger").first().click();
+        await items.first().click();
+        await dialog.locator(".cron-prompt__name").fill("调整午间邮件摘要");
+        await dialog.locator('[data-test-id="cron-submit"]').click({ timeout: 5000 });
+        expect((await gateway.waitForRequest("cron.update")).params).toMatchObject({
+          id: "1",
+          patch: { name: "调整午间邮件摘要" },
+        });
+        await dialog.waitFor({ state: "hidden", timeout: 5000 });
         expect(await gateway.getRequests("cron.add")).toHaveLength(0);
         await page.locator(".schedule-play").first().click();
         await gateway.waitForRequest("cron.run", { match: { id: "1", mode: "force" } });
         await page
           .locator('[data-test-id="cron-row-toggle-1"] [role="switch"]')
           .click({ timeout: 5000 });
-        await gateway.waitForRequest("cron.update", { match: { id: "1" } });
+        await gateway.waitForRequest("cron.update", { after: 1, match: { id: "1" } });
         expect(await gateway.getRequests("cron.run")).toHaveLength(1);
       },
     );

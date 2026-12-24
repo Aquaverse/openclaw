@@ -87,6 +87,7 @@ export function createCronViewProps(overrides: Partial<CronProps> = {}): CronPro
     onRefresh: () => Promise.resolve(),
     onSubmit: () => undefined,
     onSubmitRunNow: () => undefined,
+    editingFromList: false,
     onSelectJob: () => undefined,
     onOpenCreate: () => undefined,
     onClosePanel: () => undefined,

@@ -19,7 +19,9 @@ import "../../styles/chat/startup-layout.css";
 import "../../styles/chat/text.css";
 import "../../styles/cron.css";
 import "../../components/tooltip.ts";
+import "../../components/modal-dialog.tsx";
 registerEnglishCatalog(registerCronEnglish);
+const ScheduleDialog = lazy(() => import("./view-detail.tsx"), { export: "ScheduleDialog" });
 const DetailView = lazy(() => import("./view-detail.tsx"), { export: "DetailView" });
 export function CronView(props: CronProps) {
   const mode = () => (props.editingJob ? "job" : props.createOpen ? "create" : "overview");
@@ -27,10 +29,17 @@ export function CronView(props: CronProps) {
     <>
       {mode() === "overview" && props.activityOpen ? (
         <ActivityView {...props} />
-      ) : mode() === "overview" && productShellPolicy.userAutomationsOnly ? (
+      ) : productShellPolicy.userAutomationsOnly && (mode() !== "job" || props.editingFromList) ? (
         <div class="schedule-shell">
-          <OverviewNotices {...props} />
+          <Show when={mode() === "overview"}>
+            <OverviewNotices {...props} />
+          </Show>
           <ScheduleOverview {...props} />
+          <Show when={mode() !== "overview"}>
+            <Loading fallback={<p role="status">{t("common.loading")}</p>}>
+              <ScheduleDialog {...props} mode={mode()} />
+            </Loading>
+          </Show>
         </div>
       ) : mode() === "overview" && props.listsJobs ? (
         <>

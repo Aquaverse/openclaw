@@ -112,7 +112,7 @@ export function EditorActions(props: EditorProps & { onCancel: () => void }) {
   );
 }
 
-export function Editor(props: EditorProps) {
+export function Editor(props: EditorProps & { dialog?: boolean }) {
   const { payloadLocked, isAgentTurn, supportsAnnounce, selectedDeliveryMode } =
     payloadFacts(props);
   const { blockingFields, blockedByValidation } = createSubmitState(props);
@@ -187,7 +187,7 @@ export function Editor(props: EditorProps) {
           getRetired={props.getActionRetired}
         />
       ) : undefined}
-      {props.mode === "create" && props.canManage ? (
+      {!props.dialog && props.mode === "create" && props.canManage ? (
         <EditorActions {...props} onCancel={() => props.onClosePanel()} />
       ) : undefined}
     </>

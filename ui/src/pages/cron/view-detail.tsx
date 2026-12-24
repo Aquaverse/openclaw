@@ -25,6 +25,54 @@ import { describeJobNextRun, describeJobSchedule, TriggerIndicator } from "./vie
 import { RunHistory } from "./view-runs.tsx";
 import { CronSuggestionLists } from "./view-suggestions.tsx";
 import type { CronProps, CronPanelMode } from "./view-types.ts";
+export function ScheduleDialog(props: CronProps & { mode: CronPanelMode }) {
+  const title = () => t(props.editingJob ? "cron.detail.edit" : "cron.detail.newTitle");
+  return (
+    <openclaw-modal-dialog
+      label={title()}
+      style={{ "--openclaw-modal-width": "min(720px, calc(100vw - 32px))" }}
+      onModal-cancel={(event: Event) => {
+        if (props.busy) {
+          event.preventDefault();
+        } else {
+          props.onClosePanel();
+        }
+      }}
+    >
+      <div class="oc-dialog schedule-dialog">
+        <div class="oc-dialog__header">
+          <h2 class="oc-dialog__title">{title()}</h2>
+          <button
+            class="btn oc-dialog__close"
+            aria-label={t("common.close")}
+            disabled={props.busy}
+            onClick={() => props.onClosePanel()}
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+        <div class="oc-dialog__body">
+          <section
+            class={["cron-page schedule-detail", { "cron-page--create": props.mode === "create" }]}
+            data-panel-mode={props.mode}
+          >
+            <AdminRequired {...props} />
+            <ErrorBanner error={props.error} reads={props.reads} />
+            <NoticeBanner notice={props.notice} />
+            <div class="cron-tab-panel">
+              <Editor {...props} dialog />
+              <CronSuggestionLists {...props} />
+            </div>
+          </section>
+        </div>
+        <div class="oc-dialog__footer">
+          <EditorActions {...props} onCancel={() => props.onClosePanel()} />
+        </div>
+      </div>
+    </openclaw-modal-dialog>
+  );
+}
+
 export function DetailView(
   props: CronProps & {
     mode: CronPanelMode;

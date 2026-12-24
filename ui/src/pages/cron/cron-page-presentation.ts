@@ -12,6 +12,8 @@ import {
   readAgentModelCatalog,
   subscribeModelCatalogCache,
 } from "../../lib/model-catalog-store.ts";
+import { productShellPolicy } from "../../product-shell-policy.ts";
+import { resolveCronDetailTab } from "./route-model.ts";
 
 type CronPresentationDeps = {
   currentState: () => CronState;
@@ -171,10 +173,48 @@ export function createCronPresentation(deps: CronPresentationDeps) {
     modelSuggestionsRequest = null;
   }
 
+  let listEditId: string | null = null;
+  let previousPanel: string | null = null;
+  let wasDialog = false;
+  const editingFromList = () =>
+    listEditId !== null && deps.currentState().cronEditingJob?.id === listEditId;
+
+  function preparePanel(host: () => HTMLElement, setTab: (tab: "history" | "settings") => void) {
+    const { cronEditingJob: job, cronCreateOpen } = deps.currentState();
+    const mode = editingFromList()
+      ? "list-edit"
+      : job
+        ? "job"
+        : cronCreateOpen
+          ? "create"
+          : "overview";
+    const panel = mode + ":" + (job?.id ?? "");
+    if (previousPanel === panel) {
+      return;
+    }
+    retirePresentation();
+    previousPanel = panel;
+    setTab(mode === "list-edit" ? "settings" : resolveCronDetailTab(job));
+    const closingDialog = wasDialog && mode === "overview";
+    wasDialog =
+      productShellPolicy.userAutomationsOnly && (mode === "create" || mode === "list-edit");
+    if (!wasDialog && !closingDialog) {
+      const scroller = host().closest(".content");
+      if (scroller instanceof HTMLElement && typeof scroller.scrollTo === "function") {
+        scroller.scrollTo({ top: 0 });
+      }
+    }
+  }
+
   return {
     capture: presentation,
     isCurrent: isCurrentPresentation,
     retire: retirePresentation,
+    preparePanel,
+    editingFromList,
+    set listEditId(value: string | null) {
+      listEditId = value;
+    },
     get retired() {
       return presentationLifetime.promise;
     },

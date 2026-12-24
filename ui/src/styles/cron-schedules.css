@@ -344,3 +344,16 @@
   line-height: 1.5;
   font-weight: 550;
 }
+
+.schedule-dialog .oc-dialog__body {
+  overflow: auto;
+  min-height: 0;
+  padding: 10px clamp(16px, 3vw, 24px);
+}
+.schedule-dialog .oc-dialog__footer {
+  padding: 12px clamp(16px, 3vw, 24px) 18px;
+}
+.schedule-dialog .cron-editor-actions {
+  min-width: 0;
+  width: 100%;
+}

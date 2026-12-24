@@ -199,6 +199,7 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
       observeAgentScope(currentContext.agentSelection),
       watchSelectedAgent(currentContext.agentSelection, (agentId) => {
         if (presentation.modelRequest?.agentId !== agentId) {
+          presentation.listEditId = null;
           presentation.resetModels();
           publish();
         }
@@ -257,7 +258,7 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
     if (boundContext !== context()) {
       bindContext();
     }
-    preparePanel();
+    presentation.preparePanel(host, setDetailTab);
     eventSource.sync();
     projection.publish();
     // The state writer owns route admission; its DOM requests follow this publication's commit.
@@ -271,6 +272,7 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
 
   function resetGatewayState(snapshot: ApplicationContext["gateway"]["snapshot"]) {
     presentation.retire();
+    presentation.listEditId = null;
     presentation.resetModels();
     eventSource.reset();
     invalidateCronRefresh(cron);
@@ -340,6 +342,7 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
     }
     // The settled tab is authoritative; setters may still expose the previous tab.
     if (!cron.cronCreateOpen && (!cron.cronEditingJob || detailTab() === "history")) {
+      presentation.listEditId = null;
       presentation.resetModels();
       return;
     }
@@ -360,14 +363,13 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
     }
   }
 
-  let lastPanelKey: string | null = null;
-
   function setRouteSearch(search: string) {
     if (search === routeSearch) {
       return;
     }
     presentation.retire();
     routeSearch = search;
+    presentation.listEditId = null;
     cron.cronError = null;
     cron.cronNotice = null;
     const routeData = cronRoute.resolveCronRouteData(search);
@@ -380,22 +382,6 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
     publish();
     if (routeData.activity) {
       onSettled(() => void presentation.runTask(loadCronRuns));
-    }
-  }
-
-  function preparePanel() {
-    // Retire the previous presentation before displaying another panel target.
-    const editingJobId = cron.cronEditingJob?.id ?? null;
-    const mode = editingJobId ? "job" : cron.cronCreateOpen ? "create" : "overview";
-    const panelKey = `${mode}:${editingJobId ?? ""}`;
-    if (panelKey !== lastPanelKey) {
-      presentation.retire();
-      lastPanelKey = panelKey;
-      setDetailTab(cronRoute.resolveCronDetailTab(cron.cronEditingJob));
-      const scroller = host().closest(".content");
-      if (scroller instanceof HTMLElement && typeof scroller.scrollTo === "function") {
-        scroller.scrollTo({ top: 0 });
-      }
     }
   }
 
@@ -504,7 +490,8 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
     publishCronState();
   }
 
-  function selectJob(job: CronJob, runId: string | null = null) {
+  function selectJob(job: CronJob, runId: string | null = null, fromList = false) {
+    presentation.listEditId = fromList ? job.id : null;
     routeSelection.select(job.id, runId);
     pendingRunScroll = Boolean(runId);
     setDetailTab(cronRoute.resolveCronDetailTab(job));
@@ -521,6 +508,7 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
   }
 
   function resetEditor(createOpen: boolean) {
+    presentation.listEditId = null;
     routeSelection.target = null;
     // Retire discovery before resetting its editor's form.
     eventSource.reset();
@@ -662,7 +650,11 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
           connectionScope &&
           gateway.isCurrent(connectionScope)
         ) {
-          showDetailTab("history");
+          if (presentation.editingFromList()) {
+            closePanel();
+          } else {
+            showDetailTab("history");
+          }
         }
         return;
       }
@@ -747,6 +739,7 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
     canCreateCron,
     cronModelSuggestions: presentation.modelSuggestions,
     activityOpen,
+    editingFromList: presentation.editingFromList,
     detailTab,
     actions,
     deliveryDirectory,
