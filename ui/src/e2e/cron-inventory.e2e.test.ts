@@ -96,7 +96,7 @@ function runtime(job: CronJob, action: "started" | "finished", revision: number)
 }
 
 suite.define(() => {
-  it("refreshes the automation sidebar after a hidden inventory change", async () => {
+  it("refreshes the schedule overview after a hidden inventory change", async () => {
     await suite.withPage(pageOptions, async ({ page }) => {
       const gateway = await installMockGateway(page, {
         featureMethods: cronSidebarFeatureMethods,
@@ -106,9 +106,9 @@ suite.define(() => {
           "cron.status": { enabled: true, jobs: 2 },
         },
       });
-      await page.goto(`${suite.server.baseUrl}automations?activity`);
-      const sidebar = page.locator(".sidebar-automations");
-      await sidebar.getByText(held.name, { exact: true }).waitFor();
+      await page.goto(`${suite.server.baseUrl}automations`);
+      const overview = page.locator(".schedule-main");
+      await overview.getByText(held.name, { exact: true }).waitFor();
       const present = (visible: boolean) =>
         page.evaluate(
           (value) => {
@@ -122,8 +122,8 @@ suite.define(() => {
       await gateway.setMethodResponse("cron.list", inventory([updated], "inventory-2"));
       await gateway.emitGatewayEvent(changed, undefined);
       await present(true);
-      await expect.poll(() => sidebar.textContent()).toContain(updated.name);
-      expect(await sidebar.textContent()).not.toContain("Cron inventory");
+      await expect.poll(() => overview.textContent()).toContain(updated.name);
+      expect(await overview.textContent()).not.toContain("Cron inventory");
     });
   });
 

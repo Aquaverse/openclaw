@@ -1,0 +1,101 @@
+import path from "node:path";
+import { expect, it } from "vitest";
+import { createControlUiE2eArtifactDir } from "../test-helpers/control-ui-e2e-artifacts.ts";
+import { installMockGateway } from "../test-helpers/control-ui-e2e.ts";
+import {
+  createCronJob,
+  cronListResponseFixture,
+  cronJobsListResponse,
+  createCronRunsResult,
+} from "../test-helpers/cron.ts";
+import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
+import { cronSidebarFeatureMethods } from "./cron-fixtures.test-support.ts";
+const suite = createControlUiE2eSuite({
+  name: "Schedules",
+  startServerBeforeBrowser: true,
+  unavailableMessage: () => "Chromium required",
+});
+suite.define(() => {
+  it("opens a draft from the schedule overview without saving", async () => {
+    const dir = createControlUiE2eArtifactDir("schedules");
+    await suite.withPage(
+      { locale: "zh-CN", viewport: { width: 1366, height: 850 } },
+      async ({ page }) => {
+        const jobs = [
+          "午间邮件摘要",
+          "每日工作简报",
+          "准备季度复盘材料",
+          "周五经营周报草稿",
+          "跟进项目进度",
+        ].map((name, i) =>
+          createCronJob(String(i + 1), name, {
+            enabled: i !== 4,
+            schedule: {
+              kind: "cron",
+              expr: ["0 12 * * *", "30 8 * * 1-5", "0 10 * * 3", "0 16 * * 5", "0 9 * * *"][i]!,
+            },
+            state: {
+              nextRunAtMs: Date.now() + (i + 1) * 3600000,
+              lastRunAtMs: Date.now() - 3600000,
+              lastRunStatus: i === 2 ? "error" : "ok",
+            },
+          }),
+        );
+        const gateway = await installMockGateway(page, {
+          featureMethods: cronSidebarFeatureMethods,
+          methodResponses: {
+            "cron.list": cronListResponseFixture(cronJobsListResponse(jobs)),
+            "cron.get": jobs[0],
+            "cron.run": { ok: true, ran: true },
+            "cron.update": { ...jobs[0], enabled: false },
+            "cron.runs": createCronRunsResult([]),
+            "cron.status": { enabled: true, jobs: 5 },
+          },
+        });
+        await page.goto(suite.server.baseUrl + "cron");
+        await page.locator("openclaw-cron-page").waitFor();
+        await expect.poll(() => page.locator(".schedule-card").count()).toBe(5);
+        await page.screenshot({ path: path.join(dir, "overview.png") });
+        expect(await gateway.getRequests("cron.list")).toMatchObject([
+          { params: { userJobsOnly: true } },
+        ]);
+        await page.locator(".schedule-tabs button").last().click();
+        await page.locator('.schedule-card[data-status="attention"]').waitFor();
+        expect(await page.locator(".schedule-card").count()).toBe(1);
+        await page.locator(".schedule-tabs button").first().click();
+        await page.locator(".schedule-open").first().click();
+        await page.locator(".cron-page--detail").waitFor();
+        await page.screenshot({ path: path.join(dir, "detail.png") });
+        await page.locator('[data-test-id="cron-back"]').click();
+        await page.locator(".schedule-board").waitFor();
+        for (const width of [1280, 820, 400]) {
+          await page.setViewportSize({ width, height: 860 });
+          await page.screenshot({ path: path.join(dir, width + ".png") });
+          expect(
+            await page
+              .locator(".schedule-board")
+              .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+          ).toBe(true);
+        }
+        await page.locator(".schedule-presets button").first().click();
+        await page.locator(".schedule-compose button").click();
+        await page.locator(".cron-page--create").waitFor();
+        await page.locator(".schedule-clock select").selectOption("*");
+        await page.locator(".schedule-clock input").fill("09:45");
+        await page.locator(".schedule-clock input").blur();
+        await page.locator(".cron-schedule-summary").filter({ hasText: "09:45" }).waitFor();
+        await page.screenshot({ path: path.join(dir, "editor.png") });
+        await page.locator('[data-test-id="cron-cancel"]').click();
+        await page.locator(".schedule-board").waitFor();
+        expect(await gateway.getRequests("cron.add")).toHaveLength(0);
+        await page.locator(".schedule-play").first().click();
+        await gateway.waitForRequest("cron.run", { match: { id: "1", mode: "force" } });
+        await page
+          .locator('[data-test-id="cron-row-toggle-1"] [role="switch"]')
+          .click({ timeout: 5000 });
+        await gateway.waitForRequest("cron.update", { match: { id: "1" } });
+        expect(await gateway.getRequests("cron.run")).toHaveLength(1);
+      },
+    );
+  });
+});

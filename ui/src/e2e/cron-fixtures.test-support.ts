@@ -33,33 +33,25 @@ export function cronList(
 /** The Automations sidebar lists automations only when the Gateway advertises cron.list. */
 export const cronSidebarFeatureMethods = [...defaultControlUiFeatureMethods, "cron.list"];
 
-/** An automation's Automations sidebar row, once listed, expanding the collapsed Paused group
-    when the automation is paused. */
+export async function showScheduleOverview(page: Page) {
+  const back = page.locator('[data-test-id="cron-back"]');
+  const overview = page.locator(".schedule-board");
+  await overview.or(back).first().waitFor();
+  if (await back.isVisible()) {
+    await back.click();
+  }
+  await overview.waitFor();
+}
 export async function automationRow(page: Page, id: string) {
-  const row = page.locator(`.sidebar-automations a[href*="?job=${encodeURIComponent(id)}"]`);
-  const collapsed = page.locator(
-    '.sidebar-automations .sidebar-session-group-toggle[aria-expanded="false"]',
-  );
-  await expect
-    .poll(
-      async () => {
-        if (!(await row.isVisible()) && (await collapsed.count()) > 0) {
-          await collapsed.first().click();
-        }
-        return row.isVisible();
-      },
-      { timeout: 10_000 },
-    )
-    .toBe(true);
+  await showScheduleOverview(page);
+  const row = page.locator('[data-test-id="schedule-open-' + id + '"]');
+  await row.waitFor();
   return row;
 }
-
-/** Opens an automation as a person does: from its Automations sidebar row. */
 export async function openAutomation(page: Page, id: string) {
   const row = await automationRow(page, id);
-  const name = (await row.locator(".sidebar-automations__name").textContent())?.trim();
+  const name = (await row.locator("strong").textContent())?.trim();
   await row.click();
-  // The page has opened this automation once its header names it.
   await expect
     .poll(() => page.locator('.cron-page[data-panel-mode="job"] .cron-detail-title').textContent())
     .toBe(name);
@@ -74,9 +66,10 @@ export async function editAutomation(page: Page, id: string) {
   return row;
 }
 
-/** Opens every automation's runs from the Automations sidebar. */
+/** Opens every automation's runs from the schedule overview. */
 export async function openAutomationActivity(page: Page) {
-  await page.locator('.sidebar-automations a[href$="?activity"]').click();
+  await showScheduleOverview(page);
+  await page.locator('[data-test-id="schedule-activity"]').click();
   await page.locator('.cron-page[data-panel-mode="activity"]').waitFor({ state: "visible" });
 }
 

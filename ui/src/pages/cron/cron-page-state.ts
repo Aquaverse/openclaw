@@ -719,6 +719,10 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
       const view = presentation.capture();
       return removeJob(job).catch((error: unknown) => presentation.reportError(view, error));
     },
+    onLoadMoreJobs: () =>
+      presentation.runTask((current) =>
+        loadCronJobsPage(current, { append: true, tableFilters: true }),
+      ),
     onLoadMoreRuns: () =>
       void presentation.runTask((cronState) => loadCronRuns(cronState, { append: true })),
     onRunsFiltersChange: (patch: Parameters<typeof updateCronRunsFilter>[1]) =>

@@ -10,6 +10,8 @@ import { formatUiError } from "../../lib/format-error.ts";
 import { useApplication } from "../../lib/reactive/context.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
 import { sectionListsItems } from "../../lib/section-navigation.ts";
+import { productShellPolicy } from "../../product-shell-policy.ts";
+import { ScheduleOverview } from "./schedule-overview.tsx";
 import { BackRow, ErrorBanner, NoticeBanner } from "./view-controls.tsx";
 import { RunsSection } from "./view-runs.tsx";
 import type { CronProps } from "./view-types.ts";
@@ -25,6 +27,11 @@ export function CronView(props: CronProps) {
     <>
       {mode() === "overview" && props.activityOpen ? (
         <ActivityView {...props} />
+      ) : mode() === "overview" && productShellPolicy.userAutomationsOnly ? (
+        <div class="schedule-shell">
+          <OverviewNotices {...props} />
+          <ScheduleOverview {...props} />
+        </div>
       ) : mode() === "overview" && props.listsJobs ? (
         <>
           <OverviewNotices {...props} />

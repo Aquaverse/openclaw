@@ -156,8 +156,9 @@ suite.define(() => {
       expect(await field(page, "name").inputValue()).toBe("Malformed condition");
       expect(await gateway.getRequests("cron.add")).toHaveLength(1);
 
-      // Leaving the rejected draft keeps the sidebar's inventory without reading it again.
+      // Leaving the rejected draft keeps the overview inventory without reading it again.
       await openAutomationActivity(page);
+      await page.locator('[data-test-id="cron-back"]').click();
       await existingRow.waitFor();
       expect(await gateway.getRequests("cron.list")).toHaveLength(listsBeforeSave);
     });

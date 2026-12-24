@@ -8,6 +8,7 @@ import {
   createControlUiE2eSuite,
 } from "./control-ui-e2e-suite.test-support.ts";
 import {
+  automationRow,
   cronJob,
   cronList,
   cronSidebarFeatureMethods,
@@ -114,14 +115,15 @@ suite.define(() => {
       });
       await page.goto(`${suite.server.baseUrl}cron`);
       for (const [index, job] of jobs.entries()) {
-        const row = await openAutomation(page, job.id);
-        const rowText = (await row.locator(".sidebar-automations__byline").textContent())?.trim();
+        const row = await automationRow(page, job.id);
+        const rowText = (await row.locator("small").first().textContent())?.trim();
+        await openAutomation(page, job.id);
         const subtitle = page.locator(".cron-detail-meta > .cron-detail-sub");
         await subtitle.waitFor();
         const detail = (await subtitle.textContent())?.trim();
         const cadence = cases[index]?.cadence;
         expect({ row: rowText, detail }).toEqual({
-          row: `Paused · ${cadence}`,
+          row: `${cadence} · Paused`,
           detail: `${cadence} · Paused`,
         });
       }

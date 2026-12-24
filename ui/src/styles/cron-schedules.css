@@ -1,0 +1,346 @@
+.schedule-shell {
+  container-type: inline-size;
+  width: 100%;
+  max-width: 1192px;
+  margin-inline: auto;
+  padding: clamp(16px, 3vw, 40px);
+  box-sizing: border-box;
+}
+.schedule-board {
+  font-size: var(--control-ui-text-sm);
+  line-height: 1.55;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.schedule-board header,
+.schedule-compose > div,
+.schedule-card,
+.schedule-actions,
+.schedule-open,
+.schedule-tabs,
+.schedule-presets,
+.schedule-board h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.schedule-board header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.schedule-board h1,
+.schedule-board h2,
+.schedule-board p {
+  margin: 0;
+}
+.schedule-board h1 {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+  font-weight: 680;
+}
+.schedule-board p {
+  color: var(--muted);
+  margin-top: 4px;
+}
+.schedule-board h2 {
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+.schedule-board small {
+  display: block;
+  font-size: var(--control-ui-text-xs);
+  font-weight: 400;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.schedule-board button {
+  font: inherit;
+  color: inherit;
+}
+.schedule-board button:not(.btn, .cron-job-menu__trigger, [role="switch"]) {
+  border: none;
+  background: transparent;
+  text-align: start;
+}
+.schedule-board svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.schedule-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.15fr) minmax(260px, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.schedule-main,
+.schedule-board aside {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.schedule-compose,
+.schedule-card,
+.schedule-board aside section,
+.schedule-blank {
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 14px;
+  padding: 16px;
+  min-width: 0;
+}
+.schedule-compose:focus-within,
+.schedule-card:hover {
+  border-color: var(--border-strong);
+}
+.schedule-compose > div {
+  flex-wrap: wrap;
+}
+.schedule-compose input {
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  flex: 1;
+  min-width: 100px;
+  padding: 8px 3px;
+  font: inherit;
+  color: inherit;
+}
+.schedule-compose small {
+  margin-top: 8px;
+}
+.schedule-board .btn.primary {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.schedule-avatar,
+.schedule-icon,
+.schedule-play {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.schedule-avatar {
+  background: var(--text);
+  color: var(--bg);
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
+}
+.schedule-icon {
+  width: 40px;
+  height: 40px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 11px;
+}
+.schedule-presets,
+.schedule-tabs {
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: var(--control-ui-text-xs);
+  color: var(--muted);
+}
+.schedule-board .schedule-presets button {
+  border: 1px dashed var(--border-strong);
+  border-radius: 20px;
+  padding: 4px 9px;
+}
+.schedule-tabs {
+  margin-top: 8px;
+  width: fit-content;
+  background: var(--bg-muted, var(--panel));
+  padding: 4px;
+  border-radius: 11px;
+}
+.schedule-tabs button {
+  padding: 5px 10px;
+  border-radius: 8px;
+}
+.schedule-tabs span {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.schedule-board .schedule-tabs button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--text);
+  box-shadow:
+    0 1px 3px var(--border),
+    inset 0 -2px var(--accent);
+  font-weight: 600;
+}
+.schedule-card {
+  padding: 14px 16px;
+  gap: 12px;
+}
+.schedule-open {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  gap: 14px;
+}
+.schedule-open > span:last-child {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.schedule-open strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.schedule-last:before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  margin-inline-end: 6px;
+  vertical-align: middle;
+}
+.schedule-card[data-status="attention"] .schedule-last:before {
+  background: var(--danger);
+}
+.schedule-card[data-status="done"] .schedule-last:before {
+  background: var(--ok);
+}
+.schedule-actions {
+  gap: 6px;
+}
+.schedule-play {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+.schedule-board aside {
+  gap: 16px;
+}
+.schedule-board aside button {
+  width: 100%;
+  padding: 10px 2px;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.schedule-board aside button + button {
+  border-top: 1px solid var(--border);
+}
+.schedule-board aside svg {
+  vertical-align: middle;
+  margin-inline-end: 8px;
+}
+.schedule-board aside button:hover,
+.schedule-presets button:hover,
+.schedule-open:hover strong,
+.schedule-play:hover {
+  color: var(--accent);
+}
+@container (max-width: 800px) {
+  .schedule-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .schedule-board aside {
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+    align-items: start;
+  }
+}
+@container (max-width: 500px) {
+  .schedule-board h1 {
+    font-size: 22px;
+  }
+  .schedule-board header {
+    margin-bottom: 14px;
+  }
+  .schedule-card {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 14px;
+  }
+  .schedule-actions {
+    justify-content: flex-end;
+  }
+  .schedule-compose .btn {
+    width: 100%;
+  }
+  .schedule-tabs button {
+    padding: 5px 8px;
+  }
+  .schedule-open {
+    align-items: flex-start;
+    gap: 10px;
+  }
+}
+
+.schedule-last[data-result="ok"]::before {
+  background: var(--ok);
+}
+.cron-page.schedule-detail .cron-detail-header {
+  margin-top: 0;
+}
+.schedule-detail .settings-page {
+  padding: clamp(16px, 3vw, 32px);
+  gap: 20px;
+  box-sizing: border-box;
+}
+.schedule-detail .cron-detail-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.schedule-detail .cron-prompt__tray {
+  padding: calc(var(--cron-prompt-radius) + 12px) 16px 16px;
+  gap: 10px;
+}
+.schedule-detail .cron-prompt__controls {
+  gap: 8px;
+}
+.schedule-detail .cron-prompt__tray > .cron-schedule-summary {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+  overflow-wrap: anywhere;
+}
+.schedule-clock {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.schedule-clock input,
+.schedule-clock select {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  flex: 1;
+  min-width: 100px;
+}
+
+.schedule-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 1px;
+  padding: 1px;
+  background: var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  margin: 0 0 20px;
+}
+.schedule-facts div {
+  background: var(--card);
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.schedule-facts dt {
+  font-size: var(--control-ui-text-xs);
+  color: var(--muted);
+}
+.schedule-facts dd {
+  margin: 6px 0 0;
+  line-height: 1.5;
+  font-weight: 550;
+}

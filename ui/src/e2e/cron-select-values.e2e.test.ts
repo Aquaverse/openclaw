@@ -79,7 +79,7 @@ suite.define(() => {
         ).toBe("");
         expect(await mode.getAttribute("aria-invalid")).toBe("true");
         expect(await page.locator("#cron-error-deliveryMode").textContent()).toContain(
-          "openclaw doctor --fix",
+          "Choose a delivery mode before saving this schedule.",
         );
         expect(await page.locator('[data-test-id="cron-submit"]').isDisabled()).toBe(true);
         expect(await gateway.getRequests("cron.update")).toHaveLength(0);
@@ -120,7 +120,8 @@ suite.define(() => {
       await sortMenu.locator('[data-value="asc"]').click();
       await page.getByRole("button", { name: "Sort Oldest first", exact: true }).waitFor();
       // Leaving Activity and returning recreates the dropdown with the persisted non-first value.
-      const newAutomation = page.locator(".sidebar-automations__new");
+      const newAutomation = page.locator('[data-test-id="cron-new-task"]');
+      await page.locator('[data-test-id="cron-back"]').click();
       await newAutomation.click();
       await page.locator("#cron-name").waitFor({ state: "visible" });
       await openAutomationActivity(page);
@@ -128,6 +129,7 @@ suite.define(() => {
       expect(await sortMenu.locator('[data-value="asc"]').getAttribute("aria-current")).toBe(
         "true",
       );
+      await page.locator('[data-test-id="cron-back"]').click();
       await newAutomation.click();
 
       const pickerValue = (selector: string) =>

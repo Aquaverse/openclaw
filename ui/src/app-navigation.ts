@@ -13,6 +13,7 @@ import type {
 import type { IconName } from "./components/icon-data.ts";
 import { t } from "./i18n/index.ts";
 import { productDisplayName } from "./product-branding.ts";
+import { productShellPolicy } from "./product-shell-policy.ts";
 
 export type NavigationRouteId = RouteId;
 
@@ -91,6 +92,9 @@ export function sidebarViewForPage(
   pluginKey?: string,
   pluginSection = false,
 ): ReturnType<typeof sidebarSectionForRoute> | "sessions" | "plugin" {
+  if (route === "cron" && productShellPolicy.userAutomationsOnly) {
+    return undefined;
+  }
   const section =
     sidebarSectionForRoute(route) ??
     (route === "plugin" && pluginKey && USERS_SECTION_PLUGIN_PAGES.has(pluginKey)

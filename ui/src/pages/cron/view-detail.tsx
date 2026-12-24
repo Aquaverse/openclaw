@@ -8,7 +8,9 @@ import { isCronJobActiveFailure } from "../../lib/cron-status.ts";
 import { jobToForm } from "../../lib/cron/form.ts";
 import { formatCronCadence } from "../../lib/presenter.ts";
 import { t } from "../../lib/reactive/i18n.ts";
+import { productShellPolicy } from "../../product-shell-policy.ts";
 import { failedRunId } from "./route-model.ts";
+import { describeClock } from "./schedule-clock.tsx";
 import { FailureDetails } from "./view-attention.tsx";
 import {
   AdminRequired,
@@ -51,7 +53,13 @@ export function DetailView(
   };
   return (
     <section
-      class={["cron-page cron-page--detail", { "cron-page--create": props.mode === "create" }]}
+      class={[
+        "cron-page cron-page--detail",
+        {
+          "schedule-detail": productShellPolicy.userAutomationsOnly,
+          "cron-page--create": props.mode === "create",
+        },
+      ]}
       data-panel-mode={props.mode}
       data-view={editing() ? "edit" : "detail"}
     >
@@ -182,16 +190,39 @@ function SavedPrompt(props: CronProps & { job: CronJob }) {
           ? t("cron.form.noneInternal")
           : undefined;
   };
+  const cadence = () => {
+    const schedule = props.job.schedule;
+    const simple = schedule.kind === "cron" && describeClock(schedule.expr);
+    return simple && schedule.kind === "cron"
+      ? simple + (schedule.tz ? " · " + schedule.tz : "")
+      : describeJobSchedule(props.job);
+  };
   const facts = () =>
     [
-      describeJobSchedule(props.job),
+      productShellPolicy.userAutomationsOnly ? undefined : describeJobSchedule(props.job),
       saved().payloadKind === "agentTurn"
         ? saved().payloadModel || t("quickSettings.model.default")
         : undefined,
-      delivery(),
+      productShellPolicy.userAutomationsOnly ? undefined : delivery(),
     ].filter(Boolean);
   return (
     <div class="cron-prompt" data-test-id="cron-saved-prompt">
+      <Show when={productShellPolicy.userAutomationsOnly}>
+        <dl class="schedule-facts">
+          <div>
+            <dt>{t("cron.jobs.schedule")}</dt>
+            <dd>{cadence()}</dd>
+          </div>
+          <div>
+            <dt>{t("cron.jobs.nextRun")}</dt>
+            <dd>{describeJobNextRun(props.job, true, props.runs)}</dd>
+          </div>
+          <div>
+            <dt>{t("cron.runs.delivery")}</dt>
+            <dd>{delivery() ?? t("common.na")}</dd>
+          </div>
+        </dl>
+      </Show>
       <div class="cron-prompt__sheet">
         {saved().payloadLocked ? (
           <pre class="code-block cron-payload-code cron-payload-code--saved" tabindex="0">

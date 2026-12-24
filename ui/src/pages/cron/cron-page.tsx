@@ -10,6 +10,7 @@ import { profileDirectory } from "../../lib/profile-directory.ts";
 import { useApplication } from "../../lib/reactive/context.ts";
 import { i18nRevision } from "../../lib/reactive/i18n.ts";
 import { rememberSectionLocation, sectionLocation } from "../../lib/section-navigation.ts";
+import { productShellPolicy } from "../../product-shell-policy.ts";
 import { createCronPage } from "./cron-page-state.ts";
 import { resolveCronRouteData } from "./route-model.ts";
 import { buildCronViewProps } from "./view-props.ts";
@@ -72,7 +73,7 @@ export function CronPageContent(props: { page: ReturnType<typeof createCronPage>
   const listsJobs = isNativeEmbedHost();
   return (
     <>
-      <Show when={listsJobs}>
+      <Show when={listsJobs && !productShellPolicy.userAutomationsOnly}>
         <HubPageHeader
           active="cron"
           docsUrl="https://docs.openclaw.ai/automation/cron-jobs"
@@ -91,7 +92,7 @@ export function CronPageContent(props: { page: ReturnType<typeof createCronPage>
       <SettingsWorkspace>
         <CronView
           {...viewProps()}
-          listsJobs={listsJobs}
+          listsJobs={listsJobs || productShellPolicy.userAutomationsOnly}
           onClosePanel={() => {
             // Closing the automation leaves Automations on its empty state for this tab.
             viewProps().onClosePanel();
@@ -129,7 +130,7 @@ function CronPageBody(props: { routeSearch?: string; host: HTMLElement }) {
       const route = resolveCronRouteData(search);
       // Returning to Automations in this tab reopens the automation left open.
       const opened = sectionLocation(context.gateway, "automations");
-      if (!search && opened) {
+      if (!search && opened && !productShellPolicy.userAutomationsOnly) {
         context.replace(opened.route, opened.options);
         return;
       }

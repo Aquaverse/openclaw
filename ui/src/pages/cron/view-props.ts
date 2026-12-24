@@ -125,6 +125,8 @@ export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
     connected: page.cron().connected,
     status: page.cron().cronStatus,
     jobs: page.cron().cronJobs,
+    jobsLoading: page.cron().cronLoading || page.cron().cronJobsLoadingMore,
+    jobsHasMore: page.cron().cronJobsHasMore,
     reads: page.reads,
     editingJob: page.cron().cronEditingJob,
     createOpen: page.cron().cronCreateOpen,

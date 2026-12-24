@@ -211,7 +211,10 @@ suite.define(() => {
       await expectRunRequest(gateway, 0, (params) => params.userJobsOnly === true);
       const names = await page.locator(".cron-run-entry__job").allTextContents();
       expect(names).toEqual(["Daily report", "Automations"]);
-      await page.getByRole("link", { name: "Run history" }).waitFor({ state: "visible" });
+      await page.locator('[data-test-id="cron-back"]').click();
+      await page.getByRole("button", { name: "Run history", exact: true }).waitFor();
+      await openAutomationActivity(page);
+      await expectRunCount(page, "Earlier run", 1);
       await page.screenshot({
         path: path.join(
           createControlUiE2eArtifactDir("personal-automation-history"),
@@ -249,7 +252,7 @@ suite.define(() => {
       );
 
       await page.goto(`${suite.server.baseUrl}cron`);
-      await page.locator(".cron-overview-empty").waitFor();
+      await page.locator(".schedule-board").waitFor();
       await expectCount(page, '[data-test-id="cron-new-task"]', 0);
 
       await openAutomation(page, readOnlyJob.id);
@@ -548,7 +551,7 @@ suite.define(() => {
       });
 
       await page.goto(`${suite.server.baseUrl}cron`);
-      await page.locator(".cron-overview-empty").waitFor();
+      await page.locator(".schedule-board").waitFor();
 
       await page.keyboard.press("Tab");
       await expect
@@ -566,7 +569,7 @@ suite.define(() => {
       await installCronGateway(page, {});
 
       await page.goto(`${suite.server.baseUrl}cron`);
-      await page.locator(".cron-overview-empty").getByText("No automations yet").waitFor();
+      await page.locator(".schedule-board").getByText("No automations yet").waitFor();
       expect(await page.locator('[data-sidebar-entry="route:cron"]').count()).toBe(1);
       await openAutomationActivity(page);
     });

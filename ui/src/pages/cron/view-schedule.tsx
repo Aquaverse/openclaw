@@ -5,6 +5,8 @@ import { hasUnchangedCronSchedule, parseCronScheduleAt } from "../../lib/cron/fo
 import type { CronFieldKey, CronFormState } from "../../lib/cron/types.ts";
 import { formatMs } from "../../lib/format.ts";
 import { t } from "../../lib/reactive/i18n.ts";
+import { productShellPolicy } from "../../product-shell-policy.ts";
+import { describeClock, ScheduleClock } from "./schedule-clock.tsx";
 import { EventSourceFields } from "./view-event-source.tsx";
 import {
   FieldRow,
@@ -49,6 +51,10 @@ function describeFormSchedule(form: CronFormState): string | null {
       return null;
     }
     const tz = form.cronTz.trim();
+    const simple = productShellPolicy.userAutomationsOnly && describeClock(expr);
+    if (simple) {
+      return simple + " · " + (tz || localTimeZoneLabel());
+    }
     return tz ? t("cron.form.summaryCronTz", { expr, tz }) : t("cron.form.summaryCron", { expr });
   }
   if (form.scheduleKind === "event") {
@@ -215,6 +221,7 @@ export function ScheduleControls(props: CronProps) {
       ) : undefined}
       {form().scheduleKind === "cron" ? (
         <>
+          {productShellPolicy.userAutomationsOnly ? <ScheduleClock {...props} /> : undefined}
           <TrayInput
             {...props}
             field="cronExpr"
