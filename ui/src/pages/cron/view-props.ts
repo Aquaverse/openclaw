@@ -3,6 +3,7 @@ import {
   normalizeTrimmedStringList,
 } from "@openclaw/normalization-core/string-normalization";
 import { userProfileDisplayName } from "../../../../src/shared/user-profile-display-name.js";
+import { gatewayPresentationScope } from "../../app/gateway-presentation-scope.ts";
 import { listSelectableAgents } from "../../lib/agents/display.ts";
 import { currentConfigObject } from "../../lib/config/config-state-model.ts";
 import { hasCronFormErrors } from "../../lib/cron/form.ts";
@@ -10,7 +11,9 @@ import { resolveConfiguredCronModelSuggestions } from "../../lib/cron/model-sugg
 import { getCronRunsViewState } from "../../lib/cron/runs.ts";
 import { profileDirectory } from "../../lib/profile-directory.ts";
 import { t } from "../../lib/reactive/i18n.ts";
+import { areUiSessionKeysEquivalent } from "../../lib/sessions/session-key.ts";
 import { resolveTimezoneSuggestions } from "../../lib/timezone-suggestions.ts";
+import { productShellPolicy } from "../../product-shell-policy.ts";
 import type { createCronPage } from "./cron-page-state.ts";
 import { validateCronEventSelection } from "./event-source.ts";
 
@@ -42,18 +45,12 @@ export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
       : [];
     const configValue = currentConfigObject(runtimeConfig);
     const channel = cron.cronForm.deliveryChannel.trim() || "last";
-    const systemAgentIds = new Set(
-      (agentsList?.agents ?? [])
-        .filter((entry) => entry.kind === "system")
-        .map((entry) => entry.id.trim()),
-    );
+    const visible = productShellPolicy.visibleAgentIds;
     agentSuggestions = normalizeSortedUniqueTrimmedStringList([
-      ...listSelectableAgents(agentsList?.agents ?? []).map((entry) => entry.id.trim()),
-      ...cron.cronJobs.map((job) =>
-        typeof job.agentId === "string" && !systemAgentIds.has(job.agentId.trim())
-          ? job.agentId.trim()
-          : "",
-      ),
+      ...(visible?.has("main") ? ["main"] : []),
+      ...listSelectableAgents(agentsList?.agents ?? [])
+        .map((entry) => entry.id.trim())
+        .filter((id) => !visible || visible.has(id)),
     ]);
     modelSuggestions = normalizeSortedUniqueTrimmedStringList([
       ...page.cronModelSuggestions(),
@@ -108,6 +105,16 @@ export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
       label: selectedOwner || t("cron.form.ownerUnassigned"),
     });
   }
+  const target = cron.cronForm.sessionTarget;
+  const sessionKey = target.startsWith("session:") ? target.slice("session:".length) : "";
+  const session =
+    sessionKey && cron.connected
+      ? page
+          .context()
+          .sessions?.state.result?.sessions.find((row) =>
+            areUiSessionKeysEquivalent(row.key, sessionKey),
+          )
+      : undefined;
   const eventSource = page.eventSource.view;
   const fieldErrors = {
     ...page.cron().cronFieldErrors,
@@ -155,6 +162,17 @@ export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
     fieldErrors,
     canSubmit: page.cron().connected && !hasCronFormErrors(fieldErrors),
     agentSuggestions,
+    targetSession:
+      sessionKey && cron.connected
+        ? {
+            key: sessionKey,
+            scope: gatewayPresentationScope(page.context().gateway).key,
+            title:
+              session?.displayName?.trim() ||
+              session?.derivedTitle?.trim() ||
+              session?.label?.trim(),
+          }
+        : undefined,
     modelSuggestions,
     thinkingSuggestions: THINKING_SUGGESTIONS,
     timezoneSuggestions,

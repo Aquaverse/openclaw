@@ -116,7 +116,11 @@ function attachRailPeek(host: AppSidebarRenderHost, rail: HTMLElement): () => vo
       return view;
     }
     const entry = parseSidebarEntry(item?.getAttribute("data-sidebar-entry"));
-    return entry?.type === "route" ? sidebarSectionForRoute(entry.route) : undefined;
+    const section = entry?.type === "route" ? sidebarSectionForRoute(entry.route) : undefined;
+    if (entry && !section) {
+      end(true);
+    }
+    return section;
   };
   const over = (event: PointerEvent) => {
     if (!sidebar) {

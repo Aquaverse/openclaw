@@ -30,6 +30,7 @@ suite.define(() => {
         ].map((name, i) =>
           createCronJob(String(i + 1), name, {
             enabled: i !== 4,
+            sessionTarget: i === 0 ? "session:agent:main:dashboard:demo" : "isolated",
             payload: { kind: "agentTurn", message: "run", timeoutSeconds: 480 },
             delivery: { mode: "none" },
             schedule: {
@@ -44,8 +45,13 @@ suite.define(() => {
           }),
         );
         const gateway = await installMockGateway(page, {
-          featureMethods: cronSidebarFeatureMethods,
+          featureMethods: [...cronSidebarFeatureMethods, "controlUi.sessionPreview"],
           methodResponses: {
+            "controlUi.sessionPreview": {
+              status: "ok",
+              sessionKey: "agent:main:dashboard:demo",
+              title: "工作简报讨论",
+            },
             "cron.list": cronListResponseFixture(cronJobsListResponse(jobs)),
             "cron.get": jobs[0],
             "cron.run": { ok: true, ran: true },
@@ -58,6 +64,14 @@ suite.define(() => {
         await page.locator("openclaw-cron-page").waitFor();
         await expect.poll(() => page.locator(".schedule-card").count()).toBe(5);
         await page.screenshot({ path: path.join(dir, "overview.png") });
+        const clock = page.locator('[data-sidebar-entry="route:cron"] a');
+        await clock.hover();
+        // Keep the pointer over the clock beyond the rail's 300 ms peek delay.
+        await page.waitForTimeout(550);
+        await page.screenshot({ path: path.join(dir, "clock-hover.png"), animations: "disabled" });
+        expect(await page.locator("openclaw-app-sidebar[data-peek]").count()).toBe(0);
+        await clock.click();
+        await page.locator(".schedule-board").waitFor();
         expect(await gateway.getRequests("cron.list")).toMatchObject([
           { params: { userJobsOnly: true } },
         ]);
@@ -75,6 +89,17 @@ suite.define(() => {
         await page.screenshot({ path: path.join(dir, "detail.png") });
         await page.locator('[data-test-id="cron-edit"]').click();
         await page.locator(".cron-prompt__name").waitFor();
+        await page.screenshot({ animations: "disabled", path: path.join(dir, "settings.png") });
+        const controls = page.locator(".cron-prompt__run-controls > [title]");
+        expect(await controls.count()).toBe(2);
+        const boxes = await controls.evaluateAll((nodes) =>
+          nodes.map((node) => node.getBoundingClientRect().toJSON()),
+        );
+        expect(boxes[0].top).toBe(boxes[1].top);
+        expect(boxes[0].right).toBeLessThan(boxes[1].left);
+        await expect
+          .poll(() => page.locator(".cron-editor-card openclaw-select-picker").allTextContents())
+          .toEqual([expect.stringContaining("main"), expect.stringContaining("工作简报讨论")]);
         expect(await page.locator(".cron-advanced").count()).toBe(0);
         await page.locator('[data-test-id="cron-cancel"]').click();
         await page.locator('[data-test-id="cron-back"]').click();
@@ -135,6 +160,7 @@ suite.define(() => {
           id: "1",
           patch: {
             name: "调整午间邮件摘要",
+            sessionTarget: "session:agent:main:dashboard:demo",
             delivery: { mode: "none" },
             payload: { kind: "agentTurn", timeoutSeconds: 480 },
           },
