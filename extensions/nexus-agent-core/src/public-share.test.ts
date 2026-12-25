@@ -356,3 +356,22 @@ it("removes sensitive destinations and credentials from Markdown, code, and pros
   expect(maskSnapshotText('<file name="secret">QA204</file>')).toBe("[attachment]");
   expect(maskSnapshotText("![secret](https://example.org/photo)")).toBe("[attachment]");
 });
+
+it("redacts quoted secrets and contact details before the account service receives them", () => {
+  for (const value of [
+    "密码为： sample204",
+    "api_key: “demo 204”",
+    'login_id="sample204"',
+    'password="demo\\" secret204"',
+    "ssh-dss " + "a".repeat(20),
+    "ecdsa-sha2-nistp256 " + "b".repeat(20),
+    "+8613800001111",
+    "008613800001111",
+    "138\t0000\t1111",
+    "+1 202-555-0147",
+    "+49 30 12345678",
+    "https://example.org/?contact=13800001111",
+  ]) {
+    expect(maskSnapshotText("说明 " + value + " 后续")).toBe("说明 [redacted] 后续");
+  }
+});

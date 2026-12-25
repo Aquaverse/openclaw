@@ -20,10 +20,12 @@ const paths =
   /(?<![a-z0-9_<])(?:[a-z]:[\\/]|\\\\|(?:~|\.\.?)?\/(?=[^\s/*])|\/\/|\$HOME\/|%USERPROFILE%\\)(?:[^\s<>"'\x60)，。；）]| (?=[^ \t\n/\\:<>"'\x60]{1,120}[\\/]))*/giu;
 const addresses =
   /(?<![a-z0-9_.-])(?:(?:\d{1,3}\.){3}\d{1,3}|\[(?=[0-9a-f]{0,4}:)[0-9a-f:.%]+\]|(?=[a-f0-9:]{0,36}::|(?:[a-f0-9]{1,4}:){7})(?:[a-f0-9]{0,4}:){2,7}[a-f0-9:]{0,4}|localhost|(?:[a-z0-9-]{1,63}\.){1,12}(?:localhost|internal|intranet|localdomain|local|lan|corp|private|home\.arpa|svc))(?=$|[^a-z0-9_-])(?::\d+)?(?:[/?#][^\s<>"'\x60)，。；）]*)?/giu;
+const authValue =
+  /\b(?:Bearer|Basic|ssh-rsa|ssh-ed25519|ssh-dss|ecdsa-sha2-[a-z0-9-]+)[ \t]+[\w.~+/=-]+/giu;
 const credentials =
-  /(?:\b(?:bearer|basic|ssh-rsa|ssh-ed25519)\s+[\w.~+/=-]+|(?:(?<![a-z0-9])(?:password|passwd|pwd|(?:api|secret|signing|session|encryption)[ _-]?key|(?:access[ _-]?|refresh[ _-]?|auth[ _-]?)?token|(?:client[ _-]?)?secret|(?:private|public|access)[ _-]?key|authorization|signature|sig|otp|pin|cvv|cvc|verification[ _-]?code|(?:backup|recovery)[ _-]?code|user[ _-]?name|login|account)|密码|口令|密钥|私钥|公钥|登录名|用户名|帐号|账[户号])["']?[ \t]*(?:[:=：]|是|为)[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s,;，；)\x60]+)|(?<![a-z0-9])(?:(?:sk|rk|pk)-[\w-]{8,}|(?:sk|rk)_(?:live|test)_[\w-]+|gh[pousr]_[\w-]{12,}|github_pat_[\w-]+|xox[baprs]-[\w-]+|npm_[\w-]{12,}|AIza[\w-]{20,}|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+))/giu;
+  /(?:(?<![a-z0-9])(?:password|passwd|pwd|(?:api|secret|signing|session|encryption)[ _-]?key|(?:access[ _-]?|refresh[ _-]?|auth[ _-]?)?token|(?:client[ _-]?)?secret|(?:private|public|access)[ _-]?key|authorization|signature|sig|otp|pin|cvv|cvc|verification[ _-]?code|(?:backup|recovery)[ _-]?code|user[ _-]?name|login(?:[ _-]?(?:id|name))?|account)|密码|口令|密钥|私钥|公钥|登录名|用户名|帐号|账[户号])["']?[ \t]*(?:[:=：]|[是为](?:[ \t]*[:：])?)[ \t]*(?:"(?:\\[^\n]|[^"\\\n])*"|'(?:\\[^\n]|[^'\\\n])*'|“[^”\n]*”|[^\s,;，；)\x60]+)|(?<![a-z0-9])(?:(?:sk|rk|pk)-[\w-]{8,}|(?:sk|rk)_(?:live|test)_[\w-]+|gh[pousr]_[\w-]{12,}|github_pat_[\w-]+|xox[baprs]-[\w-]+|npm_[\w-]{12,}|AIza[\w-]{20,}|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/giu;
 const personal =
-  /(?:(?<![\w.+-])[\w.+-]{1,128}@[\w.-]{1,253}\.[a-z]{2,}|(?<!\d)(?:\d{17}[0-9x]|(?:\d{4}[ -]){3}\d{4}|\d{16,19}|1[3-9]\d[ .-]?\d{4}[ .-]?\d{4})(?!\d))/giu;
+  /(?<![\w.%+-])[\w.%+-]{1,128}@[\w.-]{1,253}\.[a-z]{2,}|(?<!\d)(?:\d{17}[\dx]|(?:\d{4}[ -]){3}\d{4}|\d{16,19}|(?:(?:\+?86|0086)[ \t.-]?)?1[3-9]\d[ \t.-]?\d{4}[ \t.-]?\d{4}|\+[1-9](?:[ \t.-]?\d){7,14})(?!\d)/giu;
 const encoded =
   /(?:(?:%(?:25)?(?:2f|5c|3a)|&#(?:x0*(?:2f|5c)|0*(?:47|92));|\\u00(?:2f|5c)|\\\/))[^\s<>"'\x60)，。；）]*/giu;
 
@@ -46,6 +48,7 @@ function webAddress(raw: string): string {
       /[\\@]|%(?:2f|5c|3a|40|25|3d|26|3f)|\/(?:Users|home|private|etc|var|tmp)\//i.test(raw) ||
       raw.indexOf("://", raw.indexOf("://") + 3) >= 0 ||
       raw.replace(credentials, hidden) !== raw ||
+      raw.replace(personal, hidden) !== raw ||
       raw.replace(addresses, hidden) !== raw
     ) {
       return hidden;
@@ -75,7 +78,7 @@ export function maskSnapshotText(text: string): string {
     .replace(/!\[[^[\]\n]*\]\([^)\n]*\)/gu, "[attachment]")
     .replace(quotedPaths, hidden)
     .replace(spacedPaths, hidden)
-    .replace(/\b(?:Bearer|Basic|ssh-rsa|ssh-ed25519)[ \t]+[\w.~+/=-]+/giu, hidden);
+    .replace(authValue, hidden);
   let result = "";
   let offset = 0;
   for (const match of input.matchAll(urls)) {
