@@ -130,6 +130,38 @@ describe("embedded lifecycle", () => {
       });
     },
   );
+  it("projects only the approved fields for a privacy denial", async () => {
+    const privacyBlock = {
+      reasons: [
+        { source: "body", category: "SECRET" },
+        { source: "attachment", category: "PHONE" },
+      ],
+    };
+    const { ctx, onAgentEvent } = errorContext("403 privacy_blocked", {
+      provider: "vllm",
+      errorType: "permission_error",
+      errorCode: "privacy_blocked",
+      errorBody: JSON.stringify({
+        error: {
+          provider_specific_fields: {
+            privacy_block: { ...privacyBlock, rule_id: "PRIVATE_CANARY" },
+          },
+        },
+      }),
+    });
+    await handleAgentEnd(ctx);
+    expect(onAgentEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          errorObservation: expect.objectContaining({
+            providerErrorCode: "privacy_blocked",
+            privacyBlock,
+          }),
+        }),
+      }),
+    );
+    expect(JSON.stringify(onAgentEvent.mock.calls)).not.toContain("PRIVATE_CANARY");
+  });
   it.each(["403 privacy_blocked", "403: privacy_blocked; Retry-After: 3 seconds"])(
     "records a privacy denial without exposing the provider body: %s",
     async (raw) => {
@@ -147,7 +179,7 @@ describe("embedded lifecycle", () => {
         livenessState: "blocked",
         errorObservation: expect.objectContaining({ httpStatus: 403 }),
         error:
-          "Your organization blocked this request. Check the message and attachments before trying again.",
+          "Your organization blocked this request. This message won’t be sent to the AI as conversation history.",
       });
     },
   );

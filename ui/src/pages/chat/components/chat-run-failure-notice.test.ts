@@ -280,7 +280,7 @@ it("keeps a raw managed privacy denial terminal even with a legacy auth cause", 
     },
     { failureActionsRunId: "run-a", onRetryRun: vi.fn() },
   );
-  expect(part("title")?.textContent).toMatch(/blocked/i);
+  expect(part("title")?.textContent).toMatch(/won’t be sent to the AI as conversation history/i);
   expect(part("retry")).toBeNull();
   expect(part("log")?.textContent).not.toContain("privacy_blocked");
 });

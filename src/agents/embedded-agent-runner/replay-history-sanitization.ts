@@ -4,6 +4,7 @@ import {
   asOptionalObjectRecord,
   asOptionalRecord,
 } from "@openclaw/normalization-core/record-coerce";
+import { omitPrivacyBlockedTurns } from "../../../packages/agent-core/src/harness/session/privacy-block.js";
 import {
   isReasoningOnlyLengthAssistantTurn,
   isStreamErrorFallbackContent,
@@ -472,7 +473,9 @@ export async function sanitizeGenericReplayHistory(
   sanitizers: ReplayHistorySanitizers,
 ): Promise<AgentMessage[]> {
   const { policy } = params;
-  const normalizedAssistantReplay = normalizeAssistantReplayContent(params.messages);
+  const normalizedAssistantReplay = normalizeAssistantReplayContent(
+    omitPrivacyBlockedTurns(params.messages),
+  );
   const sanitizedImages = await sanitizers.sanitizeSessionMessagesImages(
     normalizedAssistantReplay,
     "session:history",

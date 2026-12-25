@@ -4,7 +4,7 @@ import { emitAgentEvent } from "../infra/agent-events.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { recordSessionCompacted } from "../sessions/session-state-events.js";
 import { extractErrorHttpStatus } from "../shared/assistant-error-format.js";
-import { isPrivacyBlockError } from "../shared/privacy-block.js";
+import { isPrivacyBlockError, providerPrivacyBlock } from "../shared/privacy-block.js";
 import {
   hasAcceptedSessionSpawn,
   hasCompletionMessageSessionSpawn,
@@ -404,11 +404,13 @@ export function handleAgentEnd(
       }).textPreview ?? GENERIC_ASSISTANT_ERROR_TEXT;
     lifecycleErrorText = safeErrorText;
     // Lifecycle events also reach clients, so log-only diagnostics must not leave here.
+    const privacyBlock = providerPrivacyBlock(lastAssistant);
     errorObservation = projectChatErrorDetail({
       provider: lastAssistant.provider,
       model: lastAssistant.model,
       failoverReason,
       ...observedError,
+      ...(privacyBlock && { providerErrorCode: "privacy_blocked", privacyBlock }),
       httpStatus: extractErrorHttpStatus(rawError ?? "")?.code,
     });
     const safeRunId = sanitizeForConsole(ctx.params.runId) ?? "-";
@@ -428,7 +430,7 @@ export function handleAgentEnd(
       providerRuntimeFailureKind: observedError.providerRuntimeFailureKind,
       providerErrorType: observedError.providerErrorType,
       requestIdHash: observedError.requestIdHash,
-      consoleMessage: `embedded run agent end: runId=${safeRunId} isError=true model=${safeModel} provider=${safeProvider} failoverReason=${failoverReason ?? "unknown"}${isPrivacyBlockError(rawError) ? " policy=privacy_blocked" : ""}`,
+      consoleMessage: `embedded run agent end: runId=${safeRunId} isError=true model=${safeModel} provider=${safeProvider} failoverReason=${failoverReason ?? "unknown"}${isPrivacyBlockError(rawError, lastAssistant.errorCode) ? " policy=privacy_blocked" : ""}`,
     });
   }
 

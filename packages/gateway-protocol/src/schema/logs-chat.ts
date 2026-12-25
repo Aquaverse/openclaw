@@ -5,6 +5,12 @@ import { Type } from "typebox";
 import { CHAT_APP_CONTEXT_LIMITS } from "../chat-app-context.js";
 import { CHAT_WORK_CONTEXT_DETAIL_LIMITS, CHAT_WORK_CONTEXT_LIMITS } from "../chat-work-context.js";
 import {
+  maxPrivacyReasons,
+  privacyBlockCategories,
+  privacyBlockSources,
+  readPrivacyBlock,
+} from "../privacy-block.js";
+import {
   CHAT_HISTORY_MAX_ENTRIES,
   CHAT_INPUT_RECEIPT_MAX_RUN_IDS,
   CHAT_INPUT_RUN_ID_MAX_CHARS,
@@ -564,12 +570,21 @@ const CHAT_ERROR_DETAIL_MAX_CHARS = 300;
 const ChatErrorDetailTextSchema = Type.Optional(
   Type.String({ maxLength: CHAT_ERROR_DETAIL_MAX_CHARS }),
 );
+const PrivacyReasonSchema = closedObject({
+  source: stringLiteralUnion(privacyBlockSources),
+  category: stringLiteralUnion(privacyBlockCategories),
+});
 const ChatErrorDetailSchema = closedObject({
   provider: ChatErrorDetailTextSchema,
   model: ChatErrorDetailTextSchema,
   failoverReason: ChatErrorDetailTextSchema,
   providerRuntimeFailureKind: ChatErrorDetailTextSchema,
   providerErrorCode: ChatErrorDetailTextSchema,
+  privacyBlock: Type.Optional(
+    closedObject({
+      reasons: Type.Array(PrivacyReasonSchema, { minItems: 1, maxItems: maxPrivacyReasons }),
+    }),
+  ),
   providerErrorType: ChatErrorDetailTextSchema,
   httpStatus: Type.Optional(Type.Integer({ minimum: 100, maximum: 599 })),
   providerErrorMessagePreview: ChatErrorDetailTextSchema,
@@ -596,6 +611,10 @@ export function projectChatErrorDetail(observation: unknown): ChatErrorDetail | 
     failoverReason: readText(source.failoverReason),
     providerRuntimeFailureKind: readText(source.providerRuntimeFailureKind),
     providerErrorCode: readText(source.providerErrorCode),
+    privacyBlock:
+      source.providerErrorCode === "privacy_blocked"
+        ? readPrivacyBlock(source.privacyBlock)
+        : undefined,
     providerErrorType: readText(source.providerErrorType),
     httpStatus:
       httpStatus !== undefined &&

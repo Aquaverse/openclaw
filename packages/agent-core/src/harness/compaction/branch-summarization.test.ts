@@ -362,3 +362,13 @@ describe("branch summarization", () => {
     expect(capture.streamFn).not.toHaveBeenCalled();
   });
 });
+
+it("leaves blocked requests out of branch summaries", () => {
+  const next = user("next");
+  const entries = [
+    user("sensitive input"),
+    assistant([], { stopReason: "error", errorMessage: "403 privacy_blocked" }),
+    next,
+  ].map(createMessageEntry);
+  expect(prepareBranchEntries(entries).messages).toEqual([next]);
+});

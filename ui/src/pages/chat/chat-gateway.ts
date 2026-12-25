@@ -7,6 +7,7 @@ import {
 import { asNullableRecord as asRecord } from "@openclaw/normalization-core/record-coerce";
 import { projectAssistantDisplayContent } from "../../../../src/shared/assistant-display-content.js";
 import { resolveAssistantMessagePhase } from "../../../../src/shared/chat-message-content.js";
+import { readRunFailureCause } from "../../../../src/shared/run-failure-notice.ts";
 import { t } from "../../i18n/index.ts";
 import { isAssistantHeartbeatAckForDisplay } from "../../lib/chat/heartbeat-display.ts";
 import { extractText } from "../../lib/chat/message-extract.ts";
@@ -109,6 +110,12 @@ export function handleChatGatewayEvent(state: ChatState, incoming?: ChatEventPay
     displayEvent.state === "aborted" && displayEvent.stopReason === "auth-revoked"
       ? { ...displayEvent, errorMessage: t("chat.providerAccessRemoved") }
       : displayEvent;
+  const privacyCause =
+    payload.state === "error" &&
+    payload.errorDetail?.providerErrorCode === "privacy_blocked" &&
+    payload.errorDetail.privacyBlock
+      ? readRunFailureCause(payload.errorDetail)
+      : undefined;
   const chatgptUsageLimitCode =
     payload.state === "error" &&
     payload.errorDetail?.provider === "openai" &&
@@ -333,11 +340,18 @@ export function handleChatGatewayEvent(state: ChatState, incoming?: ChatEventPay
         diagnosticOwnerRunId === payload.runId &&
         payload.errorMessage?.trim() &&
         (projectedRun.currentRun?.errorMessage !== previousTerminalRun.errorMessage ||
+          (privacyCause && !state.chatRunError?.cause?.privacyBlock) ||
           (chatgptUsageLimitKind && state.chatRunError?.kind !== errorKind))
       ) {
         // Late diagnostics belong to the active, pending, or latest locally terminal run;
         // publishing them over a newer response falsely marks the new run failed.
-        setChatRunError(state, resolveGatewayErrorText(payload, null), payload.runId, errorKind);
+        setChatRunError(
+          state,
+          resolveGatewayErrorText(payload, null),
+          payload.runId,
+          errorKind,
+          privacyCause,
+        );
       }
       if (payload.state === "error") {
         reconcileOwnedTerminalRun();
@@ -546,6 +560,7 @@ export function handleChatGatewayEvent(state: ChatState, incoming?: ChatEventPay
         resolveGatewayErrorText(payload, projectedErrorMessage ? visiblePayloadMessage : null),
         payload.runId,
         errorKind,
+        privacyCause,
       );
     }
   }

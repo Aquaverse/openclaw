@@ -123,7 +123,15 @@ function buildProjection(snapshot: unknown, signal?: AbortSignal): ProviderError
     errorMessage: stringifyField(errorMessage, 4096) ?? "Unknown provider error",
     ...(errorCode ? { errorCode: truncateUtf16Safe(errorCode, 256) } : {}),
     ...(errorType ? { errorType: truncateUtf16Safe(errorType, 256) } : {}),
-    ...(body ? { errorBody: truncateField(body, 500) } : {}),
+    // Preserve the complete bounded category list for managed denials. Clipping breaks JSON decoding.
+    ...(body
+      ? {
+          errorBody: truncateField(
+            body,
+            errorCode === "privacy_blocked" ? MAX_ERROR_BODY_LENGTH : 500,
+          ),
+        }
+      : {}),
   };
 }
 

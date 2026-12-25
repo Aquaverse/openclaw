@@ -846,6 +846,21 @@ describe("handleChatGatewayEvent", () => {
     expect(state.chatRunError).toEqual({ summary: "Error: gateway disconnected", runId: "run-1" });
   });
 
+  it("keeps a structured privacy reason on a live chat failure", () => {
+    const state = createState({ chatRunId: "run-1" });
+    const privacyBlock = { reasons: [{ source: "body", category: "SECRET" } as const] };
+    receive(state, "error", {
+      errorMessage: "403 privacy_blocked",
+      errorDetail: {
+        provider: "vllm",
+        providerErrorCode: "privacy_blocked",
+        httpStatus: 403,
+        privacyBlock,
+      },
+    });
+    expect(state.chatRunError?.cause?.privacyBlock).toEqual(privacyBlock);
+  });
+
   it.each([
     [
       "openai",

@@ -1,7 +1,15 @@
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
+import {
+  readPrivacyBlock,
+  type PrivacyBlock,
+} from "../../packages/gateway-protocol/src/privacy-block.js";
 
 /** The provider fact that ended a run, as the run's error observation classified it. */
-export type RunFailureCause = { provider: string; failoverReason?: string };
+export type RunFailureCause = {
+  provider: string;
+  failoverReason?: string;
+  privacyBlock?: PrivacyBlock;
+};
 
 /** A diagnostic-only display row owned by the settled run, not a model attempt. */
 export type RunFailureNotice = { runId: string; summary: string; cause?: RunFailureCause };
@@ -10,12 +18,15 @@ export type RunFailureNotice = { runId: string; summary: string; cause?: RunFail
 const readCauseField = (value: unknown) =>
   typeof value === "string" && value.length <= 120 ? value.trim() || undefined : undefined;
 
-/** Keeps only a bounded provider id and failover reason from an error observation. */
+/** Retain only bounded identifiers and validated privacy categories. */
 export function readRunFailureCause(value: unknown): RunFailureCause | undefined {
   const source = asOptionalRecord(value);
   const provider = readCauseField(source?.provider);
   const failoverReason = readCauseField(source?.failoverReason);
-  return provider ? { provider, ...(failoverReason && { failoverReason }) } : undefined;
+  const privacyBlock = readPrivacyBlock(source?.privacyBlock);
+  return provider
+    ? { provider, ...(failoverReason && { failoverReason }), ...(privacyBlock && { privacyBlock }) }
+    : undefined;
 }
 
 export function readRunFailureNotice(

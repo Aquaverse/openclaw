@@ -1,9 +1,13 @@
 import { asOptionalObjectRecord } from "@openclaw/normalization-core/record-coerce";
-import { t } from "../../i18n/index.ts";
-import { registerModelControlsEnglish } from "../../i18n/locales/en-model-controls.ts";
+import {
+  privacyBlockFromReasons,
+  type PrivacyReason,
+} from "../../../../packages/gateway-protocol/src/privacy-block.ts";
+import type { createClientBlockMatcher } from "../../../../src/shared/askpepio-client-rules.ts";
 import { base64ToBytes } from "../bytes-base64.ts";
 import { isTextAttachment } from "../media-file-extension.ts";
 import { showToast } from "../toast.ts";
+import { privacyBlockText } from "./privacy-block-text.ts";
 
 export function hasWorkspacePrivacy(): boolean {
   return (
@@ -37,15 +41,13 @@ async function readRuleset(agentId: string) {
   return undefined;
 }
 
-function blockedFile(value: unknown, matches: (text: string) => boolean) {
+function blockedFile(value: unknown, matches: ReturnType<typeof createClientBlockMatcher>) {
   const file = asOptionalObjectRecord(value);
   const name = typeof file?.fileName === "string" ? file.fileName : "";
-  if (name && matches(name)) {
-    return true;
-  }
+  const categories = name ? matches(name) : [];
   const mime = typeof file?.mimeType === "string" ? file.mimeType : "";
   if (typeof file?.content !== "string" || !isTextAttachment(mime, name)) {
-    return false;
+    return categories;
   }
   const bytes = base64ToBytes(file.content);
   const encoding =
@@ -54,7 +56,7 @@ function blockedFile(value: unknown, matches: (text: string) => boolean) {
       : bytes[0] === 0xfe && bytes[1] === 0xff
         ? "utf-16be"
         : "utf-8";
-  return matches(new TextDecoder(encoding).decode(bytes));
+  return [...categories, ...matches(new TextDecoder(encoding).decode(bytes))];
 }
 
 export async function allowWorkspaceSubmission(
@@ -67,9 +69,21 @@ export async function allowWorkspaceSubmission(
   if (!current()) {
     return false;
   }
-  if (matches && (matches(message) || attachments?.some((file) => blockedFile(file, matches)))) {
-    registerModelControlsEnglish();
-    showToast({ severity: "error", message: t("chat.modelControls.privacy.blocked") });
+  if (!matches) {
+    return true;
+  }
+  const reasons: PrivacyReason[] = matches(message).map((category) => ({
+    source: "body",
+    category,
+  }));
+  for (const file of attachments ?? []) {
+    for (const category of blockedFile(file, matches)) {
+      reasons.push({ source: "attachment", category });
+    }
+  }
+  const block = privacyBlockFromReasons(reasons);
+  if (block) {
+    showToast({ severity: "error", message: privacyBlockText(block) });
     return false;
   }
   return true;

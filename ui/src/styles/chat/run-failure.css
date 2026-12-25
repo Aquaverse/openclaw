@@ -69,6 +69,20 @@
   text-overflow: ellipsis;
 }
 
+.chat-run-failure[data-privacy-block] .chat-run-failure__toggle {
+  height: auto;
+  min-height: 26px;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  text-align: start;
+}
+
+.chat-run-failure[data-privacy-block="multiple"] .chat-run-failure__toggle {
+  max-width: 41em;
+}
+
 .chat-run-failure__repeat {
   flex: none;
 }

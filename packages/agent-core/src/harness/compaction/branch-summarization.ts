@@ -5,6 +5,7 @@ import {
 import { consumeAgentCoreStream, resolveAgentCoreCompleteFn } from "../../runtime-deps.js";
 import type { AgentMessage } from "../../types.js";
 import { convertToLlm } from "../messages.js";
+import { privacyBlockedEntries } from "../session/privacy-block.js";
 import { projectSessionEntryMessage } from "../session/session.js";
 import {
   type BranchSummaryResult,
@@ -94,7 +95,11 @@ export function prepareBranchEntries(
       mergeSummaryFileOperations(fileOps, entry.details as BranchSummaryDetails);
     }
   }
+  const blocked = privacyBlockedEntries(entries);
   for (const entry of entries.toReversed()) {
+    if (blocked?.has(entry)) {
+      continue;
+    }
     const message = projectSessionEntryMessage(entry);
     if (!message) {
       continue;
@@ -199,7 +204,11 @@ export async function generateBranchSummary(
   const { messages, fileOps } = prepareBranchEntries(entries, tokenBudget);
   const conversationText = serializeConversation(convertToLlm(messages));
   if (!conversationText) {
+    const blocked = privacyBlockedEntries(entries);
     const hasVisibleHistory = entries.some((entry) => {
+      if (blocked?.has(entry)) {
+        return false;
+      }
       const message = projectSessionEntryMessage(entry);
       return message && serializeConversation(convertToLlm([message])).length > 0;
     });

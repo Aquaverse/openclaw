@@ -28,6 +28,7 @@ Scope includes:
 - Incomplete reasoning-only length-turn cleanup before provider replay
 - User-input provenance tagging (for inter-session routed prompts)
 - Empty assistant error/aborted-turn removal before both live requests and provider replay
+- Privacy blocks (`privacy_blocked`) keep the failed turn visible in chat. OpenClaw omits the user message, intervening tool calls and results, and the denial from later model requests and summaries. Other permission errors keep their user input.
 - Speech-only assistant turn replay as its spoken text
 
 If you need transcript storage details, see

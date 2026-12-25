@@ -2,6 +2,7 @@ import {
   normalizeLowercaseStringOrEmpty,
   normalizeNullableString,
 } from "@openclaw/normalization-core/string-coerce";
+import type { RunFailureCause } from "../../../../src/shared/run-failure-notice.ts";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { GatewaySessionRow, SessionRunStatus, SessionsListResult } from "../../api/types.ts";
 import { t } from "../../i18n/index.ts";
@@ -56,6 +57,7 @@ export type ChatHistoryRunObservation = {
 };
 
 export type ChatRunError = {
+  cause?: RunFailureCause;
   kind?:
     | "auth_refresh"
     | "state_contention"
@@ -215,6 +217,7 @@ export function setChatRunError(
   summary: string,
   runId?: string,
   kind?: ChatRunError["kind"],
+  cause?: RunFailureCause,
 ) {
   chatRunPresentation(state).batch(() => {
     setChatRunOwner(state, runId);
@@ -223,6 +226,7 @@ export function setChatRunError(
     }
     state.chatRunError = {
       ...(kind ? { kind } : {}),
+      ...(cause && { cause }),
       summary: redactToolDetail(summary.trim()),
       ...(runId ? { runId } : {}),
     };

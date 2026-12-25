@@ -1,6 +1,7 @@
 import type { Usage } from "@openclaw/llm-core";
 import { sliceUtf16Safe, truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { AgentMessage } from "../../types.js";
+import { privacyBlockedEntries } from "../session/privacy-block.js";
 import { buildSessionContext } from "../session/session.js";
 import { selectResetKeptEntries } from "../session/tool-result-pairing.js";
 import { CompactionError, err, ok, type Result, type SessionTreeEntry } from "../types.js";
@@ -143,6 +144,9 @@ export function prepareCompactionEntries(
     return ok(undefined);
   }
 
+  const blocked = privacyBlockedEntries(pathEntries);
+  const readMessage = (entry: SessionTreeEntry) =>
+    blocked?.has(entry) ? undefined : getMessageFromEntryForCompaction(entry);
   const prevBoundaryIndex = pathEntries.findLastIndex(
     (entry) => entry?.type === "compaction" || entry?.type === "reset",
   );
@@ -175,7 +179,7 @@ export function prepareCompactionEntries(
           ? selectResetKeptEntries(pathEntries.slice(firstKeptEntryIndex, prevBoundaryIndex))
           : [];
       resetPreludeMessages = keptEntries.flatMap((entry) => {
-        const message = getMessageFromEntryForCompaction(entry);
+        const message = readMessage(entry);
         if (message) {
           onMessageProjection?.(entry, message);
         }
@@ -206,7 +210,7 @@ export function prepareCompactionEntries(
   if (
     requestEntryId &&
     !requestWasCompacted &&
-    (!admittedEntry || getMessageFromEntryForCompaction(admittedEntry)?.role !== "user")
+    (!admittedEntry || readMessage(admittedEntry)?.role !== "user")
   ) {
     return err(
       new CompactionError("invalid_session", "Compaction cannot find the admitted request."),
@@ -217,7 +221,7 @@ export function prepareCompactionEntries(
   const requestMessages =
     requestStartIndex >= 0
       ? pathEntries.slice(requestStartIndex).flatMap((entry) => {
-          const message = getMessageFromEntryForCompaction(entry);
+          const message = readMessage(entry);
           return message ? [message] : [];
         })
       : latestInput
@@ -294,7 +298,7 @@ export function prepareCompactionEntries(
   const turnPrefixMessages: AgentMessage[] = [];
   for (let i = boundaryStart; i < cutPoint.firstKeptEntryIndex; i++) {
     const entry = effectiveEntries.at(i);
-    const msg = entry ? getMessageFromEntryForCompaction(entry) : undefined;
+    const msg = entry ? readMessage(entry) : undefined;
     if (msg && entry) {
       onMessageProjection?.(entry, msg);
       (i < historyEnd ? messagesToSummarize : turnPrefixMessages).push(msg);
