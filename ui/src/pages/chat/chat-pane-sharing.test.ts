@@ -32,6 +32,7 @@ vi.mock("../../components/confirm-dialog.ts", () => ({ showConfirmDialog: confir
 vi.mock("../../lib/clipboard.ts", () => ({ copyToClipboard: copyPublicShare }));
 afterEach(() => {
   delete document.documentElement.dataset.askpepioAccount;
+  vi.unstubAllGlobals();
   confirmPublicShare.mockReset();
   copyPublicShare.mockReset();
 });
@@ -225,6 +226,62 @@ describe("public session sharing", () => {
       expect.objectContaining({ enabled: true }),
     );
   });
+  it.each(["missing", "invalid", "restricted", "changed", "offline", "allowed"])(
+    "checks policy before preview and again before publication (%s)",
+    async (scenario) => {
+      document.documentElement.dataset.askpepioAccount = "true";
+      const row = sessionRow();
+      const writes: unknown[] = [];
+      const request = vi.fn(async (method: string, params?: unknown) => {
+        if (method === "session.members.listEvidence") {
+          return sharingResult(row);
+        }
+        if (method === "chat.history") {
+          return {
+            sessionId: row.sessionId,
+            messages: [{ role: "user", content: "Project Aqua204" }],
+          };
+        }
+        if (method === "nexus.shares.snapshot") {
+          if (asOptionalRecord(params)?.action !== "status") {
+            writes.push(params);
+          }
+          return {
+            account: "owner",
+            policy: scenario === "missing" ? undefined : "managed-v1",
+            item: null,
+          };
+        }
+        throw new Error("Unexpected request");
+      });
+      const { pane } = sharingPane(request, undefined, "ws://127.0.0.1:43384");
+      setSharingAuthorization(pane, {
+        methods: [...SHARING_METHODS, "chat.history", "nexus.shares.snapshot"],
+      });
+      let reads = 0;
+      vi.stubGlobal("fetch", async () => {
+        reads++;
+        if (scenario === "offline" && reads === 2) {
+          throw new Error("Offline");
+        }
+        const block = scenario === "restricted" || (scenario === "changed" && reads === 2);
+        return Response.json({
+          schema_version: scenario === "invalid" ? 9 : 1,
+          policy_version: reads,
+          categories: [],
+          identifiers: [],
+          keywords: block ? [{ term: "aqua204", match: "standard" }] : [],
+        });
+      });
+      confirmPublicShare.mockResolvedValue(true);
+      await pane.loadSessionSharing(row);
+      await pane.setSessionPublicShare(row, true);
+      expect(confirmPublicShare).toHaveBeenCalledTimes(
+        ["offline", "changed", "allowed"].includes(scenario) ? 1 : 0,
+      );
+      expect(writes).toHaveLength(scenario === "allowed" ? 1 : 0);
+    },
+  );
   it("publishes only approved text to the account and never copies the desktop URL", async () => {
     document.documentElement.dataset.askpepioAccount = "true";
     const row = sessionRow();
@@ -244,10 +301,17 @@ describe("public session sharing", () => {
             { role: "system", content: "secret" },
             { role: "user", content: "Question from test@example.org" },
             {
+              role: "user",
+              content: [
+                { type: "text", text: "Read /Users/demo/qa204.txt at https://10.2.3.4/private" },
+                { type: "file", fileName: "secret.pdf", url: "https://example.org/secret.pdf" },
+              ],
+            },
+            {
               role: "assistant",
               content: [
                 { type: "thinking", thinking: "secret" },
-                { type: "text", text: "Answer" },
+                { type: "text", text: "Answer secret.pdf https://example.org/secret.pdf" },
               ],
             },
             { role: "toolResult", content: "secret" },
@@ -265,7 +329,7 @@ describe("public session sharing", () => {
         if (action === "update") {
           current = replacement;
         }
-        return { account: "owner", item: published ? current : null };
+        return { account: "owner", policy: "text-v1", item: published ? current : null };
       }
       throw new Error("Unexpected method " + method);
     });
@@ -286,11 +350,14 @@ describe("public session sharing", () => {
         account: "owner",
         turns: [
           { role: "user", text: "Question from [redacted]" },
-          { role: "assistant", text: "Answer" },
+          { role: "user", text: "Read [redacted] at [redacted]\n[attachment]" },
+          { role: "assistant", text: "Answer [attachment] [attachment]" },
         ],
       }),
     );
-    expect(JSON.stringify(confirmPublicShare.mock.calls)).not.toMatch(/secret|test@example/);
+    expect(JSON.stringify(confirmPublicShare.mock.calls)).not.toMatch(
+      /secret|test@example|qa204|10\.2\.3/,
+    );
     copyPublicShare.mockResolvedValue(true);
     await pane.copySessionPublicLink(row);
     expect(copyPublicShare).toHaveBeenCalledWith(item.url, expect.any(Function));

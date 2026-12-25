@@ -34,7 +34,7 @@ export async function setSessionPublicShare(
 ): Promise<ChatSessionSharingOutcome> {
   const { enabled, expectedSessionId, agentId, previous } = callbacks;
   if (previous?.snapshot && previous.result) {
-    const { account, item } = previous.snapshot;
+    const { account, item, policy } = previous.snapshot;
     const sessionKey = currentRow.key;
     if (!callbacks.isCurrent() || !callbacks.access() || (!enabled && !item)) {
       return { status: "unavailable" };
@@ -51,6 +51,7 @@ export async function setSessionPublicShare(
           isCurrent: () => callbacks.isCurrent(),
         },
         Boolean(item),
+        policy,
       );
       if (!preview) {
         return { status: "cancelled" };

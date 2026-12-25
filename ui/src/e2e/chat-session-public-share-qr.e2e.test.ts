@@ -129,8 +129,8 @@ suite.define(() => {
         });
         const method = "nexus.shares.snapshot";
         const url = "https://accounts.pepio.ai/share/" + "z".repeat(43);
-        const empty = { account: "owner", item: null };
-        const saved = { account: "owner", item: { id: "test-share", url, expiresAt: null } };
+        const empty = { account: "owner", policy: "text-v1", item: null };
+        const saved = { ...empty, item: { id: "test-share", url, expiresAt: null } };
         const gateway = await installMockGateway(page, {
           sessionKey,
           featureMethods: [
@@ -155,7 +155,23 @@ suite.define(() => {
             "chat.history": {
               sessionId: row.sessionId,
               messages: [
-                { role: "user", content: "An example question" },
+                {
+                  role: "user",
+                  content:
+                    "An example question /Users/demo/local204 [docs](http://10.204.2.3/private204)",
+                },
+                { role: "toolResult", content: "tool-output204" },
+                {
+                  role: "user",
+                  content: [
+                    { type: "text", text: "Bearer synthetic204" },
+                    {
+                      type: "file",
+                      fileName: "attachment204.pdf",
+                      url: "https://example.org/attachment204",
+                    },
+                  ],
+                },
                 { role: "assistant", content: "An example reply" },
               ],
             },
@@ -175,6 +191,17 @@ suite.define(() => {
         await toggle.click();
         const dialog = page.getByRole("dialog").filter({ hasText: "An example reply" });
         await dialog.waitFor();
+        const markers = /local204|10\.204\.2|private204|synthetic204|attachment204|tool-output204/;
+        const preview = await dialog.textContent();
+        expect(preview).toContain("[redacted]");
+        expect(preview).toContain("[attachment]");
+        expect(preview).not.toMatch(markers);
+        expect(await gateway.getRequests(method, { action: "publish" })).toHaveLength(0);
+        const approval = await takeControlUiScreenshotFrame(page, dialog, [dialog], {
+          elements: [dialog],
+          animations: "disabled",
+        });
+        await writeFile(suite.artifactDir + "/approval.png", approval.elements[0]!.png);
         await gateway.setMethodResponse(method, saved);
         await dialog.getByRole("button", { name: "Make public" }).click();
         await dialog.waitFor({ state: "hidden" });
@@ -196,6 +223,9 @@ suite.define(() => {
         await dialog.getByRole("button", { name: "Update snapshot" }).click();
         await dialog.waitFor({ state: "hidden" });
         await gateway.waitForRequest(method, { match: { action: "update" } });
+        const payloads = JSON.stringify(await gateway.getRequests(method));
+        expect(payloads).not.toMatch(markers);
+        expect(payloads).toContain("[redacted]");
         await trigger.click();
         await expect.poll(() => toggle.isEnabled()).toBe(true);
         await gateway.setMethodResponse(method, empty);

@@ -15,7 +15,7 @@ export function hasWorkspacePrivacy(): boolean {
   );
 }
 
-async function readRuleset(agentId: string) {
+export async function readWorkspaceRuleset(agentId: string) {
   try {
     const response = await fetch(
       `/__askpepio/privacy/ruleset?agent_id=${encodeURIComponent(agentId)}`,
@@ -32,7 +32,7 @@ async function readRuleset(agentId: string) {
     const { parseClientRuleset, createClientBlockMatcher } =
       await import("../../../../src/shared/askpepio-client-rules.ts");
     const rules = parseClientRuleset(await response.json());
-    if (rules && (rules.categories.length || rules.keywords.length || rules.identifiers.length)) {
+    if (rules) {
       return createClientBlockMatcher(rules);
     }
   } catch {
@@ -65,7 +65,7 @@ export async function allowWorkspaceSubmission(
   attachments: readonly unknown[] | undefined,
   current: () => boolean,
 ) {
-  const matches = await readRuleset(agentId || "main");
+  const matches = await readWorkspaceRuleset(agentId || "main");
   if (!current()) {
     return false;
   }

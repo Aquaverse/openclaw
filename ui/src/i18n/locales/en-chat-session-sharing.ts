@@ -16,6 +16,9 @@ const catalog = {
       snapshotNotice:
         "Check the text for private information. Anyone with a personal link can read it. Workspace links require sign-in and active membership in the same workspace. Updating a snapshot invalidates the old link. Attachments and later messages stay private. Revoking a link cannot recall saved copies.",
       localOnly: "Turn off the previous local link before creating a public snapshot.",
+      snapshotPolicyUnavailable:
+        "Sharing is blocked because the privacy policy could not be verified. Reopen sharing and try again.",
+      snapshotRestricted: "Your workspace policy blocks this content from being shared.",
       emptySnapshot: "There is no conversation text to share.",
       largeSnapshot: "This conversation exceeds the 20 MB sharing limit.",
       notPublic: "Only signed-in people with access can view this session.",
