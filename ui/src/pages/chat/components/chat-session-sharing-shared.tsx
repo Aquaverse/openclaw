@@ -40,6 +40,7 @@ type ChatSessionSharingAction =
 
 export type AccountSnapshot = {
   account: string;
+  policy?: string;
   item: { id: string; url: string; expiresAt: string | null } | null;
 };
 

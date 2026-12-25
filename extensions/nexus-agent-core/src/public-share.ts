@@ -86,12 +86,14 @@ export async function shareRequest(
     job?: string;
     grant?: string;
     requireNew?: boolean;
+    snapshotAgent?: string;
   },
   permission?: string,
 ): Promise<{
   items: Array<Omit<Item, "path"> & { url: string }>;
   limit: number | null;
   conversationViewer?: boolean;
+  snapshotPolicyVersion?: string | null;
 }> {
   if (id !== undefined && !/^[a-f0-9-]{36}$/.test(id)) {
     throw new Error("Invalid share ID");
@@ -117,6 +119,7 @@ export async function shareRequest(
               "Content-Type": "application/octet-stream",
               "X-Share-Name": encodeURIComponent(upload.name),
               "X-Share-Source": upload.source,
+              ...(upload.snapshotAgent ? { "X-Share-Agent": upload.snapshotAgent } : {}),
               ...(upload.job ? { "X-Share-Job": upload.job } : {}),
               ...(upload.grant ? { "X-Share-Grant": upload.grant } : {}),
             }
@@ -181,6 +184,7 @@ export async function shareRequest(
   return {
     items,
     limit: Number.isSafeInteger(limit) && limit > 0 ? limit : null,
+    snapshotPolicyVersion: response.headers.get("X-Share-Snapshot-Policy"),
     conversationViewer: response.headers.get("X-Share-Conversation") === "1",
   };
 }

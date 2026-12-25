@@ -10,6 +10,7 @@ import { sha256Hex } from "./canonical.js";
 import { chatSnapshot } from "./chat-snapshot.js";
 import { registerPublicShare } from "./public-share-tool.js";
 import { sessionShares, shareSession, shareRequest, shareVaultFile } from "./public-share.js";
+import { maskSnapshotText } from "./snapshot-privacy.js";
 
 it("requires one approval per publication and permits only the assigned live job to update", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "share-test-"));
@@ -227,7 +228,7 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
     }
     const row = { id, source, name: "chat.html", path: route, expiresAt: null, jobId: null };
     return Response.json(method === "GET" ? (source ? [row] : []) : row, {
-      headers: viewer ? { "X-Share-Conversation": "1" } : {},
+      headers: viewer ? { "X-Share-Conversation": "1", "X-Share-Snapshot-Policy": "text-v1" } : {},
     });
   });
   try {
@@ -240,8 +241,18 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
       ...target,
       account: status.account,
       action: "publish",
-      turns: [{ role: "user", text: "<script>alert(1)</script> & hello" }],
+      policy: "text-v1",
+      turns: [
+        {
+          role: "user",
+          text: "hello /Users/demo/private204 https://10.2.3.4/doc Bearer synthetic204 https://example.org/docs",
+          metadata: "secret-tool",
+        },
+      ],
     };
+    await expect(chatSnapshot(session, publish)).rejects.toThrow("policy");
+    expect(body).toBe("");
+    viewer = true;
     await expect(
       chatSnapshot(session, { ...publish, turns: [{ role: "system", text: "no" }] }),
     ).rejects.toThrow();
@@ -251,8 +262,8 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
     await expect(chatSnapshot(session, { ...publish, account: "other" })).rejects.toThrow();
     const saved = await chatSnapshot(session, publish);
     expect(saved.item?.url).toBe(session.origin + route);
-    expect(body).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &amp; hello");
-    expect(body).not.toContain("<script>");
+    expect(body).toContain("hello [redacted] [redacted] [redacted] https://example.org/docs");
+    expect(body).not.toMatch(/private204|10\.2\.3|synthetic204|secret-tool/);
     expect((await sessionShares(session, target.sessionKey)).items).toHaveLength(1);
     expect(
       (await chatSnapshot(session, { ...target, sessionId: "new", action: "status" })).item,
@@ -260,6 +271,10 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
     await expect(
       chatSnapshot(session, { ...publish, id: randomUUID(), action: "revoke" }),
     ).rejects.toThrow();
+    viewer = false;
+    await expect(chatSnapshot(session, { ...publish, action: "update", id })).rejects.toThrow(
+      "policy",
+    );
     viewer = true;
     const updated = await chatSnapshot(session, {
       ...publish,
@@ -275,6 +290,7 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
       lang: "en",
       messages: [{ role: "assistant", text: "**Updated**" }],
     });
+    viewer = false;
     expect(
       (await chatSnapshot(session, { ...target, account: status.account, action: "revoke", id }))
         .item,
@@ -284,11 +300,78 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
       "PUT " + session.origin + "/v1/shares/" + id,
       "DELETE " + session.origin + "/v1/shares/" + id,
     ]);
+    viewer = true;
     concurrentPublish = true;
     await expect(chatSnapshot(session, publish)).rejects.toThrow("409");
   } finally {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("removes sensitive destinations and credentials from Markdown, code, and prose", () => {
+  const clean = " https://example.org/docs?q=release";
+  expect(
+    maskSnapshotText("safe\n\n---\n🔒 **隐私保护记录**\n- \x60原始值\x60 → \x60替换值\x60\nNote"),
+  ).toBe("safe\nNote");
+  expect(maskSnapshotText("[1] [abc]" + clean)).toBe("[1] [abc]" + clean);
+  for (const value of [
+    "/Users/demo/qa204",
+    "/home/demo/qa204",
+    "/etc/qa204",
+    "/Volumes/QA Team/qa204",
+    "file:///Users/QA Team/top secret.docx",
+    "/Users/QA Team/Test file.docx",
+    "secret_key=synthetic204",
+    "~/Desktop/qa204",
+    "file:///tmp/qa204",
+    "C:\\Users\\demo\\qa204",
+    "\\\\server\\share\\qa204",
+    "%2FUsers%2Fdemo%2Fqa204",
+    "https://[fd00::1]/qa204",
+    "http://localhost:3000/qa204",
+    "http://intranet/qa204",
+    "https://wiki.internal/qa204",
+    "//192.168.3.2/qa204",
+    "10.1.2.3:1234/qa204",
+    "192.168.1.10",
+    "fd00::1",
+    "api.lan:8888/qa204",
+    "https://example.org/qa204?X-Amz-Signature=synthetic",
+    "https://example.org/?access_token=qa204",
+    "https://user:qa204@example.org/path",
+    "Bearer synthetic204",
+    "api_key=synthetic204",
+    "sk-" + "x".repeat(24),
+    "password='synthetic 204'",
+  ]) {
+    const input = "[链接](" + value + ")，保留" + clean;
+    expect(maskSnapshotText(input), value).toBe("[链接]([redacted])，保留" + clean);
+  }
+  expect(maskSnapshotText("~~~sh\ncat /mnt/team/qa204\n~~~")).toBe("~~~sh\ncat [redacted]\n~~~");
+  expect(maskSnapshotText("-----BEGIN PRIVATE KEY-----\nQA204\n-----END PRIVATE KEY-----")).toBe(
+    "[redacted]",
+  );
+  expect(maskSnapshotText('<file name="secret">QA204</file>')).toBe("[attachment]");
+  expect(maskSnapshotText("![secret](https://example.org/photo)")).toBe("[attachment]");
+});
+
+it("redacts quoted secrets and contact details before the account service receives them", () => {
+  for (const value of [
+    "密码为： sample204",
+    "api_key: “demo 204”",
+    'login_id="sample204"',
+    'password="demo\\" secret204"',
+    "ssh-dss " + "a".repeat(20),
+    "ecdsa-sha2-nistp256 " + "b".repeat(20),
+    "+8613800001111",
+    "008613800001111",
+    "138\t0000\t1111",
+    "+1 202-555-0147",
+    "+49 30 12345678",
+    "https://example.org/?contact=13800001111",
+  ]) {
+    expect(maskSnapshotText("说明 " + value + " 后续")).toBe("说明 [redacted] 后续");
   }
 });

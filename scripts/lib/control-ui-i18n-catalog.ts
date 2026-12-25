@@ -408,6 +408,10 @@ export function loadControlUiSourceCatalog(): TranslationMap {
                       "updateSnapshot",
                       "snapshotNotice",
                       "localOnly",
+                      "snapshotPolicyUnavailable",
+                      "snapshotRestricted",
+                      "snapshotRunning",
+                      "snapshotChanged",
                       "emptySnapshot",
                       "largeSnapshot",
                     ]

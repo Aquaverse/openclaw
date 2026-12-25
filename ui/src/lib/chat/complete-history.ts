@@ -13,23 +13,30 @@ export async function loadCompleteChatHistory({
   sessionId,
   agentId,
   isCurrent,
+  activeRunError,
 }: {
   client: GatewayBrowserClient;
   sessionKey: string;
   sessionId?: string | null;
   agentId?: string;
   isCurrent: () => boolean;
+  activeRunError?: string;
 }): Promise<unknown[]> {
   const pages: unknown[][] = [];
   const seenCounts = new Map<string, number>();
-  const requestHistory = (offset: number, limit = 1000) =>
-    client.request<ChatHistoryResult>("chat.history", {
+  const requestHistory = async (offset: number, limit = 1000) => {
+    const page = await client.request<ChatHistoryResult>("chat.history", {
       sessionKey,
       agentId,
       limit,
       maxChars: 500_000,
       offset,
     });
+    if (activeRunError && (page.inFlightRun || page.sessionInfo?.hasActiveRun)) {
+      throw new Error(activeRunError);
+    }
+    return page;
+  };
   let offset = 0;
   let snapshot: ChatHistoryResult | undefined;
   while (true) {
