@@ -229,6 +229,8 @@ describe("public session sharing", () => {
     document.documentElement.dataset.askpepioAccount = "true";
     const row = sessionRow();
     const item = { id: "snapshot", url: "https://accounts.pepio.ai/share/" + "a".repeat(43) };
+    const replacement = { ...item, url: "https://accounts.pepio.ai/share/" + "b".repeat(43) };
+    let current = item;
     let published = false;
     let offline = false;
     const request = vi.fn(async (method: string, params?: unknown) => {
@@ -260,7 +262,10 @@ describe("public session sharing", () => {
         if (action !== "status") {
           published = action !== "revoke";
         }
-        return { account: "owner", item: published ? item : null };
+        if (action === "update") {
+          current = replacement;
+        }
+        return { account: "owner", item: published ? current : null };
       }
       throw new Error("Unexpected method " + method);
     });
@@ -301,6 +306,9 @@ describe("public session sharing", () => {
       "nexus.shares.snapshot",
       expect.objectContaining({ action: "update", id: item.id }),
     );
+    expect(sharingState(pane, row)?.publicUrl).toBe(replacement.url);
+    await pane.copySessionPublicLink(row);
+    expect(copyPublicShare).toHaveBeenLastCalledWith(replacement.url, expect.any(Function));
     await pane.setSessionPublicShare(row, false);
     expect(published).toBe(false);
     expect(sharingState(pane, row)?.publicUrl).toBeUndefined();

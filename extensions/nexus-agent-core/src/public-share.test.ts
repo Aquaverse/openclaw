@@ -202,7 +202,7 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
   );
   vi.stubEnv("OPENCLAW_STATE_DIR", dir);
   const id = randomUUID();
-  const route = "/share/" + "z".repeat(43);
+  let route = "/share/" + "z".repeat(43);
   let source = "";
   const requests: string[] = [];
   let body = "";
@@ -219,6 +219,9 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
       source = new Headers(init.headers).get("X-Share-Source") ?? "";
       if (concurrentPublish) {
         return new Response(null, { status: 409 });
+      }
+      if (method === "PUT") {
+        route = "/share/" + "y".repeat(43);
       }
       body = await new Response(init.body).text();
     }
@@ -264,7 +267,8 @@ it("keeps public chat snapshots bound to one account and session incarnation", a
       id,
       turns: [{ role: "assistant", text: "**Updated**", privateMetadata: "omit" }],
     });
-    expect(updated.item?.url).toBe(saved.item?.url);
+    expect(updated.item?.url).not.toBe(saved.item?.url);
+    expect(updated.item?.url).toBe(session.origin + route);
     expect(JSON.parse(body)).toEqual({
       version: 1,
       type: "conversation",

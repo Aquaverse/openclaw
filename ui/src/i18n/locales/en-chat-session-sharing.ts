@@ -14,7 +14,7 @@ const catalog = {
       publishSnapshot: "Share a read-only snapshot?",
       updateSnapshot: "Update snapshot",
       snapshotNotice:
-        "Review the text below for private information. Ask Pepio will upload this copy for anyone with the link to read without signing in. Attachments and future messages stay private. Revoking the link cannot recall saved copies.",
+        "Check the text for private information. Anyone with a personal link can read it. Workspace links require sign-in and active membership in the same workspace. Updating a snapshot invalidates the old link. Attachments and later messages stay private. Revoking a link cannot recall saved copies.",
       localOnly: "Turn off the previous local link before creating a public snapshot.",
       emptySnapshot: "There is no conversation text to share.",
       largeSnapshot: "This conversation exceeds the 20 MB sharing limit.",
