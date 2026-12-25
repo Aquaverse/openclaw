@@ -117,6 +117,7 @@ export const sessionTitleHandlers: GatewayRequestHandlers = {
           cfg,
           agentId: agent.agentId,
           entry,
+          locale: client?.connect.locale,
           userMessage: request.message,
           abortSignal: signal,
           assertCurrent,

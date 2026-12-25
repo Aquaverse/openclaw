@@ -111,6 +111,15 @@ it("rejects reconnect metadata from a native client outside UI mode", async () =
   });
 });
 
+it("carries the UI locale for background titles without changing message identity", async () => {
+  const client = humanClient();
+  client.connect.locale = "zh-TW";
+  const result = await normalizeValue({}, client);
+  expect(result.locale).toBe("zh-TW");
+  client.connect.locale = "en-US";
+  expect((await normalizeValue({}, client)).requestIdentity).toBe(result.requestIdentity);
+});
+
 it("fingerprints input with the purpose-specific identity key", async () => {
   expect((await normalizeValue({}, null)).requestIdentity).toBe(
     createHmac("sha256", Buffer.alloc(32, 7))

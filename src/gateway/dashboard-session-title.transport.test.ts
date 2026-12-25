@@ -496,6 +496,7 @@ describe("generated titles over the real OpenAI-compatible transport", () => {
 
   const titleCases = [
     ["visible output", "Invoice follow-up<think>private", "Invoice follow-up"],
+    ["unsafe generated title", "Call private@example.org", null],
     ["empty output", "", null],
     ["whitespace", " \n ", null],
     ["reasoning-only output", "<think>private</think>", null],
@@ -510,7 +511,12 @@ describe("generated titles over the real OpenAI-compatible transport", () => {
       "'Users' can't edit permissions'",
       "Users' can't edit permissions",
     ],
-    ["truncated quoted span", `${"a".repeat(52)} "long quoted span"`, `${"a".repeat(52)} long q`],
+    ["opaque token in generated title", `${"a".repeat(52)} "long quoted span"`, null],
+    [
+      "truncated quoted span",
+      `${"word ".repeat(10)}go "long quoted span"`,
+      `${"word ".repeat(10)}go long q`,
+    ],
     [
       "truncated quote",
       `Instruction to reply exactly "${"ok ".repeat(15)}"`,

@@ -12,7 +12,7 @@ import { resolveSessionPublicShare } from "../../config/sessions/session-public-
 import { formatErrorMessage } from "../../infra/errors.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { assertPreparedSkillLibrarySelection } from "../../skills/library/selection.js";
-import { buildDashboardSessionTitleSource } from "../dashboard-session-title.js";
+import { worktreeTitleInput } from "../dashboard-session-title.js";
 import {
   acceptGatewayDeviceSourceAuthority,
   bindGatewayDeviceRevocation,
@@ -103,6 +103,7 @@ export const sessionCreateHandlers: GatewayRequestHandlers = {
     if (!assertValidParams(params, validateSessionsCreateParams, "sessions.create", respond)) {
       return;
     }
+    const locale = client?.connect?.locale;
     const uploadError = gatewayClientUploadPolicyError({
       method: "sessions.create",
       requestParams: params,
@@ -463,8 +464,7 @@ export const sessionCreateHandlers: GatewayRequestHandlers = {
           deferWorktree,
           hasInitialTurn,
           label: explicitSessionLabel ?? preparedDisplayName,
-          titleSource: buildDashboardSessionTitleSource({ message: message ?? "", attachments }),
-          currentUserMessage: message,
+          ...worktreeTitleInput(message, attachments, locale),
           useRequestedTitleSelection: Boolean(requestedModel && !personalModelSelection),
           runSetupScript: !requiredProfile && clientScopes.includes(ADMIN_SCOPE),
           signal,
@@ -621,7 +621,7 @@ export const sessionCreateHandlers: GatewayRequestHandlers = {
         });
         await reportCreatedVisibleSpawn(cfg, sessionCreation, session, publicRead);
         if (!hasInitialTurn) {
-          scheduleCreatedDashboardSessionTitle(session, cfg, context, p.titleSource);
+          scheduleCreatedDashboardSessionTitle(session, cfg, context, p.titleSource, locale);
           return;
         }
         await dispatchSessionCreateInitialTurn(options, {

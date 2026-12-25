@@ -14,6 +14,15 @@ import {
   closeOpenClawStateDatabaseForTest,
 } from "../state/openclaw-state-db.js";
 import { withStateDirEnv as withRawStateDirEnv } from "../test-helpers/state-dir-env.js";
+import type { GatewayModelCatalogSnapshot } from "./server-model-catalog.types.js";
+
+export function catalogModel(
+  provider: string,
+  id: string,
+  fields: Partial<GatewayModelCatalogSnapshot["entries"][number]> = {},
+) {
+  return { provider, id, name: id, ...fields };
+}
 
 export function makeSession(sessionId: string, fields: Partial<InternalSessionEntry> = {}) {
   return { sessionId, updatedAt: 1, ...fields };

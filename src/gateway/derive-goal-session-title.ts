@@ -4,6 +4,7 @@
  * requires a model or local runtime.
  */
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
+import { sanitizeTitleSource } from "../askpepio/local-session-title.js";
 import { resolveSessionTitleSource } from "../sessions/session-title-source.js";
 
 const DERIVED_GOAL_TITLE_MAX_LEN = 60;
@@ -101,7 +102,7 @@ export function deriveGoalSessionTitle(firstUserMessage?: string | null): string
   if (!firstUserMessage) {
     return undefined;
   }
-  const stripped = resolveSessionTitleSource(firstUserMessage)?.replace(/\s+/g, " ").trim();
+  const stripped = sanitizeTitleSource(resolveSessionTitleSource(firstUserMessage) ?? "");
   if (!stripped || isHostEnvelope(stripped)) {
     return undefined;
   }

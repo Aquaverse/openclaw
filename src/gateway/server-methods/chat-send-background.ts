@@ -16,7 +16,7 @@ type DashboardSessionTitleRequest = {
   agentId: string;
   cfg: OpenClawConfig;
   context: GatewayRequestContext;
-  request: Pick<NormalizedChatSendRequest, "normalizedAttachments" | "rawMessage">;
+  request: Pick<NormalizedChatSendRequest, "normalizedAttachments" | "rawMessage" | "locale">;
   sessionKey: string;
   storePath: string;
 };
@@ -32,6 +32,7 @@ export function scheduleCreatedDashboardSessionTitle(
   cfg: OpenClawConfig,
   context: GatewayRequestContext,
   titleSource?: string,
+  locale?: string,
 ): void {
   if (!created.isNew || created.entry.incognito || !titleSource) {
     return;
@@ -41,7 +42,7 @@ export function scheduleCreatedDashboardSessionTitle(
     agentId: created.agentId,
     cfg,
     context,
-    request: { rawMessage: titleSource, normalizedAttachments: [] },
+    request: { rawMessage: titleSource, normalizedAttachments: [], locale },
     sessionKey: created.key,
     storePath: created.storePath,
   });
@@ -64,6 +65,7 @@ export function scheduleChatDashboardSessionTitle(
     // Naming only patches metadata under the title writer's session identity check.
     // It must not hold a turn admission while waiting on a model.
     await maybeGenerateDashboardSessionTitle({
+      locale: params.request.locale,
       cfg: params.cfg,
       agentId: params.agentId,
       sessionId: params.admittedSessionId,

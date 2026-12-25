@@ -463,6 +463,7 @@ export async function prepareSessionWorktreeCreation(params: {
   deferWorktree: boolean;
   hasInitialTurn?: boolean;
   label?: string;
+  locale?: string;
   titleSource: string;
   currentUserMessage?: string;
   useRequestedTitleSelection: boolean;
@@ -663,6 +664,7 @@ export async function prepareSessionWorktreeCreation(params: {
           sessionId: lifecycleTarget.entry.sessionId,
           sessionKey: lifecycleTarget.key,
           storePath: lifecycleTarget.storePath,
+          locale: params.locale,
           currentUserMessage: params.currentUserMessage,
           userMessage: params.titleSource,
           commitGuard,

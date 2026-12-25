@@ -72,6 +72,7 @@ export type NormalizedChatSendRequest = {
   providerReviewAcknowledgment?: ProviderReviewAcknowledgment;
   goalOperation?: SessionGoalOperation & { action: "start" | "resume" };
   chatSendReceivedAtMs: number;
+  locale?: string;
   clientInfo?: GatewayClientInfo;
   supportsTaskSuggestions: boolean;
   p: ChatSendRequestParams;
@@ -324,6 +325,7 @@ export function normalizeChatSendRequest(params: {
 
   const value: NormalizedChatSendRequest = {
     chatSendReceivedAtMs,
+    locale: client?.connect?.locale,
     clientInfo,
     supportsTaskSuggestions,
     p,

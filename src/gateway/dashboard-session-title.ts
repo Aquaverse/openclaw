@@ -8,7 +8,11 @@ import { resolveSessionRuntimeOverrideForProvider } from "../agents/session-runt
 import { resolveUtilityModelRefForAgent } from "../agents/utility-model.js";
 import { withWorktreeSourceWait } from "../agents/worktrees/allocation.js";
 import type { WorktreeSourceStage, WorktreeWaitBudget } from "../agents/worktrees/types.js";
-import { sanitizeTitleSource, attachmentTopic } from "../askpepio/local-session-title.js";
+import {
+  sanitizeTitleSource,
+  attachmentTopic,
+  localTitleLabels,
+} from "../askpepio/local-session-title.js";
 import { patchSessionEntryCore } from "../config/sessions/session-accessor.js";
 import { captureSessionActorStorageOwner } from "../config/sessions/session-actor-storage-binding.js";
 import { readSessionEntryReadOnlyInWorker } from "../config/sessions/session-entry-read-runtime.js";
@@ -65,6 +69,18 @@ export function buildDashboardSessionTitleSource(params: {
     : truncateUtf16Safe(message, SESSION_TITLE_SOURCE_MAX_CHARS);
 }
 
+export function worktreeTitleInput(
+  message: string | undefined,
+  attachments: readonly ChatAttachment[] | undefined,
+  locale?: string,
+) {
+  return {
+    currentUserMessage: message,
+    titleSource: buildDashboardSessionTitleSource({ message: message ?? "", attachments }),
+    locale,
+  };
+}
+
 type SessionTitleParams = {
   cfg: OpenClawConfig;
   agentId: string;
@@ -72,6 +88,7 @@ type SessionTitleParams = {
   sessionId: string;
   sessionKey: string;
   storePath: string;
+  locale?: string;
   currentUserMessage?: string;
   userMessage: string;
   commitGuard?: SessionSourceAssertion;
@@ -170,7 +187,7 @@ function normalizeDashboardSessionTitle(raw: string): string | null {
     first ??
     lines[0]
   )?.text;
-  if (!chosen || chosen.endsWith(":")) {
+  if (!chosen || chosen.endsWith(":") || sanitizeTitleSource(chosen) !== chosen.normalize("NFKC")) {
     return null;
   }
   const title = truncateUtf16Safe(chosen, DASHBOARD_SESSION_TITLE_MAX_CHARS);
@@ -244,6 +261,7 @@ async function generateDashboardSessionTitle(params: {
   cfg: OpenClawConfig;
   agentId: string;
   entry?: DashboardSessionTitleModelEntry;
+  locale?: string;
   sourceText: string;
   utilityOnly?: boolean;
   abortSignal?: AbortSignal;
@@ -254,13 +272,19 @@ async function generateDashboardSessionTitle(params: {
 }): Promise<string | null> {
   params.assertCurrent?.();
   params.abortSignal?.throwIfAborted();
-  const sourceText = sanitizeTitleSource(params.sourceText);
-  const fallback = /\p{Script=Han}/u.test(params.sourceText) ? "新对话" : "New conversation";
+  const sourceText = params.sourceText;
   if (!sourceText) {
-    return fallback;
+    // Leave the session unnamed so a later usable turn can still title it.
+    return null;
   }
-  if (/^(?:图片|文档|表格|附件)分析$/.test(sourceText)) {
-    return sourceText;
+  const labels = localTitleLabels(params.locale, sourceText);
+  if (
+    sourceText === "图片分析" ||
+    sourceText === "文档分析" ||
+    sourceText === "表格分析" ||
+    sourceText === "附件分析"
+  ) {
+    return labels[sourceText];
   }
   const regularModel = resolveSessionModelRef(params.cfg, params.entry, params.agentId);
   const agentHarnessRuntimeOverride = resolveSessionRuntimeOverrideForProvider({
@@ -330,7 +354,7 @@ async function generateDashboardSessionTitle(params: {
   }
   // Saved titles also name Git branches; never persist raw prompt text as a fallback.
   params.onFallback?.();
-  return fallback;
+  return labels.fallback;
 }
 
 /** Prepares a creation draft's title without creating or updating a session. */
@@ -338,6 +362,7 @@ export async function prepareDashboardSessionTitle(params: {
   cfg: OpenClawConfig;
   agentId: string;
   entry?: DashboardSessionTitleModelEntry;
+  locale?: string;
   userMessage: string;
   abortSignal?: AbortSignal;
   assertCurrent?: () => void;
@@ -355,7 +380,11 @@ export async function prepareDashboardSessionTitle(params: {
         }),
       );
     return sourceText
-      ? await generateDashboardSessionTitle({ ...params, sourceText, utilityOnly: true })
+      ? await generateDashboardSessionTitle({
+          ...params,
+          sourceText: sanitizeTitleSource(sourceText),
+          utilityOnly: true,
+        })
       : null;
   } catch {
     params.assertCurrent?.();
@@ -518,11 +547,23 @@ export async function maybeGenerateSessionTitle(params: SessionTitleParams): Pro
     const currentText = resolveSessionTitleSource(params.currentUserMessage ?? "", skillCommands);
     // A first-turn transcript may win the persistence race before title work starts.
     // When it is the current turn, retain the supplied attachment-enriched source.
-    const sourceText =
-      resolveSessionTitleSource(entry.pendingWorktree?.titleSource ?? "", skillCommands) ??
-      (!transcriptText || (currentText && currentText === transcriptText)
-        ? resolveSessionTitleSource(params.userMessage, skillCommands)
-        : transcriptText);
+    const pendingSource = resolveSessionTitleSource(
+      entry.pendingWorktree?.titleSource ?? "",
+      skillCommands,
+    );
+    let sourceText = "";
+    for (const candidate of [
+      pendingSource,
+      currentText && currentText === transcriptText ? null : transcriptText,
+      resolveSessionTitleSource(params.userMessage, skillCommands),
+    ]) {
+      if (candidate) {
+        sourceText = sanitizeTitleSource(candidate);
+        if (sourceText) {
+          break;
+        }
+      }
+    }
     if (!sourceText) {
       return false;
     }
@@ -533,6 +574,7 @@ export async function maybeGenerateSessionTitle(params: SessionTitleParams): Pro
         agentId: params.agentId,
         entry: params.entry ?? entry,
         sourceText,
+        locale: params.locale,
         operatorAuthority: params.operatorAuthority,
         ...(abortSignal ? { abortSignal } : {}),
         ...(params.retryAfter ? { retryAfter: params.retryAfter } : {}),

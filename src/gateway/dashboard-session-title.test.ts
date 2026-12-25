@@ -129,6 +129,42 @@ describe("maybeGenerateDashboardSessionTitle", () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it("leaves an unusable first turn unnamed and accepts the next task", async () => {
+    const params = titleParams();
+    const privateText = "private@example.org";
+    mocks.readTranscript.mockReturnValue({ firstUserMessage: privateText });
+    await maybeGenerateDashboardSessionTitle({ ...params, userMessage: privateText });
+    expectCalls(0, mocks.generate, mocks.patch);
+    await maybeGenerateDashboardSessionTitle({
+      ...params,
+      userMessage: "Review release",
+      currentUserMessage: "Review release",
+    });
+    expect(mocks.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ userMessage: "Review release" }),
+    );
+    expect(mocks.load().displayName).toBe("Release Planning");
+  });
+
+  it("uses the connected client's locale for attachments and model failure", async () => {
+    const params = titleParams();
+    const userMessage = buildDashboardSessionTitleSource({
+      message: "",
+      attachments: [{ mimeType: "image/jpeg", content: "ignored" }],
+    });
+    await maybeGenerateDashboardSessionTitle({
+      ...params,
+      locale: "en-US",
+      currentUserMessage: "",
+      userMessage,
+    });
+    expect(mocks.load().displayName).toBe("Image analysis");
+    expectCalls(0, mocks.generate);
+    mocks.generate.mockResolvedValue(null);
+    await maybeGenerateDashboardSessionTitle({ ...titleParams(), locale: "zh-CN" });
+    expect(mocks.load().displayName).toBe("新对话");
+  });
+
   it("summarizes the first task and leaves existing AskPepio titles alone", async () => {
     const config = { plugins: { entries: { "nexus-agent-core": { enabled: true } } } };
     mocks.readTranscript.mockReturnValue({ firstUserMessage: "帮我整理周报" });
