@@ -29,6 +29,7 @@ import {
 } from "../../infra/restart-sentinel.js";
 import { scheduleGatewayRestart, triggerOpenClawRestart } from "../../infra/restart.js";
 import { formatFastModeConfirmation } from "../../shared/fast-mode.js";
+import { productMessage, runtimeProductName } from "../../shared/product-runtime-name.js";
 import { normalizeCommandBody } from "../commands-registry.js";
 import { parseActivationCommand } from "../group-activation.js";
 import {
@@ -464,7 +465,7 @@ export const handleRestartCommand: CommandHandler = defineGatewayControlCommand(
         },
       });
       return sessionCommandReply(
-        "⚙️ Restarting OpenClaw in-process (SIGUSR2); back in a few seconds.",
+        productMessage("⚙️ Restarting OpenClaw in-process (SIGUSR2); back in a few seconds."),
       );
     }
     try {
@@ -487,7 +488,7 @@ export const handleRestartCommand: CommandHandler = defineGatewayControlCommand(
       return sessionCommandReply(`⚠️ Restart failed (${restartMethod.method}).${detail}`);
     }
     return sessionCommandReply(
-      `⚙️ Restarting OpenClaw via ${restartMethod.method}; give me a few seconds to come back online.`,
+      `⚙️ Restarting ${runtimeProductName()} via ${restartMethod.method}; give me a few seconds to come back online.`,
     );
   },
 );

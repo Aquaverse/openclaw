@@ -57,6 +57,7 @@ import { resolveUnmanagedUpdateInstallReason } from "../../infra/update-runner-i
 import type { UpdateRunResult } from "../../infra/update-runner-types.js";
 import { getUpdateAvailable } from "../../infra/update-status-state.js";
 import { SystemPackageOwnershipError } from "../../infra/update-system-package-ownership.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { resolveOpenClawStateSqlitePath } from "../../state/openclaw-state-db.paths.js";
 import { mergeDeliveryContext } from "../../utils/delivery-context.shared.js";
 import {
@@ -243,7 +244,9 @@ export const updateHandlers: GatewayRequestHandlers = {
       const message =
         reason === "owner_required"
           ? `Only the OpenClaw owner can start an update from chat. ${formatCommandOwnerHint({ cfg: currentConfig, channel: requester.channel, id: requester.senderId })}`
-          : "Updates from chat are disabled (commands.restart=false). Use the OpenClaw app or ask the Gateway operator to update OpenClaw.";
+          : productMessage(
+              "Updates from chat are disabled (commands.restart=false). Use the OpenClaw app or ask the Gateway operator to update OpenClaw.",
+            );
       if (adoptedCampaignId && updateLifecycle.campaign?.getState()?.id === adoptedCampaignId) {
         updateLifecycle.campaign?.clear();
       }

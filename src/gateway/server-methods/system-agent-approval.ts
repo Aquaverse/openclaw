@@ -16,6 +16,7 @@ import {
 } from "../../infra/system-agent-approvals.js";
 import { runWithGatewayIndependentRootWorkContinuation } from "../../process/gateway-work-admission.js";
 import { createDeferredCore } from "../../shared/deferred.js";
+import { productMessage, runtimeProductName } from "../../shared/product-runtime-name.js";
 import {
   DelegatedChangeApprovalRequiredError,
   describeDelegatedChangePolicyApproval,
@@ -138,7 +139,7 @@ export async function prepareDelegatedSystemAgentApproval(params: {
       ? getActiveAgentRunDelegatedAuthority(callerIdentity.operationalRunInstance)
       : undefined);
   if (!approvalAuthority) {
-    throw new Error("delegated OpenClaw approval requires an active run authority");
+    throw new Error(productMessage("delegated OpenClaw approval requires an active run authority"));
   }
   const runtimeApprovalAuthority: AgentRuntimeDelegatedAuthority = callerIdentity?.workerTurnClaim
     ? { kind: "worker", ...approvalAuthority, turnClaim: callerIdentity.workerTurnClaim }
@@ -204,7 +205,7 @@ export async function prepareDelegatedSystemAgentApproval(params: {
         if (pending?.proposalHash === proposal.hash) {
           return { kind: "approval", ...pending };
         }
-        throw new Error("OpenClaw change is no longer pending. Retry the request.");
+        throw new Error(productMessage("OpenClaw change is no longer pending. Retry the request."));
       }
       const applyDecision = async (
         decision: ExecApprovalDecision | null,
@@ -255,8 +256,12 @@ export async function prepareDelegatedSystemAgentApproval(params: {
           const notice = active
             ? pluginCapabilityContinuation
               ? "The plugin changed during capability review. No plugin change was committed; ask again here to review the current plugin."
-              : "OpenClaw repair stopped after one corrective attempt. Check the current settings before making a new request."
-            : "OpenClaw correction cancelled because its approval authority ended. Check the current settings before making a new request.";
+              : productMessage(
+                  "OpenClaw repair stopped after one corrective attempt. Check the current settings before making a new request.",
+                )
+            : productMessage(
+                "OpenClaw correction cancelled because its approval authority ended. Check the current settings before making a new request.",
+              );
           params.session.engine.noteAssistantMessage(notice);
           return { kind: "completed", reply: { ...reply, text: `${reply.text}\n\n${notice}` } };
         }
@@ -290,12 +295,14 @@ export async function prepareDelegatedSystemAgentApproval(params: {
       if (automatic) {
         const reply = await applyDecision("allow-once", undefined, true);
         if (!reply) {
-          throw new Error("OpenClaw change is no longer pending. Retry the request.");
+          throw new Error(
+            productMessage("OpenClaw change is no longer pending. Retry the request."),
+          );
         }
         return (await resolveCorrection(reply)) ?? { kind: "completed", reply };
       }
       if (!manager) {
-        throw new Error("OpenClaw approval registry unavailable");
+        throw new Error(productMessage("OpenClaw approval registry unavailable"));
       }
       const operationDescription =
         proposal.description ?? describeSystemAgentPersistentOperation(proposal.operation);
@@ -303,7 +310,7 @@ export async function prepareDelegatedSystemAgentApproval(params: {
         ? `${operationDescription}\n\n${approvalReason}`
         : operationDescription;
       const request: SystemAgentApprovalRequestPayload = {
-        title: "OpenClaw change",
+        title: productMessage("OpenClaw change"),
         description,
         command: description,
         proposalHash: proposal.hash,
@@ -374,7 +381,7 @@ export async function prepareDelegatedSystemAgentApproval(params: {
           .forwardSystemAgentApprovalResolved?.(resolvedEvent)
           .catch((error: unknown) => {
             params.context.logGateway?.error?.(
-              `OpenClaw approval chat resolution failed: ${String(error)}`,
+              `${runtimeProductName()} approval chat resolution failed: ${String(error)}`,
             );
           });
       };
@@ -396,7 +403,7 @@ export async function prepareDelegatedSystemAgentApproval(params: {
             );
           } catch (error) {
             params.context.logGateway?.error?.(
-              `OpenClaw approval chat delivery failed: ${String(error)}`,
+              `${runtimeProductName()} approval chat delivery failed: ${String(error)}`,
             );
             return false;
           }
@@ -418,7 +425,9 @@ export async function prepareDelegatedSystemAgentApproval(params: {
                     assertCurrent: () => {
                       if (params.sessions.get(params.sessionId) !== params.session) {
                         throw new Error(
-                          "OpenClaw approval session changed during audit persistence",
+                          productMessage(
+                            "OpenClaw approval session changed during audit persistence",
+                          ),
                         );
                       }
                     },
@@ -481,7 +490,7 @@ export async function prepareDelegatedSystemAgentApproval(params: {
             throw error;
           }
         },
-        afterDecisionErrorLabel: "OpenClaw approval apply failed",
+        afterDecisionErrorLabel: productMessage("OpenClaw approval apply failed"),
       }).catch((error: unknown) => {
         // Gateway closure retires observation; a genuine decision still owns completion.
         if (!(error instanceof ApprovalObserverClosedError)) {

@@ -8,6 +8,7 @@ import {
   type EligibleNodeMessages,
   resolveEligibleNodeFromList,
 } from "../../shared/node-resolve.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { isEligibleComputerNode } from "../computer-use-node-capabilities.js";
 import {
   bindGatewayComputerCleanup,
@@ -37,8 +38,9 @@ export type ComputerBinding = {
   ) => Promise<unknown>;
 };
 
-export const NOT_COMPUTER_CAPABLE_HINT =
-  "enable Computer Control in the OpenClaw app and approve the pairing update";
+export const NOT_COMPUTER_CAPABLE_HINT = productMessage(
+  "enable Computer Control in the OpenClaw app and approve the pairing update",
+);
 const COMPUTER_NODE_MESSAGES: EligibleNodeMessages<NodeListNode> = {
   ineligibleExact: (query, eligibleIds) =>
     `node "${query}" is not computer-capable (needs a connected node advertising ${COMPUTER_ACT_COMMAND} and ${SCREEN_SNAPSHOT_COMMAND}; ${NOT_COMPUTER_CAPABLE_HINT}; ` +

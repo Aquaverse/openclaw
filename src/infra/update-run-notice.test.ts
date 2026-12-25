@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   isUpdateRunTerminalNoticeText,
   renderUpdateRunNotice,
@@ -7,6 +7,23 @@ import {
 import type { UpdateRunRecord } from "./update-run-record.js";
 
 describe("update conversation notices", () => {
+  it("recognizes both historical and branded terminal notices without settling progress", () => {
+    const run = { status: "succeeded", reason: null } as const;
+    const previous = renderUpdateRunSummary(run);
+    try {
+      vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", "Ask Pepio");
+      const summary = renderUpdateRunSummary(run);
+      expect(summary).toContain("AskPepio updated.");
+      expect(summary).not.toContain("openclaw update");
+      expect(isUpdateRunTerminalNoticeText(summary)).toBe(true);
+      expect(isUpdateRunTerminalNoticeText(previous)).toBe(true);
+      expect(
+        isUpdateRunTerminalNoticeText(renderUpdateRunSummary({ ...run, status: "running" })),
+      ).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   const cases: [UpdateRunRecord["status"], string | null, string][] = [
     ["succeeded", null, "✅ OpenClaw updated."],
     [

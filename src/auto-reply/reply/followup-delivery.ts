@@ -21,6 +21,7 @@ import { buildAgentRuntimeDeliveryPlan } from "../../agents/runtime-plan/build.j
 import { logVerbose } from "../../globals.js";
 import { defaultRuntime } from "../../runtime.js";
 import { chatRef, type ChatRef } from "../../sessions/chat-ref.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { sessionDeliveryChannel } from "../../utils/delivery-context.read.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import {
@@ -694,7 +695,9 @@ export async function deliverFollowupDecision(params: {
   ) {
     await dispatchPayload({
       text:
-        "Follow-up completed, but OpenClaw could not deliver it to the originating channel. " +
+        productMessage(
+          "Follow-up completed, but OpenClaw could not deliver it to the originating channel. ",
+        ) +
         "The reply content was not forwarded to this channel to avoid cross-channel misdelivery.",
       isError: true,
     });

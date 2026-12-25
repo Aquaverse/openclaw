@@ -13,6 +13,7 @@ import {
 } from "../../gateway/message-action-turn-capability.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { extractBtwQuestion } from "./btw-command.js";
 import { commandReply, defineAuthorizedTextCommand } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
@@ -173,7 +174,9 @@ export const handleBtwCommand: CommandHandler = defineAuthorizedTextCommand(
     } catch (error) {
       log.warn(`Side question failed: ${formatErrorMessage(error)}`);
       return rejectQuestion(
-        "⚠️ Couldn't answer that side question. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.",
+        productMessage(
+          "⚠️ Couldn't answer that side question. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.",
+        ),
       );
     }
   },

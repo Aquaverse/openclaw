@@ -8,6 +8,7 @@ import {
   isUnscopedSessionKeySentinel,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { getSpeechProvider, listSpeechProviders } from "../../tts/provider-registry.js";
 import { updateTtsPrefsAsync } from "../../tts/tts-settings-write-worker.js";
 import {
@@ -135,7 +136,9 @@ async function buildTtsAudioReply(params: {
   log.warn(`Audio generation failed: ${result.error ?? "unknown error"}`);
   return {
     error: stopWithText(
-      "⚠️ Couldn't create the audio. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.",
+      productMessage(
+        "⚠️ Couldn't create the audio. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.",
+      ),
     ),
   };
 }

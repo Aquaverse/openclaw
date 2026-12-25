@@ -39,6 +39,7 @@ import type { SessionEntry } from "../../config/sessions.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { resolveProviderChannelLoginChoice } from "../../plugins/provider-login-options.js";
 import { resolveModelRuntimeRoute } from "../../shared/model-runtime-route.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { resolveAgentRuntimeLabel } from "../../status/agent-runtime-label.js";
 import { buildModelsMenu, type ModelReadiness, type ModelsMenu } from "./commands-models-menu.js";
 import {
@@ -443,7 +444,7 @@ export async function loadModelsProviderData(
           label,
           description:
             id === "openclaw"
-              ? "Use OpenClaw's built-in agent and tools."
+              ? productMessage("Use OpenClaw's built-in agent and tools.")
               : `Use ${label} to run this model.`,
         };
       });

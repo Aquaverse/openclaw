@@ -1,5 +1,6 @@
 import { sliceUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import { UPDATE_RUN_PHASES } from "../../packages/gateway-protocol/src/update-run-vocabulary.js";
+import { productMessage, runtimeProductName } from "../shared/product-runtime-name.js";
 import {
   formatUpdateActivationTimeoutGuidance,
   isUpdatePrerequisiteRefusal,
@@ -48,7 +49,10 @@ const FAILURE_RECOVERY_HINTS: Readonly<Record<string, string>> = {
 
 /** Recognizes pending projections written by this renderer, including shipped reports. */
 export function isUpdateRunReportInProgress(markdown: string): boolean {
-  return markdown.startsWith(IN_PROGRESS_REPORT_PREFIX);
+  return (
+    markdown.startsWith(IN_PROGRESS_REPORT_PREFIX) ||
+    markdown.startsWith(productMessage(IN_PROGRESS_REPORT_PREFIX))
+  );
 }
 
 type ReportInput = Pick<
@@ -306,36 +310,38 @@ export function renderUpdateRunReport(
           ? `; ${warnings.length} warning${warnings.length === 1 ? " needs" : "s need"} attention`
           : "";
       headline = after
-        ? `✅ OpenClaw updated to ${after}${before ? ` (from ${before})` : ""}${attention}.`
-        : `✅ OpenClaw updated${attention}.`;
+        ? `✅ ${runtimeProductName()} updated to ${after}${before ? ` (from ${before})` : ""}${attention}.`
+        : `✅ ${runtimeProductName()} updated${attention}.`;
       break;
     }
     case "failed":
       headline = reconciled
-        ? "ℹ️ OpenClaw abandoned update reconciled."
+        ? productMessage("ℹ️ OpenClaw abandoned update reconciled.")
         : run.reason === LEGACY_UPDATE_RUN_EXPIRED_REASON
-          ? `ℹ️ OpenClaw update abandoned: ${reason}.`
+          ? `ℹ️ ${runtimeProductName()} update abandoned: ${reason}.`
           : refusalLine
             ? `⚠️ ${refusalLine}`
             : runtimeCheckFailed
-              ? "⚠️ OpenClaw could not complete the update. A required system check failed."
-              : `⚠️ OpenClaw ${run.reason === "repair-failed" ? "repair" : "update"} failed: ${reason}.`;
+              ? productMessage(
+                  "⚠️ OpenClaw could not complete the update. A required system check failed.",
+                )
+              : `⚠️ ${runtimeProductName()} ${run.reason === "repair-failed" ? "repair" : "update"} failed: ${reason}.`;
       break;
     case "skipped":
       headline =
         run.reason === "still-starting"
-          ? `ℹ️ OpenClaw${after ? ` ${after}` : ""} installed; Gateway still starting; readiness unverified; recovery backups retained.`
+          ? `ℹ️ ${runtimeProductName()}${after ? ` ${after}` : ""} installed; Gateway still starting; readiness unverified; recovery backups retained.`
           : run.reason === "gateway-readiness-unverified"
-            ? `ℹ️ OpenClaw${after ? ` ${after}` : ""} installed; Gateway readiness unverified; recovery backups retained.`
+            ? `ℹ️ ${runtimeProductName()}${after ? ` ${after}` : ""} installed; Gateway readiness unverified; recovery backups retained.`
             : run.reason === "doctor-maintenance-pending"
-              ? "ℹ️ OpenClaw repair pending: Doctor maintenance remains unfinished."
-              : `ℹ️ OpenClaw update skipped: ${reason}.`;
+              ? productMessage("ℹ️ OpenClaw repair pending: Doctor maintenance remains unfinished.")
+              : `ℹ️ ${runtimeProductName()} update skipped: ${reason}.`;
       break;
     case "rolled-back":
-      headline = `↩️ OpenClaw update rolled back to ${after ?? running ?? before ?? "the previous version"}: ${reason}.`;
+      headline = `↩️ ${runtimeProductName()} update rolled back to ${after ?? running ?? before ?? "the previous version"}: ${reason}.`;
       break;
     case "running":
-      headline = `${IN_PROGRESS_REPORT_PREFIX}${run.target?.installationMethod === "ocm" ? "managed by OCM" : run.phase}.`;
+      headline = `${productMessage(IN_PROGRESS_REPORT_PREFIX)}${run.target?.installationMethod === "ocm" ? "managed by OCM" : run.phase}.`;
       break;
   }
   headline = bounded(headline, 500);

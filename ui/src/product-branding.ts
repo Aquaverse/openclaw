@@ -155,7 +155,7 @@ export function productErrorText(value: string, locale = "en"): string {
       /Run `openclaw update`, reconnect it, then run `openclaw node restart` on a headless node before trying again\./gu,
       "Ask the device administrator to update and reconnect it.",
     );
-  if (zh && text.includes("OpenClaw")) {
+  if (zh && /OpenClaw|Ask ?Pepio/u.test(text)) {
     if (text.includes("This model was not found.")) {
       return "找不到此模型。请在 AskPepio 中打开模型列表，选择其他可用模型。";
     }

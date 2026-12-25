@@ -23,6 +23,7 @@ import {
   type ProviderChannelLoginChoice,
 } from "../../plugin-sdk/provider-auth-login-flow-runtime.js";
 import { defaultRuntime } from "../../runtime.js";
+import { productMessage, runtimeProductName } from "../../shared/product-runtime-name.js";
 import { resolveCommandAuthorization } from "../command-auth.js";
 import type { ReplyPayload } from "../types.js";
 import { commandReply } from "./command-gates.js";
@@ -225,7 +226,7 @@ async function runChannelProviderLogin(
   const sendReply = commandParams.opts?.onBlockReply;
   if (!sendReply) {
     return {
-      text: `${choice.providerLabel} login needs a live private response path so the code can be shown before it expires. Use the OpenClaw app or a private chat and send \`${formatProviderLoginCommand(choice.command)}\` again.`,
+      text: `${choice.providerLabel} login needs a live private response path so the code can be shown before it expires. Use the ${runtimeProductName()} app or a private chat and send \`${formatProviderLoginCommand(choice.command)}\` again.`,
     };
   }
 
@@ -259,8 +260,9 @@ async function runChannelProviderLogin(
       assertCurrent,
       sendMessage: (text) => emitLoginMessage(commandParams, text),
       sendReply,
-      unsupportedPromptMessage:
+      unsupportedPromptMessage: productMessage(
         "This provider needs input that chat cannot collect. Open Models in the OpenClaw app and choose Sign in.",
+      ),
     });
     flowSignal.throwIfAborted();
     const nextProfileId = loginResult.profiles.find(

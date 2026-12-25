@@ -14,6 +14,7 @@ import {
 import { collectTextContentBlocks } from "../../agents/content-blocks.js";
 import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import type { EmbeddedAgentRunResult } from "../../agents/embedded-agent-runner/types.js";
+import { buildAssistantIdentityPrompt } from "../../agents/system-prompt-identity.js";
 import { normalizeThinkLevel, THINKING_LEVELS_HELP } from "../../auto-reply/thinking.shared.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { ADMIN_SCOPE } from "../../gateway/operator-scopes.js";
@@ -32,7 +33,6 @@ import type { CapabilityEnvelope } from "./metadata.js";
 import { formatEnvelopeForText, providerSummaryText } from "./output.js";
 import { registerLocalProvidersCommand, runCapabilityCommand } from "./providers-command.js";
 
-const LOCAL_MODEL_RUN_SYSTEM_PROMPT = "You are a personal assistant running inside OpenClaw.";
 const HEIC_MODEL_RUN_MIMES = new Set([
   "image/heic",
   "image/heic-sequence",
@@ -277,7 +277,7 @@ export function registerModelCapabilityCommands(capability: Command): void {
                     }
                     const localModelRunSystemPrompt =
                       prepared.model.api === "openai-chatgpt-responses"
-                        ? LOCAL_MODEL_RUN_SYSTEM_PROMPT
+                        ? buildAssistantIdentityPrompt()
                         : undefined;
                     const result = await completeWithPreparedSimpleCompletionModel({
                       model: prepared.model,

@@ -17,6 +17,7 @@ import type { ChannelApprovalKind } from "../../infra/approval-types.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isImplicitSameChatApprovalAuthorization } from "../../plugin-sdk/approval-auth-helpers.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { normalizeMessageChannel } from "../../utils/message-channel.js";
 import { resolveChannelAccountId } from "./channel-context.js";
 import { commandReply, requireGatewayClientScope } from "./command-gates.js";
@@ -295,7 +296,7 @@ export async function handleApproveCommandFromContext(
     !params.command.senderIsOwner &&
     authorizations["system-agent"].authorized;
   const ownerOnlyResult = commandReply(
-    "❌ Only the owner can approve OpenClaw changes in this chat.",
+    productMessage("❌ Only the owner can approve OpenClaw changes in this chat."),
   );
   const methods = approvalKinds.filter((approvalKind) => {
     if (approvalKind === "system-agent" && systemAgentRefusedForOwner) {
@@ -329,12 +330,16 @@ export async function handleApproveCommandFromContext(
           return blocked;
         }
         return commandReply(
-          "That approval is no longer available. Check the request in the OpenClaw app.",
+          productMessage(
+            "That approval is no longer available. Check the request in the OpenClaw app.",
+          ),
         );
       }
       log.warn(`Approval submission failed: ${formatErrorMessage(error)}`);
       return commandReply(
-        "⚠️ Couldn't confirm that approval. Check the request in the OpenClaw app before trying again.",
+        productMessage(
+          "⚠️ Couldn't confirm that approval. Check the request in the OpenClaw app before trying again.",
+        ),
       );
     }
   }

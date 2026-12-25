@@ -17,6 +17,7 @@ import {
   SYSTEM_AGENT_APPROVAL_EXPIRED_TEXT,
 } from "../plugin-sdk/approval-terminal.js";
 import { formatFencedCodeBlock } from "../shared/markdown-code.js";
+import { productMessage } from "../shared/product-runtime-name.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 import { resolveExecApprovalCommandDisplay } from "./exec-approval-command-display.js";
 import { formatExecApprovalExpiresIn } from "./exec-approval-reply.js";
@@ -189,7 +190,7 @@ export function buildForwardedSystemAgentPendingPayload(params: {
     approvalId: params.request.id,
     approvalSlug: params.request.id.slice(0, 8),
     text: [
-      "🛠️ OpenClaw change requires approval",
+      productMessage("🛠️ OpenClaw change requires approval"),
       `Change: ${request.request.description}`,
       ...(request.request.agentId ? [`Agent: ${request.request.agentId}`] : []),
       `ID: ${request.id}`,
@@ -218,7 +219,7 @@ export function buildForwardedSystemAgentResolvedPayload(params: {
             approvalKind: "system-agent",
             approvalId: resolved.id,
             phase: "resolved",
-            title: "OpenClaw change",
+            title: productMessage("OpenClaw change"),
             description: resolved.request?.description ?? null,
             metadata: [],
             commandText: resolved.request?.description ?? "",

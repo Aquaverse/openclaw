@@ -4,6 +4,7 @@ import {
   hasNativeApprovalPromptRuntimeCapability,
   isKnownNativeApprovalPromptChannel,
 } from "../channels/plugins/native-approval-prompt.js";
+import { productMessage } from "../shared/product-runtime-name.js";
 
 export function buildOpenClawControlSection({
   hasOpenClaw,
@@ -19,7 +20,7 @@ export function buildOpenClawControlSection({
   setupIssue?: string;
 }): string[] {
   return [
-    "## OpenClaw Control",
+    productMessage("## OpenClaw Control"),
     "Do not invent commands.",
     setupIssue
       ? setupIssue

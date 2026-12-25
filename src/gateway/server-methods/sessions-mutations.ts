@@ -22,6 +22,7 @@ import {
   captureSessionTarget,
   runSessionMutation,
 } from "../../sessions/session-controller.lifecycle.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { resolveCurrentUserProfileDisplay } from "../current-user-profile-display.js";
 import { captureGatewayOperatorRunAuthority } from "../operator-run-authority.js";
 import { ADMIN_SCOPE } from "../operator-scopes.js";
@@ -416,7 +417,9 @@ export const sessionMutationHandlers: GatewayRequestHandlers = {
             ErrorCodes.INVALID_REQUEST,
             `unknown session owner "${params.owner.id}". ${
               params.owner.type === "human"
-                ? "Human owners require a Gateway profile ID, not a channel sender ID. Select a registered person or use Assign to me in the OpenClaw app."
+                ? productMessage(
+                    "Human owners require a Gateway profile ID, not a channel sender ID. Select a registered person or use Assign to me in the OpenClaw app.",
+                  )
                 : "Agent owners must name a configured agent."
             }`,
           );

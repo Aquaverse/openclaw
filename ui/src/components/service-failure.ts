@@ -15,7 +15,7 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
   const original = display
     .trim()
     .replace(
-      /in the (?:Ask ?Pepio|OpenClaw) app or run\s+`openclaw configure`\.$/u,
+      /in the (?:Ask ?Pepio|OpenClaw) app(?: or run\s+`openclaw configure`)?\.$/u,
       "in the OpenClaw app or run `openclaw configure`.",
     );
   const matches = (text: string) => original === text || original.endsWith(`: ${text}`);

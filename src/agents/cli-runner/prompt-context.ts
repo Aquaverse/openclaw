@@ -26,7 +26,10 @@ import { projectRuntimeContextFragments } from "../internal-runtime-context.js";
 import { buildMediaTaskRuntimeContext } from "../media-generation-task-status.js";
 import { applyPluginTextReplacements } from "../plugin-text-transforms.js";
 import { prepareAgentPromptRepoRoot } from "../prompt-projects.js";
-import { appendModelIdentitySystemPrompt, buildModelIdentityPromptLine } from "../system-prompt.js";
+import {
+  appendModelIdentitySystemPrompt,
+  buildModelIdentityPromptLine,
+} from "../system-prompt-identity.js";
 import { buildProactiveSubagentOrchestrationSection } from "../ultra-orchestration.js";
 import { createCliRunCurrentAssertion } from "./execution-target.js";
 import { cliBackendLog } from "./log.js";

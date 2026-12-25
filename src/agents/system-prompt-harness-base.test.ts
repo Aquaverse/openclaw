@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { activateWorkshopPluginForTest } from "../skills/test-support/workshop-plugin.test-support.js";
 import { buildAgentHarnessBasePrompt } from "./system-prompt-harness-base.js";
 import { buildAgentSystemPrompt } from "./system-prompt.js";
@@ -61,5 +61,30 @@ describe("buildAgentHarnessBasePrompt", () => {
     expect(buildAgentHarnessBasePrompt({ toolNames, promptMode: "none" })).toBe(
       "You are a personal assistant running inside OpenClaw.",
     );
+  });
+
+  it("keeps the assistant identity scoped to the distribution across prompt cache hits", () => {
+    try {
+      for (const [display, copy] of [
+        ["OpenClaw", "OpenClaw"],
+        ["Ask Pepio", "AskPepio"],
+        ["OpenClaw", "OpenClaw"],
+      ] as const) {
+        vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", display);
+        for (const promptMode of ["full", "minimal", "none"] as const) {
+          const params = { toolNames, promptMode };
+          const regular = buildAgentSystemPrompt({ ...params, workspaceDir: "/work" });
+          const base = buildAgentHarnessBasePrompt(params);
+          const identity = regular.split("\n")[0];
+          expect(identity).toContain("running inside " + copy + ".");
+          expect(base.split("\n")[0]).toBe(identity);
+          if (copy === "AskPepio") {
+            expect(identity).toContain("introduce yourself");
+          }
+        }
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

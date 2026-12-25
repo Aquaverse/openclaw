@@ -1,16 +1,10 @@
 import { askPepioStatusMark } from "./askpepio-status-mark.js";
+import { escapeHtml } from "./html-escape.js";
 import { renderOpenClawMascot } from "./openclaw-mascot.js";
-export const DEFAULT_PRODUCT_DISPLAY_NAME = "OpenClaw";
+import { openClawWordmarkSvg, openClawWordmarkTextSvg } from "./openclaw-wordmark.js";
+import { DEFAULT_PRODUCT_DISPLAY_NAME, resolveProductDisplayName } from "./product-runtime-name.js";
 
-/** Product-facing name supplied by a branded distribution's managed runtime. */
-export function resolveProductDisplayName(env: NodeJS.ProcessEnv = process.env): string {
-  return (
-    env.OPENCLAW_PRODUCT_DISPLAY_NAME?.trim() ||
-    (env.OPENCLAW_PROFILE === "dev"
-      ? env.VITE_OPENCLAW_PRODUCT_NAME?.trim() || "Ask Pepio"
-      : DEFAULT_PRODUCT_DISPLAY_NAME)
-  );
-}
+export { DEFAULT_PRODUCT_DISPLAY_NAME, resolveProductDisplayName };
 
 /** Rebrand display copy without changing protocol, executable, or storage identifiers. */
 export function brandProductText(value: string, productName = resolveProductDisplayName()): string {
@@ -18,8 +12,6 @@ export function brandProductText(value: string, productName = resolveProductDisp
     ? value
     : value.replaceAll(DEFAULT_PRODUCT_DISPLAY_NAME, productName);
 }
-import { escapeHtml } from "./html-escape.js";
-import { openClawWordmarkSvg, openClawWordmarkTextSvg } from "./openclaw-wordmark.js";
 
 /** Wordmark for self-contained server pages that cannot load branded app assets. */
 export function renderProductWordmark(productName: string, textOnly = false): string {

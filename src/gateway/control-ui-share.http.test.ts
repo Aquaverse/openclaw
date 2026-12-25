@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
 import { reserveTestPortListener } from "../test-utils/port-claims.js";
 import type { ControlUiRootState } from "./server-control-ui-root.js";
@@ -57,6 +57,17 @@ it.each(["", "/control"])("serves a private-data-free preview under %s", async (
     expectPublic(head);
     expect(await head.text()).toBe("");
     expect(Number(head.headers.get("content-length"))).toBe(Buffer.byteLength(html));
+    try {
+      vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", "Ask Pepio");
+      const preview = await fetch(`${origin}${route}`);
+      expectPublic(preview);
+      const branded = await preview.text();
+      expect(branded).toContain('<meta property="og:title" content="AskPepio dashboard">');
+      expect(branded).not.toMatch(/OpenClaw|preview-v1.mp4|card.png/);
+      expect(branded).toContain(`href="${basePath}/dashboard/example/private-name"`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
     const card = await fetch(`${origin}/share/card.png`);
     expectPublic(card);
     expect(card.headers.get("cache-control")).toBe("no-cache");

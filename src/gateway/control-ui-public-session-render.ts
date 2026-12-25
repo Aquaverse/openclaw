@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import MarkdownIt from "markdown-it";
 import { stripInternalMetadataForDisplay } from "../auto-reply/reply/display-text-sanitize.js";
+import { askPepioStatusMark } from "../shared/askpepio-status-mark.js";
 import { LOCALE_MATCH_RULES, SUPPORTED_LOCALES, RTL_LOCALES } from "../shared/control-ui-locale.js";
 import {
   CONTROL_UI_TOKEN_SESSION_KEY_PREFIX,
@@ -10,11 +11,11 @@ import {
 import { escapeHtml } from "../shared/html-escape.js";
 import { openClawMascotStyles } from "../shared/openclaw-mascot.js";
 import {
-  brandProductText,
   renderProductStatusMark,
   renderProductWordmark,
   resolveProductDisplayName,
 } from "../shared/product-branding.js";
+import { productCopyName } from "../shared/product-copy-name.js";
 import { PUBLIC_SESSION_COPY } from "../shared/public-session-copy.js";
 import {
   buildPublicSessionMediaUrl,
@@ -423,8 +424,17 @@ export function renderPublicSessionDocument(params: {
   productName?: string;
 }): string {
   const productName = params.productName?.trim() || resolveProductDisplayName();
+  const display = escapeHtml(productName);
+  const name = escapeHtml(productCopyName(productName));
+  const upstream = productName === "OpenClaw";
   const isLatest = params.isLatest !== false && !params.unavailable;
   const entryPending = params.unavailable && Boolean(params.entryUrl);
+  const wordmark =
+    renderProductWordmark(productName) +
+    (entryPending ? renderProductWordmark(productName, true) : "");
+  const brand = upstream
+    ? `<a class="brand" href="https://openclaw.ai" rel="noreferrer noopener">${wordmark}</a>`
+    : `<span class="brand">${wordmark}</span>`;
   const entryLink = params.entryUrl
     ? `<a class="button login" id="session-login"${params.clientAuthBasePath !== undefined ? ` data-gateway-path="${escapeHtml(params.clientAuthBasePath)}"` : ""} href="${escapeHtml(params.entryUrl)}">${copyMarkup("logIn")} <span aria-hidden="true">→</span></a>`
     : "";
@@ -463,14 +473,14 @@ export function renderPublicSessionDocument(params: {
     const entryId = getPublicSessionEntryId(item.message);
     const media: string[] = [];
     for (const attachment of collectPublicSessionAttachments(item.message)) {
-      const name = escapeHtml(truncateUtf16Safe(attachment.name, 200));
+      const attachmentName = escapeHtml(truncateUtf16Safe(attachment.name, 200));
       const url =
         params.mediaBaseUrl && entryId && attachment.image
           ? escapeHtml(buildPublicSessionMediaUrl(params.mediaBaseUrl, entryId, attachment.id))
           : undefined;
       const html = url
-        ? `<a class="image" href="${url}" target="_blank" rel="noreferrer noopener"><img src="${url}" alt="${name}" loading="lazy"></a>`
-        : `<span class="attachment">${name}</span>`;
+        ? `<a class="image" href="${url}" target="_blank" rel="noreferrer noopener"><img src="${url}" alt="${attachmentName}" loading="lazy"></a>`
+        : `<span class="attachment">${attachmentName}</span>`;
       if (html.length > remaining) {
         truncated = true;
         break;
@@ -514,7 +524,7 @@ export function renderPublicSessionDocument(params: {
             '<details class="tools"',
             `<details class="tools" data-public-item="${key}"`,
           )
-        : `<article class="message ${entry.role}${continued ? " continued" : ""}" data-public-item="${key}" ${copyLabel(entry.role === "user" ? "userMessage" : "assistantMessage")}><h2 class="speaker">${entry.role === "user" ? copyMarkup("user") : "OpenClaw"}</h2>${entry.role === "assistant" && !continued ? `<span class="avatar" aria-hidden="true">${LOBSTER_MARK}</span>` : ""}<div class="content" dir="auto">${entry.html}</div></article>`;
+        : `<article class="message ${entry.role}${continued ? " continued" : ""}" data-public-item="${key}" ${copyLabel(entry.role === "user" ? "userMessage" : "assistantMessage")}><h2 class="speaker">${entry.role === "user" ? copyMarkup("user") : name}</h2>${entry.role === "assistant" && !continued ? `<span class="avatar" aria-hidden="true">${upstream ? LOBSTER_MARK : productName === "Ask Pepio" ? askPepioStatusMark("", `avatar-${key}`) : ""}</span>` : ""}<div class="content" dir="auto">${entry.html}</div></article>`;
     const revision = createHash("sha256").update(html).digest("hex").slice(0, 24);
     return html.replace(
       `data-public-item="${key}"`,
@@ -523,7 +533,7 @@ export function renderPublicSessionDocument(params: {
   });
   const description = params.unavailable
     ? "Log in to open conversations you have access to."
-    : "A public, read-only OpenClaw conversation. No login required.";
+    : `A public, read-only ${name} conversation. No login required.`;
   const canonicalMetadata = params.canonicalUrl
     ? `<link rel="canonical" href="${escapeHtml(params.canonicalUrl)}">
 <meta property="og:url" content="${escapeHtml(params.canonicalUrl)}">`
@@ -541,14 +551,14 @@ export function renderPublicSessionDocument(params: {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex, nofollow">
 ${isLatest ? '<noscript><meta http-equiv="refresh" content="15"></noscript>' : ""}
-<title>${entryPending ? "OpenClaw" : `${title} · OpenClaw`}</title>${canonicalMetadata}
-<meta property="og:type" content="website"><meta property="og:site_name" content="OpenClaw">
+<title>${entryPending ? display : `${title} · ${display}`}</title>${canonicalMetadata}
+<meta property="og:type" content="website"><meta property="og:site_name" content="${display}">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${description}">
 <meta property="og:image" content="${escapeHtml(params.cardUrl)}">
 <meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="${title} · OpenClaw public session">
+<meta property="og:image:alt" content="${title} · ${name} public session">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="${escapeHtml(params.cardUrl)}"><meta name="twitter:image:alt" content="${title} · OpenClaw public session">
+<meta name="twitter:image" content="${escapeHtml(params.cardUrl)}"><meta name="twitter:image:alt" content="${title} · ${name} public session">
 <link rel="stylesheet" href="${escapeHtml(params.assetBasePath)}/fonts/instrument-sans.css">
 ${params.unavailable ? "" : `<link rel="stylesheet" href="${escapeHtml(params.assetBasePath)}/fonts/space-grotesk.css"><link rel="stylesheet" href="${escapeHtml(params.assetBasePath)}/fonts/jetbrains-mono.css">`}
 <style>
@@ -561,17 +571,16 @@ ${PUBLIC_SESSION_READER_STYLES}
 ${
   params.unavailable
     ? `${entryPending ? renderGhostFrame(productName) : ""}<div class="page">
-<header class="topbar"><a class="brand" href="https://openclaw.ai" rel="noreferrer noopener">${renderProductWordmark(productName)}${entryPending ? renderProductWordmark(productName, true) : ""}</a>${entryLink}</header>
+<header class="topbar">${brand}${entryLink}</header>
 <header class="article-head">${entryPending ? '<div class="entry-status" role="status">' + renderProductStatusMark(productName) + "<h1>" + copyMarkup("loadingConversation") + '</h1><p class="intro">' + copyMarkup("checkingAccess") + '</p><div class="entry-actions"><button class="button primary" type="button" data-public-reload>' + copyMarkup("reload") + '</button></div></div><div class="entry-result">' : ""}<h1 dir="auto">${copyMarkup("unavailableTitle")}</h1><p class="intro">${copyMarkup("unavailable")}</p>${entryPending ? "</div>" : ""}</header>
 ${truncated ? '<aside class="notice">' + copyMarkup("omittedHistory") + "</aside>" : ""}${navigation}${navigation}</div>`
     : `${renderGhostFrame(productName, heading)}
-<header class="reader-topbar"><a class="brand" href="https://openclaw.ai" rel="noreferrer noopener">${renderProductWordmark(productName)}</a><div class="reader-title"><b data-public-title dir="auto">${heading}</b>${badge}${state}</div><div class="reader-actions"><a class="reader-link reader-why" href="https://docs.openclaw.ai/start/why-openclaw" rel="noreferrer noopener">${copyMarkup("whyOpenClaw")}</a>${entryLink}<a class="button primary" href="https://docs.openclaw.ai/start/getting-started" rel="noreferrer noopener">${copyMarkup("getStarted")}</a></div></header>
+<header class="reader-topbar">${brand}<div class="reader-title"><b data-public-title dir="auto">${heading}</b>${badge}${state}</div><div class="reader-actions">${upstream ? `<a class="reader-link reader-why" href="https://docs.openclaw.ai/start/why-openclaw" rel="noreferrer noopener">${copyMarkup("whyOpenClaw")}</a>${entryLink}<a class="button primary" href="https://docs.openclaw.ai/start/getting-started" rel="noreferrer noopener">${copyMarkup("getStarted")}</a>` : entryLink}</div></header>
 <div class="reader-main"><div class="page"><header class="article-head"><h1 dir="auto">${heading}</h1>${state}${badge}</header>
 ${truncated ? '<aside class="notice">' + copyMarkup("omittedHistory") + "</aside>" : ""}${navigation}
 <section class="transcript" ${copyLabel("conversation")}>${rows.length ? rows.join("\n") : `<p class="empty">${copyMarkup(isLatest ? "emptyLive" : "emptyPage")}</p>`}</section>
-<p class="reader-fine reader-end">${copyMarkup(isLatest ? "liveDescription" : "pageDescription")} ${copyMarkup("revocationNotice")}</p>${PUBLIC_SESSION_PITCH_HTML}</div></div>`
+<p class="reader-fine reader-end">${copyMarkup(isLatest ? "liveDescription" : "pageDescription")} ${copyMarkup("revocationNotice")}</p>${upstream ? PUBLIC_SESSION_PITCH_HTML : ""}</div></div>`
 }
 </main>${params.unavailable ? "" : `<button class="reader-jump" type="button" data-public-latest ${copyLabel(isLatest ? "goToLatest" : "goToEnd")} hidden>${railIcon('<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>')}</button>`}<script>${PUBLIC_SESSION_ENTRY_SCRIPT}</script></body></html>`;
-  const scriptStart = html.lastIndexOf("<script>");
-  return `${brandProductText(html.slice(0, scriptStart), productName)}${html.slice(scriptStart)}`;
+  return html;
 }

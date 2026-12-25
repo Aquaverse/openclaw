@@ -1,21 +1,31 @@
-// Host-owned authorization for exact delegated OpenClaw changes.
 import { stableStringify } from "@openclaw/normalization-core";
 import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
+// Host-owned authorization for exact delegated OpenClaw changes.
+import { productMessage, runtimeProductName } from "../shared/product-runtime-name.js";
 import type { SystemAgentOperation, SystemAgentOperatorProposal } from "./operation-types.js";
 import { isPersistentSystemAgentOperation } from "./operations-parse.js";
 
 export type SystemAgentProposalRef = { current?: string; operation?: SystemAgentOperation };
 
-const APPROVAL_RETRY_GUIDANCE =
-  "If the change is still needed, submit a fresh request and approve it in the OpenClaw app, or through the approval prompt in the requesting chat. Retrying alone does not approve the change.";
+export function pendingOperatorApprovalReply() {
+  return {
+    text: productMessage("Approval pending. Human must decide in OpenClaw UI."),
+    action: "none" as const,
+  };
+}
 
-export const SYSTEM_AGENT_APPROVAL_APPLICATION_UNCONFIRMED_TEXT =
-  "The approved change's application status is unconfirmed. Check the current settings and OpenClaw status before retrying.";
+const APPROVAL_RETRY_GUIDANCE = productMessage(
+  "If the change is still needed, submit a fresh request and approve it in the OpenClaw app, or through the approval prompt in the requesting chat. Retrying alone does not approve the change.",
+);
+
+export const SYSTEM_AGENT_APPROVAL_APPLICATION_UNCONFIRMED_TEXT = productMessage(
+  "The approved change's application status is unconfirmed. Check the current settings and OpenClaw status before retrying.",
+);
 
 export const SYSTEM_AGENT_APPROVAL_TERMINAL_MESSAGES = {
-  expired: `OpenClaw approval request expired without a decision. No change was made. The expired request can no longer be approved. ${APPROVAL_RETRY_GUIDANCE}`,
-  cancelled: `OpenClaw change cancelled before application. No change was made. The approval request is no longer active. ${APPROVAL_RETRY_GUIDANCE}`,
-  failed: `OpenClaw change failed to complete. ${SYSTEM_AGENT_APPROVAL_APPLICATION_UNCONFIRMED_TEXT}`,
+  expired: `${runtimeProductName()} approval request expired without a decision. No change was made. The expired request can no longer be approved. ${APPROVAL_RETRY_GUIDANCE}`,
+  cancelled: `${runtimeProductName()} change cancelled before application. No change was made. The approval request is no longer active. ${APPROVAL_RETRY_GUIDANCE}`,
+  failed: `${runtimeProductName()} change failed to complete. ${SYSTEM_AGENT_APPROVAL_APPLICATION_UNCONFIRMED_TEXT}`,
 };
 
 /** Canonical operation fingerprint used to bind approval to one exact mutation. */

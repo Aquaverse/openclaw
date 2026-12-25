@@ -7,6 +7,7 @@ import {
   normalizeOptionalString,
 } from "@openclaw/normalization-core/string-coerce";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
+import { productMessage } from "../shared/product-runtime-name.js";
 import type { ChannelApprovalKind } from "./approval-types.js";
 import { loadOrCreateProcessDeviceIdentityAsync } from "./device-identity-async.js";
 import { signDevicePayload } from "./device-identity.js";
@@ -639,7 +640,7 @@ export async function sendApnsExecApprovalAlert(
         approvalId: params.approvalId,
         gatewayDeviceId: params.gatewayDeviceId,
         title: "Exec approval required",
-        body: "Open OpenClaw to review this request.",
+        body: productMessage("Open OpenClaw to review this request."),
         category: EXEC_APPROVAL_NOTIFICATION_CATEGORY,
       }),
       pushType: "alert",

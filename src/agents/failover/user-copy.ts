@@ -14,6 +14,7 @@ import {
   parseApiErrorInfo,
   parseApiErrorPayload,
 } from "../../shared/assistant-error-format.js";
+import { productMessage, runtimeProductName } from "../../shared/product-runtime-name.js";
 import { formatExecDeniedUserMessage } from "../exec-approval-result.js";
 import {
   API_KEY_EXPIRED_ERROR_CODE,
@@ -27,7 +28,6 @@ import {
   MODEL_CHAT_REJECTED_CODE,
   MODEL_CHAT_REJECTED_TEXT,
   MODEL_CHAT_UNSUPPORTED_TEXT,
-  type CliTimeoutContext,
   type FallbackAttemptRecord,
 } from "./error.js";
 import {
@@ -43,14 +43,17 @@ import type { FailoverClassification, FailoverReason } from "./signal.js";
 
 const RATE_LIMIT_ERROR_USER_MESSAGE =
   "⚠️ The AI service needs a short break. Please try again in a few minutes.";
-export const AUTH_INVALID_TOKEN_USER_TEXT =
-  "Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.";
-export const TLS_CERTIFICATE_ERROR_USER_TEXT =
-  "Couldn't connect securely to the AI service. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.";
+export const AUTH_INVALID_TOKEN_USER_TEXT = productMessage(
+  "Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.",
+);
+export const TLS_CERTIFICATE_ERROR_USER_TEXT = productMessage(
+  "Couldn't connect securely to the AI service. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.",
+);
 export const OAUTH_REFRESH_CONTENTION_USER_TEXT =
   "Another sign-in is still in progress. Wait a moment, then try again.";
-const SELECTED_AUTH_PROFILE_UNAVAILABLE_USER_TEXT =
-  "This saved login isn't available. Choose another login under Models in the OpenClaw app or run `openclaw configure`.";
+const SELECTED_AUTH_PROFILE_UNAVAILABLE_USER_TEXT = productMessage(
+  "This saved login isn't available. Choose another login under Models in the OpenClaw app or run `openclaw configure`.",
+);
 export const renderFailoverCodeUserCopy = (code: unknown): string | undefined =>
   code === "model_chat_unsupported"
     ? MODEL_CHAT_UNSUPPORTED_TEXT
@@ -250,7 +253,9 @@ export function formatDiskSpaceErrorCopy(raw: string): string | undefined {
   return /\benospc\b/i.test(raw) ||
     lower.includes("no space left on device") ||
     lower.includes("disk full")
-    ? "OpenClaw could not write local session data because the disk is full. Free some disk space and try again."
+    ? productMessage(
+        "OpenClaw could not write local session data because the disk is full. Free some disk space and try again.",
+      )
     : undefined;
 }
 
@@ -390,8 +395,9 @@ export function renderSanitizedUserFacingText(
   return sanitized;
 }
 
-export const GENERIC_EXTERNAL_RUN_FAILURE_TEXT =
-  "⚠️ OpenClaw couldn't finish this request. Check the conversation before trying again. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.";
+export const GENERIC_EXTERNAL_RUN_FAILURE_TEXT = productMessage(
+  "⚠️ OpenClaw couldn't finish this request. Check the conversation before trying again. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.",
+);
 
 export const PROVIDER_CONVERSATION_STATE_ERROR_USER_MESSAGE =
   "⚠️ The model provider rejected the conversation state. Please try again, or use /new to start a fresh session.";
@@ -400,8 +406,9 @@ const PROVIDER_RATE_LIMIT_OR_QUOTA_ERROR_USER_MESSAGE =
 const PROVIDER_INTERNAL_ERROR_USER_MESSAGE =
   "⚠️ The model provider returned a temporary internal error before replying. Try again in a moment, or switch to another model if it keeps happening.";
 const PROVIDER_AUTHENTICATION_ERROR_USER_MESSAGE = `⚠️ ${AUTH_INVALID_TOKEN_USER_TEXT}`;
-const PROVIDER_MODEL_UNAVAILABLE_USER_MESSAGE =
-  "⚠️ This model was not found. Choose another model in the OpenClaw app or run `openclaw configure`.";
+const PROVIDER_MODEL_UNAVAILABLE_USER_MESSAGE = productMessage(
+  "⚠️ This model was not found. Choose another model in the OpenClaw app or run `openclaw configure`.",
+);
 
 const PROVIDER_REQUEST_COPY = {
   provider_authentication_error: PROVIDER_AUTHENTICATION_ERROR_USER_MESSAGE,
@@ -612,73 +619,20 @@ export function renderMissingApiKeyReplyCopy(params?: {
     return null;
   }
   if (provider === "openai" && params?.providerGuidance) {
-    return "⚠️ OpenAI needs a different sign-in for this model. Open Models in the OpenClaw app or run `openclaw configure` to choose how to connect.";
+    return productMessage(
+      "⚠️ OpenAI needs a different sign-in for this model. Open Models in the OpenClaw app or run `openclaw configure` to choose how to connect.",
+    );
   }
   return provider === "openai"
-    ? "⚠️ Couldn't connect to OpenAI. Run `openclaw doctor --fix`, then try again. If it still fails, open Models in the OpenClaw app or run `openclaw configure`."
-    : "⚠️ This AI service isn't set up yet. Sign in under Models in the OpenClaw app or run `openclaw configure`.";
+    ? productMessage(
+        "⚠️ Couldn't connect to OpenAI. Run `openclaw doctor --fix`, then try again. If it still fails, open Models in the OpenClaw app or run `openclaw configure`.",
+      )
+    : productMessage(
+        "⚠️ This AI service isn't set up yet. Sign in under Models in the OpenClaw app or run `openclaw configure`.",
+      );
 }
 
-const CODEX_APP_SERVER_CLIENT_CLOSED_BEFORE_REPLY_RE =
-  /\bcodex app-server client closed before turn completed\b/iu;
-const CODEX_APP_SERVER_TURN_COMPLETION_IDLE_TIMEOUT_RE =
-  /\bcodex app-server turn idle timed out waiting for turn\/completed\b/iu;
-const CODEX_SESSION_GENERATION_NOT_CURRENT_RE =
-  /\bcodex session generation is no longer current\b/iu;
-const CODEX_EXECUTION_NODE_DISCONNECTED_RE =
-  /^Codex execution node disconnected; start a fresh attempt\. \((?:execution node (?:failed|disconnected)|execution socket (?:closed|failed))(?:: [^\r\n]{1,240})?\)(?:\r?\n|$)/u;
-
-export function renderCodexAppServerFailureCopy(message: string): string | null {
-  const normalizedMessage = message.trim();
-  if (CODEX_SESSION_GENERATION_NOT_CURRENT_RE.test(normalizedMessage)) {
-    return "⚠️ This Codex session changed before your message could run. Please send it again.";
-  }
-  if (CODEX_EXECUTION_NODE_DISCONNECTED_RE.test(normalizedMessage)) {
-    return "⚠️ Codex execution node disconnected. Start a fresh attempt.";
-  }
-  if (CODEX_APP_SERVER_CLIENT_CLOSED_BEFORE_REPLY_RE.test(normalizedMessage)) {
-    return "⚠️ Lost the connection to Codex before it confirmed the task was finished. It may still be running. Check the conversation in the OpenClaw app before trying again.";
-  }
-  if (CODEX_APP_SERVER_TURN_COMPLETION_IDLE_TIMEOUT_RE.test(normalizedMessage)) {
-    return "⚠️ Codex hasn't confirmed whether the task finished. It may still be running. Check the conversation in the OpenClaw app before trying again.";
-  }
-  return null;
-}
-
-const CLI_BACKEND_NO_OUTPUT_STALL_RE =
-  /\bCLI produced no output for\s+(\d+)\s*s\s+and was terminated\b/iu;
-const CLI_BACKEND_OVERALL_TIMEOUT_RE =
-  /\bCLI exceeded timeout\s*\(\s*(\d+)\s*s\s*\)\s+and was terminated\b/iu;
-
-export function renderCliTimeoutReplyCopy(params: {
-  message: string;
-  cliTimeout?: CliTimeoutContext;
-  provider?: string;
-  replayPrevented?: boolean;
-}): string | null {
-  const stall = params.message.match(CLI_BACKEND_NO_OUTPUT_STALL_RE);
-  const overall = params.message.match(CLI_BACKEND_OVERALL_TIMEOUT_RE);
-  const timeout = params.cliTimeout;
-  const seconds = timeout?.timeoutSeconds ?? Number((stall ?? overall)?.[1]);
-  if (!Number.isFinite(seconds)) {
-    return null;
-  }
-  const mode = timeout?.mode ?? (stall ? "no-output" : "overall");
-  const mayHaveCompletedWork =
-    timeout?.observedActivity ||
-    timeout?.backgroundTaskCount ||
-    timeout?.activeToolCount ||
-    params.replayPrevented;
-  const workStatus = mayHaveCompletedWork
-    ? " Some work may have completed. Check its results before trying again."
-    : "";
-  const summary = mode === "no-output" ? "The task stopped responding." : "The task took too long.";
-  const remedy =
-    mode === "no-output"
-      ? "Check for a sign-in or confirmation prompt in the terminal."
-      : "Try a smaller task, or increase the task time limit in the OpenClaw app settings.";
-  return `⚠️ ${summary}${workStatus} ${remedy}`;
-}
+export { renderCodexAppServerFailureCopy, renderCliTimeoutReplyCopy } from "./cli-failure-copy.js";
 
 type AuthProfileFailureCopyParams = {
   reason: FailoverReason;
@@ -748,5 +702,5 @@ export function renderAuthProfileFailoverCopy(params: AuthProfileFailureCopyPara
 }
 
 export function renderControlUiAgentFailureCopy(): string {
-  return `⚠️ OpenClaw couldn't finish this reply. Check the conversation before trying again. ${ERROR_DETAILS_HINT}`;
+  return `⚠️ ${runtimeProductName()} couldn't finish this reply. Check the conversation before trying again. ${ERROR_DETAILS_HINT}`;
 }

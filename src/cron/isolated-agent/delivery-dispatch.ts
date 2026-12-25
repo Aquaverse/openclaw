@@ -6,6 +6,7 @@ import { resolveControlUiSessionUrl } from "../../config/control-ui-link-base.js
 import { formatErrorMessage } from "../../infra/errors.js";
 import { toAgentStoreSessionKey } from "../../routing/session-key.js";
 import { createLazyImportLoader } from "../../shared/lazy-promise.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { resolveAdmittedCronCompletionStatus } from "../completion-status.js";
 import { createCronRunDiagnosticsFromError, mergeCronRunDiagnostics } from "../run-diagnostics.js";
 import { normalizeCronRunErrorText } from "../service/execution-errors.js";
@@ -135,7 +136,9 @@ export async function dispatchCronDelivery(
   const failTarget = async (error: string) => {
     const detail = params.sourceDeliveryOutcome.unverifiedMessageToolDelivery
       ? error +
-        "; the agent used the message tool, but OpenClaw could not verify that message matched the cron delivery target"
+        productMessage(
+          "; the agent used the message tool, but OpenClaw could not verify that message matched the cron delivery target",
+        )
       : error;
     record("not-delivered", detail);
     await logCronDeliveryWarn(`[cron:${params.job.id}] delivery failed: ${detail}`);

@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
+import { askPepioStatusMark } from "../shared/askpepio-status-mark.js";
 import { escapeHtml } from "../shared/html-escape.js";
+import { runtimeProductName } from "../shared/product-runtime-name.js";
 
 export type PublicSessionCard = {
   title: string;
@@ -213,6 +215,12 @@ function textBlock(
 }
 
 function mark(x: number, y: number, size = 32): string {
+  if (runtimeProductName() === "AskPepio") {
+    return askPepioStatusMark("", "card-brand").replace(
+      "<svg ",
+      `<svg x="${x}" y="${y}" width="${size}" height="${size}" `,
+    );
+  }
   return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 120 120"><path fill="${COLORS.red}" d="M60 10C30 10 15 35 15 55C15 75 30 95 45 100V110H55V100C55 100 60 102 65 100V110H75V100C90 95 105 75 105 55C105 35 90 10 60 10ZM20 45C5 40 0 50 5 60C10 70 20 65 25 55C28 48 25 45 20 45ZM100 45C115 40 120 50 115 60C110 70 100 65 95 55C92 48 95 45 100 45Z"/><path d="M45 15Q35 5 30 8M75 15Q85 5 90 8" fill="none" stroke="${COLORS.red}" stroke-width="5" stroke-linecap="round"/><circle cx="45" cy="35" r="6" fill="${COLORS.background}"/><circle cx="75" cy="35" r="6" fill="${COLORS.background}"/></svg>`;
 }
 
@@ -233,7 +241,7 @@ function headline(card: PublicSessionCard): string {
   const host = cappedText(card.host, 120);
   const hostLine = lines(host, regular, 19, 350, 1)[0] ?? "";
   const status = card.status;
-  let svg = `${mark(68, 57)}${textLine("OpenClaw · Public session", 114, 81, regular, 22, { color: COLORS.muted })}`;
+  let svg = `${mark(68, 57)}${textLine(`${runtimeProductName()} · Public session`, 114, 81, regular, 22, { color: COLORS.muted })}`;
   if (status) {
     const color =
       status === "Done" ? COLORS.green : status === "Failed" ? COLORS.red : COLORS.muted;
@@ -288,7 +296,9 @@ function receipt(
   const { regular, bold, mono } = cardFonts();
   let svg = `<rect width="10" height="630" fill="${COLORS.red}"/><rect x="684" width="516" height="630" fill="${COLORS.panel}"/>`;
   svg += mark(62, 57);
-  svg += textLine("OpenClaw · Public session", 108, 81, regular, 21, { color: COLORS.muted });
+  svg += textLine(`${runtimeProductName()} · Public session`, 108, 81, regular, 21, {
+    color: COLORS.muted,
+  });
   svg += textBlock(cappedText(card.title, 280), 62, 174, bold, 46, 564, 3, 55, { bold: true });
   const source = [cappedText(card.repoSlug ?? "", 120), cappedText(worktree.branch, 140)]
     .filter(Boolean)

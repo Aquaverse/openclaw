@@ -80,6 +80,22 @@ describe("public session document", () => {
     widgetUrls: new Map([["cv_timeline", "/control/share/session/media?widget=v1.widget"]]),
   };
 
+  it("brands only reader chrome, preserving user titles, messages and code", () => {
+    const html = render(
+      [message("user", "Learn OpenClaw API"), assistant("Inline `OpenClaw test`")],
+      {
+        title: "Test OpenClaw SDK",
+        productName: "Ask Pepio",
+      },
+    );
+    const page = JSDOM.fragment(html);
+    expect(page.querySelector("title")?.textContent).toBe("Test OpenClaw SDK · Ask Pepio");
+    expect(page.querySelector(".user .content")?.textContent).toContain("Learn OpenClaw API");
+    expect(page.querySelector(".assistant code")?.textContent).toBe("OpenClaw test");
+    expect(page.querySelector(".assistant .speaker")?.textContent).toBe("AskPepio");
+    expect(page.querySelector(".colophon")).toBeNull();
+  });
+
   it("uses the branded product name throughout the server-rendered login shell", () => {
     const html = render([], {
       entryUrl: "/control/__openclaw__/session-entry?path=%2Fcontrol%2Fchat%2Fmain",

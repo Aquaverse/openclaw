@@ -1,4 +1,5 @@
 import type { AgentPromptSurfaceKind } from "../plugins/types.js";
+import { productMessage } from "../shared/product-runtime-name.js";
 import { buildOpenClawToolFallbackText } from "./prompt-surface.js";
 import { AUTOMATIONS_TOOL_NAME } from "./tools/automations-tool-name.js";
 
@@ -53,7 +54,7 @@ export function buildSystemPromptToolLines(params: SystemPromptToolListParams): 
     gateway:
       "Read this Gateway's config/schema; owner-only self-update on explicit request; automatic restart and completion notice",
     agents_list: acpSpawnRuntimeEnabled
-      ? "List allowed OpenClaw subagent ids; not ACP ids"
+      ? productMessage("List allowed OpenClaw subagent ids; not ACP ids")
       : "List allowed subagent ids",
     sessions_list: "List visible sessions; filters/last",
     sessions_history: "Read visible session/subagent history",
@@ -137,7 +138,9 @@ export function buildSystemPromptToolingSection(params: {
       : []),
     ...(params.webSearchUnconfigured && !availableTools.has("web_search")
       ? [
-          "Web search is supported but not configured. Set it up with `openclaw configure --section web` or Settings → Ask OpenClaw; `web_search` is unavailable until configured.",
+          productMessage(
+            "Web search is supported but not configured. Set it up with `openclaw configure --section web` or Settings → Ask OpenClaw; `web_search` is unavailable until configured.",
+          ),
         ]
       : []),
   ];

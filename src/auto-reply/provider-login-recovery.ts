@@ -6,6 +6,7 @@ import type { FailoverReason } from "../agents/failover/signal.js";
 import type { ModelAuthRefreshOutcome } from "../commands/models/auth-refresh.js";
 import type { MessagePresentation } from "../interactive/payload.js";
 import type { ProviderChannelLoginChoice } from "../plugins/provider-login-options.js";
+import { runtimeProductName } from "../shared/product-runtime-name.js";
 import {
   ProviderAuthConfigApplyError,
   ProviderCredentialsSavedError,
@@ -75,7 +76,7 @@ export function buildProviderLoginRecovery(
   }
   const command = buildOAuthRefreshFailureLoginCommand(evidence.provider, { surface: "chat" });
   return {
-    hint: `Your model provider needs a new login. Send \`${command}\` from a private chat or the OpenClaw app. Where shown, you can also select **Sign in**.`,
+    hint: `Your model provider needs a new login. Send \`${command}\` from a private chat or the ${runtimeProductName()} app. Where shown, you can also select **Sign in**.`,
     presentation: {
       blocks: [
         {

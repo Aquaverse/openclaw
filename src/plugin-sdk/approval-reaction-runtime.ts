@@ -13,6 +13,7 @@ import {
 } from "../infra/exec-approval-reply.js";
 import { pruneMapToMaxSize } from "../infra/map-size.js";
 import { formatFencedCodeBlock } from "../shared/markdown-code.js";
+import { productMessage } from "../shared/product-runtime-name.js";
 import type { createChannelApprovalAuth } from "./approval-auth-helpers.js";
 import type {
   ApprovalResolveResult,
@@ -401,7 +402,7 @@ function buildApprovalReactionPromptText(params: {
     sections.push(info.join("\n"));
   } else if (view.approvalKind === "system-agent") {
     const details = [
-      "**OpenClaw change requires approval**",
+      productMessage("**OpenClaw change requires approval**"),
       `**Change:** ${view.operationSummary}`,
     ];
     if (view.agentId) {

@@ -14,6 +14,7 @@ import { formatErrorMessageWithCode } from "../../infra/errors.js";
 import { isManagedProxyActive } from "../../infra/net/fetch-guard.js";
 import { shouldUseEnvHttpProxyForUrl } from "../../infra/net/proxy-env.js";
 import { resolvePinnedHostnameWithPolicy } from "../../infra/net/ssrf.js";
+import { runtimeProductName } from "../../shared/product-runtime-name.js";
 import { buildTimeoutAbortSignal } from "../../utils/fetch-timeout.js";
 
 const PREFLIGHT_CACHE_TTL_MS = 5 * 60_000;
@@ -129,7 +130,7 @@ function buildUnavailableResult(params: {
     retryAfterMs: PREFLIGHT_CACHE_TTL_MS,
     reason: [
       `This automation uses ${params.provider}/${params.model} but the local provider preflight failed at ${params.baseUrl}.`,
-      `Start the local provider or correct its configured endpoint; OpenClaw will retry its provider preflight on a later scheduled run.`,
+      `Start the local provider or correct its configured endpoint; ${runtimeProductName()} will retry its provider preflight on a later scheduled run.`,
       `Last error: ${formatPreflightError(params.error)}`,
     ].join(" "),
   };

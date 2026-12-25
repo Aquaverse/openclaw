@@ -196,7 +196,7 @@ it("names a provider's billing problem and sends its fix to Models, not another 
     ["rate_limit", "rate limit"],
     ["timeout", "timed out"],
     ["server_error", "service error"],
-  ]) {
+  ] as const) {
     const error = draw(reason);
     expect(part("title")?.textContent).toContain(label);
     expect(container.querySelectorAll(".chat-run-failure__retry")).toHaveLength(1);
@@ -255,6 +255,7 @@ it.each([
 });
 
 it.each([
+  "⚠️ Couldn't sign in to the AI service. Sign in again under Models in the AskPepio app.",
   "⚠️ Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.",
   "The AI service denied this request. Check model access and organization policies.",
 ])("displays and copies safe guidance for managed failure %s", async (summary) => {

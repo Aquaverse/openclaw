@@ -24,6 +24,7 @@ import {
   fetchClawHubPackageVersion,
   fetchClawHubPackageSecurity,
 } from "../../infra/clawhub-packages.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { templateDraftPrompt } from "../../templates/draft-prompt.js";
 import {
   prepareTemplateDraft,
@@ -336,7 +337,9 @@ function draftAuthority(
     ) {
       throw new TemplateProjectError(
         "human_required",
-        "Create, review, and publish Templates from the OpenClaw app while connected as an administrator.",
+        productMessage(
+          "Create, review, and publish Templates from the OpenClaw app while connected as an administrator.",
+        ),
       );
     }
     options.sessionMutationCommitGuard?.();

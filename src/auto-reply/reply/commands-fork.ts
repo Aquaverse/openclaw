@@ -22,6 +22,7 @@ import {
   extractFirstTextBlock,
   isSilentAssistantTranscriptMessage,
 } from "../../shared/chat-message-content.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { isTranscriptOnlyOpenClawAssistantMessage } from "../../shared/transcript-only-openclaw-assistant.js";
 import { setReplyPayloadMetadata } from "../reply-payload.js";
 import { commandReply, defineAuthorizedTextCommand, matchCommandPrefix } from "./command-gates.js";
@@ -78,7 +79,9 @@ export const handleForkCommand: CommandHandler = defineAuthorizedTextCommand(
     const prepareFork = plugin?.conversationBindings?.prepareFork;
     if (!conversation || !plugin || !prepareFork) {
       return commandReply(
-        "/fork is unavailable here. Use a supported channel thread, or Fork conversation in the OpenClaw app.",
+        productMessage(
+          "/fork is unavailable here. Use a supported channel thread, or Fork conversation in the OpenClaw app.",
+        ),
       );
     }
     const title = rawTitle.trim() || undefined;

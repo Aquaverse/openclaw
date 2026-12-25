@@ -12,6 +12,7 @@ import { logVerbose } from "../../globals.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { renderUpdateRunSummary } from "../../infra/update-run-notice.js";
 import type { UpdateRunRecord } from "../../infra/update-run-record.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { commandReply, defineGatewayControlCommand } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
 import { resolveReplyOperationRunState } from "./reply-operation-run-state.js";
@@ -83,7 +84,9 @@ export const handleUpdateCommand: CommandHandler = defineGatewayControlCommand(
     } catch (err) {
       logVerbose(`Update request failed: ${formatErrorMessage(err)}`);
       return commandReply(
-        "⚠️ Couldn't confirm the update. Open Settings → Updates in the OpenClaw app or run `openclaw update status` in your terminal.",
+        productMessage(
+          "⚠️ Couldn't confirm the update. Open Settings → Updates in the OpenClaw app or run `openclaw update status` in your terminal.",
+        ),
       );
     }
   },

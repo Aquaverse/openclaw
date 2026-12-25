@@ -37,6 +37,7 @@ import { assertSecretOwnerAvailable } from "../../secrets/runtime-degraded-state
 import { runtimeWebSecretOwnerId } from "../../secrets/runtime-web-secret-owner.js";
 import { parseConcreteConfigPathTokens } from "../../shared/dot-path.js";
 import { monotonicNow } from "../../shared/monotonic-time.js";
+import { runtimeProductName } from "../../shared/product-runtime-name.js";
 import {
   isWebSearchProviderConfigured,
   listConfiguredWebSearchProviders,
@@ -183,7 +184,7 @@ async function prepareWebSearchStatus(
         const chatLogin = buildOAuthRefreshFailureLoginCommand(health.provider, {
           surface: "chat",
         });
-        selectedAuthIssue = `The ${health.provider} sign-in this provider uses is ${health.status}. If a test search fails, send \`${chatLogin}\` from a private chat or the OpenClaw app, or run \`${buildOAuthRefreshFailureLoginCommand(health.provider)}\`.`;
+        selectedAuthIssue = `The ${health.provider} sign-in this provider uses is ${health.status}. If a test search fails, send \`${chatLogin}\` from a private chat or the ${runtimeProductName()} app, or run \`${buildOAuthRefreshFailureLoginCommand(health.provider)}\`.`;
       }
     }
   }

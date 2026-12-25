@@ -36,6 +36,7 @@ import {
   readProviderReviewAcknowledgment,
   type ProviderReviewAcknowledgment,
 } from "../../sessions/provider-review.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { REALTIME_VOICE_AGENT_CONSULT_TOOL_NAME } from "../../talk/agent-consult-tool.js";
 import {
   isBrowserCopilotClient,
@@ -293,7 +294,9 @@ export function normalizeChatSendRequest(params: {
       !ordinaryChat)
   ) {
     return reject(
-      "Human mentions require a signed-in chat in the OpenClaw app. Remove the selected mentions to use this mode.",
+      productMessage(
+        "Human mentions require a signed-in chat in the OpenClaw app. Remove the selected mentions to use this mode.",
+      ),
     );
   }
   if (p.appContext && !ordinaryChat) {

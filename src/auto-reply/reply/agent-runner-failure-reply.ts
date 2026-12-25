@@ -60,6 +60,7 @@ import {
 } from "../../infra/errors.js";
 import { isProviderRefusalNoticeText } from "../../shared/assistant-error-format.js";
 import { formatInlineCodeSpan } from "../../shared/markdown-code.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { SkillResourceDeliveryLimitError } from "../../skills/runtime/resource-delivery-error.js";
 import { buildProviderLoginRecovery } from "../provider-login-recovery.js";
 import {
@@ -193,7 +194,7 @@ export function buildPreflightCompactionFailureText(
   const reasonSuffix = options?.includeDetails && reason && !isTimeout ? ` Reason: ${reason}.` : "";
   const summary = isTimeout
     ? "⚠️ This conversation is too long, and shortening it took too long."
-    : "⚠️ This conversation is too long, and OpenClaw couldn't shorten it.";
+    : productMessage("⚠️ This conversation is too long, and OpenClaw couldn't shorten it.");
   return `${summary}${reasonSuffix} Try again, use /compact, or use /new to start a fresh session.`;
 }
 
@@ -284,7 +285,9 @@ export function buildExternalRunFailureReply(
     return {
       text:
         localFailure.code === "overloaded"
-          ? "OpenClaw's local workers are at capacity. Check the conversation for completed work before trying again."
+          ? productMessage(
+              "OpenClaw's local workers are at capacity. Check the conversation for completed work before trying again.",
+            )
           : localFailure instanceof ContextPreparationTimeoutError
             ? localFailure.message
             : "A local worker task timed out. Please try again.",
@@ -325,7 +328,9 @@ export function buildExternalRunFailureReply(
     const loginCommandMarkdown = formatInlineCodeSpan(loginCommand);
     const providerText = oauthRefreshFailure.provider ? ` for ${oauthRefreshFailure.provider}` : "";
     const retryLoginHint = providerLoginRecovery
-      ? "send `/login` from a private chat or the OpenClaw app to choose a provider, or re-auth"
+      ? productMessage(
+          "send `/login` from a private chat or the OpenClaw app to choose a provider, or re-auth",
+        )
       : "re-auth";
     if (oauthRefreshFailure.reason) {
       return {

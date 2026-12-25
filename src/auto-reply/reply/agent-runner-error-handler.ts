@@ -21,6 +21,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { GatewayDrainingError } from "../../process/command-queue.js";
 import { defaultRuntime } from "../../runtime.js";
 import { hasReplyOperationExecutionStarted } from "../../sessions/session-controller.state.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { WorkerNodeLostError } from "../../worker/worker-node-loss.js";
 import { SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { ReplyPayload } from "../types.js";
@@ -188,7 +189,9 @@ export async function handleAgentExecutionError(params: {
   if (isChannelRunAuthorizationError(err)) {
     if (isChannelRunAuthorizationError(err, "unavailable")) {
       return settleFailure({
-        text: "⚠️ OpenClaw could not verify current channel access. Please try your request again.",
+        text: productMessage(
+          "⚠️ OpenClaw could not verify current channel access. Please try your request again.",
+        ),
       });
     }
     takePendingLifecycleTerminal().emit("error", err);
@@ -208,7 +211,9 @@ export async function handleAgentExecutionError(params: {
     );
     takePendingLifecycleTerminal().emit("error", err);
     const switchErrorText = params.shouldSurfaceToControlUi
-      ? "⚠️ Couldn't switch models. Choose another model in the OpenClaw app, then try again."
+      ? productMessage(
+          "⚠️ Couldn't switch models. Choose another model in the OpenClaw app, then try again.",
+        )
       : isVerboseFailureDetailEnabled(turn.resolvedVerboseLevel)
         ? "⚠️ Agent failed before reply: model switch could not be completed. " +
           "The requested model may be temporarily unavailable. Please try again shortly."

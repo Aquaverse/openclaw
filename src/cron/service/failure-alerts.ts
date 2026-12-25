@@ -15,6 +15,7 @@ import { normalizeAnyChannelId } from "../../channels/registry-normalize.js";
 import { sha256Hex } from "../../infra/crypto-digest.js";
 import { resolveTargetPrefixedChannel } from "../../infra/outbound/channel-target-prefix.js";
 import { normalizeTargetForProvider } from "../../infra/outbound/target-normalization.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import {
   resolveCronDeliveryDefaultsScope,
   resolveCronFailureAlertDefaults,
@@ -300,7 +301,7 @@ function buildFailureAlertPayload(params: {
               "Cause: the local model provider is unreachable.",
               "Start the provider or check its configured endpoint in automation history.",
               isJobEnabled(params.job) && params.job.state.nextRunAtMs !== undefined
-                ? "OpenClaw will check again on a later scheduled run."
+                ? productMessage("OpenClaw will check again on a later scheduled run.")
                 : "After restoring the provider, use Run Now or reschedule this automation.",
             ]
           : cronFailureDetailLines(errorReason, params.failureNotificationDetail);

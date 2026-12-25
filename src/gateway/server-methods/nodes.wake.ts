@@ -9,6 +9,7 @@ import {
   sendApnsBackgroundWake,
   shouldClearStoredApnsRegistration,
 } from "../../infra/push-apns.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { sleep } from "../../utils/sleep.js";
 import type { NodeSession } from "../node-registry.js";
 import type { NodeWakeAttempt } from "../node-wake-state-store.js";
@@ -192,8 +193,8 @@ export async function maybeSendNodeWakeNudge(
           const result = await sendApnsAlert({
             ...transport.transport,
             nodeId,
-            title: "OpenClaw needs a quick reopen",
-            body: "Tap to reopen OpenClaw and restore the node connection.",
+            title: productMessage("OpenClaw needs a quick reopen"),
+            body: productMessage("Tap to reopen OpenClaw and restore the node connection."),
             signal: lifecycle,
             isCurrent: isAttemptCurrent,
           });

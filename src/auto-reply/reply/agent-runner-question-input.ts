@@ -7,6 +7,7 @@ import { claimPendingAgentQuestionAnswerFromCaller } from "../../agents/harness/
 import { readQuestionRejection } from "../../agents/tools/gateway-question-lifecycle.js";
 import { logVerbose } from "../../globals.js";
 import { beginSessionControllerSourceInjection } from "../../sessions/session-controller.mailbox.js";
+import { runtimeProductName } from "../../shared/product-runtime-name.js";
 import { isExplicitFollowupCommandTurn } from "../command-turn-context.js";
 import { markReplyPayloadForSourceSuppressionDelivery } from "../reply-payload.js";
 import type { ReplyPayload } from "../types.js";
@@ -128,7 +129,7 @@ export async function runReplyQuestionInput(
         return {
           handled: true,
           payload: markReplyPayloadForSourceSuppressionDelivery({
-            text: `The answer was not sent: ${error.message}. Use the question controls in the OpenClaw app, or check the active run and your permissions before retrying.`,
+            text: `The answer was not sent: ${error.message}. Use the question controls in the ${runtimeProductName()} app, or check the active run and your permissions before retrying.`,
             isError: true,
           }),
         };

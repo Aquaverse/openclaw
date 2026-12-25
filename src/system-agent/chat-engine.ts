@@ -5,6 +5,7 @@ import type {
 } from "../../packages/gateway-protocol/src/index.js";
 import { runOutsidePreparedModelRuntimePluginGenerationScope } from "../agents/prepared-model-runtime-generation-scope.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { productMessage } from "../shared/product-runtime-name.js";
 import {
   cleanupSystemAgentSession,
   createSystemAgentSession,
@@ -66,6 +67,7 @@ import {
   resolvePendingOperatorProposal,
   SYSTEM_AGENT_APPROVAL_APPLICATION_UNCONFIRMED_TEXT,
   SYSTEM_AGENT_APPROVAL_TERMINAL_MESSAGES,
+  pendingOperatorApprovalReply,
   type SystemAgentApprovalIntent,
 } from "./operator-approval.js";
 import { loadSystemAgentOverview, type SystemAgentOverview } from "./overview.js";
@@ -396,14 +398,14 @@ export class SystemAgentChatEngine {
       };
     }
     if (/^(quit|exit)$/i.test(trimmed)) {
-      return { text: "OpenClaw retracts into shell. Bye.", action: "exit" };
+      return { text: productMessage("OpenClaw retracts into shell. Bye."), action: "exit" };
     }
     const channelHandoff = this.wizard.resolveChannelHandoffInput(trimmed);
     if (channelHandoff) {
       return "kind" in channelHandoff ? await this.runOperation(channelHandoff) : channelHandoff;
     }
     if (this.options.operatorApprovalOnly && this.getPendingOperatorProposal()) {
-      return { text: "Approval pending. Human must decide in OpenClaw UI.", action: "none" };
+      return pendingOperatorApprovalReply();
     }
     const configCommand = parseSystemAgentConfigCommand(text);
     if (configCommand) {

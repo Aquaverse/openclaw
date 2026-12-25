@@ -35,6 +35,7 @@ import type {
 } from "../plugins/plugin-registration.types.js";
 import { getActivePluginRegistry } from "../plugins/runtime.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
+import { productMessage } from "../shared/product-runtime-name.js";
 import { createCanvasDocument } from "./documents.js";
 import { findWidgetScriptSyntaxError } from "./widget-script-syntax.js";
 import { buildWidgetDocument } from "./wrap.js";
@@ -137,7 +138,7 @@ function widgetPresentationFailureText(
   }
   const nextStep =
     error.code === "no_eligible_node"
-      ? "Pair a canvas-capable device or open the OpenClaw app, then retry."
+      ? productMessage("Pair a canvas-capable device or open the OpenClaw app, then retry.")
       : "Retry the requested presentation destination when it is available.";
   return `${message} The widget is available inline here. ${nextStep}`;
 }

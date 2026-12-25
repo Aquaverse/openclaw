@@ -9,6 +9,7 @@ import type { ReplyToMode } from "../../config/types.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { logVerbose } from "../../globals.js";
 import { createLazyImportLoader } from "../../shared/lazy-promise.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { stripHeartbeatToken } from "../heartbeat.js";
 import {
   copyReplyPayloadMetadata,
@@ -110,8 +111,9 @@ export async function buildReplyPayloads(params: {
   for (const payload of params.payloads) {
     let text = payload.text;
     if (payload.isError && text && BUN_FETCH_SOCKET_ERROR_RE.test(text)) {
-      text =
-        "⚠️ Lost the connection to the AI service. Check the conversation before trying again. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.";
+      text = productMessage(
+        "⚠️ Lost the connection to the AI service. Check the conversation before trying again. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.",
+      );
     }
     if (text?.includes("HEARTBEAT_OK")) {
       const stripped = stripHeartbeatToken(text, { mode: "message" });

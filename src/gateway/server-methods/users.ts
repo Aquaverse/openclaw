@@ -44,6 +44,7 @@ import { resolveSystemGitHubIdentityStatus } from "../../agents/github-tool-iden
 import { resolveGatewayPersonalToolParticipant } from "../../agents/tools/gateway-caller-context.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { getActiveSecretsRuntimeConfigSnapshot } from "../../secrets/runtime-state.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import { UserChannelIdentityConflictError } from "../../state/user-channel-identities.js";
 import {
   changeCanonicalUserChannelIdentity,
@@ -132,8 +133,9 @@ function profileError(error: unknown) {
 }
 
 function preparePersonalPreferences(client: GatewayRequestHandlerOptions["client"]) {
-  const unavailable =
-    "Personal settings are unavailable in this turn. Ask again yourself with a new message in the OpenClaw app.";
+  const unavailable = productMessage(
+    "Personal settings are unavailable in this turn. Ask again yourself with a new message in the OpenClaw app.",
+  );
   try {
     const participant = resolveGatewayPersonalToolParticipant(
       client?.internal?.agentRuntimeIdentity,

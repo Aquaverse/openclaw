@@ -16,6 +16,7 @@ import {
   PRIVACY_BLOCK_NOTICE,
   REQUEST_DENIED_NOTICE,
 } from "../../shared/privacy-block.js";
+import { productMessage, runtimeProductName } from "../../shared/product-runtime-name.js";
 import { escapeMarkdownText } from "../../shared/text/escape-markdown.js";
 import { MODEL_REQUEST_POLICY_DENIED_TEXT } from "../harness/errors.js";
 import { classifyFailoverSignalCore } from "./classify-core.js";
@@ -31,8 +32,9 @@ import type { FailoverReason } from "./signal.js";
 
 export const ERROR_PREFIX_RE =
   /^(?:error|(?:[a-z][\w-]*\s+)?api\s*error|openai\s*error|anthropic\s*error|gateway\s*error|codex\s*error|request failed|failed|exception)(?:\s+\d{3})?[:\s-]+/i;
-export const PROVIDER_SCHEMA_REJECTION_USER_TEXT =
-  "The AI service couldn't accept this request. Try a new conversation with /new, or choose another model in the OpenClaw app.";
+export const PROVIDER_SCHEMA_REJECTION_USER_TEXT = productMessage(
+  "The AI service couldn't accept this request. Try a new conversation with /new, or choose another model in the OpenClaw app.",
+);
 const PROVIDER_OUTPUT_TOKEN_LIMIT_RE =
   /^['"]?max_(?:tokens|output_tokens|completion_tokens|new_tokens)['"]?\s*(?:[:=]\s*)?\(?(\d[\d,]*)\)?\s+exceeds?\b.{0,120}?\b(?:maximum|max|limit)\b(?:\s+(?:output\s+)?tokens?)?(?:\s+(?:is|of)|\s*[:=])?\s*\(?(\d[\d,]*)\)?(?:\D|$)/i;
 const PROVIDER_CACHE_CONTROL_LIMIT_RE =
@@ -48,28 +50,37 @@ type AssistantRequestFailureCopyFacts = {
   code?: string;
 };
 
-export const ERROR_DETAILS_HINT =
-  "For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow` in your terminal.";
+export const ERROR_DETAILS_HINT = productMessage(
+  "For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow` in your terminal.",
+);
 
 const STORAGE_FAILURE_COPY: Record<GatewayStorageFailure, string> = {
-  "storage-worker-memory":
+  "storage-worker-memory": productMessage(
     "OpenClaw's storage worker ran out of memory. Ask the Gateway operator to check the logs and address memory or resource pressure before trying again. Restarting this session alone will not fix the underlying problem.",
+  ),
   unavailable:
     "The database connection was lost. This operation was rolled back; nothing from it was saved. Please retry.",
-  SQLITE_BUSY:
+  SQLITE_BUSY: productMessage(
     "OpenClaw is busy saving your conversation. Wait a moment, then check the conversation before trying again.",
-  SQLITE_LOCKED:
+  ),
+  SQLITE_LOCKED: productMessage(
     "OpenClaw is busy saving your conversation. Wait a moment, then check the conversation before trying again.",
-  SQLITE_FULL:
+  ),
+  SQLITE_FULL: productMessage(
     "OpenClaw couldn't save your conversation because the disk is full. Free up space on the computer running OpenClaw before continuing.",
-  SQLITE_READONLY:
+  ),
+  SQLITE_READONLY: productMessage(
     "OpenClaw doesn't have permission to save your conversation. Check folder permissions on the computer running OpenClaw.",
-  SQLITE_IOERR:
+  ),
+  SQLITE_IOERR: productMessage(
     "OpenClaw couldn't save your conversation. Check the storage on the computer running OpenClaw before continuing.",
-  transcript_writer_fenced:
+  ),
+  transcript_writer_fenced: productMessage(
     "This conversation changed while OpenClaw was working. Check its latest messages before continuing.",
-  session_actor_reconciliation:
+  ),
+  session_actor_reconciliation: productMessage(
     "OpenClaw couldn't confirm the last update to this conversation. Some work may have been saved. Wait for current work to finish, then reopen the conversation and check its history before trying again. If it still fails, restart OpenClaw.",
+  ),
   "57014":
     "PostgreSQL canceled a database operation or its statement timed out. Check the conversation for completed work before trying again. If it happens again, ask the operator to check PostgreSQL timeouts and server activity.",
 };
@@ -85,15 +96,19 @@ const RUNTIME_COORDINATION_FAILURE_CODE_COPY: Readonly<Record<string, string>> =
 };
 
 export const API_KEY_EXPIRED_ERROR_CODE = "api_key_expired";
-const API_KEY_EXPIRED_USER_TEXT =
-  "This API key has expired. Create a new API key in your provider's console and replace it in OpenClaw or its secret store. Signing in again will not renew this key.";
+const API_KEY_EXPIRED_USER_TEXT = productMessage(
+  "This API key has expired. Create a new API key in your provider's console and replace it in OpenClaw or its secret store. Signing in again will not renew this key.",
+);
 const ITEM_CONFLICT_USER_TEXT =
   "⚠️ The AI service could not recover saved conversation state (item_conflict). Retry this turn. If it still fails, run /compact or choose another model, and share the Gateway logs with the operator.";
 
 const ASSISTANT_REQUEST_FAILURE_COPY = {
-  auth: "Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.",
-  auth_permanent:
+  auth: productMessage(
+    "Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.",
+  ),
+  auth_permanent: productMessage(
     "The AI service isn't accepting your login. Sign in again under Models in the OpenClaw app or run `openclaw configure`.",
+  ),
   format: PROVIDER_SCHEMA_REJECTION_USER_TEXT,
   rate_limit: "The AI service needs a short break. Please try again in a few minutes.",
   overloaded: "The AI service is busy. Please try again in a moment, or choose another model.",
@@ -105,10 +120,12 @@ const ASSISTANT_REQUEST_FAILURE_COPY = {
     "The request took too long. Check the conversation for any completed work before trying again.",
   tls_certificate: `Couldn't connect securely to the AI service. ${ERROR_DETAILS_HINT}`,
   context_overflow: CONTEXT_OVERFLOW_ERROR_MESSAGE,
-  model_not_found:
+  model_not_found: productMessage(
     "This model was not found. Choose another model in the OpenClaw app or run `openclaw configure`.",
-  session_expired:
+  ),
+  session_expired: productMessage(
     "Your AI session expired. Start a new conversation with /new. If it happens again, sign in under Models in the OpenClaw app.",
+  ),
   empty_response: "The AI service returned an empty reply. Please try again.",
   no_error_details: "",
   unclassified: "",
@@ -157,7 +174,7 @@ export function renderAssistantRequestFailureCopy(
   if (!hasStatus && !facts.provider?.trim() && !facts.model?.trim()) {
     return undefined;
   }
-  return `⚠️ OpenClaw couldn't finish this reply. ${ERROR_DETAILS_HINT}`;
+  return `⚠️ ${runtimeProductName()} couldn't finish this reply. ${ERROR_DETAILS_HINT}`;
 }
 
 /** Render already-classified coordination facts without loading provider runtime. */
@@ -191,7 +208,9 @@ export function renderFormatErrorCopy(raw: string, options?: FailureCopyOptions)
     candidate = parsedMessage;
   }
   if (isSessionTranscriptValidationErrorMessage(candidate)) {
-    return "OpenClaw couldn't read this conversation's history. Ask the Gateway operator to try `openclaw doctor --fix`. If it still fails, preserve the history and contact support with the Gateway logs.";
+    return productMessage(
+      "OpenClaw couldn't read this conversation's history. Ask the Gateway operator to try `openclaw doctor --fix`. If it still fails, preserve the history and contact support with the Gateway logs.",
+    );
   }
   const embeddingModel = candidate.match(/^"([\w./:-]{1,200})" does not support chat$/u)?.[1];
   if (embeddingModel) {
@@ -199,7 +218,9 @@ export function renderFormatErrorCopy(raw: string, options?: FailureCopyOptions)
     return `${model} is an embedding model and cannot chat; pick a chat model with /model (or remove it from models.providers.ollama.models).`;
   }
   if (PROVIDER_CACHE_CONTROL_LIMIT_RE.test(candidate)) {
-    return "The AI service couldn't accept this conversation. Start a new conversation with /new, or choose another model in the OpenClaw app.";
+    return productMessage(
+      "The AI service couldn't accept this conversation. Start a new conversation with /new, or choose another model in the OpenClaw app.",
+    );
   }
   if (isUnsupportedReasoningEffortParameterError(candidate)) {
     return "This model endpoint does not support reasoning_effort. Set compat.supportsReasoningEffort: false on this model in your custom provider configuration and try again.";
@@ -232,7 +253,9 @@ export function renderFormatErrorCopy(raw: string, options?: FailureCopyOptions)
     const bounded = detail.length > 600 ? `${truncateUtf16Safe(detail, 600)}…` : detail;
     return `LLM request rejected: ${escapeMarkdownText(bounded)}`;
   }
-  return "The reply length is set too high for this model. Lower its reply limit in the OpenClaw app settings, or choose another model.";
+  return productMessage(
+    "The reply length is set too high for this model. Lower its reply limit in the OpenClaw app settings, or choose another model.",
+  );
 }
 
 /** Share bounded request-limit facts between live failures and persisted chat history. */

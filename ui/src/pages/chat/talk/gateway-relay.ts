@@ -8,6 +8,7 @@ import { t } from "../../../i18n/index.ts";
 import { registerChatComposerEnglish } from "../../../i18n/locales/en-chat-composer.ts";
 import { bytesToBase64 } from "../../../lib/bytes-base64.ts";
 import { formatUiError } from "../../../lib/format-error.ts";
+import { brandProductText } from "../../../product-branding.ts";
 import { RealtimeTalkAudioInputBudget } from "./audio-input-budget.ts";
 import {
   floatToPcm16,
@@ -510,8 +511,9 @@ export class GatewayRelayRealtimeTalkTransport implements RealtimeTalkTransport 
           {
             status: "working",
             tool: REALTIME_VOICE_AGENT_CONSULT_TOOL_NAME,
-            message:
+            message: brandProductText(
               "Tell the person briefly that you are checking, then wait for the final OpenClaw result before answering with the actual result.",
+            ),
           },
           true,
         );

@@ -19,6 +19,7 @@ import { MAX_WORKSPACE_BOOTSTRAP_FILE_BYTES } from "../../agents/workspace-boots
 import { isMissingPathError } from "../../infra/errors.js";
 import { root, FsSafeError } from "../../infra/fs-safe.js";
 import { roleScopesAllow } from "../../shared/operator-scope-compat.js";
+import { productMessage } from "../../shared/product-runtime-name.js";
 import {
   hasMultipleResidentSessionSharingIdentities,
   readResidentUserProfileId,
@@ -57,7 +58,9 @@ function preparePersonalFile(options: GatewayRequestHandlerOptions, requestedAge
       })?.assertCurrent();
     } catch (error) {
       throw new PersonalFileAccessError(
-        "Personal instructions are unavailable in this turn. Ask again yourself with a new message in the OpenClaw app.",
+        productMessage(
+          "Personal instructions are unavailable in this turn. Ask again yourself with a new message in the OpenClaw app.",
+        ),
         { cause: error },
       );
     }

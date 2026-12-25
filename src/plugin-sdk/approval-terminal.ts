@@ -1,4 +1,5 @@
 import type { ResolvedApprovalView } from "../infra/approval-view-model.types.js";
+import { productMessage, runtimeProductName } from "../shared/product-runtime-name.js";
 
 type SystemAgentResolvedView = Extract<ResolvedApprovalView, { approvalKind: "system-agent" }>;
 type ApprovalTerminalOutcome =
@@ -53,15 +54,21 @@ export function formatChannelApprovalResolvedLabel(
 export function buildSystemAgentApprovalResolvedText(view: SystemAgentResolvedView): string {
   const outcome = interpretApprovalTerminalOutcome(view, "denial");
   return outcome === "cancelled"
-    ? "⚠️ OpenClaw change was cancelled because its run ended. No change was made. Retry."
+    ? productMessage(
+        "⚠️ OpenClaw change was cancelled because its run ended. No change was made. Retry.",
+      )
     : outcome === "deny"
-      ? "❌ OpenClaw change denied. No change was made."
+      ? productMessage("❌ OpenClaw change denied. No change was made.")
       : outcome === "applied"
-        ? `✅ OpenClaw change approved and applied: ${view.operationSummary}`
+        ? `✅ ${runtimeProductName()} change approved and applied: ${view.operationSummary}`
         : outcome === "not-applied"
-          ? "⚠️ OpenClaw change approved, but completion could not be confirmed. Check the current settings before retrying."
-          : `✅ OpenClaw change approved. Applying: ${view.operationSummary}`;
+          ? productMessage(
+              "⚠️ OpenClaw change approved, but completion could not be confirmed. Check the current settings before retrying.",
+            )
+          : `✅ ${runtimeProductName()} change approved. Applying: ${view.operationSummary}`;
 }
 
 /** Terminal copy for a system change approval that expired before a decision. */
-export const SYSTEM_AGENT_APPROVAL_EXPIRED_TEXT = "⏱️ OpenClaw change expired. No change was made.";
+export const SYSTEM_AGENT_APPROVAL_EXPIRED_TEXT = productMessage(
+  "⏱️ OpenClaw change expired. No change was made.",
+);

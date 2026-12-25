@@ -1,3 +1,4 @@
+import { productMessage } from "../shared/product-runtime-name.js";
 import { summarizeApprovalScope } from "./approval-scope.js";
 import {
   normalizeApprovalRequest,
@@ -72,7 +73,10 @@ function buildApprovalViewBase<TPhase extends ApprovalPhase>(
       approvalId: request.id,
       approvalKind: "system-agent",
       phase,
-      title: phase === "pending" ? "OpenClaw change requires approval" : "OpenClaw change",
+      title:
+        phase === "pending"
+          ? productMessage("OpenClaw change requires approval")
+          : productMessage("OpenClaw change"),
       description: request.request.description,
       metadata: request.request.agentId ? [{ label: "Agent", value: request.request.agentId }] : [],
       agentId: request.request.agentId ?? null,

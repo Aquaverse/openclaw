@@ -1,4 +1,5 @@
 import { UPDATE_RUN_PHASES } from "../../packages/gateway-protocol/src/update-run-vocabulary.js";
+import { productMessage, runtimeProductName } from "../shared/product-runtime-name.js";
 import type { UpdateRunRecord } from "./update-run-record.js";
 import { resolveUpdateRunVerifiedServingVersion } from "./update-run-report.js";
 
@@ -6,9 +7,10 @@ export type UpdateRunNoticeKind = "ack" | "parking" | "activating" | "verifying"
 type NoticeRun = Pick<UpdateRunRecord, "status" | "reason"> &
   Partial<Pick<UpdateRunRecord, "before" | "verification" | "steps" | "origin">>;
 
+const FAILED_HEADLINE = "⚠️ OpenClaw couldn't finish updating.";
 const UPDATE_RUN_HEADLINES = new Map<UpdateRunRecord["status"], string>([
   ["succeeded", "✅ OpenClaw updated."],
-  ["failed", "⚠️ OpenClaw couldn't finish updating."],
+  ["failed", FAILED_HEADLINE],
   ["rolled-back", "↩️ The update couldn't finish. OpenClaw returned to the previous version."],
   ["running", "⬆️ OpenClaw is updating."],
 ]);
@@ -39,13 +41,22 @@ export function renderUpdateRunSummary(
   run: NoticeRun,
   options: { manualCommand?: string } = {},
 ): string {
-  const headline =
+  return renderSummary(run, options, runtimeProductName());
+}
+
+function renderSummary(run: NoticeRun, options: { manualCommand?: string }, name: string): string {
+  const headline = productMessage(
     run.status !== "skipped"
-      ? UPDATE_RUN_HEADLINES.get(run.status)
-      : (SKIPPED_UPDATE_RUN_HEADLINES.get(run.reason) ?? "ℹ️ OpenClaw wasn't updated.");
+      ? (UPDATE_RUN_HEADLINES.get(run.status) ?? "ℹ️ OpenClaw wasn't updated.")
+      : (SKIPPED_UPDATE_RUN_HEADLINES.get(run.reason) ?? "ℹ️ OpenClaw wasn't updated."),
+    name,
+  );
   const nextStep = options.manualCommand
-    ? `Open Settings → Updates in the OpenClaw app for details. To continue, run \`${options.manualCommand}\` in your terminal.`
-    : "For details, open Settings → Updates in the OpenClaw app or run `openclaw update status` in your terminal.";
+    ? `Open Settings → Updates in the ${name} app for details. To continue, run \`${options.manualCommand}\` in your terminal.`
+    : productMessage(
+        "For details, open Settings → Updates in the OpenClaw app or run `openclaw update status` in your terminal.",
+        name,
+      );
   if (run.status === "failed" && run.steps) {
     const phase =
       run.steps.findLast(
@@ -91,8 +102,20 @@ export function renderUpdateRunSummary(
 
 /** Only this renderer's terminal summaries may settle an earlier completion. */
 export function isUpdateRunTerminalNoticeText(text: string): boolean {
+  const name = runtimeProductName();
+  return (
+    matchesTerminalNotice(text, name) ||
+    (name !== "OpenClaw" && matchesTerminalNotice(text, "OpenClaw"))
+  );
+}
+
+function matchesTerminalNotice(text: string, name: string): boolean {
   const lines = text.split("\n");
-  if (lines[0] === UPDATE_RUN_HEADLINES.get("failed") && lines.length >= 3 && lines.length <= 4) {
+  if (
+    lines[0] === productMessage(FAILED_HEADLINE, name) &&
+    lines.length >= 3 &&
+    lines.length <= 4
+  ) {
     const failure = (lines.length === 4 ? lines[2] : lines[1]) ?? "";
     if (
       (lines.length === 3 ||
@@ -116,10 +139,10 @@ export function isUpdateRunTerminalNoticeText(text: string): boolean {
   return (
     [...UPDATE_RUN_HEADLINES.keys()].some(
       (status) =>
-        status !== "running" && currentText === renderUpdateRunSummary({ status, reason: null }),
+        status !== "running" && currentText === renderSummary({ status, reason: null }, {}, name),
     ) ||
     [null, ...SKIPPED_UPDATE_RUN_HEADLINES.keys()].some(
-      (reason) => currentText === renderUpdateRunSummary({ status: "skipped", reason }),
+      (reason) => currentText === renderSummary({ status: "skipped", reason }, {}, name),
     )
   );
 }
@@ -138,10 +161,10 @@ export function renderUpdateRunNotice(
     return null;
   }
   if (kind === "ack") {
-    return "⬆️ Updating OpenClaw… You'll get a message here when it's done.";
+    return productMessage("⬆️ Updating OpenClaw… You'll get a message here when it's done.");
   }
   if (kind === "activating" || kind === "parking") {
-    return "⏳ Preparing to restart OpenClaw… The update is not complete yet.";
+    return productMessage("⏳ Preparing to restart OpenClaw… The update is not complete yet.");
   }
-  return "🔁 Checking that OpenClaw is ready…";
+  return productMessage("🔁 Checking that OpenClaw is ready…");
 }

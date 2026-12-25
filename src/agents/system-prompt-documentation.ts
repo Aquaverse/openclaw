@@ -1,3 +1,4 @@
+import { productMessage, runtimeProductName } from "../shared/product-runtime-name.js";
 export function buildDocumentationSection(params: {
   docsPath?: string;
   sourcePath?: string;
@@ -27,12 +28,18 @@ export function buildDocumentationSection(params: {
     docsPath ? `Docs: ${docsPath}` : "Docs: https://docs.openclaw.ai",
     docsPath ? "Mirror: https://docs.openclaw.ai" : undefined,
     sourcePath ? `Source: ${sourcePath}` : "Source: https://github.com/openclaw/openclaw",
-    "For official OpenClaw support, visit https://community.openclaw.ai/. Keep self-service docs, Discord social chat, reproducible GitHub bug reports, and private security reporting separate.",
+    runtimeProductName() === "AskPepio"
+      ? "For AskPepio support, refer users to their administrator or AskPepio support. Upstream documentation is a technical reference only."
+      : "For official OpenClaw support, visit https://community.openclaw.ai/. Keep self-service docs, Discord social chat, reproducible GitHub bug reports, and private security reporting separate.",
     docsPath
-      ? `OpenClaw behavior questions: docs first${params.readToolName ? ` via \`${params.readToolName}\`/local search` : " using available tools"}. AGENTS/project/workspace/profile/memory = instructions/user memory, not product design truth.`
+      ? `${runtimeProductName()} behavior questions: docs first${params.readToolName ? ` via \`${params.readToolName}\`/local search` : " using available tools"}. AGENTS/project/workspace/profile/memory = instructions/user memory, not product design truth.`
       : docsUnavailable
-        ? "OpenClaw behavior questions: say docs could not be checked; mark recalled behavior as unverified. AGENTS/project/workspace/profile/memory = instructions/user memory, not product design truth."
-        : "OpenClaw behavior questions: docs mirror first when web exists. AGENTS/project/workspace/profile/memory = instructions/user memory, not product design truth.",
+        ? productMessage(
+            "OpenClaw behavior questions: say docs could not be checked; mark recalled behavior as unverified. AGENTS/project/workspace/profile/memory = instructions/user memory, not product design truth.",
+          )
+        : productMessage(
+            "OpenClaw behavior questions: docs mirror first when web exists. AGENTS/project/workspace/profile/memory = instructions/user memory, not product design truth.",
+          ),
     params.availableTools.has("gateway")
       ? "Config field: use `gateway(config.schema.lookup)` with an exact path only when that action is exposed by the tool schema. Otherwise use `docs/gateway/configuration.md` and `docs/gateway/configuration-reference.md`."
       : "Configuration docs: `docs/gateway/configuration.md`, `docs/gateway/configuration-reference.md`.",
@@ -41,7 +48,7 @@ export function buildDocumentationSection(params: {
       : docsUnavailable
         ? undefined
         : "If docs are silent/stale, say so and inspect GitHub source.",
-    `Can't-do claims: a missing tool or failed call shows this session's limits, not OpenClaw's; ${capabilityChecks.length ? `check ${capabilityChecks.join(", then ")} before saying OpenClaw can't.` : "say what you could not check."}`,
+    `Can't-do claims: a missing tool or failed call shows this session's limits, not ${runtimeProductName()}'s; ${capabilityChecks.length ? `check ${capabilityChecks.join(", then ")} before saying ${runtimeProductName()} can't.` : "say what you could not check."}`,
     "Diagnosis: run `openclaw status` when possible; ask only if blocked.",
     "",
   ].filter((line): line is string => line !== undefined);

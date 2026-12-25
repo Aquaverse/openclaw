@@ -3,7 +3,6 @@
  *
  * Assembles runtime, workspace, tooling, memory, delegation, channel, and cache-boundary prompt sections.
  */
-import { createHmac } from "node:crypto";
 import {
   normalizePromptCapabilityIds,
   SYSTEM_PROMPT_CACHE_BOUNDARY,
@@ -31,8 +30,8 @@ import {
   type PreparedMemoryPromptSection,
 } from "../plugins/memory-state.js";
 import type { AgentPromptSurfaceKind } from "../plugins/types.js";
+import { productMessage } from "../shared/product-runtime-name.js";
 import { listDeliverableMessageChannels } from "../utils/message-channel.js";
-import { truncateUtf8Prefix } from "../utils/utf8-truncate.js";
 import type { BootstrapMode } from "./bootstrap-mode.js";
 import { buildBootstrapSystemPromptSection } from "./bootstrap-prompt.js";
 import { buildSubagentPromptGuidance } from "./delegation-guidance.js";
@@ -41,7 +40,6 @@ import type {
   EmbeddedFullAccessBlockedReason,
   EmbeddedSandboxInfo,
 } from "./embedded-agent-runner/types.js";
-import { MAX_OWNER_PROMPT_CONTENT_BYTES, resolveOwnerPromptNumbers } from "./owner-display.js";
 import { filterProjectScopedCuratedContextFiles } from "./project-memory-bootstrap.js";
 import { buildPromisedWorkPromptSection } from "./promised-work-prompt.js";
 import { sanitizeForPromptLiteral } from "./sanitize-for-prompt.js";
@@ -60,10 +58,15 @@ import {
 } from "./system-prompt-control.js";
 import { buildDocumentationSection } from "./system-prompt-documentation.js";
 import {
+  buildAssistantIdentityPrompt,
+  buildModelIdentityPromptLine,
+} from "./system-prompt-identity.js";
+import {
   buildAssistantOutputDirectivesSection,
   buildMessagingSection,
   resolveSilentReplyPromptMode,
 } from "./system-prompt-messaging.js";
+import { buildOwnerIdentityLine, type OwnerIdDisplay } from "./system-prompt-owner.js";
 import {
   buildCareSection,
   buildExecutionBiasSection,
@@ -93,8 +96,6 @@ import {
   type PreparedWatchedSessionsPrompt,
 } from "./watched-sessions-prompt.js";
 
-type OwnerIdDisplay = "raw" | "hash";
-
 type PromptLine = string | false | undefined | PromptLine[];
 
 function joinPromptLines(lines: readonly PromptLine[]): string {
@@ -122,69 +123,6 @@ function cacheStablePromptPrefix(key: string, build: () => string): string {
   return value;
 }
 
-function formatOwnerDisplayId(ownerId: string, ownerDisplaySecret?: string) {
-  const hasSecret = ownerDisplaySecret?.trim();
-  const digest = hasSecret
-    ? createHmac("sha256", hasSecret).update(ownerId).digest("hex")
-    : sha256Hex(ownerId);
-  return digest.slice(0, 12);
-}
-
-const MAX_OWNER_PROMPT_LINE_BYTES = 1_024;
-const OWNER_PROMPT_PREFIX = "Allowlisted senders: ";
-const OWNER_PROMPT_SUFFIX = ". Allowlisted != owner.";
-
-function formatRawOwnerDisplayId(ownerId: string, maxBytes: number): string {
-  const sanitized = sanitizeForPromptLiteral(ownerId);
-  if (Buffer.byteLength(sanitized, "utf8") <= maxBytes) {
-    return sanitized;
-  }
-  if (maxBytes <= 3) {
-    return "";
-  }
-  return `${truncateUtf8Prefix(sanitized, maxBytes - 3)}...`;
-}
-
-function buildOwnerIdentityLine(
-  ownerNumbers: string[],
-  ownerDisplay: OwnerIdDisplay,
-  ownerDisplaySecret?: string,
-) {
-  const normalized = normalizeStringEntries(resolveOwnerPromptNumbers({ ownerNumbers }));
-  if (normalized.length === 0) {
-    return undefined;
-  }
-  const displayOwnerNumbers: string[] = [];
-  let remainingBytes = Math.min(
-    MAX_OWNER_PROMPT_CONTENT_BYTES,
-    MAX_OWNER_PROMPT_LINE_BYTES - Buffer.byteLength(OWNER_PROMPT_PREFIX + OWNER_PROMPT_SUFFIX),
-  );
-  for (const ownerId of normalized) {
-    const separatorBytes = displayOwnerNumbers.length > 0 ? 2 : 0;
-    const availableBytes = remainingBytes - separatorBytes;
-    if (availableBytes <= 0) {
-      break;
-    }
-    const displayOwnerId =
-      ownerDisplay === "hash"
-        ? formatOwnerDisplayId(ownerId, ownerDisplaySecret)
-        : formatRawOwnerDisplayId(ownerId, availableBytes);
-    if (!displayOwnerId) {
-      continue;
-    }
-    const nextBytes = Buffer.byteLength(displayOwnerId, "utf8") + separatorBytes;
-    if (nextBytes > remainingBytes) {
-      break;
-    }
-    displayOwnerNumbers.push(displayOwnerId);
-    remainingBytes -= nextBytes;
-  }
-  if (displayOwnerNumbers.length === 0) {
-    return undefined;
-  }
-  return `${OWNER_PROMPT_PREFIX}${displayOwnerNumbers.join(", ")}${OWNER_PROMPT_SUFFIX}`;
-}
-
 function buildMessageChannelOptions(runtimeChannel?: string): string | undefined {
   const externalChannels = normalizePromptCapabilityIds(listDeliverableMessageChannels()).filter(
     (channelId) => !CHANNEL_IDS.includes(channelId),
@@ -210,54 +148,6 @@ function formatFullAccessBlockedReason(reason?: EmbeddedFullAccessBlockedReason)
     return "sandbox constraints";
   }
   return "runtime constraints";
-}
-
-const MODEL_IDENTITY_PREFIX = "Current model identity:";
-
-export function buildModelIdentityPromptLine(model?: string): string | undefined {
-  const trimmed = model?.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  return `${MODEL_IDENTITY_PREFIX} ${trimmed}. If asked what model you are, answer with this value for the current run.`;
-}
-
-export function appendModelIdentitySystemPrompt(params: {
-  systemPrompt: string;
-  model?: string;
-}): string {
-  const line = buildModelIdentityPromptLine(params.model);
-  if (!line) {
-    return params.systemPrompt;
-  }
-
-  const source = params.systemPrompt;
-  const parts: string[] = [];
-  let cursor = 0;
-  for (let index = source.indexOf(MODEL_IDENTITY_PREFIX); index !== -1;) {
-    const nextLine = source.indexOf("\n", index);
-    const lineStart = source.lastIndexOf("\n", index) + 1;
-    if (!source.slice(lineStart, index).trimStart()) {
-      // Normalize only original bytes; replacement model text can itself contain CRLFs.
-      const preceding = source.slice(cursor, lineStart).replace(/\r\n/gu, "\n");
-      if (parts.length === 0) {
-        parts.push(preceding, line);
-      } else {
-        // Dropping a duplicate line also drops its preceding normalized LF.
-        parts.push(preceding.slice(0, -1));
-      }
-      cursor = nextLine === -1 ? source.length : nextLine;
-    }
-    // A later occurrence on the same line cannot have a whitespace-only prefix.
-    index = nextLine === -1 ? -1 : source.indexOf(MODEL_IDENTITY_PREFIX, nextLine + 1);
-  }
-  if (parts.length > 0) {
-    parts.push(source.slice(cursor).replace(/\r\n/gu, "\n"));
-    return parts.join("");
-  }
-
-  const base = params.systemPrompt.trimEnd();
-  return base ? `${base}\n\n${line}` : line;
 }
 
 export function buildAgentSystemPrompt(params: {
@@ -343,12 +233,11 @@ export function buildAgentSystemPrompt(params: {
 }) {
   const promptMode = params.promptMode ?? "full";
   const runtimeInfo = params.runtimeInfo;
+  const assistantIdentity = buildAssistantIdentityPrompt();
   const modelIdentityLine = buildModelIdentityPromptLine(blindRuntime(runtimeInfo)?.model);
   if (promptMode === "none") {
     params.onRenderedSkillsPrompt?.("");
-    return ["You are a personal assistant running inside OpenClaw.", modelIdentityLine]
-      .filter(Boolean)
-      .join("\n");
+    return [assistantIdentity, modelIdentityLine].filter(Boolean).join("\n");
   }
 
   const acpEnabled = params.acpEnabled === true;
@@ -552,6 +441,7 @@ export function buildAgentSystemPrompt(params: {
   const stablePrefixCacheKey = sha256Hex(
     JSON.stringify({
       promptMode,
+      assistantIdentity,
       interactionStyle: providerSectionOverrides.interaction_style,
       executionBias: providerSectionOverrides.execution_bias,
       providerStablePrefix,
@@ -565,7 +455,7 @@ export function buildAgentSystemPrompt(params: {
   );
   const stablePrefix = cacheStablePromptPrefix(stablePrefixCacheKey, () => {
     const lines: PromptLine[] = [
-      "You are a personal assistant running inside OpenClaw.",
+      assistantIdentity,
       "",
       providerSectionOverrides.interaction_style,
       providerSectionOverrides.execution_bias || (!isMinimal && buildExecutionBiasSection()),
@@ -578,7 +468,7 @@ export function buildAgentSystemPrompt(params: {
       "",
       ...bootstrapSystemPromptSections,
       "## Workspace Files (injected)",
-      "User-editable; OpenClaw loads below as Project Context.",
+      productMessage("User-editable; OpenClaw loads below as Project Context."),
       "",
     ];
 
@@ -866,5 +756,3 @@ export function buildAgentSystemPrompt(params: {
 
   return blindWorkspace(joinPromptLines(lines), params);
 }
-
-/* oxlint-disable max-lines -- TODO: split this grandfathered oversized file. */

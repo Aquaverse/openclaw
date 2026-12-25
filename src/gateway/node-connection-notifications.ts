@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { sliceUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { GatewayScheduler, GatewaySchedulerScope } from "../infra/gateway-scheduler.js";
+import { runtimeProductName } from "../shared/product-runtime-name.js";
 import type { NodeRegistry, NodeSession } from "./node-registry.js";
 
 type NotificationRegistry = Pick<
@@ -175,7 +176,7 @@ class NodeConnectionNotificationRouter {
         command: "system.notify",
         params: {
           title: "Node connected",
-          body: `${connectionLabel(source)} connected to OpenClaw.`,
+          body: `${connectionLabel(source)} connected to ${runtimeProductName()}.`,
           priority: "active",
           delivery: "auto",
         },
