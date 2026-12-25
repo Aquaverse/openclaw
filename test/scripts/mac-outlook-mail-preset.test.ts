@@ -45,11 +45,12 @@ elif [[ "$1 $2" == "config set" ]]; then
         fs.appendFileSync(root + "/calls.log", "set " + path + " " + value + "\\n");
         changed = true;
       }
-      console.log(changed ? "Updated" : "No change");
+      console.log(changed ? "Updated config paths. " + process.env.RELOAD_HINT : "No change");
     ' "$state_dir" "$4"
   else
     printf '%s' "$4" > "$state_dir/enabled"
     printf 'set %s %s\\n' "$3" "$4" >> "$state_dir/calls.log"
+    echo "Updated $3. The Gateway is restarting to apply it."
   fi
 elif [[ "$1 $2" == "gateway restart" ]]; then
   printf 'restart\\n' >> "$state_dir/calls.log"
@@ -58,12 +59,14 @@ fi
     );
     chmodSync(fakeOpenClaw, 0o755);
 
+    let hint = "Change will apply without restarting the gateway.";
     const execute = () => {
       execFileSync("/bin/bash", [script, "--app-path", appPath, "--prefix", prefix], {
         env: {
           ...process.env,
           OPENCLAW_BIN_OVERRIDE: fakeOpenClaw,
           NODE_BIN_OVERRIDE: process.execPath,
+          RELOAD_HINT: hint,
         },
       });
     };
@@ -76,11 +79,9 @@ fi
     };
 
     run("first-client-id");
-    expect(readFileSync(join(root, "commands"), "utf8").trim().split("\n")).toEqual([
-      "config set",
-      "gateway restart",
-    ]);
+    expect(readFileSync(join(root, "commands"), "utf8").trim().split("\n")).toEqual(["config set"]);
     run("first-client-id");
+    hint = "Restart the gateway to apply.";
     run("upgraded-client-id");
     rmSync(join(resources, "outlook-mail.env"));
     execute();
@@ -89,11 +90,9 @@ fi
     expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
       "set plugins.entries.outlook-mail.config.oauthClientId first-client-id",
       "set plugins.entries.outlook-mail.enabled true",
-      "restart",
       "set plugins.entries.outlook-mail.config.oauthClientId upgraded-client-id",
       "restart",
       "set plugins.entries.outlook-mail.enabled false",
-      "restart",
     ]);
   });
 });

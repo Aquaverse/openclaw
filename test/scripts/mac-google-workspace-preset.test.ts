@@ -44,11 +44,12 @@ elif [[ "$1 $2" == "config set" ]]; then
         fs.appendFileSync(root + "/calls.log", "set " + path + " " + value + "\\n");
         changed = true;
       }
-      console.log(changed ? "Updated" : "No change");
+      console.log(changed ? "Updated config paths. " + process.env.RELOAD_HINT : "No change");
     ' "$state_dir" "$4"
   else
     printf '%s' "$4" > "$state_dir/enabled"
     printf 'set %s %s\\n' "$3" "$4" >> "$state_dir/calls.log"
+    echo "Updated $3. The Gateway is restarting to apply it."
   fi
 elif [[ "$1 $2" == "gateway restart" ]]; then
   printf 'restart\\n' >> "$state_dir/calls.log"
@@ -57,12 +58,14 @@ fi
     );
     chmodSync(fakeOpenClaw, 0o755);
 
+    let hint = "Change will apply without restarting the gateway.";
     const execute = () => {
       execFileSync("/bin/bash", [script, "--app-path", appPath, "--prefix", prefix], {
         env: {
           ...process.env,
           OPENCLAW_BIN_OVERRIDE: fakeOpenClaw,
           NODE_BIN_OVERRIDE: process.execPath,
+          RELOAD_HINT: hint,
         },
       });
     };
@@ -76,7 +79,9 @@ fi
 
     run("first.apps.googleusercontent.com", "first-secret");
     run("first.apps.googleusercontent.com", "first-secret");
+    hint = "Restart the gateway to apply.";
     run("upgraded.apps.googleusercontent.com", "upgraded-secret");
+    hint = "No gateway restart needed.";
     run("upgraded.apps.googleusercontent.com", "rotated-secret");
     rmSync(join(resources, "google-workspace.env"));
     execute();
@@ -86,14 +91,11 @@ fi
       "set plugins.entries.google-workspace.config.oauthClientId first.apps.googleusercontent.com",
       "set plugins.entries.google-workspace.config.oauthClientSecret first-secret",
       "set plugins.entries.google-workspace.enabled true",
-      "restart",
       "set plugins.entries.google-workspace.config.oauthClientId upgraded.apps.googleusercontent.com",
       "set plugins.entries.google-workspace.config.oauthClientSecret upgraded-secret",
       "restart",
       "set plugins.entries.google-workspace.config.oauthClientSecret rotated-secret",
-      "restart",
       "set plugins.entries.google-workspace.enabled false",
-      "restart",
     ]);
   });
 });

@@ -58,8 +58,9 @@ else
   ' >"$BATCH" || exit 0
   RESULT="$(NO_COLOR=1 "$OPENCLAW_BIN" config set --batch-file "$BATCH" 2>/dev/null)" || exit 0
 fi
-if [[ "${RESULT##*$'\n'}" != "No change" ]]; then
-  [[ "${ASKPEPIO_DEFER_GATEWAY:-0}" == 1 ]] && exit 0
+# The CLI reports when a manual restart is required. Hot reloads and restarts
+# already scheduled by config.patch must not interrupt the opening dashboard.
+if [[ "${ASKPEPIO_DEFER_GATEWAY:-0}" != 1 && "$RESULT" == *"Restart the gateway to apply." ]]; then
   "$OPENCLAW_BIN" gateway restart --json >/dev/null 2>&1 || true
 fi
 exit 0
