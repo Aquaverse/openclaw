@@ -4,6 +4,8 @@ import { serialize } from "node:v8";
 import { serializeModelRequestBody } from "@openclaw/ai/internal/shared";
 import { Type } from "typebox";
 import { afterEach, expect, it, vi } from "vitest";
+import { convertToLlm } from "../../../packages/agent-core/src/harness/messages.js";
+import { buildSessionContext } from "../../../packages/agent-core/src/harness/session/session.js";
 import { configureAiTransportHost, getAiTransportHost } from "../../../packages/ai/src/host.js";
 import {
   modelRequestBodyState,
@@ -11,6 +13,7 @@ import {
   encodedModelRequestBodyStream,
 } from "../../../packages/ai/src/transports/model-request-body.js";
 import { createOpenAICompletionsTransportStreamFn } from "../../../packages/ai/src/transports/openai-completions-transport.js";
+import { privacyBlockCategories } from "../../../packages/gateway-protocol/src/privacy-block.js";
 import { createDeferred } from "../../../test/helpers/promise.js";
 import { assertPayloadAllowed } from "../../askpepio/block-payload.js";
 import {
@@ -19,6 +22,7 @@ import {
   type DiagnosticEventPayload,
 } from "../../infra/diagnostic-events.js";
 import { createDiagnosticTraceContext } from "../../infra/diagnostic-trace-context.js";
+import { providerPrivacyBlock } from "../../shared/privacy-block.js";
 import { makeProviderModelFixture } from "../test-helpers/provider-model-fixture.js";
 import { prepareProviderPrompt } from "./provider-prompt-serialization.js";
 import {
@@ -60,7 +64,7 @@ it("blocks enterprise identifiers added by a payload hook before any provider re
       assertPayloadAllowed(payload, {
         schema_version: 1,
         policy_version: 3,
-        categories: [],
+        categories: ["EMAIL"],
         keywords: [],
         identifiers: [{ prefix: "EMP-", digits: 4 }],
       }),
@@ -83,10 +87,18 @@ it("blocks enterprise identifiers added by a payload hook before any provider re
     );
     return stream.result();
   };
-  expect(await request("EMP-1234")).toMatchObject({
+  const rejected = await request("EMP-1234");
+  expect(providerPrivacyBlock(rejected)).toEqual({
+    reasons: [{ source: "request", category: "TERM" }],
+  });
+  expect(rejected).toMatchObject({
     stopReason: "error",
     errorMessage: "403 privacy_blocked",
   });
+  expect(providerPrivacyBlock(await request("EMP-1234 demo@example.org"))?.reasons).toEqual([
+    { source: "request", category: "EMAIL" },
+    { source: "request", category: "TERM" },
+  ]);
   expect(send).not.toHaveBeenCalled();
   expect(state.lastAttempt).toBeUndefined();
   expect((await request("approved")).stopReason).toBe("stop");
@@ -370,4 +382,64 @@ it("hashes prompt prefixes without assembling copies of their serialized fields"
     spy.mockRestore();
     syncBuiltinESMExports();
   }
+});
+
+it("drops a managed privacy block from the next serialized completion request", async () => {
+  const model = makeProviderModelFixture<"openai-completions">({
+    id: "fixture-model",
+    provider: "openai",
+    api: "openai-completions",
+    baseUrl: "https://provider.invalid/v1",
+  });
+  const reasons = ["body", "attachment"].flatMap((source) =>
+    privacyBlockCategories.map((category) => ({ source, category })),
+  );
+  const privacyBlock = { reasons };
+  const requests: string[] = [];
+  const send: typeof fetch = async (_input, init) => {
+    requests.push(await new Response(init?.body).text());
+    if (requests.length === 1) {
+      return Response.json(
+        {
+          error: {
+            message: "Forbidden",
+            type: "permission_error",
+            code: "privacy_blocked",
+            provider_specific_fields: { privacy_block: privacyBlock },
+            param: null,
+          },
+        },
+        { status: 403 },
+      );
+    }
+    return new Response(
+      'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  };
+  configureAiTransportHost({ ...originalHost, buildModelFetch: () => send });
+  const stream = createOpenAICompletionsTransportStreamFn();
+  const blocked = { role: "user" as const, content: "blocked input", timestamp: 1 };
+  const next = { role: "user" as const, content: "next question", timestamp: 2 };
+  const options = { apiKey: "fixture" };
+  const denial = await (await stream(model, { messages: [blocked] }, options)).result();
+  expect(providerPrivacyBlock(denial)).toEqual(privacyBlock);
+  expect(denial).toMatchObject({ stopReason: "error", errorCode: "privacy_blocked" });
+  const context = buildSessionContext(
+    [blocked, denial, next].map((message, i) => ({
+      type: "message" as const,
+      message,
+      id: String(i),
+      parentId: i ? String(i - 1) : null,
+      timestamp: new Date(message.timestamp).toISOString(),
+    })),
+  );
+  const reply = await (
+    await stream(model, { messages: convertToLlm(context.messages) }, options)
+  ).result();
+  expect(reply.stopReason).toBe("stop");
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toContain("blocked input");
+  expect(requests[1]).toContain("next question");
+  expect(requests[1]).not.toMatch(/blocked input|privacy_blocked/);
 });

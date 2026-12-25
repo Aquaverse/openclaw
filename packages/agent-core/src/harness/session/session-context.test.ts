@@ -349,3 +349,64 @@ it("keeps tool ownership within the latest reset when resets repeat", () => {
   expect(Object.getOwnPropertyDescriptor(keptAssistant ?? {}, historyPrelude)?.value).toBe(true);
   expect(JSON.stringify(context.messages)).not.toContain("discarded conversation");
 });
+
+it("omits blocked turns from model history without changing the transcript or losing the next input", () => {
+  const first = user("a", null, "ordinary history");
+  const reply = assistant("b", "a", "done");
+  const blocked = user("c", "b", "blocked request");
+  const denied = messageEntry(
+    "f",
+    "e",
+    assistantMessage([], {
+      stopReason: "error",
+      errorCode: "privacy_blocked",
+      errorMessage: "403 Forbidden",
+    }),
+  );
+  const legacy = messageEntry(
+    "h",
+    "g",
+    assistantMessage([], {
+      stopReason: "error",
+      errorCode: "403",
+      errorMessage: "403: privacy_blocked; Retry-After: 3 seconds",
+    }),
+  );
+  const next = user("i", "h", "safe follow-up");
+  const entries = [
+    first,
+    reply,
+    blocked,
+    toolCall("d", "c", "call"),
+    toolResult("e", "d", "call", "blocked result"),
+    denied,
+    user("g", "f", "another block"),
+    legacy,
+    next,
+  ];
+  expect(buildSessionContext(entries).messages).toEqual([
+    first.message,
+    reply.message,
+    next.message,
+  ]);
+  expect(blocked.message.content).toBe("blocked request");
+  expect(entries).toHaveLength(9);
+});
+
+it("keeps ordinary denials and quoted privacy errors in model history", () => {
+  const entries = [
+    user("a", null, "403 privacy_blocked"),
+    messageEntry(
+      "b",
+      "a",
+      assistantMessage([], {
+        stopReason: "error",
+        errorCode: "403",
+        errorMessage: "403 Forbidden",
+      }),
+    ),
+    user("c", "b", "quote the error"),
+    assistant("d", "c", "403 privacy_blocked"),
+  ];
+  expect(buildSessionContext(entries).messages).toEqual(entries.map((entry) => entry.message));
+});

@@ -66,7 +66,7 @@ export function formatProviderRefusalText(message: {
   errorCode?: unknown;
   errorMessage?: unknown;
 }): string | undefined {
-  if (isPrivacyBlockError(message.errorMessage)) {
+  if (isPrivacyBlockError(message.errorMessage, message.errorCode)) {
     return PRIVACY_BLOCK_NOTICE;
   }
   const refusal = Array.isArray(message.diagnostics)

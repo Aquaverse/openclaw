@@ -671,3 +671,19 @@ it("keeps source observers outside the public preparation contract", () => {
     ]
   >();
 });
+
+it("excludes privacy denials and their inputs from the summary prompt", () => {
+  const entries = [
+    user("keep this"),
+    assistant("accepted"),
+    user("sensitive input"),
+    assistant([], { stopReason: "error", errorCode: "privacy_blocked" }),
+    user("new question"),
+    assistant("answered"),
+  ].map(createMessageEntry);
+  const result = prepare(entries);
+  const prompt = JSON.stringify([...result.messagesToSummarize, ...result.turnPrefixMessages]);
+  expect(prompt).toContain("keep this");
+  expect(prompt).not.toContain("sensitive input");
+  expect(prompt).not.toContain("privacy_blocked");
+});

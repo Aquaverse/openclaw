@@ -1,4 +1,5 @@
 import { preserveCompactionReplayWindow } from "@openclaw/ai/transports";
+import { isPrivacyBlockedAssistant } from "../../../../packages/agent-core/src/harness/session/privacy-block.js";
 import { filterHeartbeatTranscriptArtifacts } from "../../../auto-reply/heartbeat-filter.js";
 import { resolveSessionStorePathCore } from "../../../config/sessions/paths.js";
 import { patchSessionEntryCore } from "../../../config/sessions/session-accessor.js";
@@ -242,7 +243,12 @@ export async function prepareEmbeddedAttemptHistory(
     }
     input.setup.prepStages.mark("history-window");
     cacheTrace?.recordStage("session:limited", { messages: limited });
-    if (limited.length > 0 || prior.length > 0 || isSettledTurnFinalization) {
+    if (
+      limited.length > 0 ||
+      prior.length > 0 ||
+      isSettledTurnFinalization ||
+      activeSession.messages.some(isPrivacyBlockedAssistant)
+    ) {
       activeSession.agent.state.messages = limited;
     }
   }

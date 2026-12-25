@@ -53,10 +53,16 @@ describe("formatAssistantErrorText", () => {
       errorCode: "403",
       errorType: "permission_error",
     };
+    const coded = { ...message, errorCode: "privacy_blocked", errorMessage: "403 Forbidden" };
+    expect(classifyAssistantFailoverReason(coded)).toBeNull();
+    expectBothCopies(
+      coded,
+      "Your organization blocked this request. This message won’t be sent to the AI as conversation history.",
+    );
     expect(classifyAssistantFailoverReason(message)).toBeNull();
     expectBothCopies(
       message,
-      "Your organization blocked this request. Check the message and attachments before trying again.",
+      "Your organization blocked this request. This message won’t be sent to the AI as conversation history.",
     );
     expect(classifyAssistantFailoverReason({ ...message, errorMessage: "403 Forbidden" })).toBe(
       "auth",

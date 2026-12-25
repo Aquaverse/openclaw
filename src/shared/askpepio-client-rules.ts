@@ -180,9 +180,8 @@ export function createClientBlockMatcher(rules: ClientRuleset) {
       (/^[a-z0-9]{1,3}$/.test(key) ? short : standard).push(key);
     }
   }
-  return (text: string) => {
+  function matchesTerm(text: string): boolean {
     if (
-      rules.categories.some((name) => detectors[name](text)) ||
       rules.identifiers.some(({ prefix, digits }) => matchesIdentifier(text, prefix, digits)) ||
       exact.some((term) => text.includes(term))
     ) {
@@ -197,9 +196,18 @@ export function createClientBlockMatcher(rules: ClientRuleset) {
     }
     const compacted = compact(folded);
     return standard.some((key) => compacted.includes(key));
+  }
+  return (text: string) => {
+    const categories: Array<ClientRuleset["categories"][number] | "TERM"> = rules.categories.filter(
+      (name) => detectors[name](text),
+    );
+    if (matchesTerm(text)) {
+      categories.push("TERM");
+    }
+    return categories;
   };
 }
 
 export function matchesClientBlock(rules: ClientRuleset, text: string): boolean {
-  return createClientBlockMatcher(rules)(text);
+  return createClientBlockMatcher(rules)(text).length > 0;
 }

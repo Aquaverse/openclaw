@@ -54,7 +54,7 @@ describe("renderAssistantRequestFailureCopy", () => {
       },
     );
     expectBoth(
-      "Your organization blocked this request. Check the message and attachments before trying again.",
+      "Your organization blocked this request. This message won’t be sent to the AI as conversation history.",
       {
         ...fields,
         errorMessage: "403 privacy_blocked",

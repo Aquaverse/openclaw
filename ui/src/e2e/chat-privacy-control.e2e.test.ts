@@ -154,7 +154,22 @@ suite.define(() => {
             content: summary,
             timestamp: 4,
             customType: "run-failed-before-reply",
-            openclawRunError: { runId: "blocked", summary },
+            openclawRunError: {
+              runId: "blocked",
+              summary,
+              cause: {
+                provider: "vllm",
+                privacyBlock: {
+                  reasons: [
+                    { source: "body", category: "SECRET" },
+                    { source: "body", category: "EMAIL" },
+                    { source: "attachment", category: "PHONE" },
+                    { source: "attachment", category: "EMAIL" },
+                    { source: "body", category: "EMAIL" },
+                  ],
+                },
+              },
+            },
           },
         ],
         methodResponses: {
@@ -242,6 +257,18 @@ suite.define(() => {
         .locator(".chat-run-failure")
         .filter({ hasText: "企业策略已阻止本次请求" });
       await failure.locator(".chat-run-failure__title").waitFor();
+      expect(await failure.locator(".chat-run-failure__title").textContent()).toContain(
+        "这条消息不会作为对话历史发送给 AI。",
+      );
+      expect(await failure.locator(".chat-run-failure__title").textContent()).toContain(
+        "正文命中「密码和凭据」、「电子邮箱」规则。附件命中「手机号」、「电子邮箱」规则。",
+      );
+      expect(
+        await failure
+          .locator(".chat-run-failure__title")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+      ).toBe(true);
+      await failure.screenshot({ path: `${suite.artifactDir}/privacy-history.png` });
       expect(await failure.locator(".chat-run-failure__retry").count()).toBe(0);
       const panel = page.getByRole("dialog", { name: "敏感信息脱敏" });
       const capture = async (stage = scope) => {
@@ -385,7 +412,7 @@ suite.define(() => {
             schema_version: 1,
             policy_version: version,
             categories: ["ACCOUNT"],
-            keywords: [],
+            keywords: [{ match: "exact", term: "demo" }],
             identifiers: [],
           },
         }),
@@ -396,6 +423,7 @@ suite.define(() => {
       await draft.press("Enter");
       const blocked = page.locator(".app-toast").filter({ hasText: "企业策略已阻止本次请求" });
       await blocked.waitFor({ timeout: 5000 });
+      expect(await blocked.textContent()).toContain("正文命中「登录账号」、「企业关键词」规则");
       expect(await gateway.getRequests("chat.send")).toEqual([]);
       expect(await draft.inputValue()).toBe(message);
       const frame = await takeControlUiScreenshotFrame(

@@ -2101,6 +2101,15 @@ describe("agent event handler", () => {
           failoverReason: "f".repeat(301),
           providerRuntimeFailureKind: "k".repeat(301),
           providerErrorType: "t".repeat(301),
+          providerErrorCode: "privacy_blocked",
+          privacyBlock: {
+            rule_id: "log-only",
+            reasons: [
+              { source: "body", category: "PHONE", value: "log-only" },
+              { source: "body", category: "log-only" },
+              { source: "attachment", category: "TERM" },
+            ],
+          },
           providerErrorMessagePreview: `${"x".repeat(299)}🚀tail`,
           httpStatus: "invalid",
           rawErrorPreview: "log-only",
@@ -2118,6 +2127,13 @@ describe("agent event handler", () => {
         failoverReason: "f".repeat(300),
         providerRuntimeFailureKind: "k".repeat(300),
         providerErrorType: "t".repeat(300),
+        providerErrorCode: "privacy_blocked",
+        privacyBlock: {
+          reasons: [
+            { source: "body", category: "PHONE" },
+            { source: "attachment", category: "TERM" },
+          ],
+        },
         providerErrorMessagePreview: "x".repeat(299),
       });
       expect(Value.Check(ChatEventSchema, payload)).toBe(true);

@@ -15,6 +15,7 @@ import {
   projectPlacedBackgroundResultMessage,
   readBackgroundResultPlacement,
 } from "./background-result-placement.js";
+import { omitPrivacyBlockedTurns } from "./privacy-block.js";
 import { selectResetKeptEntries } from "./tool-result-pairing.js";
 import { isTranscriptArtifactProvider } from "./transcript-model.js";
 
@@ -228,5 +229,9 @@ export function buildSessionContext(pathEntries: SessionTreeEntry[]): SessionCon
       model = { provider: entry.message.provider, modelId: entry.message.model };
     }
   }
-  return { messages: Array.from(iterateSessionContextMessages(pathEntries)), thinkingLevel, model };
+  return {
+    messages: omitPrivacyBlockedTurns(Array.from(iterateSessionContextMessages(pathEntries))),
+    thinkingLevel,
+    model,
+  };
 }

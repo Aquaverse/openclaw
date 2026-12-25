@@ -172,8 +172,14 @@ const enModelControls = {
         DE_SV_NUMBER: "German social insurance numbers",
         IBAN_CODE: "International bank account numbers (IBAN)",
         OTHER_IP: "Other IP addresses",
+        blockedWithReasons:
+          "Your organization blocked this request. {reasons}This message won’t be sent to the AI as conversation history.",
+        blockedBody: "Message text matched “{categories}”. ",
+        blockedAttachment: "Attachments matched “{categories}”. ",
+        blockedRequest: "The request matched “{categories}”. ",
+        ruleSeparator: "”, “",
         blocked:
-          "Your organization blocked this request. Check the message and attachments before trying again.",
+          "Your organization blocked this request. This message won’t be sent to the AI as conversation history.",
         effortOff: "Thinking off",
       },
       piiReplaceEnabled:

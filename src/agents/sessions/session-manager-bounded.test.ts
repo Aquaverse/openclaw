@@ -947,3 +947,26 @@ it("preserves explicit reset retention of excluded user input in a bounded reope
     },
   );
 });
+
+it("keeps privacy blocks visible but out of model context after reopening a session", async () => {
+  const { dir, scope } = await createSessionScope("privacy-block");
+  const manager = SessionManager.open(scope, dir);
+  const blocked = makeUserMessage("blocked input", 1);
+  await manager.appendMessageAsync(blocked);
+  await manager.appendMessageAsync({
+    ...buildAssistantMessage(""),
+    content: [],
+    stopReason: "error",
+    errorMessage: "403 privacy_blocked",
+    errorCode: "403",
+  });
+  expect(manager.buildSessionContext().messages).toEqual([]);
+  const next = makeUserMessage("safe follow-up", 3);
+  await manager.appendMessageAsync(next);
+  await reconcile(scope);
+  const reopened = await SessionManager.openBoundedAsync(scope, { maxBytes: 4096, maxEvents: 10 });
+  expect(reopened.buildSessionContext().messages).toEqual([next]);
+  expect(await loadTranscriptEvents(scope)).toContainEqual(
+    expect.objectContaining({ message: blocked }),
+  );
+});

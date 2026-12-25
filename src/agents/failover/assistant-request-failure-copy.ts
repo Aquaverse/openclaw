@@ -360,7 +360,7 @@ export function renderRecordedAssistantFailureCopy(
     return `⚠️ ${approvalMessage}`;
   }
   const raw = typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
-  if (isPrivacyBlockError(raw) || raw === PRIVACY_BLOCK_NOTICE) {
+  if (isPrivacyBlockError(raw, message.errorCode) || raw === PRIVACY_BLOCK_NOTICE) {
     return PRIVACY_BLOCK_NOTICE;
   }
   // Terminal lifecycle errors can already contain our safe copy without the original failure facts.

@@ -111,7 +111,19 @@ export function ChatRunFailureNotice(props: {
   onSettled(() => () => stopFollowing?.());
   return (
     <openclaw-chat-run-failure-notice style={{ display: "contents" }}>
-      <div class="chat-run-failure" role="status" data-placement={placement()} ref={setLine}>
+      <div
+        class="chat-run-failure"
+        data-privacy-block={
+          blocked()
+            ? (props.cause?.privacyBlock?.reasons.length ?? 0) > 1
+              ? "multiple"
+              : "single"
+            : undefined
+        }
+        role="status"
+        data-placement={placement()}
+        ref={setLine}
+      >
         <Popover
           id={panelId}
           class="chat-run-failure__panel"

@@ -228,7 +228,7 @@ export function classifyFailoverSignalCore(
   classifyProviderError?: ProviderErrorClassifier,
 ): FailoverClassification | null {
   if (
-    isPrivacyBlockError(signal.message) ||
+    isPrivacyBlockError(signal.message, signal.code) ||
     resolveExecutionApprovalFailureMessage(signal.message)
   ) {
     return null;

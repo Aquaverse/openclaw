@@ -62,6 +62,14 @@ function sanitize(messages: AgentMessage[], overrides: Partial<GenericReplayHist
 }
 
 describe("generic replay sanitization", () => {
+  it("removes blocked inputs before normalizing failed assistant turns", async () => {
+    const blocked = { role: "user" as const, content: "private", timestamp: 1 };
+    const error = assistant({ content: [], stopReason: "error", errorCode: "privacy_blocked" });
+    const next = { role: "user" as const, content: "safe", timestamp: 2 };
+    expect(await sanitize([blocked, error]).run).toEqual([]);
+    expect(await sanitize([blocked, error, next]).run).toEqual([next]);
+  });
+
   it("preserves provenance and replay/billing metadata while repairing content and ids", async () => {
     const replay = { type: "fixture-replay", v: 1, data: "opaque" };
     // Sparse legacy usage is deliberately accepted once at the transcript fixture boundary.

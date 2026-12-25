@@ -1,4 +1,8 @@
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
+import {
+  privacyBlockFromReasons,
+  type PrivacyReason,
+} from "../../packages/gateway-protocol/src/privacy-block.js";
 import { createClientBlockMatcher, type ClientRuleset } from "../shared/askpepio-client-rules.js";
 import { workspaceCatalogSession } from "./browser-login.js";
 import { readClientRuleset } from "./client-ruleset.js";
@@ -13,12 +17,13 @@ export function assertPayloadAllowed(payload: unknown, rules: ClientRuleset): vo
   }
   const matches = createClientBlockMatcher(rules);
   const checked = new Set<string>();
+  const categories = new Set<PrivacyReason["category"]>();
   function inspect(text: string) {
     if (!text || checked.has(text)) {
       return;
     }
-    if (matches(text)) {
-      throw new Error("403 privacy_blocked");
+    for (const category of matches(text)) {
+      categories.add(category);
     }
     checked.add(text);
   }
@@ -101,6 +106,15 @@ export function assertPayloadAllowed(payload: unknown, rules: ClientRuleset): vo
       fields(tool.function.description);
       fields(tool.function.parameters);
     }
+  }
+  if (categories.size) {
+    const block = privacyBlockFromReasons(
+      Array.from(categories, (category) => ({ source: "request", category })),
+    );
+    throw Object.assign(new Error("403 privacy_blocked"), {
+      code: "privacy_blocked",
+      error: { provider_specific_fields: { privacy_block: block } },
+    });
   }
 }
 

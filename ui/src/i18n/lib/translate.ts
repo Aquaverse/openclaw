@@ -341,7 +341,14 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
     "chat.modelControls.privacy.DE_SV_NUMBER": "德国社会保险号",
     "chat.modelControls.privacy.IBAN_CODE": "国际银行账号",
     "chat.modelControls.privacy.OTHER_IP": "其他 IP",
-    "chat.modelControls.privacy.blocked": "企业策略已阻止本次请求。请检查正文和附件后重试。",
+    "chat.modelControls.privacy.blockedWithReasons":
+      "企业策略已阻止本次请求。{reasons}这条消息不会作为对话历史发送给 AI。",
+    "chat.modelControls.privacy.blockedBody": "正文命中「{categories}」规则。",
+    "chat.modelControls.privacy.blockedAttachment": "附件命中「{categories}」规则。",
+    "chat.modelControls.privacy.blockedRequest": "请求命中「{categories}」规则。",
+    "chat.modelControls.privacy.ruleSeparator": "」、「",
+    "chat.modelControls.privacy.blocked":
+      "企业策略已阻止本次请求。这条消息不会作为对话历史发送给 AI。",
     "chat.modelControls.privacy.effortOff": "思考关",
     "cron.form.localTime": "本地时间",
     "cron.form.dateTimeHelp": "请按本地时区输入日期和时间。",

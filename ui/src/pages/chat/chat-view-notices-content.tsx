@@ -431,11 +431,12 @@ export function ChatComposerNoticesContent(props: ChatComposerNoticesProps) {
       </Show>
       <Show when={!hasTranscriptFailure() && !usageLimit() && props.runError}>
         {(error) => {
-          const failure = () => serviceFailure(error().summary, getLocale());
+          const failure = () => serviceFailure(error().summary, getLocale(), error().cause);
           return (
             <>
               <ChatErrorNotice
                 error={error().summary}
+                displayError={error().cause?.privacyBlock ? failure().detail : undefined}
                 action={refresh}
                 onDismiss={props.onDismissRunError}
                 tone={contention() ? "warn" : "danger"}

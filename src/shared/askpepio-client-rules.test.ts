@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type ClientRuleset,
+  createClientBlockMatcher,
   matchesClientBlock,
   parseClientRuleset,
 } from "./askpepio-client-rules.js";
@@ -14,6 +15,15 @@ const empty: ClientRuleset = {
 };
 
 describe("AskPepio client block rules", () => {
+  it("collects categories and enterprise rules for the same input", () => {
+    const match = createClientBlockMatcher({
+      ...empty,
+      categories: ["EMAIL", "ACCOUNT"],
+      keywords: [{ match: "exact", term: "demo" }],
+    });
+    expect(match("登录账号：demo demo@example.org")).toEqual(["EMAIL", "ACCOUNT", "TERM"]);
+  });
+
   it("accepts only bounded, supported data and rejects the entire invalid package", () => {
     const term = { term: "🪐".repeat(80), match: "exact" };
     const raw = { ...empty, categories: ["EMAIL"], keywords: [term] };
