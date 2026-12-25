@@ -67,6 +67,24 @@ async function fetchRows(url: URL, key: string, loopback: boolean, signal?: Abor
 
 type ModelLimits = { contextWindow?: number; maxTokens?: number; vision?: boolean };
 
+function modelVision(row: Record<string, unknown>, info?: Record<string, unknown>) {
+  for (const flag of [row.supports_vision, info?.supports_vision]) {
+    if (typeof flag === "boolean") {
+      return flag;
+    }
+  }
+  for (const inputs of [row.supported_modalities, info?.supported_modalities]) {
+    if (
+      Array.isArray(inputs) &&
+      inputs.length > 0 &&
+      inputs.every((value) => typeof value === "string" && value.trim().length > 0)
+    ) {
+      return inputs.includes("image");
+    }
+  }
+  return undefined;
+}
+
 async function listModels(
   endpoint: string,
   key: string,
@@ -97,9 +115,8 @@ async function listModels(
       continue;
     }
     const info = isRecord(row.model_info) ? row.model_info : undefined;
-    const vision = row.supports_vision ?? info?.supports_vision;
     rows.set(row.id, {
-      vision: typeof vision === "boolean" ? vision : undefined,
+      vision: modelVision(row, info),
       contextWindow: modelContextWindow(row),
       maxTokens: positive(row.max_output_tokens) ?? positive(info?.max_output_tokens),
     });

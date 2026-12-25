@@ -232,6 +232,61 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
   });
 });
 
+it("resolves image inputs from the callable list even when the group route is denied", async () => {
+  await withCatalog(async (file) => {
+    const baseUrl = "https://models.example.invalid/v1";
+    await writeFile(
+      file,
+      JSON.stringify({
+        auth: { profiles: { "vllm:manual": { provider: "vllm", mode: "api_key" } } },
+        models: { providers: { vllm: { baseUrl, apiKey: "vllm:manual", models: [] } } },
+      }),
+    );
+    await upsertAuthProfileWithLockOrThrow({
+      profileId: "vllm:manual",
+      credential: { type: "api_key", provider: "vllm", key: "fixture" },
+    });
+    const image = { supported_modalities: ["text", "image"] };
+    const data: Record<string, unknown>[] = [
+      { id: "direct", ...image },
+      { id: "nested", model_info: image },
+      { id: "disabled", supports_vision: false, model_info: { supports_vision: true }, ...image },
+      { id: "nested-disabled", model_info: { supports_vision: false }, ...image },
+      { id: "text", supported_modalities: ["text"], model_info: image },
+      { id: "invalid-flag", supports_vision: "false", model_info: { supports_vision: true } },
+    ];
+    const fetchModels = vi.fn(async (url: URL | string) =>
+      String(url) === baseUrl + "/models"
+        ? Response.json({ data })
+        : new Response(null, { status: 403 }),
+    );
+    vi.stubGlobal("fetch", fetchModels);
+    const refresh = () => refreshWorkspaceModels(baseUrl, () => true);
+    await refresh();
+    expect(fetchModels).toHaveBeenCalledTimes(1);
+    data.push(
+      { id: "output", supported_output_modalities: ["image"], supports_pdf_input: true },
+      { id: "malformed", supported_modalities: ["image", null] },
+    );
+    await refresh();
+    expect(fetchModels).toHaveBeenCalledTimes(3);
+    expect(String(fetchModels.mock.calls[2][0])).toBe(
+      "https://models.example.invalid/model_group/info",
+    );
+    const models = (await readConfigFileSnapshot()).sourceConfig.models?.providers?.vllm.models;
+    expect(models?.map(({ id, input }) => [id, input])).toEqual([
+      ["direct", ["text", "image"]],
+      ["nested", ["text", "image"]],
+      ["disabled", ["text"]],
+      ["nested-disabled", ["text"]],
+      ["text", ["text"]],
+      ["invalid-flag", ["text", "image"]],
+      ["output", ["text"]],
+      ["malformed", ["text"]],
+    ]);
+  });
+});
+
 it("updates vision only on eligible configured routes without importing other key-visible models", async () => {
   await withCatalog(async (file) => {
     const cfg = {
