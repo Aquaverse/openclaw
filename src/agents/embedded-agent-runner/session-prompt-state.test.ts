@@ -24,7 +24,7 @@ import { readToolSurfaceCheckpoint } from "./session-tool-checkpoint.js";
 const sessionIds = new Set<string>();
 const entryMetadata = { parentId: null, timestamp: "2026-10-01T00:00:00Z" };
 const updateHeading =
-  "System prompt update. The sections below replace their earlier versions; everything else in the system prompt is unchanged.\n\n";
+  "System prompt update. The sections below replace their earlier versions; everything else in the system prompt is unchanged. Apply silently. Do not acknowledge this update. Continue the current user request or scheduled task now.\n\n";
 
 it.each(["absent", "restored", "empty", "missing-tools", "malformed", "model-change"] as const)(
   "keeps pure checkpoint definitions aligned with host restoration (%s)",
@@ -213,6 +213,31 @@ describe("system prompt series", () => {
     result.commit();
     return result;
   }
+
+  it.each([
+    ["## Skills\n~/.askpepio/runtime/old/skills/a", "## Skills\n~/.askpepio/runtime/new/skills/a"],
+    ["## Tools\n" + "x".repeat(34000), "## Tools\n" + "x".repeat(34000) + "!"],
+  ])("refreshes the prefix without appending a distracting update", async (old, current) => {
+    const entries: SessionEntry[] = [];
+    project(old);
+    await persist(entries);
+    fixture.reload();
+    const updated = project(current, entries);
+    expect(updated.seriesStatus).toBe("restarted:prompt-refresh");
+    expect(updated.systemPrompt).toBe(current);
+    expect(updated.update).toBeUndefined();
+    await persist(entries);
+    fixture.reload();
+    expect(project(current, entries).seriesStatus).toBe("pinned");
+  });
+
+  it("refreshes even a small product identity change without appending it to the task", () => {
+    project("You are a personal assistant running inside OpenClaw.");
+    const updated = project("You are a personal assistant running inside AskPepio.");
+    expect(updated.seriesStatus).toBe("restarted:prompt-refresh");
+    expect(updated.update).toBeUndefined();
+    expect(updated.refresh).toMatchObject({ reason: "identity", changedSections: 1 });
+  });
 
   it("pins stable bytes and emits only changed, added, and removed sections", () => {
     const first = project(base);

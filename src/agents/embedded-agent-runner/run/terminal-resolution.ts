@@ -5,22 +5,19 @@ import {
   retainSilentFinalPayloads,
   setReplyPayloadMetadata,
 } from "../../../auto-reply/reply-payload.js";
+import { isScheduledAcknowledgement } from "../../../cron/scheduled-acknowledgement.js";
 import { freezeDiagnosticTraceContext } from "../../../infra/diagnostic-trace-context.js";
 import { formatErrorMessage } from "../../../infra/errors.js";
 import { classifyGatewayStorageFailure } from "../../../infra/sqlite-error-diagnostics.js";
-import type { AssistantMessage } from "../../../llm/types.js";
 import { isTerminalAssistantError } from "../../../llm/utils/retry.js";
-import type { ProviderRouteOverridePresence } from "../../../plugin-sdk/provider-model-types.js";
 import {
   classifyAgentRunTerminalOutcome,
   projectAgentRunAttemptTerminal,
 } from "../../agent-run-terminal-outcome.js";
 import { sanitizeAgentRunTerminalReply } from "../../agent-run-terminal-reply.js";
 import { withAgentTerminalPayloadSnapshot } from "../../agent-terminal-snapshot.js";
-import type { AuthProfileFailureReason, AuthProfileStore } from "../../auth-profiles.js";
 import { buildAssistantFailoverSignal } from "../../embedded-agent-helpers/assistant-message-failures.js";
 import { renderStorageFailureSummary } from "../../failover/assistant-request-failure-copy.js";
-import type { ResolvedProviderAuth } from "../../model-auth.js";
 import {
   createMissingReplyNotice,
   isHostMissingReplyNoticeText,
@@ -30,8 +27,7 @@ import {
   type ReplyDeliveryState,
 } from "../../reply-completion.js";
 import { log } from "../logger.js";
-import type { EmbeddedRunReplayState } from "../replay-state.js";
-import type { EmbeddedAgentRunResult, TraceAttempt } from "../types.js";
+import type { EmbeddedAgentRunResult } from "../types.js";
 import { copyAttemptDeliveryState } from "./attempt-delivery-state.js";
 import {
   hasAttemptTerminalState,
@@ -42,8 +38,6 @@ import {
   markEmbeddedRunAuthProfileSuccess,
   reportEmbeddedRunSuccessfulAuthBinding,
 } from "./auth-profile-success.js";
-import type { EmbeddedRunContextRecoveryState } from "./context-recovery-state.js";
-import type { EmbeddedRunFailoverRetryController } from "./failover-retry-controller.js";
 import { attachEmbeddedFinalPresentation } from "./final-presentation.js";
 import { resolveFinalAssistantVisibleText } from "./helpers.js";
 import {
@@ -67,18 +61,14 @@ import {
   YIELD_DIAGNOSTIC_TEXT,
 } from "./incomplete-turn-resolution.js";
 import type { RunEmbeddedAgentInternalParams as TerminalRunParams } from "./internal-params.js";
-import type { createEmbeddedRunSessionPromptState } from "./session-prompt-state.js";
 import {
   isEmbeddedRunTerminalAbort,
   isEmbeddedRunTerminalInterrupted,
   isEmbeddedRunTerminalTimeout,
   type EmbeddedRunTerminalState,
 } from "./terminal-outcome.js";
-import type { prepareEmbeddedRunTerminal } from "./terminal-preparation.js";
-import {
-  MAX_BEFORE_AGENT_FINALIZE_REVISIONS,
-  type EmbeddedRunTerminalRetryState,
-} from "./terminal-retry-state.js";
+import type { EmbeddedRunTerminalInput } from "./terminal-resolution-input.js";
+import { MAX_BEFORE_AGENT_FINALIZE_REVISIONS } from "./terminal-retry-state.js";
 import type { EmbeddedRunAttemptResult } from "./types.js";
 
 const MAX_MISSING_ASSISTANT_RETRIES = 1;
@@ -149,51 +139,9 @@ export function resolveSettledTurnFinalizationRequest(input: {
   return continuation?.disableTools ? continuation.instruction : null;
 }
 
-export async function resolveEmbeddedRunTerminal(input: {
-  runParams: TerminalRunParams;
-  prepared: ReturnType<typeof prepareEmbeddedRunTerminal>;
-  retryState: EmbeddedRunTerminalRetryState;
-  attempt: EmbeddedRunAttemptResult;
-  attemptAssistant?: AssistantMessage;
-  activeErrorContext: { provider: string; model: string };
-  modelApi: string | undefined;
-  executionContract: string | undefined;
-  terminalState: EmbeddedRunTerminalState;
-  attemptCompactionCount: number;
-  replayState: EmbeddedRunReplayState;
-  sessionPromptState: Pick<
-    Awaited<ReturnType<typeof createEmbeddedRunSessionPromptState>>,
-    | "activePrompt"
-    | "suppressNextUserMessagePersistence"
-    | "activateInternalPrompt"
-    | "markOwnedTranscriptRetry"
-    | "activateCompactionContinuation"
-    | "clearCompactionContinuation"
-  >;
-  readTerminalToolPresentation: () => string | undefined;
-  resolveReplayInvalid: (incompleteTurnText?: string | null) => boolean;
-  setTerminalLifecycleMeta: NonNullable<EmbeddedRunAttemptResult["setTerminalLifecycleMeta"]>;
-  maybeMarkAuthProfileFailure: EmbeddedRunFailoverRetryController["maybeMarkAuthProfileFailure"];
-  assistantProfileFailureReason?: AuthProfileFailureReason | null;
-  startedAtMs: number;
-  provider: string;
-  modelId: string;
-  modelTransportId: string;
-  modelTransportApi: string;
-  modelTransportBaseUrl?: string;
-  requestTransportOverrides?: ProviderRouteOverridePresence;
-  authProfileId?: string;
-  profileFailureStore: AuthProfileStore;
-  attemptAuthProfileStore: AuthProfileStore;
-  apiKeyInfo: ResolvedProviderAuth | null;
-  agentHarnessId: string;
-  settledTurnFinalizationOutcome: "not-attempted" | "answered" | "failed";
-  pluginHarnessOwnsTransport: boolean;
-  pluginHarnessOwnsAuthBootstrap: boolean;
-  traceAttempts: TraceAttempt[];
-  thinkLevel?: string;
-  contextRecoveryState: EmbeddedRunContextRecoveryState;
-}): Promise<TerminalResolution> {
+export async function resolveEmbeddedRunTerminal(
+  input: EmbeddedRunTerminalInput,
+): Promise<TerminalResolution> {
   const { runParams, attempt, retryState, sessionPromptState } = input;
   const replyExpectation = resolveReplyExpectation(runParams);
   const runLogContext = `runId=${runParams.runId} sessionId=${runParams.sessionId}`;
@@ -220,6 +168,38 @@ export async function resolveEmbeddedRunTerminal(input: {
   // A failed isolated finalization is terminal for this user turn. Do not let
   // its settled side effects cascade into any ordinary retry family.
   const settledTurnFinalizationAttempted = input.settledTurnFinalizationOutcome !== "not-attempted";
+  // Only continue a proven untouched first dispatch. Never replay a job or a tool batch.
+  if (
+    runParams.trigger === "cron" &&
+    input.firstDispatch &&
+    input.prepared.replyDeliveryState === "missing" &&
+    input.prepared.sourceReplyDeliveryState === "missing" &&
+    input.attemptAssistant?.stopReason === "stop" &&
+    isScheduledAcknowledgement(input.prepared.finalAssistantRawText, runParams.prompt) &&
+    !terminalAborted &&
+    !terminalTimedOut &&
+    !terminalInterrupted &&
+    !signalOwnedInterruption &&
+    !externalAbort &&
+    !promptError &&
+    !settledTurnFinalizationAttempted &&
+    !input.pluginHarnessOwnsTransport &&
+    !sessionPromptState.activePrompt.internal &&
+    !input.replayState.hadPotentialSideEffects &&
+    !input.replayState.replayInvalid &&
+    attempt.currentAttemptReplayMetadata?.replaySafe === true &&
+    attempt.currentAttemptReplayMetadata.hadPotentialSideEffects === false &&
+    attempt.toolMetas.length === 0 &&
+    !attempt.lastToolError &&
+    !attempt.runtimeContinuationStarted &&
+    !hasAttemptTerminalState(attempt) &&
+    terminalFacts.rawPayloadCount <= 1
+  ) {
+    sessionPromptState.activateInternalPrompt(
+      "You only acknowledged instructions. Complete the original scheduled task now using its output rules, including any silent result. Check prior progress first. Never repeat completed actions, mail or writes. If blocked, report the blocker.",
+    );
+    return { action: "retry" };
+  }
   const emptyAssistantReplyIsSilent = shouldTreatEmptyAssistantReplyAsSilent({
     terminalReplyExpectation: replyExpectation,
     ...terminalFacts,
@@ -435,7 +415,7 @@ export async function resolveEmbeddedRunTerminal(input: {
 }
 
 async function completeEmbeddedRun(
-  input: Parameters<typeof resolveEmbeddedRunTerminal>[0] & {
+  input: EmbeddedRunTerminalInput & {
     payloadCount: number;
     payloadsForTerminalPath?: EmbeddedAgentRunResult["payloads"];
     emptyAssistantReplyIsSilent?: boolean;

@@ -218,6 +218,14 @@ export function installEmbeddedAttemptStreamGuards(
       getSystemPromptSeries: () => input.prepared.sessionRuntime.state.systemPromptSeries,
     },
     (observation, snapshot) => {
+      if (
+        observation.systemPromptSeries === "restarted:prompt-refresh" &&
+        observation.requestIndex === 1
+      ) {
+        log.info(
+          `[prompt-cache] after refresh runId=${attempt.runId} cacheRead=${observation.cacheRead ?? "unknown"} cacheWrite=${observation.cacheWrite ?? "unknown"} input=${observation.input ?? "unknown"}`,
+        );
+      }
       if (observation.broke) {
         const changes =
           observation.changes?.map((change) => `${change.code}(${change.detail})`).join(", ") ??

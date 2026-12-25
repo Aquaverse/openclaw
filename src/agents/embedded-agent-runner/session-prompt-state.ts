@@ -1,4 +1,3 @@
-/** Transcript-backed prompt projection state cached by an embedded session lifecycle. */
 import { stripSystemPromptCacheBoundary } from "@openclaw/ai/internal/shared";
 import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
@@ -8,6 +7,7 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { freezeJsonSnapshot } from "../../shared/immutable-data.js";
 import { gateAgentToolExecution } from "../agent-tool-availability.js";
 import { copyAgentToolMetadata, getAgentToolListingScope } from "../agent-tool-metadata.js";
+import { askPepioRuntimePaths } from "../askpepio-runtime-paths.js";
 import { getOpenClawSystemUpdateKind } from "../internal-runtime-context.js";
 import type { AgentMessage } from "../runtime/index.js";
 import type { SessionEntry } from "../sessions/session-manager-types.js";
@@ -25,6 +25,8 @@ import {
 } from "./cache-ttl-checkpoint.js";
 import { extractAttemptPermissionNotice } from "./run/attempt-system-prompt.js";
 import { buildSystemUpdateMessage } from "./run/runtime-context-prompt.js";
+/** Transcript-backed prompt projection state cached by an embedded session lifecycle. */
+import { promptDelta } from "./session-prompt-delta.js";
 import {
   readToolSurfaceCheckpoint,
   type ToolDefinition,
@@ -81,6 +83,7 @@ type SystemPromptRoutePart = (typeof SYSTEM_PROMPT_ROUTE_PARTS)[number];
 type SystemPromptRestartReason =
   | "new"
   | "history"
+  | "prompt-refresh"
   | "model-change"
   | `route:${SystemPromptRoutePart}`;
 export type SystemPromptSeriesStatus = "pinned" | `restarted:${SystemPromptRestartReason}`;
@@ -387,33 +390,6 @@ export function beginSessionSystemPrompt(state: EmbeddedSessionPromptState): voi
   state.historyBoundary = undefined;
 }
 
-function promptSections(text: string): Map<string, string> {
-  const sections = new Map<string, string>();
-  for (const section of text.split(/(?=^## )/m)) {
-    const lineEnd = section.indexOf("\n");
-    const heading = section.startsWith("## ")
-      ? section.slice(0, lineEnd < 0 ? section.length : lineEnd)
-      : "";
-    sections.set(heading, (sections.get(heading) ?? "") + section);
-  }
-  return sections;
-}
-
-function promptDelta(previous: string, current: string): string[] {
-  const before = promptSections(previous);
-  const sections: string[] = [];
-  for (const [heading, section] of promptSections(current)) {
-    if (before.get(heading) !== section) {
-      sections.push(section);
-    }
-    before.delete(heading);
-  }
-  for (const heading of before.keys()) {
-    sections.push(`${heading}\n(removed)`);
-  }
-  return sections;
-}
-
 /**
  * Restore the admitted series; refreshed instructions append after its conversation prefix.
  *
@@ -421,6 +397,7 @@ function promptDelta(previous: string, current: string): string[] {
  * as appended `prompt-update` deltas: an in-history system message where the route
  * accepts one, otherwise a user-role note. The series rebuilds only at these points:
  * - `new`: the session's first request, or `/new` and `/reset` (a new session);
+ * - `prompt-refresh`: a product identity change, large delta or runtime path migration;
  * - `history`: an explicit compaction or a transcript reset;
  * - `model-change` and `route:*`: a model or provider switch, including its API, base
  *   URL, system-message capability, harness or tool surface, or a change of the
@@ -434,7 +411,9 @@ export function prepareSessionSystemPrompt(params: {
   entries: SessionEntry[];
   historyBoundaryCount?: number;
 }) {
-  const { permissionNotice, systemPrompt } = extractAttemptPermissionNotice(params.systemPrompt);
+  const { permissionNotice, systemPrompt } = extractAttemptPermissionNotice(
+    askPepioRuntimePaths?.project(params.systemPrompt) ?? params.systemPrompt,
+  );
   const historyId = resolvePromptHistoryId(params);
   const markerIndex = params.entries.findLastIndex(
     (entry) => entry.type === "custom" && entry.customType === "openclaw.system-prompt",
@@ -483,23 +462,27 @@ export function prepareSessionSystemPrompt(params: {
     series?.renderedPrefix === systemPrompt
       ? series.renderedPrefix
       : shareSystemPromptPrefix(systemPrompt);
-  const restart = !series || series.routeKey !== params.routeKey || series.historyId !== historyId;
-  const seriesStatus: SystemPromptSeriesStatus = !restart
-    ? "pinned"
-    : !previous
-      ? "restarted:new"
-      : previous.historyId !== historyId
-        ? "restarted:history"
-        : afterCheckpoint.some((later) => later.type === "model_change")
-          ? "restarted:model-change"
-          : `restarted:${changedPromptRoutePart(previous.routeKey, params.routeKey)}`;
-  const sections =
-    !restart && series && series.renderedPrefix !== renderedPrefix
+  const reset = !series || series.routeKey !== params.routeKey || series.historyId !== historyId;
+  const delta =
+    !reset && series && series.renderedPrefix !== renderedPrefix
       ? promptDelta(
           stripSystemPromptCacheBoundary(series.renderedPrefix),
           stripSystemPromptCacheBoundary(renderedPrefix),
         )
-      : [];
+      : undefined;
+  const restart = reset || Boolean(delta?.refresh);
+  const sections = restart ? [] : (delta?.sections ?? []);
+  const seriesStatus: SystemPromptSeriesStatus = !restart
+    ? "pinned"
+    : !reset
+      ? "restarted:prompt-refresh"
+      : !previous
+        ? "restarted:new"
+        : previous.historyId !== historyId
+          ? "restarted:history"
+          : afterCheckpoint.some((later) => later.type === "model_change")
+            ? "restarted:model-change"
+            : `restarted:${changedPromptRoutePart(previous.routeKey, params.routeKey)}`;
   if (permissionNotice && (restart || permissionNotice !== series?.permissionNotice)) {
     sections.push(permissionNotice);
   }
@@ -530,13 +513,14 @@ export function prepareSessionSystemPrompt(params: {
       ? buildSystemUpdateMessage(
           restart
             ? sections.join("\n\n")
-            : `System prompt update. The sections below replace their earlier versions; everything else in the system prompt is unchanged.\n\n${sections.join("\n\n")}`,
+            : `System prompt update. The sections below replace their earlier versions; everything else in the system prompt is unchanged. Apply silently. Do not acknowledge this update. Continue the current user request or scheduled task now.\n\n${sections.join("\n\n")}`,
           "prompt-update",
           false,
         )
       : undefined,
     restart,
     seriesStatus,
+    refresh: delta?.refresh,
     commit: (restartRecorded = false) => {
       if (committed) {
         return;

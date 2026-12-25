@@ -113,3 +113,12 @@ it("refuses keyless delivery inherited from another conversation's shared main b
   expect(deps.telegram).not.toHaveBeenCalled();
   expect(peekSystemEvents("agent:main:main")).toStrictEqual([]);
 });
+
+it("does not announce an instruction acknowledgement as scheduled work", async () => {
+  const { result, deps } = await announce([
+    { text: "收到，后续我会按更新后的 AskPepio 规范执行。" },
+  ]);
+  expect(result.status).toBe("error");
+  expect(result.error).toContain("acknowledged");
+  expect(deps.telegram).not.toHaveBeenCalled();
+});

@@ -24,6 +24,7 @@ import {
   createCronRunDiagnosticsFromError,
   mergeCronRunDiagnostics,
 } from "../run-diagnostics.js";
+import { isScheduledAcknowledgement } from "../scheduled-acknowledgement.js";
 import type {
   CronDeliveryTrace,
   CronFailureNotificationDetail,
@@ -289,6 +290,23 @@ export async function finalizeCronRun(params: {
     hasFatalErrorPayload = true;
     embeddedRunError = "Automation record_result was rejected. Check the outcome and summary.";
   }
+  const acknowledgementOnly =
+    prepared.input.trigger !== "event" &&
+    !hasFatalErrorPayload &&
+    !params.automationResult &&
+    !pendingContinuation &&
+    !hasOwedSessionSpawn(finalRunResult.acceptedSessionSpawns) &&
+    !finalRunResult.didSendViaMessagingTool &&
+    deliveryPayloads.length <= 1 &&
+    !deliveryPayloads.some((payload) => payload.mediaUrl || payload.mediaUrls?.length) &&
+    isScheduledAcknowledgement(synthesizedText, prepared.input.message);
+  if (acknowledgementOnly) {
+    hasFatalErrorPayload = true;
+    embeddedRunError =
+      "Scheduled task acknowledged instructions without a result. Check the run history before retrying.";
+    summary = embeddedRunError;
+    outputText = undefined;
+  }
   if (includeReasoning && !hasFatalErrorPayload && deliveryDisposition.kind === "visible") {
     deliveryPayloads = [
       ...(finalRunResult.payloads ?? []).filter(shouldSuppressReasoningPayload),
@@ -429,7 +447,7 @@ export async function finalizeCronRun(params: {
     messageToolSentTargets: finalRunResult.messagingToolSentTargets,
   });
   const hasIntentionalSilentReply = replyDisposition === "silent";
-  if (hasFatalStructuredErrorPayload && prepared.deliveryRequested) {
+  if (acknowledgementOnly || (hasFatalStructuredErrorPayload && prepared.deliveryRequested)) {
     // Structured run error payloads belong in cron state and failure alerts,
     // not the normal completion announce path where provider JSON can leak.
     await cleanupRunSession("cron-delete-after-run-fatal-error");

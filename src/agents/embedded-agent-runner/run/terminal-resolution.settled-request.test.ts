@@ -14,7 +14,7 @@ import {
   resolveEmbeddedRunTerminal,
   resolveSettledTurnFinalizationRequest,
 } from "./terminal-resolution.js";
-import { makeTerminalInput } from "./terminal-resolution.test-support.js";
+import { makeTerminalInput, textAssistant } from "./terminal-resolution.test-support.js";
 import { createTerminalToolPresentationTracker } from "./terminal-tool-presentation.js";
 
 const SETTLED_TOOL_TERMINAL_CONTINUATION_INSTRUCTION =
@@ -438,5 +438,63 @@ describe("terminal presentation and delivery state", () => {
     });
 
     expect(tracker.read()).toBeUndefined();
+  });
+});
+
+describe("scheduled acknowledgements", () => {
+  const ack = "收到，后续我会按更新后的 AskPepio 规范执行。";
+  function scheduled(text = ack) {
+    return makeTerminalInput({
+      firstDispatch: true,
+      runParams: { trigger: "cron" },
+      assistant: textAssistant(text, { stopReason: "stop" }),
+      finalAssistantRawText: text,
+      attemptOverrides: {
+        assistantTexts: [text],
+        currentAttemptReplayMetadata: { hadPotentialSideEffects: false, replaySafe: true },
+      },
+    });
+  }
+  it("continues an untouched scheduled turn only once", async () => {
+    const input = scheduled();
+    expect((await resolveEmbeddedRunTerminal(input)).action).toBe("retry");
+    expect(input.sessionPromptState.activateInternalPrompt).toHaveBeenCalledOnce();
+    input.firstDispatch = false;
+    expect((await resolveEmbeddedRunTerminal(input)).action).toBe("complete");
+  });
+  it("continues heartbeat-main when the model only acknowledges an update", async () => {
+    const input = scheduled("Understood. I'll follow the updated instructions.");
+    input.runParams.sessionKey = "agent:main:cron:heartbeat-main";
+    expect((await resolveEmbeddedRunTerminal(input)).action).toBe("retry");
+  });
+  it("never repeats tool work or uncertain delivery", async () => {
+    const mail = scheduled(),
+      pending = scheduled(),
+      sheet = scheduled(),
+      unknown = scheduled(),
+      earlier = scheduled();
+    mail.attempt.didSendViaMessagingTool = true;
+    pending.prepared.replyDeliveryState = "pending";
+    sheet.attempt.toolMetas = [{ toolName: "google_sheets_update" }];
+    unknown.attempt.currentAttemptReplayMetadata = undefined;
+    earlier.replayState.hadPotentialSideEffects = true;
+    for (const input of [mail, pending, sheet, unknown, earlier]) {
+      expect((await resolveEmbeddedRunTerminal(input)).action).toBe("complete");
+    }
+  });
+  it("leaves chat, explicitly requested replies, results and silent checks alone", async () => {
+    const chat = scheduled(),
+      explicit = scheduled("收到");
+    chat.runParams.trigger = "user";
+    explicit.runParams.prompt = "只回复收到";
+    for (const input of [
+      chat,
+      explicit,
+      scheduled("NO_REPLY"),
+      scheduled("HEARTBEAT_OK"),
+      scheduled("收到，已查到 3 条。"),
+    ]) {
+      expect((await resolveEmbeddedRunTerminal(input)).action).toBe("complete");
+    }
   });
 });

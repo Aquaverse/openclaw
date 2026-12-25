@@ -582,6 +582,7 @@ export async function runPreparedEmbeddedLoop(
           "none";
         const terminalResolution = await resolveEmbeddedRunTerminal({
           ...finalizedTerminal,
+          firstDispatch: runRetryBudget.attemptsDispatched === 1,
           runParams: params,
           retryState: terminalRetryState,
           activeErrorContext,

@@ -343,7 +343,18 @@ export async function prepareEmbeddedAttemptSessionRuntime(input: {
             );
           }
           projectedSystemPrompt = prepared.systemPrompt;
-          return { ...prepared, commit: () => prepared.commit(restartRecorded) };
+          return {
+            ...prepared,
+            commit: () => {
+              prepared.commit(restartRecorded);
+              if (prepared.refresh) {
+                const { reason, changedSections, changedChars } = prepared.refresh;
+                log.info(
+                  `[prompt-cache] system prompt refreshed runId=${attempt.runId} reason=${reason} changedSections=${changedSections} changedChars=${changedChars}`,
+                );
+              }
+            },
+          };
         }
       : undefined;
   resources.getUserTranscriptContexts =

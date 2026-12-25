@@ -28,6 +28,7 @@ import {
 import type { AnyAgentTool } from "./agent-tools.types.js";
 import type { ApplyPatchContainmentSource } from "./apply-patch-containment-hint.js";
 import { createApplyPatchTool } from "./apply-patch.js";
+import { askPepioRuntimePaths } from "./askpepio-runtime-paths.js";
 import type { ExecToolDefaults } from "./bash-tools.exec-types.js";
 import type { ProcessToolDefaults } from "./bash-tools.process.js";
 import type { ImageSanitizationLimits } from "./image-sanitization.js";
@@ -359,26 +360,41 @@ export function createCoreCodingTools(options: CoreCodingToolsOptions): AnyAgent
           imageSanitization: options.imageSanitization,
           cwd: options.codingRoot,
         });
-    base.push(
-      bindAgentToolReplaySafety(
-        wrapReadToolWithSkillContent(
-          sandboxRoot ? wrapped : wrapWorkspaceSkillRead(wrapped, skillReadResources, options),
-          skillReadResources?.map((skill) => ({
-            filePath: resolveSkillReadPath(skill),
-            readContent: skill.readContent,
-          })),
-          {
-            modelContextWindowTokens: options.modelContextWindowTokens,
-            imageSanitization: options.imageSanitization,
-            cwd: options.codingRoot,
-            containerWorkdir: sandbox?.containerWorkdir,
-            instructionPaths: options.skillInstructionPaths,
-            instructionDeliveryCache: options.skillInstructionDeliveryCache,
-          },
-        ),
-        "bounded-read",
-      ),
+    const skillRead = wrapReadToolWithSkillContent(
+      sandboxRoot ? wrapped : wrapWorkspaceSkillRead(wrapped, skillReadResources, options),
+      skillReadResources?.map((skill) => ({
+        filePath: resolveSkillReadPath(skill),
+        readContent: skill.readContent,
+      })),
+      {
+        modelContextWindowTokens: options.modelContextWindowTokens,
+        imageSanitization: options.imageSanitization,
+        cwd: options.codingRoot,
+        containerWorkdir: sandbox?.containerWorkdir,
+        instructionPaths: options.skillInstructionPaths,
+        instructionDeliveryCache: options.skillInstructionDeliveryCache,
+      },
     );
+    // Resolve before instruction de-duplication and workspace guards. Never redirect sandbox reads.
+    const paths = sandboxRoot ? undefined : askPepioRuntimePaths;
+    const pinnedRead: AnyAgentTool<ReadToolDetails> = paths
+      ? {
+          ...skillRead,
+          execute: (id, args, signal, onUpdate) => {
+            const record = getToolParamsRecord(args);
+            const raw = record?.path ?? record?.file_path;
+            if (typeof raw === "string" && raw.includes(".askpepio/runtime/current/")) {
+              const requested = normalizeFileToolPathParam(raw);
+              const pinned = paths.resolveRead(requested);
+              if (pinned !== requested) {
+                return skillRead.execute(id, { ...record, path: pinned }, signal, onUpdate);
+              }
+            }
+            return skillRead.execute(id, args, signal, onUpdate);
+          },
+        }
+      : skillRead;
+    base.push(bindAgentToolReplaySafety(pinnedRead, "bounded-read"));
     if (!options.readOnly && !sandboxRoot) {
       for (const createTool of [createHostWorkspaceEditTool, createHostWorkspaceWriteTool]) {
         const tool = createTool(options.codingRoot, options);
