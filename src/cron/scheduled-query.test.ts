@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { HEARTBEAT_PROMPT } from "../auto-reply/heartbeat.js";
 import { DEFAULT_PROACTIVE_PROMPT } from "./default-proactive-prompt.js";
 import { isScheduledAcknowledgement } from "./scheduled-acknowledgement.js";
+import { scheduledCompletionError } from "./scheduled-completion.js";
 import { createScheduledCheck, missingQueries, observeScheduledTool } from "./scheduled-query.js";
 
 it.each([
@@ -87,4 +88,121 @@ it("only treats whole policy acknowledgements as empty", () => {
   ).toBe(true);
   expect(isScheduledAcknowledgement("收到，查到三封新邮件。", "检查邮件")).toBe(false);
   expect(isScheduledAcknowledgement("OK", "reply exactly OK")).toBe(false);
+});
+
+it("separates failed reads, reported blockers and complete, same-filter pages", () => {
+  const command = "gh issue list --repo team/project --assignee alice";
+  const check = createScheduledCheck(command, false);
+  const params = { check, runId: "test", goal: command, payloads: [], pending: false };
+  expect(scheduledCompletionError(params)).toContain("no verified");
+  observeScheduledTool(check, "exec", { command }, { status: "completed", exitCode: 1 }, false);
+  expect(scheduledCompletionError(params)).toContain("failed lookup");
+  for (const outcome of ["blocked", "needs_attention"] as const) {
+    expect(
+      scheduledCompletionError({ ...params, result: { outcome, summary: "Connection reset" } }),
+    ).toBeUndefined();
+  }
+  const query = { repository: "team/project", assignee: "alice", kind: "issue", state: "open" };
+  observeScheduledTool(check, "github_search", query, { nextPage: 2 }, true);
+  observeScheduledTool(
+    check,
+    "github_search",
+    { ...query, assignee: "bob", page: 2 },
+    { nextPage: null },
+    true,
+  );
+  observeScheduledTool(check, "github_search", { ...query, page: 3 }, { nextPage: null }, true);
+  expect(missingQueries(check)).toEqual(["github"]);
+  observeScheduledTool(check, "github_search", { ...query, page: 2 }, { nextPage: null }, true);
+  expect(scheduledCompletionError(params)).toBeUndefined();
+});
+
+it.each([
+  ["汇总收件箱最新邮件并写入 Google Sheets，然后检查日历", ["mail", "calendar"]],
+  ["查询订单并通过邮件发送结果", ["lookup"]],
+  ["检查 Google Sheets 并将结果发送到邮箱", ["sheets"]],
+  ["Check today's calendar and email the summary", ["calendar"]],
+  ["读取邮件并检查 Google Sheets", ["mail", "sheets"]],
+  ["生成一份今日 X 日报，查询最新推文", ["social"]],
+  ["查询 Telegram 群聊和邮件", ["mail", "telegram"]],
+  ["每天提醒我查看收件箱", []],
+  ["根据以下内容写一封邮件，提醒客户查看订单", []],
+])("distinguishes sources from delivery: %s", (goal, expected) => {
+  expect(createScheduledCheck(goal, false).required).toEqual(expected);
+});
+
+it.each([
+  ["查询收件箱", "mcp__gmail__search_messages", {}],
+  ["读取 Google Sheets", "mcp__google_sheets__get_values", {}],
+  ["查看 X 日报", "message", { action: "read", channel: "x" }],
+  ["查询 Telegram 群聊和邮件", "message", { action: "read", channel: "telegram" }],
+  ["读取电子表格", "web_fetch", { url: "https://docs.google.com/spreadsheets/d/example" }],
+])("accepts equivalent connector reads for %s", (goal, tool, args) => {
+  const check = createScheduledCheck(goal, false);
+  observeScheduledTool(check, tool, args, {}, true);
+  expect(missingQueries(check)).toEqual(goal.includes("Telegram") ? ["mail"] : []);
+});
+
+it("rejects pending and partial results even after an earlier successful read", () => {
+  const check = createScheduledCheck("检查邮箱和日历", false);
+  observeScheduledTool(check, "gmail_search", {}, {}, true);
+  observeScheduledTool(check, "calendar_list", {}, { status: "pending" }, true);
+  observeScheduledTool(check, "gmail_search", {}, { incompleteSearch: true }, true);
+  expect(missingQueries(check)).toEqual(["mail", "calendar"]);
+  observeScheduledTool(check, "gmail_search", {}, {}, true);
+  expect(missingQueries(check)).toEqual(["calendar"]);
+});
+
+it("keeps a successful nested connector read when the failed parent command finishes", () => {
+  const command = "gh issue list --repo team/project";
+  const check = createScheduledCheck(command, false);
+  check.githubFallbackCallId = "outer";
+  observeScheduledTool(
+    check,
+    "github_search",
+    { repository: "team/project" },
+    { nextPage: null },
+    true,
+  );
+  observeScheduledTool(
+    check,
+    "exec",
+    { command },
+    { status: "completed", exitCode: 1 },
+    false,
+    "outer",
+  );
+  expect(missingQueries(check)).toEqual([]);
+  observeScheduledTool(
+    check,
+    "exec",
+    { command },
+    { status: "completed", exitCode: 1 },
+    false,
+    "later",
+  );
+  expect(missingQueries(check)).toEqual(["github"]);
+});
+
+it("verifies automation history through runs only, never via the result recorder", () => {
+  const check = createScheduledCheck("查询自动化的运行历史", false);
+  for (const action of ["record_result", "list", "scratch_get"]) {
+    observeScheduledTool(check, "automations", { action }, { ok: true }, true);
+  }
+  expect(missingQueries(check)).toEqual(["automation"]);
+  observeScheduledTool(check, "automations", { action: "runs" }, { ok: true }, true);
+  expect(missingQueries(check)).toEqual([]);
+});
+
+it("requires each requested channel but ignores notification destinations", () => {
+  const check = createScheduledCheck(
+    "查询 Telegram 和 Slack 的群聊，通过 WhatsApp 发送日报",
+    false,
+  );
+  observeScheduledTool(check, "message", { action: "read", channel: "telegram" }, {}, true);
+  expect(missingQueries(check)).toEqual(["slack"]);
+  observeScheduledTool(check, "message", { action: "send", channel: "slack" }, {}, true);
+  expect(missingQueries(check)).toEqual(["slack"]);
+  observeScheduledTool(check, "slack_history", {}, {}, true);
+  expect(missingQueries(check)).toEqual([]);
 });

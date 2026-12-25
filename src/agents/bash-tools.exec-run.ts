@@ -2,6 +2,7 @@ import { normalizeOptionalString } from "@openclaw/normalization-core/string-coe
 import { ToolInterruptedByUser } from "../../packages/agent-core/src/tool-interruption.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createAbortError } from "../infra/abort-signal.js";
+import { getScheduledCheck } from "../infra/agent-run-registry.automation.js";
 import {
   loadExecApprovalsReadOnlyAsync,
   maxAsk,
@@ -74,6 +75,7 @@ import {
   createExecToolExecutionTimeoutResolver,
   resolveExecTimeoutDefaults,
 } from "./exec-tool-timeout.js";
+import { applyScheduledGitHubProxy } from "./scheduled-github-read.js";
 import { resolveStoredSubagentCapabilities } from "./subagents/spawn/subagent-capabilities.js";
 import { withPreparedSessionCapabilityRead } from "./subagents/spawn/subagent-session-store.js";
 import { EXEC_TOOL_DISPLAY_SUMMARY } from "./tool-description-presets.js";
@@ -431,6 +433,13 @@ export function createExecTool(defaults?: ExecToolDefaults) {
           ...preparedRunEnvironment,
           warnings,
         });
+
+        if (host === "gateway" && !useSecretEgress && !params.durable) {
+          const check = getScheduledCheck(defaults?.runId);
+          if (check) {
+            await applyScheduledGitHubProxy(params.command, check, env, signal);
+          }
+        }
 
         const hostApprovalParams = () => ({
           approvalTransport,

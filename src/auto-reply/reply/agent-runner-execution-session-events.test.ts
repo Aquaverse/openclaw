@@ -182,6 +182,31 @@ describe("ordinary session event execution", () => {
     );
   });
 
+  it("publishes a recorded blocker even when no lookup succeeded", async () => {
+    const runId = "automation-blocked";
+    const automation = createScheduledAutomation();
+    automation.job.payload = { kind: "agentTurn", message: "检查 GitHub issue" };
+    const followupRun = createFollowupRun();
+    const event = createEventExecution();
+    followupRun.run.scheduledAutomation = automation;
+    followupRun.run.internalEventExecution = event;
+    const blocked = { outcome: "blocked", summary: "连接重置，保留原基线。" };
+    state.runEmbeddedAgentMock.mockImplementationOnce(async () => {
+      createAutomationResultRecorder(runId, automation.job.id)(blocked);
+      return { payloads: [{ text: blocked.summary }], meta: {} };
+    });
+    const { replyOperation } = createMockReplyOperation();
+    const result = await executeAgentTurn(
+      createMinimalRunAgentTurnParams({ followupRun, replyOperation, opts: { runId } }),
+    );
+    expect(result.outcome).toMatchObject({
+      status: "ok",
+      automation: { result: blocked },
+      result: { payloads: [{ text: blocked.summary }] },
+    });
+    expect(event.onTerminal).toHaveBeenCalledOnce();
+  });
+
   it("captures a structured result and binds the scheduled grant to the policy session", async () => {
     const runId = "automation-result-capture";
     const policySessionKey = "agent:main:irc:default:direct:alice";

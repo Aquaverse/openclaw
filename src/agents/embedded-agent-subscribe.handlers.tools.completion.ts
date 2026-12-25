@@ -194,18 +194,14 @@ export async function prepareToolExecutionEnd(
   };
   ctx.state.toolMetas.push(terminalMeta);
   const check = getScheduledCheck(runId);
-  if (check) {
+  if (check && executionStarted) {
     observeScheduledTool(
       check,
       toolName,
       startArgs,
       readToolResultDetails(result),
-      executionStarted &&
-        !observerIsError &&
-        !isToolError &&
-        !asyncStarted &&
-        !codeModeSuspended &&
-        result != null,
+      !observerIsError && !isToolError && !asyncStarted && !codeModeSuspended && result != null,
+      toolCallId,
     );
   }
   const acceptedSessionSpawn =

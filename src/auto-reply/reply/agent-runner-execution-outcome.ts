@@ -185,7 +185,7 @@ export async function runAgentTurnWithOutcome(
             goal: check.goal,
             text: turn.meta?.finalAssistantVisibleText || payloads.at(-1)?.text,
             payloads,
-            recorded: Boolean(invocation.result),
+            result: invocation.result,
             sent: turn.didSendViaMessagingTool,
             pending:
               hasPendingAutomationContinuation(turn.meta) ||

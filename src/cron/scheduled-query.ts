@@ -1,3 +1,5 @@
+import { isAutomationsToolName } from "../agents/tools/automations-tool-name.js";
+
 // Invocation-local facts only. Neither previous messages nor record_result prove a lookup.
 const sources = [
   ["github", /github|git\s*issue|\bgh\s+(?:issue|pr|api|search|run)\b/iu],
@@ -5,6 +7,14 @@ const sources = [
   ["sheets", /google\s*sheets?|谷歌表格|电子表格|sheets\.google|docs\.google\.com\/spreadsheets/iu],
   ["calendar", /日历|日程|\bcalendar\b/iu],
   ["social", /推文|推特|(?:^|\s)X\s*(?:日报|帖子|账号)|\b(?:twitter|tweets?|x\.com)\b/iu],
+  [
+    "automation",
+    /(?:定时任务|自动化|cron|automation).{0,10}(?:运行历史|执行历史|执行记录|运行记录|投递记录|run history|delivery history)/iu,
+  ],
+  ["telegram", /telegram|\btg\b/iu],
+  ["whatsapp", /whatsapp/iu],
+  ["slack", /slack/iu],
+  ["discord", /discord/iu],
   ["web", /网页|网站|联网|\bweb(?:site)?\b|https?:\/\//iu],
 ] as const;
 type Source = (typeof sources)[number][0] | "lookup";
@@ -12,6 +22,9 @@ export type ScheduledCheck = {
   goal: string;
   required: Source[];
   repository?: string;
+  attempted: Set<Source>;
+  githubFallbackCallId?: string;
+  githubPage?: { filter: string; next: number };
   verified: Set<Source>;
   calls: number;
   retry: "available" | "restart" | "continued";
@@ -33,13 +46,15 @@ export function createScheduledCheck(goal: string, restarting: boolean): Schedul
   // A context-only review (for example an existing heartbeat checklist) can
   // use the supplied context. Require evidence when it names live data.
   if (!reminder) {
-    for (const part of goal.split(/[。；;！!?\n]/u)) {
+    for (const part of goal.split(
+      /[。；;！!?\n]|(?:然后|并且|并|，|,|\bthen\b|\band\b)\s*(?=(?:查询|检查|监控|读取|拉取|搜索|获取|查看|check\b|fetch\b|search\b|read\b))/iu,
+    )) {
       const clause = part.split(
-        /(?:然后|并|，|,|\band\b|\bthen\b)\s*(?:发送|写入|投递|更新|send\b|write\b|post\b)|(?:通过|via )\s*(?:邮件|邮箱|gmail|email)/iu,
+        /(?:然后|并|，|,|\band\b|\bthen\b)\s*(?:(?:将|把)(?:结果|日报|报告|摘要))?(?:发送|写入|投递|更新|同步到|send\b|write\b|post\b|email\s+(?:the|a|me)\b)|(?:通过|via )\s*(?:邮件|邮箱|gmail|email|telegram|whatsapp|slack|discord)(?=\s*(?:发送|通知|投递|推送|$|[，,]))/iu,
       )[0];
       if (
         !clause ||
-        /^(?:\s|请)*(?:无需查询|不需要查询|仅根据以下|根据下列|写一|生成一|撰写|起草|draft\b|write\b|compose\b|generate\b|翻译|改写|提醒)/iu.test(
+        /^(?:\s|请)*(?:无需查询|不需要查询|仅根据以下|根据以下|根据下列|写一|生成一|撰写|起草|draft\b|write\b|compose\b|generate\b|翻译|改写|提醒)/iu.test(
           clause,
         )
       ) {
@@ -77,6 +92,7 @@ export function createScheduledCheck(goal: string, restarting: boolean): Schedul
     goal,
     required: [...required],
     repository,
+    attempted: new Set(),
     verified: new Set(),
     calls: 0,
     retry: restarting ? "restart" : "available",
@@ -96,31 +112,22 @@ export function observeScheduledTool(
   args: Record<string, unknown> | undefined,
   details: Record<string, unknown> | undefined,
   success: boolean,
+  toolCallId?: string,
 ) {
   check.calls++;
-  if (
-    !success ||
-    !check.required.length ||
-    details?.ok === false ||
-    details?.success === false ||
-    details?.incomplete === true ||
-    details?.limited === true ||
-    details?.partial === true ||
-    details?.truncated === true ||
-    details?.error ||
-    (typeof details?.status === "number" && details.status >= 400) ||
-    (typeof details?.statusCode === "number" && details.statusCode >= 400)
-  ) {
+  if (!check.required.length) {
     return;
   }
   const url = typeof args?.url === "string" ? URL.parse(args.url) : null;
   const action = typeof args?.action === "string" ? args.action : "";
+  const connector = tool.replace(/^mcp__/u, "");
   let source: Source | undefined;
   let repository = typeof args?.repository === "string" ? args.repository : undefined;
   if (tool === "exec" || tool === "bash") {
-    if (details?.status !== "completed" || details.exitCode !== 0) {
+    if (details?.status !== "completed") {
       return;
     }
+
     const command = typeof args?.command === "string" ? args.command.trim() : "";
     if (/\s(?:--help|-h)\b|[;&|\n\x60<>]|\$\(/u.test(command)) {
       return;
@@ -150,6 +157,8 @@ export function observeScheduledTool(
     ) {
       source = "lookup";
     }
+  } else if (isAutomationsToolName(tool) && action === "runs") {
+    source = "automation";
   } else if (
     tool === "web_fetch" ||
     tool === "web_search" ||
@@ -158,6 +167,9 @@ export function observeScheduledTool(
     source = "web";
     if (url && ["github.com", "api.github.com"].includes(url.hostname)) {
       source = "github";
+    }
+    if (url?.hostname === "docs.google.com" && url.pathname.startsWith("/spreadsheets/")) {
+      source = "sheets";
     }
     if (url && /(?:^|\.)(?:x|twitter)\.com$/u.test(url.hostname)) {
       source = "social";
@@ -173,19 +185,30 @@ export function observeScheduledTool(
     !/^(?:memory|sessions?|skills?|tools?|automations?|cron|agents?)(?:[._-]|$)/u.test(tool) &&
     (readAction.test(action || tool) || /^(?:calendar_events|weather)$/u.test(tool))
   ) {
-    source = /^github[._-]/u.test(tool)
-      ? "github"
-      : /^(?:email|gmail|outlook_mail)[._-]/u.test(tool)
-        ? "mail"
-        : /^(?:google_)?sheets[._-]/u.test(tool)
-          ? "sheets"
-          : /calendar/u.test(tool)
-            ? "calendar"
-            : /^(?:twitter|x)[._-]/u.test(tool)
-              ? "social"
-              : "lookup";
+    const provider =
+      tool === "message" && typeof args?.channel === "string" ? args.channel : connector;
+    if (/^github(?:[._-]|$)/iu.test(provider)) {
+      source = "github";
+    } else if (/^(?:email|gmail|outlook_mail)(?:[._-]|$)/iu.test(provider)) {
+      source = "mail";
+    } else if (/^(?:google[_-]?)?sheets(?:[._-]|$)/iu.test(provider)) {
+      source = "sheets";
+    } else if (/calendar/iu.test(provider)) {
+      source = "calendar";
+    } else if (/^(?:twitter|x)(?:[._-]|$)/iu.test(provider)) {
+      source = "social";
+    } else {
+      const channel = provider.toLowerCase().split(/[._-]/u)[0];
+      source =
+        channel === "telegram" ||
+        channel === "whatsapp" ||
+        channel === "slack" ||
+        channel === "discord"
+          ? channel
+          : "lookup";
+    }
   }
-  if (!source) {
+  if (!source || (source === "automation" && !check.required.includes("automation"))) {
     return;
   }
   if (tool === "github_read" && /gh\s+issue\s+list|github_search/iu.test(check.goal)) {
@@ -196,6 +219,67 @@ export function observeScheduledTool(
     if (check.repository !== repository?.toLowerCase()) {
       return;
     }
+  }
+  check.attempted.add(source);
+  check.attempted.add("lookup");
+  // A successful nested fallback finishes before its failed parent exec.
+  if (tool === "exec" && toolCallId && toolCallId === check.githubFallbackCallId) {
+    return;
+  }
+  // Later failures or unfinished pages must not inherit evidence from an
+  // earlier successful call (e.g. a mailbox search followed by a failed read).
+  check.verified.delete(source);
+  if (check.required.includes("lookup")) {
+    check.verified.delete("lookup");
+  }
+  if (
+    !success ||
+    ((tool === "exec" || tool === "bash") &&
+      (details?.exitCode !== 0 || details.spillTruncated === true)) ||
+    (tool !== "github_search" && details?.nextPage != null) ||
+    details?.ok === false ||
+    details?.success === false ||
+    details?.incomplete === true ||
+    details?.incompleteSearch === true ||
+    (typeof details?.status === "string" &&
+      /^(?:pending|queued|running|failed|error|blocked|denied|cancelled|canceled|timeout|timed_out|approval-pending)$/iu.test(
+        details.status,
+      )) ||
+    details?.limited === true ||
+    details?.partial === true ||
+    details?.truncated === true ||
+    details?.error ||
+    (typeof details?.status === "number" && details.status >= 400) ||
+    (typeof details?.statusCode === "number" && details.statusCode >= 400)
+  ) {
+    return;
+  }
+  if (tool === "github_search") {
+    const expectedAssignee = /--assignee(?:=|\s+)([a-z0-9-]+)/iu.exec(check.goal)?.[1];
+    if (
+      expectedAssignee &&
+      expectedAssignee.toLowerCase() !== String(args?.assignee).toLowerCase()
+    ) {
+      return;
+    }
+    const page = args?.page ?? 1;
+    const filter = JSON.stringify([
+      repository,
+      args?.assignee,
+      args?.kind,
+      args?.state,
+      args?.query,
+    ]);
+    if (page !== 1 && (check.githubPage?.filter !== filter || check.githubPage.next !== page)) {
+      return;
+    }
+    if (details?.nextPage != null) {
+      if (typeof page === "number" && details.nextPage === page + 1) {
+        check.githubPage = { filter, next: page + 1 };
+      }
+      return;
+    }
+    delete check.githubPage;
   }
   check.verified.add(source);
   check.verified.add("lookup");

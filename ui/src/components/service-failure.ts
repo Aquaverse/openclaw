@@ -27,6 +27,53 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
     );
   const matches = (text: string) => original === text || original.endsWith(`: ${text}`);
   const zh = locale.startsWith("zh");
+  const lookup =
+    /^Scheduled check (blocked: no verified current-run|failed: incomplete or failed) lookup \(([a-z, ]+)\)\. Check access and run history before retrying\.$/u.exec(
+      original,
+    );
+  if (lookup) {
+    const failed = lookup[1].startsWith("failed");
+    const names: Record<string, string> = {
+      github: "GitHub",
+      mail: "邮箱",
+      sheets: "Google 表格",
+      calendar: "日历",
+      social: "社交平台",
+      telegram: "Telegram",
+      whatsapp: "WhatsApp",
+      slack: "Slack",
+      discord: "Discord",
+      automation: "自动化运行历史",
+      web: "网页",
+      lookup: "数据源",
+    };
+    const sources = lookup[2]
+      .split(", ")
+      .map((key) => (zh ? (names[key] ?? key) : key))
+      .join(zh ? "、" : ", ");
+    return {
+      kind: "scheduled",
+      detail: zh
+        ? `${failed ? "本次查询失败或结果不完整" : "本次未能验证查询结果"}（${sources}）。请检查连接、权限和运行历史后再重试。`
+        : locale.startsWith("de")
+          ? `${failed ? "Abfrage fehlgeschlagen oder unvollständig" : "Kein bestätigtes Abfrageergebnis"} (${sources}). Vor dem erneuten Versuch Zugriff und Verlauf prüfen.`
+          : original,
+    };
+  }
+  if (
+    matches(
+      "Scheduled task acknowledged instructions without a result. Check the run history before retrying.",
+    )
+  ) {
+    return {
+      kind: "scheduled",
+      detail: zh
+        ? "本次仅确认了指令，未返回任务结果。请先检查运行历史，避免重复操作。"
+        : locale.startsWith("de")
+          ? "Nur die Anweisung wurde bestätigt. Vor dem erneuten Versuch den Verlauf prüfen."
+          : original,
+    };
+  }
   // Old clients saved the formatted rejection without the numeric HTTP status.
   const saved = /^LLM request rejected: (.+)$/u.exec(original)?.[1]?.replaceAll("\\_", "_");
   const imageError = imageRejection(original) ?? imageRejection(saved, 422);

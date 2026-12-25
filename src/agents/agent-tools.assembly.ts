@@ -15,6 +15,7 @@
 import { messageToolOwnsVisibleReply } from "../auto-reply/source-reply-delivery-mode.js";
 import { createRuntimeConfigReader } from "../config/runtime-snapshot.js";
 import { readScheduledToolTargets } from "../cron/execution-context-registry.js";
+import { getScheduledCheck } from "../infra/agent-run-registry.automation.js";
 import { resolveEventSessionRoutingPolicy } from "../infra/event-session-routing.js";
 import { mergeGatewayAgentCliPath } from "../infra/openclaw-cli-shim.js";
 import { appendRuntimePluginToolGrant } from "../plugins/tool-grant-allowlist.js";
@@ -73,6 +74,7 @@ import {
 } from "./openclaw-tools.client-caps.js";
 import { prepareCoreToolPolicy } from "./prepared-tool-surface.js";
 import { resolveSandboxFileIdentity } from "./sandbox/file-mutation-identity.js";
+import { withScheduledGitHubRead } from "./scheduled-github-read.js";
 import { createEmbeddedMessageInvocationPolicy } from "./scheduled-message-invocation.js";
 import { resolveScheduledToolCallerContext } from "./scheduled-tool-policy.js";
 import { resolveSessionPlacementComputer } from "./session-placement-computer.js";
@@ -401,13 +403,34 @@ export function* assembleOpenClawCodingTools(
           executeTool: options?.toolSearchCatalogExecutor,
         })
       : [];
-  const scheduledCoreTools = scheduledExecTarget
-    ? coreTools.map((tool) =>
-        tool.name === "exec"
-          ? copyAgentToolMetadata(tool, pinExecToolTarget(tool, scheduledExecTarget))
-          : tool,
-      )
-    : coreTools;
+  const scheduledCheck = getScheduledCheck(options?.runId);
+  const scheduledCoreTools = coreTools.map((tool) => {
+    if (tool.name !== "exec") {
+      return tool;
+    }
+    const pinned = scheduledExecTarget ? pinExecToolTarget(tool, scheduledExecTarget) : tool;
+    if (!scheduledCheck?.required.includes("github")) {
+      return pinned === tool ? tool : copyAgentToolMetadata(tool, pinned);
+    }
+    return copyAgentToolMetadata(
+      tool,
+      withScheduledGitHubRead(
+        pinned,
+        scheduledCheck,
+        () => getScheduledCheck(options?.runId) === scheduledCheck && turnAuthorized(tool),
+        () => {
+          const dispatch = toolSearchTools.find((t) => t.name === "dispatch_action");
+          const entry = options?.toolSearchCatalogRef?.current?.entries.find(
+            (e) =>
+              e.source === "openclaw" && e.sourceName === "github" && e.name === "github_search",
+          );
+          return dispatch && entry && turnAuthorized(dispatch) && turnAuthorized(entry)
+            ? { id: entry.id, dispatch }
+            : undefined;
+        },
+      ),
+    );
+  });
   const messageInvocationPolicy = createEmbeddedMessageInvocationPolicy({
     config: options?.config,
     capabilityProfile,

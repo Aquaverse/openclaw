@@ -173,3 +173,24 @@ it("requires a fresh tool result before accepting quiet checks, including subseq
   expect(deps.telegram).not.toHaveBeenCalled();
   expect((await announce([{ text: "NO_REPLY" }], { message })).result.status).toBe("error");
 });
+
+it("delivers a recorded blocker after a failed read without claiming success", async () => {
+  const blocked = { outcome: "blocked", summary: "查询受阻，未更新基线。" };
+  const { result, deps } = await announce([{ text: blocked.summary }], {
+    message: "检查收件箱",
+    duringRun: async (runId) => {
+      const { ctx } = createTestContext();
+      ctx.params.runId = runId;
+      await endTool(ctx, {
+        toolCallId: "mail-failed",
+        toolName: "email_search",
+        result: { content: [], details: { ok: false } },
+      });
+      const record = createAutomationResultRecorder(runId, "job-1");
+      expect(() => record({ outcome: "no_change" })).toThrow("lookup");
+      record(blocked);
+    },
+  });
+  expect(result).toMatchObject({ status: "ok", result: blocked });
+  expect(deps.telegram).toHaveBeenCalledOnce();
+});

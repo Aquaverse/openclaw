@@ -301,7 +301,7 @@ export async function finalizeCronRun(params: {
           goal: prepared.input.message,
           text: synthesizedText,
           payloads: deliveryPayloads,
-          recorded: Boolean(params.automationResult),
+          result: params.automationResult,
           sent: finalRunResult.didSendViaMessagingTool,
           pending: pendingContinuation || hasOwedSessionSpawn(finalRunResult.acceptedSessionSpawns),
         });
