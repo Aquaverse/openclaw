@@ -1,5 +1,6 @@
 import { expectDefined } from "@openclaw/normalization-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as systemProxy from "../../infra/net/connector-proxy.js";
 import { fetchWithSsrFGuard, GUARDED_FETCH_MODE } from "../../infra/net/fetch-guard.js";
 import {
   withSelfHostedWebToolsEndpoint,
@@ -95,3 +96,40 @@ describe("web-guarded-fetch", () => {
     expect(fetchWithSsrFGuard).not.toHaveBeenCalled();
   });
 });
+
+it.each(["x.com", "twitter.com", "docs.google.com", "t.me"])(
+  "keeps the strict web guard and limits proxy retries to the original %s origin",
+  async (host) => {
+    const spy = vi
+      .spyOn(systemProxy, "resolveSystemReadProxy")
+      .mockResolvedValue("http://127.0.0.1:8118");
+    try {
+      const guard = vi
+        .mocked(fetchWithSsrFGuard)
+        .mockClear()
+        .mockRejectedValueOnce(new Error("ECONNRESET"))
+        .mockResolvedValueOnce({
+          response: new Response("ok"),
+          finalUrl: "https://" + host,
+          release: async () => {},
+        });
+      const url = "https://" + host + "/post";
+      await strictFetch({ url });
+      expect(guard).toHaveBeenCalledTimes(2);
+      const retry = guard.mock.calls[1]?.[0];
+      expect(retry?.mode).toBe("strict");
+      expect(retry?.resolveDispatcherPolicy?.(new URL(url))).toMatchObject({
+        mode: "explicit-proxy",
+        proxyUrl: "http://127.0.0.1:8118",
+      });
+      expect(retry?.resolveDispatcherPolicy?.(new URL("https://example.org/"))).toBeUndefined();
+      guard.mockRejectedValueOnce(new Error("ECONNRESET"));
+      await expect(strictFetch({ url: "https://" + host + ".example.org/" })).rejects.toThrow(
+        "ECONNRESET",
+      );
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);

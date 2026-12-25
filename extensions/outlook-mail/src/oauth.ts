@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { resolveSystemReadProxy } from "openclaw/plugin-sdk/fetch-runtime";
+import { resolveSystemHttpsProxy, resolveSystemReadProxy } from "openclaw/plugin-sdk/fetch-runtime";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import {
   buildOAuthCallbackOriginResolver,
@@ -163,20 +163,35 @@ async function guardedMicrosoftJson<T>(params: {
       auditContext: params.auditContext,
       timeoutMs: 30_000,
     };
-    guarded = await fetchWithSsrFGuard({ ...request, mode: "trusted_env_proxy" }).catch(
-      async (error: unknown) => {
-        const proxyUrl = await resolveSystemReadProxy(error, params.url, params.init);
-        if (!proxyUrl) {
-          throw error;
-        }
-        return fetchWithSsrFGuard({
-          ...request,
-          mode: "trusted_explicit_proxy",
-          dispatcherPolicy: { mode: "explicit-proxy", proxyUrl, allowPrivateProxy: true },
-          maxRedirects: 0,
-        });
-      },
-    );
+    const viaProxy = (proxyUrl: string) =>
+      fetchWithSsrFGuard({
+        ...request,
+        mode: "trusted_explicit_proxy",
+        dispatcherPolicy: { mode: "explicit-proxy", proxyUrl, allowPrivateProxy: true },
+        maxRedirects: 0,
+      });
+    // Authorization codes and rotating refresh tokens cannot be replayed after an ambiguous reset.
+    const tokenExchange = params.url === TOKEN_URL;
+    const proxy = tokenExchange
+      ? await resolveSystemHttpsProxy(params.url, params.init.signal)
+      : undefined;
+    try {
+      guarded = await (proxy
+        ? viaProxy(proxy)
+        : fetchWithSsrFGuard({
+            ...request,
+            mode: "trusted_env_proxy",
+            ...(tokenExchange ? { maxRedirects: 0 } : {}),
+          }));
+    } catch (error) {
+      const retryProxy = tokenExchange
+        ? undefined
+        : await resolveSystemReadProxy(error, params.url, params.init);
+      if (!retryProxy) {
+        throw error;
+      }
+      guarded = await viaProxy(retryProxy);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/timed? out|timeout|couldn't connect|failed to connect/iu.test(message)) {

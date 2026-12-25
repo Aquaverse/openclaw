@@ -265,3 +265,31 @@ it("retries a reset through the configured system proxy with the same Google hos
     proxy.mockRestore();
   }
 });
+
+it("routes Google token exchange through the system proxy once without replaying the code", async () => {
+  const spy = vi
+    .spyOn(fetchRuntime, "resolveSystemHttpsProxy")
+    .mockResolvedValue("http://127.0.0.1:8118");
+  try {
+    guardedFetch.mockClear().mockRejectedValueOnce(new Error("ECONNRESET"));
+    await expect(
+      exchangeGoogleAuthorizationCode({
+        clientId: "fixture.apps.googleusercontent.com",
+        clientSecret: "fixture-desktop-client-secret",
+        code: "fixture-code",
+        verifier: "fixture-verifier",
+        redirectUri: "http://127.0.0.1:43197/oauth2/callback",
+      }),
+    ).rejects.toThrow();
+    expect(guardedFetch).toHaveBeenCalledTimes(1);
+    expect(guardedFetch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "trusted_explicit_proxy",
+        maxRedirects: 0,
+        dispatcherPolicy: expect.objectContaining({ proxyUrl: "http://127.0.0.1:8118" }),
+      }),
+    );
+  } finally {
+    spy.mockRestore();
+  }
+});

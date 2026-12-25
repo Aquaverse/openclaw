@@ -1,7 +1,11 @@
 export { captureChannelReadAuthority } from "../shared/channel-read-authority.js";
 export { captureEffectAuthority, withEffectAuthority } from "../shared/effect-authority.js";
 
-export { resolveSystemReadProxy } from "../infra/net/connector-proxy.js";
+export {
+  readSystemHttpsProxyRoute,
+  resolveSystemHttpsProxy,
+  resolveSystemReadProxy,
+} from "../infra/net/connector-proxy.js";
 export { resolveFetch, wrapFetchWithAbortSignal } from "../infra/fetch.js";
 export {
   createHttp1Agent,

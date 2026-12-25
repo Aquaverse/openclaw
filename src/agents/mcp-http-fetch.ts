@@ -5,6 +5,7 @@
  */
 import fs from "node:fs";
 import type { FetchLike } from "@modelcontextprotocol/client";
+import { resolveSystemHttpsProxy } from "../infra/net/connector-proxy.js";
 import { wrapGuardedBodyStream } from "../infra/net/guarded-body-stream.js";
 import {
   ssrfPolicyFromHttpBaseUrlAllowedOrigin,
@@ -91,6 +92,18 @@ function buildMcpHttpFetchWithRedirectPolicy(
 
   return async (url, init) => {
     const request = resolveFetchRequest(url, init);
+    // MCP POSTs may invoke tools or exchange one-use credentials. Select a route before dispatch.
+    const fireflies = "https://api.fireflies.ai";
+    const proxy =
+      !needsCustomDispatcher &&
+      scopedOrigin === fireflies &&
+      URL.parse(request.url)?.origin === fireflies
+        ? await resolveSystemHttpsProxy(request.url, request.signal)
+        : undefined;
+    const resolveRoute = (hop: URL): PinnedDispatcherPolicy | undefined =>
+      proxy && hop.origin === fireflies
+        ? { mode: "explicit-proxy", proxyUrl: proxy, allowPrivateProxy: true }
+        : resolveCustomDispatcherPolicy(hop);
     const guardedFetchOptions = {
       url: request.url,
       init: request.init,
@@ -110,7 +123,7 @@ function buildMcpHttpFetchWithRedirectPolicy(
       ...(request.signal ? { signal: request.signal } : {}),
       ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
       ...(policy ? { policy } : {}),
-      ...(needsCustomDispatcher ? { resolveDispatcherPolicy: resolveCustomDispatcherPolicy } : {}),
+      ...(needsCustomDispatcher || proxy ? { resolveDispatcherPolicy: resolveRoute } : {}),
     };
     const { response, release, refreshTimeout } =
       await fetchWithProviderHttpGuard(guardedFetchOptions);

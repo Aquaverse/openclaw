@@ -8,7 +8,11 @@ import type {
 } from "baileys";
 import { formatCliCommand, VERSION } from "openclaw/plugin-sdk/cli-runtime";
 import { toErrorObject } from "openclaw/plugin-sdk/error-runtime";
-import { createNodeProxyAgent } from "openclaw/plugin-sdk/fetch-runtime";
+import {
+  createNodeProxyAgent,
+  createHttp1ProxyAgent,
+  readSystemHttpsProxyRoute,
+} from "openclaw/plugin-sdk/fetch-runtime";
 import { danger, success, getChildLogger, toPinoLikeLogger } from "openclaw/plugin-sdk/runtime-env";
 import { ensureDir, resolveUserPath } from "openclaw/plugin-sdk/text-utility-runtime";
 import {
@@ -57,7 +61,7 @@ export {
 export type { CredsQueueWaitResult } from "./creds-persistence.js";
 
 const LOGGED_OUT_STATUS = 401;
-const WHATSAPP_WEBSOCKET_PROXY_TARGET = "https://mmg.whatsapp.net/";
+const WHATSAPP_WEBSOCKET_PROXY_TARGET = "https://web.whatsapp.com/";
 const CREDS_FLUSH_TIMEOUT_MESSAGE =
   "Queued WhatsApp creds save did not finish before auth bootstrap; skipping repair and continuing with primary creds.";
 const OPENCLAW_WHATSAPP_WEB_SOCKET_URL_ENV = "OPENCLAW_WHATSAPP_WEB_SOCKET_URL";
@@ -164,11 +168,20 @@ async function createWaSocketInternal(
   const saveCreds = async () => {
     await writeCredsJsonAtomically(authDir, state.creds);
   };
-  const { version } = await fetchLatestBaileysVersion();
+  const route = await readSystemHttpsProxyRoute();
+  const versionProxy = route?.("https://raw.githubusercontent.com/");
+  const dispatcher = versionProxy ? createHttp1ProxyAgent({ uri: versionProxy }) : undefined;
+  const versionOptions = { method: "GET", dispatcher };
+  const { version } = await fetchLatestBaileysVersion(
+    dispatcher ? versionOptions : undefined,
+  ).finally(() => dispatcher?.close().catch(() => {}));
   const waWebSocketUrl = resolveWaWebSocketUrl(opts.waWebSocketUrl) ?? resolveEnvWaWebSocketUrl();
   // The media agent owns proxy failures; an absent agent permits direct uploads.
-  const fetchAgent = createNodeProxyAgent({ mode: "env", protocol: "https" });
-  const agent = resolveEnvProxyAgent(sessionLogger, WHATSAPP_WEBSOCKET_PROXY_TARGET);
+  const fetchAgent = createNodeProxyAgent({ mode: "env", protocol: "https", fallbackRoute: route });
+  const socketProxy = !waWebSocketUrl && route?.(WHATSAPP_WEBSOCKET_PROXY_TARGET);
+  const agent = socketProxy
+    ? createNodeProxyAgent({ mode: "explicit", proxyUrl: socketProxy, protocol: "https" })
+    : resolveEnvProxyAgent(sessionLogger, waWebSocketUrl ?? WHATSAPP_WEBSOCKET_PROXY_TARGET);
   const socketTiming = {
     keepAliveIntervalMs:
       opts.keepAliveIntervalMs ?? DEFAULT_WHATSAPP_SOCKET_TIMING.keepAliveIntervalMs,
@@ -376,7 +389,7 @@ export async function createWaDirectorySocket(
 
 function resolveEnvProxyAgent(
   logger: ReturnType<typeof getChildLogger>,
-  targetUrl: string,
+  targetUrl: string | URL,
 ): Agent | undefined {
   try {
     const agent = createNodeProxyAgent({

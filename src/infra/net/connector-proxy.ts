@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { isIP } from "node:net";
 import { promisify } from "node:util";
-import { hasEnvHttpProxyAgentConfigured, matchesNoProxy } from "./proxy-env.js";
+import { hasProxyEnvConfigured, matchesNoProxy } from "./proxy-env.js";
 
 export function macHttpsProxy(settings: string, target: URL): string | undefined {
   const field = (name: string) =>
@@ -37,14 +37,29 @@ export function macHttpsProxy(settings: string, target: URL): string | undefined
   return "http://" + (isIP(host) === 6 ? "[" + host + "]" : host) + ":" + port;
 }
 
-function isReset(cause: unknown): boolean {
+export function isConnectorTransportFailure(cause: unknown): boolean {
   let error = cause;
   for (let depth = 0; depth < 5 && error instanceof Error; depth++, error = error.cause) {
     if (
       ("code" in error &&
-        ["ECONNRESET", "UND_ERR_SOCKET", "EPIPE", "ConnectionClosed"].includes(
-          String(error.code),
-        )) ||
+        [
+          "ECONNRESET",
+          "ECONNREFUSED",
+          "ETIMEDOUT",
+          "ENETDOWN",
+          "ENETUNREACH",
+          "EHOSTUNREACH",
+          "EAI_AGAIN",
+          "ENOTFOUND",
+          "UND_ERR_SOCKET",
+          "UND_ERR_CONNECT_TIMEOUT",
+          "UND_ERR_HEADERS_TIMEOUT",
+          "UND_ERR_DNS_RESOLVE_FAILED",
+          "EPIPE",
+          "ConnectionClosed",
+          "ConnectionRefused",
+          "FailedToOpenSocket",
+        ].includes(String(error.code))) ||
       /connection reset by peer|ECONNRESET/i.test(error.message)
     ) {
       return true;
@@ -59,34 +74,53 @@ export async function resolveSystemReadProxy(
   url: string,
   init?: RequestInit,
 ): Promise<string | undefined> {
-  if (
-    process.platform !== "darwin" ||
-    init?.signal?.aborted ||
-    !isReset(error) ||
-    process.env.OPENCLAW_PROXY_ACTIVE === "1" ||
-    hasEnvHttpProxyAgentConfigured() ||
-    matchesNoProxy(url)
-  ) {
-    return;
-  }
-  if (!URL.canParse(url)) {
-    return;
-  }
-  const target = new URL(url);
-  if (target.protocol !== "https:" || target.port) {
-    return;
-  }
   const method = init?.method?.toUpperCase() ?? "GET";
   if ((method !== "GET" && method !== "HEAD") || init?.body != null) {
+    return;
+  }
+  if (!isConnectorTransportFailure(error)) {
+    return;
+  }
+  return resolveSystemHttpsProxy(url, init?.signal);
+}
+
+/** Resolve macOS HTTPS settings before a one-use OAuth exchange, or after a failed read. */
+export async function resolveSystemHttpsProxy(
+  url: string,
+  signal?: AbortSignal | null,
+): Promise<string | undefined> {
+  if (!URL.canParse(url) || matchesNoProxy(url)) {
+    return;
+  }
+  return (await readSystemHttpsProxyRoute(signal))?.(url);
+}
+
+/** One snapshot per connection. Library-selected media hosts must respect bypass rules too. */
+export async function readSystemHttpsProxyRoute(signal?: AbortSignal | null) {
+  if (
+    process.platform !== "darwin" ||
+    signal?.aborted ||
+    process.env.OPENCLAW_PROXY_ACTIVE === "1" ||
+    hasProxyEnvConfigured()
+  ) {
     return;
   }
   try {
     const { stdout } = await promisify(execFile)("/usr/sbin/scutil", ["--proxy"], {
       timeout: 1500,
       maxBuffer: 65536,
-      signal: init?.signal ?? undefined,
+      signal: signal ?? undefined,
     });
-    return macHttpsProxy(stdout, target);
+    if (signal?.aborted || !/^\s*HTTPSEnable\s*:\s*1\s*$/m.test(stdout)) {
+      return;
+    }
+    return (url: string) => {
+      const target = URL.parse(url);
+      if (target?.protocol !== "https:" || target.port || matchesNoProxy(target)) {
+        return;
+      }
+      return macHttpsProxy(stdout, target);
+    };
   } catch {
     // Preserve the transport error if the OS settings cannot be read.
     return undefined;

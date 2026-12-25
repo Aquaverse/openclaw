@@ -645,6 +645,8 @@ export function resolveTelegramTransport(
         signal?.throwIfAborted();
         // Bot API reads may use JSON POST. Never replay sends or consumed request bodies.
         if (
+          !closed &&
+          !findTelegramRequestAuthorityError(caught) &&
           attemptIndex === startIndex &&
           defaultDispatcher.mode === "direct" &&
           !(input instanceof Request) &&
@@ -652,12 +654,12 @@ export function resolveTelegramTransport(
         ) {
           const url = resolveRequestUrl(input);
           if (
-            /^https:\/\/api\.telegram\.org\/bot[^/]+\/(getMe|getChat|getChatMember|getWebhookInfo|getFile|getUpdates)(?:\?|$)/i.test(
+            /^https:\/\/api\.telegram\.org\/bot[^/]+\/(getMe|getChat|getChatMember|getChatMemberCount|getChatAdministrators|getWebhookInfo|getFile|getUpdates|getUserProfilePhotos|getMyCommands|getMyName|getMyDescription|getMyShortDescription|getStickerSet|getForumTopicIconStickers)(?:\?|$)/i.test(
               url,
             )
           ) {
             const proxy = await resolveSystemReadProxy(caught, url, { signal });
-            if (proxy) {
+            if (proxy && !closed) {
               signal?.throwIfAborted();
               const dispatcher = createHttp1ProxyAgent({ uri: proxy });
               try {

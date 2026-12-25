@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { macHttpsProxy, resolveSystemReadProxy } from "./connector-proxy.js";
+import {
+  isConnectorTransportFailure,
+  macHttpsProxy,
+  resolveSystemReadProxy,
+} from "./connector-proxy.js";
 
 const target = new URL("https://api.github.com/search/issues");
 const config = "  HTTPSEnable : 1\n  HTTPSProxy : 127.0.0.1\n  HTTPSPort : 8118\n";
@@ -29,4 +33,28 @@ it("excludes writes, cancellations, HTTP failures and ambient bypasses", async (
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it.each([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "ETIMEDOUT",
+])("recognizes nested %s for a read retry", (code) => {
+  expect(
+    isConnectorTransportFailure(
+      new Error("fetch failed", { cause: Object.assign(new Error("network"), { code }) }),
+    ),
+  ).toBe(true);
+});
+it("does not retry certificate errors or HTTP responses", () => {
+  expect(
+    isConnectorTransportFailure(
+      Object.assign(new Error("TLS"), { code: "ERR_TLS_CERT_ALTNAME_INVALID" }),
+    ),
+  ).toBe(false);
+  expect(isConnectorTransportFailure(new Error("HTTP 403"))).toBe(false);
 });

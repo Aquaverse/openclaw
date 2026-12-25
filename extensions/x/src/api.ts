@@ -288,6 +288,7 @@ export function createXApiClient(options: XOAuthOptions & { spend: XSpend; beare
               cost = params.billing?.maximum ?? 0;
               params.onDispatch?.();
             },
+            params.billing ? "metered" : "standard",
           );
         } catch {
           if (authorityRejected) {

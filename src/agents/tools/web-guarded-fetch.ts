@@ -1,4 +1,5 @@
 import { finiteSecondsToTimerSafeMilliseconds } from "@openclaw/normalization-core/number-coercion";
+import { resolveSystemReadProxy } from "../../infra/net/connector-proxy.js";
 import {
   fetchWithSsrFGuard,
   type GuardedFetchOptions,
@@ -44,6 +45,29 @@ function resolveTimeoutMs(params: {
     : finiteSecondsToTimerSafeMilliseconds(timeoutSeconds, { floorSeconds: true });
 }
 
+const proxyRetryHosts = new Set([
+  "x.com",
+  "www.x.com",
+  "api.x.com",
+  "twitter.com",
+  "www.twitter.com",
+  "mobile.twitter.com",
+  "api.twitter.com",
+  "t.co",
+  "pbs.twimg.com",
+  "video.twimg.com",
+  "t.me",
+  "telegram.me",
+  "telegram.org",
+  "web.telegram.org",
+  "docs.google.com",
+  "drive.google.com",
+  "sheets.google.com",
+  "mail.google.com",
+  "www.google.com",
+  "google.com",
+]);
+
 /** Runs a guarded fetch with strict or trusted-env-proxy web tool policy. */
 export async function fetchWithWebToolsNetworkGuard(
   params: WebToolGuardedFetchOptions,
@@ -53,11 +77,45 @@ export async function fetchWithWebToolsNetworkGuard(
     ...rest,
     timeoutMs: resolveTimeoutMs({ timeoutMs: rest.timeoutMs, timeoutSeconds }),
   };
-  return fetchWithSsrFGuard(
-    useEnvProxy
-      ? withTrustedEnvProxyGuardedFetchMode(resolved)
-      : withStrictGuardedFetchMode(resolved),
-  );
+  const request = useEnvProxy
+    ? withTrustedEnvProxyGuardedFetchMode(resolved)
+    : withStrictGuardedFetchMode(resolved);
+  const startedAt = performance.now();
+  try {
+    return await fetchWithSsrFGuard(request);
+  } catch (error) {
+    const target = URL.parse(params.url);
+    if (
+      !target ||
+      !proxyRetryHosts.has(target.hostname) ||
+      params.signal?.aborted ||
+      params.dispatcherPolicy ||
+      params.resolveDispatcherPolicy ||
+      params.fetchImpl
+    ) {
+      throw error;
+    }
+    const proxyUrl = await resolveSystemReadProxy(error, params.url, {
+      ...params.init,
+      signal: params.signal ?? params.init?.signal,
+    });
+    const remaining =
+      resolved.timeoutMs === undefined
+        ? undefined
+        : Math.floor(resolved.timeoutMs - (performance.now() - startedAt));
+    if (!proxyUrl || (remaining !== undefined && remaining <= 0)) {
+      throw error;
+    }
+    // Keep the web tool's original target checks. Redirects never inherit another host's proxy decision.
+    return fetchWithSsrFGuard({
+      ...request,
+      timeoutMs: remaining,
+      resolveDispatcherPolicy: (hop) =>
+        hop.origin === target.origin
+          ? { mode: "explicit-proxy", proxyUrl, allowPrivateProxy: true }
+          : undefined,
+    });
+  }
 }
 
 async function withWebToolsNetworkGuard<T>(

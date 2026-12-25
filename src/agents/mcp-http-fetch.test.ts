@@ -8,6 +8,7 @@ import {
   closeHttpServer,
   listenLoopback,
 } from "../../test/helpers/gateway-integration-fixtures.js";
+import * as connectorProxy from "../infra/net/connector-proxy.js";
 import { buildMcpHttpFetch, buildMcpOAuthHttpFetch } from "./mcp-http-fetch.js";
 import { withMcpOAuthBearer } from "./mcp-oauth-fetch.js";
 import { operatorMcpOAuthIdentity } from "./mcp-oauth-identity.js";
@@ -110,6 +111,27 @@ describe("MCP HTTP fetch helpers", () => {
     await closeProviderTransportDispatcherPool();
     vi.unstubAllEnvs();
     delete testGlobal[TEST_UNDICI_RUNTIME_DEPS_KEY];
+  });
+
+  it("routes Fireflies tool POSTs once without proxying unrelated MCP servers", async () => {
+    const route = vi
+      .spyOn(connectorProxy, "resolveSystemHttpsProxy")
+      .mockResolvedValue("http://127.0.0.1:8118");
+    try {
+      for (const resourceUrl of ["https://api.fireflies.ai/mcp", "https://other.example/mcp"]) {
+        const response = await buildMcpHttpFetch({ resourceUrl })(resourceUrl, {
+          method: "POST",
+          body: "{}",
+        });
+        await response.text();
+      }
+      expect(route).toHaveBeenCalledTimes(1);
+      expect(fetchCalls).toHaveLength(2);
+      expect(fetchCalls[0]).toMatchObject({ dispatcher: expect.any(TestProxyAgent) });
+      expect(fetchCalls[1]).toMatchObject({ dispatcher: expect.any(TestAgent) });
+    } finally {
+      route.mockRestore();
+    }
   });
 
   it("reuses HTTP connections across MCP clients without sharing credentials or authority", async () => {

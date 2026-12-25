@@ -784,29 +784,32 @@ describe("resolveTelegramTransport proxy tunnel failures", () => {
   });
 });
 
-it("retries a Telegram JSON read on the system proxy without replaying a send", async () => {
-  const proxy = vi
-    .spyOn(fetchRuntime, "resolveSystemReadProxy")
-    .mockResolvedValue("http://127.0.0.1:8118");
-  try {
-    const resolved = resolveTelegramFetch(undefined, STICKY_IPV4_FALLBACK_NETWORK);
-    undiciFetch
-      .mockReset()
-      .mockRejectedValueOnce(buildFetchFallbackError("ECONNRESET"))
-      .mockResolvedValueOnce(new Response("{}"));
-    const init = { method: "POST", body: "{}" };
-    await resolved("https://api.telegram.org/botfixture/getMe", init);
-    expect(undiciFetch).toHaveBeenCalledTimes(2);
-    expect(ProxyAgentCtor).toHaveBeenCalledWith(
-      expect.objectContaining({ uri: "http://127.0.0.1:8118" }),
-    );
-    undiciFetch.mockReset().mockRejectedValueOnce(buildFetchFallbackError("ECONNRESET"));
-    await expect(
-      resolved("https://api.telegram.org/botfixture/sendMessage", init),
-    ).rejects.toThrow();
-    expect(undiciFetch).toHaveBeenCalledTimes(1);
-    expect(proxy).toHaveBeenCalledTimes(1);
-  } finally {
-    proxy.mockRestore();
-  }
-});
+it.each(["getMe", "getWebhookInfo", "getChatAdministrators"])(
+  "retries Telegram %s on the system proxy without replaying a send",
+  async (method) => {
+    const proxy = vi
+      .spyOn(fetchRuntime, "resolveSystemReadProxy")
+      .mockResolvedValue("http://127.0.0.1:8118");
+    try {
+      const resolved = resolveTelegramFetch(undefined, STICKY_IPV4_FALLBACK_NETWORK);
+      undiciFetch
+        .mockReset()
+        .mockRejectedValueOnce(buildFetchFallbackError("ECONNRESET"))
+        .mockResolvedValueOnce(new Response("{}"));
+      const init = { method: "POST", body: "{}" };
+      await resolved(`https://api.telegram.org/botfixture/${method}`, init);
+      expect(undiciFetch).toHaveBeenCalledTimes(2);
+      expect(ProxyAgentCtor).toHaveBeenCalledWith(
+        expect.objectContaining({ uri: "http://127.0.0.1:8118" }),
+      );
+      undiciFetch.mockReset().mockRejectedValueOnce(buildFetchFallbackError("ECONNRESET"));
+      await expect(
+        resolved("https://api.telegram.org/botfixture/sendMessage", init),
+      ).rejects.toThrow();
+      expect(undiciFetch).toHaveBeenCalledTimes(1);
+      expect(proxy).toHaveBeenCalledTimes(1);
+    } finally {
+      proxy.mockRestore();
+    }
+  },
+);

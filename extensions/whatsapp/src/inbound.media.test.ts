@@ -6,6 +6,7 @@ import path from "node:path";
 import { setTimeout as waitForLogTick } from "node:timers/promises";
 import type { proto } from "baileys";
 import { extractErrorCode } from "openclaw/plugin-sdk/error-runtime";
+import * as proxyRuntime from "openclaw/plugin-sdk/fetch-runtime";
 import { resolveRequestUrl } from "openclaw/plugin-sdk/request-url";
 import { withinTest } from "openclaw/plugin-sdk/test-fixtures";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -378,6 +379,30 @@ describe("web inbound media saves with extension", () => {
     await fs.rm(LOG_PATH, { force: true });
     await fs.rm(HOME, { recursive: true, force: true });
     vi.unstubAllEnvs();
+  });
+
+  it("retries a reset media GET once without sending a second reupload receipt", async () => {
+    const proxy = vi
+      .spyOn(proxyRuntime, "resolveSystemReadProxy")
+      .mockResolvedValue("http://127.0.0.1:8118");
+    onTestFinished(() => {
+      proxy.mockRestore();
+    });
+    const { onMessage, send } = await startMediaCase(1);
+    downloadMediaMessageMock.mockRejectedValueOnce(new Error("ECONNRESET"));
+    const image = imageMessage();
+    send("retry-image", {
+      imageMessage: { ...image.imageMessage, url: "https://mmg.whatsapp.net/file" },
+    });
+    await waitForMessage(onMessage);
+    expect(downloadMediaMessageMock).toHaveBeenCalledTimes(2);
+    expect(downloadMediaMessageMock.mock.calls[1]).toEqual([
+      expect.anything(),
+      "stream",
+      expect.objectContaining({
+        options: expect.objectContaining({ dispatcher: expect.anything() }),
+      }),
+    ]);
   });
 
   it("stores image extension and keeps document filename", async () => {

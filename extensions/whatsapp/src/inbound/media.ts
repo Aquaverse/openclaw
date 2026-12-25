@@ -1,4 +1,5 @@
 import type { proto, WAMessage } from "baileys";
+import { createHttp1ProxyAgent, resolveSystemReadProxy } from "openclaw/plugin-sdk/fetch-runtime";
 import { saveMediaStream, type SavedMedia } from "openclaw/plugin-sdk/media-store";
 import { identitiesOverlap } from "../identity.js";
 import type { createWaSocket } from "../session.js";
@@ -34,15 +35,42 @@ export async function downloadInboundMedia(
     return undefined;
   }
   const urlHost = media.url ? URL.parse(media.url)?.hostname : undefined;
-  const stream = await downloadMediaMessage(
-    msg as WAMessage,
-    "stream",
-    urlHost && NON_MEDIA_URL_HOSTS.has(urlHost) ? { host: sock.getMediaHost() } : {},
-    {
+  const host = urlHost && NON_MEDIA_URL_HOSTS.has(urlHost) ? sock.getMediaHost() : undefined;
+  const options = host ? { host } : {};
+  let stream;
+  try {
+    stream = await downloadMediaMessage(msg as WAMessage, "stream", options, {
       reuploadRequest: sock.updateMediaMessage,
       logger: sock.logger,
-    },
-  );
+    });
+  } catch (error) {
+    const target = media.directPath
+      ? URL.parse(
+          "https://" +
+            (host ?? (media.url ? URL.parse(media.url)?.host : undefined) ?? "mmg.whatsapp.net"),
+        )
+      : media.url
+        ? URL.parse(media.url)
+        : undefined;
+    const proxy =
+      target?.hostname.endsWith(".whatsapp.net") &&
+      (await resolveSystemReadProxy(error, target.origin));
+    if (!proxy) {
+      throw error;
+    }
+    const dispatcher = createHttp1ProxyAgent({ uri: proxy });
+    try {
+      // Retry only the media GET. Never replay the reupload receipt.
+      const request = { method: "GET", dispatcher };
+      stream = await downloadMediaMessage(msg as WAMessage, "stream", {
+        ...options,
+        options: request,
+      });
+    } finally {
+      // Graceful close lets the returned stream drain before releasing the tunnel.
+      void dispatcher.close().catch(() => {});
+    }
+  }
   const saved = await saveMediaStream(
     stream as AsyncIterable<unknown>,
     mimetype,

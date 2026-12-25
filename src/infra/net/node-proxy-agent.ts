@@ -20,6 +20,7 @@ type NodeProxyAgentOptions = HttpAgentOptions & HttpsAgentOptions;
 export type CreateNodeProxyAgentOptions =
   | {
       mode: "env";
+      fallbackRoute?: (url: string) => string | undefined;
       /** Omit when the library selects destinations; NO_PROXY is checked per request. */
       targetUrl?: string | URL;
       protocol?: NodeProxyProtocol;
@@ -115,7 +116,15 @@ function createPerRequestEnvProxyAgent(
   const env = { ...process.env };
   const proxies = resolveEnvHttpProxyAgentOptions(env);
   if (!proxies) {
-    return undefined;
+    const route = options.fallbackRoute;
+    if (!route) {
+      return undefined;
+    }
+    const { ProxylineNodeProxyAgent } = loadProxyline();
+    return new ProxylineNodeProxyAgent({
+      defaultProtocol: options.protocol ?? "https",
+      getProxyForUrl: (url) => route(url) ?? "",
+    });
   }
   const routes = new Map<NodeProxyProtocol, ProxylineNodeAgent["addRequest"]>();
   const agents: ProxylineNodeAgent[] = [];
