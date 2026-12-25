@@ -410,3 +410,23 @@ it("keeps ordinary denials and quoted privacy errors in model history", () => {
   ];
   expect(buildSessionContext(entries).messages).toEqual(entries.map((entry) => entry.message));
 });
+
+it.each([
+  "503 invalid_image_text",
+  "422 other",
+  "422 attachment_credential quoted",
+  "error: 422 no_image_text",
+])("preserves unrelated failures (%s)", (errorMessage) => {
+  const entries = [
+    user("a", null, "keep"),
+    messageEntry(
+      "b",
+      "a",
+      assistantMessage([], {
+        stopReason: "error",
+        errorMessage,
+      }),
+    ),
+  ];
+  expect(buildSessionContext(entries).messages).toEqual(entries.map((entry) => entry.message));
+});

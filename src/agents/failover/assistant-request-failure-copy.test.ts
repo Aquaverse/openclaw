@@ -62,6 +62,24 @@ describe("renderAssistantRequestFailureCopy", () => {
     );
   });
 
+  it.each([
+    ["attachment_credential", "sign-in credentials"],
+    ["invalid_image_text", "could not be verified"],
+    ["no_image_text", "No text was detected"],
+  ])("explains %s in live and saved failures", (reason, expected) => {
+    const results = copies(
+      makeAssistant({
+        stopReason: "error",
+        errorCode: "422",
+        errorMessage: `422 ${reason}`,
+      }),
+    );
+    for (const result of results) {
+      expect(result).toContain(expected);
+      expect(result).toContain("won’t be sent to the AI as conversation history");
+    }
+  });
+
   const loading = (fields: Parameters<typeof makeAssistant>[0]) =>
     makeAssistant({
       errorCode: "model_load_failed",
