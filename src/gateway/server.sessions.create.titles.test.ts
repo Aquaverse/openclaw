@@ -355,7 +355,7 @@ test.each(["generator error", "delayed title"])(
         expect(loadSessionEntry(target)?.worktree?.branch).toBe(branch);
       } else {
         await vi.waitFor(() =>
-          expect(loadSessionEntry(target)?.displayName).toMatch(/^[a-z]+-[a-z]+$/),
+          expect(loadSessionEntry(target)?.displayName).toBe("New conversation"),
         );
       }
       expect(loadSessionEntry(target)?.worktree?.branch).toBe(branch);
@@ -373,10 +373,14 @@ test("creates a two-word worktree name before an initial turn can generate its t
   const context = {
     dedupe: new Map(),
   };
-  titleMocks.generate.mockResolvedValue("Canvas video and device presence");
+  const titleStarted = createDeferredCore();
+  titleMocks.generate.mockImplementation(() => {
+    titleStarted.resolve();
+    return "Canvas video and device presence";
+  });
   let key: string | undefined;
   try {
-    const created = await request<{ key: string }>(
+    const created = await request<{ key: string; sessionId: string }>(
       "sessions.create",
       {
         agentId: "main",
@@ -391,6 +395,10 @@ test("creates a two-word worktree name before an initial turn can generate its t
     expect(branch).toMatch(/^openclaw\/[a-z]+-[a-z]+$/);
     const entry = readEntry(storePath, key);
     expect(entry?.worktree?.branch).toBe(branch);
+    // Title work runs independently of workspace setup. Join it before resetting the mock.
+    await titleStarted.promise;
+    await sessionTitleRequests.get({ storePath, sessionKey: key, sessionId: created.sessionId });
+    expect(readEntry(storePath, key)?.displayName).toBe("Canvas video and device presence");
   } finally {
     await vi.waitFor(() => expect(getActiveGatewayRootWorkCount()).toBe(0));
     await cleanupWorktree(context, storePath, key);

@@ -1,16 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { isValidBase64 } from "@openclaw/media-core/base64";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { AdmittedRunOperatorAuthority } from "../agents/admitted-run-context.js";
 import { resolveAgentWorkspaceDir, resolveNativeModelPrimary } from "../agents/agent-scope.js";
 import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
-import { modelSupportsPiiReplace } from "../agents/pii-replace.js";
 import { resolveSessionModelRef } from "../agents/session-model-ref.js";
 import { resolveSessionRuntimeOverrideForProvider } from "../agents/session-runtime-compat.js";
-import { createCrustaceanSlug } from "../agents/session-slug.js";
 import { resolveUtilityModelRefForAgent } from "../agents/utility-model.js";
 import { withWorktreeSourceWait } from "../agents/worktrees/allocation.js";
 import type { WorktreeSourceStage, WorktreeWaitBudget } from "../agents/worktrees/types.js";
+import { sanitizeTitleSource, attachmentTopic } from "../askpepio/local-session-title.js";
 import { patchSessionEntryCore } from "../config/sessions/session-accessor.js";
 import { captureSessionActorStorageOwner } from "../config/sessions/session-actor-storage-binding.js";
 import { readSessionEntryReadOnlyInWorker } from "../config/sessions/session-entry-read-runtime.js";
@@ -56,55 +54,15 @@ const WORKTREE_SESSION_TITLE_WAIT_MS = 30_000;
 const DASHBOARD_SESSION_TITLE_PROMPT =
   "Generate a concise session title (3-6 words, max 60 characters) from the supplied source message. Use the language the message is written in, not the language of quoted literals, in sentence case: capitalize only the first word and words that language always capitalizes. No emoji. Return only the title.";
 
-function decodeTextAttachmentPrefix(attachment: ChatAttachment, maxChars: number): string | null {
-  const mimeType = attachment.mimeType?.trim().toLowerCase();
-  const content = attachment.content;
-  if (!mimeType?.startsWith("text/") || typeof content !== "string" || !content) {
-    return null;
-  }
-  if (!isValidBase64(content)) {
-    return null;
-  }
-  // Three UTF-8 bytes per UTF-16 code unit plus one partial code point is sufficient
-  // to fill the title cap without decoding a multi-megabyte pasted attachment.
-  const maxBase64Chars = Math.ceil((maxChars * 3 + 3) / 3) * 4;
-  const truncated = content.length > maxBase64Chars;
-  const prefixLength = truncated ? maxBase64Chars : content.length;
-  const prefix = content.slice(0, prefixLength);
-  const bytes = Buffer.from(prefix, "base64");
-  try {
-    // Streaming mode withholds an incomplete trailing code point while still
-    // rejecting malformed UTF-8 inside the bounded prefix.
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: truncated });
-  } catch {
-    return null;
-  }
-}
-
-/** Builds the bounded model source shared by dashboard and worktree titles. */
+/** Never decode file contents for a separate title request. */
 export function buildDashboardSessionTitleSource(params: {
   message: string;
   attachments?: readonly ChatAttachment[];
 }): string {
-  const visibleMessage = params.message.trim();
-  const slashCommand = visibleMessage.startsWith("/");
-  let source = slashCommand ? "" : visibleMessage;
-  for (const attachment of params.attachments ?? []) {
-    const separatorLength = source ? 1 : 0;
-    const remaining = SESSION_TITLE_SOURCE_MAX_CHARS - source.length - separatorLength;
-    if (remaining <= 0) {
-      break;
-    }
-    const text = decodeTextAttachmentPrefix(attachment, remaining)?.trim();
-    if (!text) {
-      continue;
-    }
-    source += `${source ? "\n" : ""}${truncateUtf16Safe(text, remaining)}`;
-  }
-  if (!source && slashCommand) {
-    return truncateUtf16Safe(visibleMessage, SESSION_TITLE_SOURCE_MAX_CHARS);
-  }
-  return truncateUtf16Safe(source.trim(), SESSION_TITLE_SOURCE_MAX_CHARS);
+  const message = params.message.trim();
+  return !message && params.attachments?.length
+    ? attachmentTopic(params.attachments)
+    : truncateUtf16Safe(message, SESSION_TITLE_SOURCE_MAX_CHARS);
 }
 
 type SessionTitleParams = {
@@ -294,13 +252,17 @@ async function generateDashboardSessionTitle(params: {
   retryAfter?: Promise<void>;
   onFallback?: () => void;
 }): Promise<string | null> {
-  const sourceText = params.sourceText;
-  const regularModel = resolveSessionModelRef(params.cfg, params.entry, params.agentId);
-  // Title prompts flatten attachments into text and lack the chat's privacy metadata.
-  // Keep managed titles local, including when a separate utility model is configured.
-  if (modelSupportsPiiReplace({ config: params.cfg, ...regularModel })) {
-    return params.utilityOnly ? null : createCrustaceanSlug();
+  params.assertCurrent?.();
+  params.abortSignal?.throwIfAborted();
+  const sourceText = sanitizeTitleSource(params.sourceText);
+  const fallback = /\p{Script=Han}/u.test(params.sourceText) ? "新对话" : "New conversation";
+  if (!sourceText) {
+    return fallback;
   }
+  if (/^(?:图片|文档|表格|附件)分析$/.test(sourceText)) {
+    return sourceText;
+  }
+  const regularModel = resolveSessionModelRef(params.cfg, params.entry, params.agentId);
   const agentHarnessRuntimeOverride = resolveSessionRuntimeOverrideForProvider({
     provider: regularModel.provider,
     entry: params.entry,
@@ -368,7 +330,7 @@ async function generateDashboardSessionTitle(params: {
   }
   // Saved titles also name Git branches; never persist raw prompt text as a fallback.
   params.onFallback?.();
-  return createCrustaceanSlug();
+  return fallback;
 }
 
 /** Prepares a creation draft's title without creating or updating a session. */
@@ -548,7 +510,11 @@ export async function maybeGenerateSessionTitle(params: SessionTitleParams): Pro
       await readSessionTitleFieldsFromTranscriptAsync(transcriptScope, { skillCommands })
     ).firstUserMessage;
     assertMemoryCurrent();
-    const transcriptText = transcriptSource ?? "";
+    // A persisted attachment envelope may arrive before the background title writer.
+    const useAttachmentTopic =
+      params.currentUserMessage?.trim() === "" &&
+      /^(?:\[media attached:|<file\b)/i.test(transcriptSource ?? "");
+    const transcriptText = useAttachmentTopic ? "" : (transcriptSource ?? "");
     const currentText = resolveSessionTitleSource(params.currentUserMessage ?? "", skillCommands);
     // A first-turn transcript may win the persistence race before title work starts.
     // When it is the current turn, retain the supplied attachment-enriched source.

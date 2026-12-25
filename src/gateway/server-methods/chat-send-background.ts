@@ -74,7 +74,7 @@ export function scheduleChatDashboardSessionTitle(
       ...(retryAfter ? { retryAfter } : {}),
       onFallback: () =>
         params.context.logGateway.warn(
-          "dashboard session title generation exhausted; using a crustacean fallback name",
+          "dashboard session title generation exhausted; using a generic title",
         ),
       onTitleStateChanged: () =>
         emitSessionTitleChanged(params.context, {

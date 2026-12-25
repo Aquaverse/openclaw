@@ -8,6 +8,7 @@ import tls from "node:tls";
 import { inspect } from "node:util";
 import { DEFAULT_CONNECTION_CONFIG } from "baileys/lib/Defaults/index.js";
 import { getWAUploadToServer } from "baileys/lib/Utils/messages-media.js";
+import * as proxyRuntime from "openclaw/plugin-sdk/fetch-runtime";
 import {
   acquireTestPortBlock,
   PROXY_FIXTURE_CERTIFICATE,
@@ -359,11 +360,31 @@ describe("WhatsApp session media upload", () => {
     },
   );
 
+  it("uses the system route for pairing and evaluates each upload destination", async () => {
+    const route = vi
+      .spyOn(proxyRuntime, "readSystemHttpsProxyRoute")
+      .mockResolvedValue((url) =>
+        new URL(url).hostname === "127.0.0.1" ? undefined : httpProxyUrl,
+      );
+    try {
+      const session = await createUploadSession();
+      expect(session.options.agent).toBeDefined();
+      expect(baileys.fetchLatestBaileysVersion).toHaveBeenCalledWith(
+        expect.objectContaining({ dispatcher: expect.anything() }),
+      );
+      await upload(session, "127.0.0.1");
+      await upload(session, "files.proxy.test");
+      expect(proxyRequests).toEqual([`files.proxy.test:${originPort}`]);
+    } finally {
+      route.mockRestore();
+    }
+  });
+
   it.each([true, false])(
     "selects each upload host independently (WebSocket bypass: %s)",
     async (bypassWebSocket) => {
       vi.stubEnv("HTTPS_PROXY", httpProxyUrl);
-      vi.stubEnv("NO_PROXY", bypassWebSocket ? "mmg.whatsapp.net,127.0.0.0/8" : "127.0.0.0/8");
+      vi.stubEnv("NO_PROXY", bypassWebSocket ? "web.whatsapp.com,127.0.0.0/8" : "127.0.0.0/8");
       const session = await createUploadSession();
       expect(Boolean(session.options.agent)).toBe(!bypassWebSocket);
       await upload(session, "127.0.0.1");

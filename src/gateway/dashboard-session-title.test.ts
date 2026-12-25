@@ -129,6 +129,49 @@ describe("maybeGenerateDashboardSessionTitle", () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it("summarizes the first task and leaves existing AskPepio titles alone", async () => {
+    const config = { plugins: { entries: { "nexus-agent-core": { enabled: true } } } };
+    mocks.readTranscript.mockReturnValue({ firstUserMessage: "帮我整理周报" });
+    await maybeGenerateDashboardSessionTitle({ ...titleParams(), cfg: config });
+    expect(mocks.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ userMessage: "帮我整理周报" }),
+    );
+    expect(mocks.load().displayName).toBe("Release Planning");
+    mocks.generate.mockClear();
+    mocks.utility.mockClear();
+    mocks.patch.mockClear();
+    for (const existing of [{ displayName: "vivid-barnacle" }, { label: "自定义标题" }]) {
+      const params = titleParams({ ...baseEntry, ...existing });
+      await maybeGenerateDashboardSessionTitle({ ...params, cfg: config });
+    }
+    expectCalls(0, mocks.patch, mocks.generate, mocks.utility);
+  });
+
+  it("uses only the AskPepio attachment type even after the media marker arrives", async () => {
+    const config = { plugins: { entries: { "nexus-agent-core": { enabled: true } } } };
+    const attachments = [
+      {
+        mimeType: "text/csv",
+        fileName: "private.csv",
+        content: Buffer.from("private").toString("base64"),
+      },
+    ];
+    const userMessage = buildDashboardSessionTitleSource({ message: "", attachments });
+    expect(userMessage).toBe("表格分析");
+    expect(buildDashboardSessionTitleSource({ message: "整理表格", attachments })).toBe("整理表格");
+    mocks.readTranscript.mockReturnValue({
+      firstUserMessage: "[media attached: /tmp/private.csv]",
+    });
+    await maybeGenerateDashboardSessionTitle({
+      ...titleParams(),
+      cfg: config,
+      currentUserMessage: "",
+      userMessage,
+    });
+    expect(mocks.load().displayName).toBe("表格分析");
+    expectCalls(0, mocks.generate, mocks.utility);
+  });
+
   it.each([
     ["Plan the release", 0],
     ["[Wed 2026-10-28 12:00 PDT] Plan the release", 0],
@@ -303,7 +346,7 @@ describe("maybeGenerateDashboardSessionTitle", () => {
       }
       await expect(pending).resolves.toBe(outcome !== "renamed");
       if (outcome === "unavailable") {
-        expect(mocks.load().displayName).toMatch(/^[a-z]+-[a-z]+$/);
+        expect(mocks.load().displayName).toBe("New conversation");
         expect(onFallback).toHaveBeenCalledOnce();
       } else {
         expect(mocks.load()).toMatchObject({ label: "My custom name" });
@@ -352,8 +395,7 @@ describe("maybeGenerateDashboardSessionTitle", () => {
       await vi.advanceTimersByTimeAsync(0);
 
       expect(mocks.load()).toMatchObject({
-        displayName:
-          outcome !== "fallback" ? "Release Planning" : expect.stringMatching(/^[a-z]+-[a-z]+$/),
+        displayName: outcome !== "fallback" ? "Release Planning" : "New conversation",
       });
       expect(onTitleStateChanged).toHaveBeenCalledTimes(backgroundFirst ? 0 : 2);
       expectCalls(1, mocks.patch, mocks.generate);
@@ -409,15 +451,13 @@ describe("maybeGenerateDashboardSessionTitle", () => {
 });
 
 describe("buildDashboardSessionTitleSource", () => {
-  it("combines an ordinary command with large pasted text within the title-source cap", async () => {
+  it("bounds the message without reading pasted attachment content", async () => {
     const pastedText = `Release details ${"x".repeat(2_000)}`;
     const source = buildDashboardSessionTitleSource({
-      message: "Review this rollout [[reply_to_current]]",
+      message: "Review this rollout [[reply_to_current]]" + pastedText,
       attachments: [textAttachment("Deployment context"), textAttachment(pastedText)],
     });
-    expect(source).toBe(
-      `Review this rollout [[reply_to_current]]\nDeployment context\n${pastedText}`.slice(0, 1_000),
-    );
+    expect(source).toBe(`Review this rollout [[reply_to_current]]${pastedText}`.slice(0, 1_000));
   });
 
   it.each([
@@ -428,9 +468,11 @@ describe("buildDashboardSessionTitleSource", () => {
     ],
     ["non-text", { mimeType: "image/png", content: Buffer.from("not text").toString("base64") }],
   ] satisfies Array<[string, ChatAttachment]>)(
-    "ignores %s attachments",
+    "ignores the bytes of %s attachments",
     async (_name, attachment) =>
-      expect(buildDashboardSessionTitleSource({ message: "", attachments: [attachment] })).toBe(""),
+      expect(buildDashboardSessionTitleSource({ message: "", attachments: [attachment] })).toBe(
+        attachment.mimeType === "image/png" ? "图片分析" : "文档分析",
+      ),
   );
 });
 
