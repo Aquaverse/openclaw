@@ -8,7 +8,11 @@ import {
   polledVisible,
 } from "./chat-presentation.test-support.ts";
 import { modelAuthStatus, modelPicker } from "./chat-runtime-fixtures.test-support.ts";
-import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
+import { controlUiE2eBuiltModuleRequest } from "./control-ui-built-module.test-support.ts";
+import {
+  createControlUiE2eSuite,
+  holdModuleResponse,
+} from "./control-ui-e2e-suite.test-support.ts";
 
 const suite = createControlUiE2eSuite({
   name: "Control UI mocked Gateway E2E",
@@ -27,6 +31,52 @@ const authStatus = (profileId: string, email: string) =>
   modelAuthStatus([{ profileId, type: "oauth", status: "ok", displayName: accountLabel, email }]);
 
 suite.define(() => {
+  it("recovers the model picker after a same-build Gateway restart interrupts its first import", async () => {
+    await suite.withPage(
+      { serviceWorkers: "block", viewport: { width: 1280, height: 900 } },
+      async ({ page }) => {
+        await installMockGateway(page, {
+          agentModel: "vllm/demo",
+          models: [{ id: "demo", name: "Demo", provider: "vllm", available: true }],
+        });
+        const panel = controlUiE2eBuiltModuleRequest(
+          "ui/src/pages/chat/components/chat-model-picker-panel.tsx",
+        );
+        // A failed module can remain unavailable for the lifetime of the first document.
+        let documents = 0;
+        page.on("request", (request) => {
+          if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+            documents++;
+          }
+        });
+        await page.route(panel, (route) =>
+          documents === 1 ? route.abort("connectionrefused") : route.fallback(),
+        );
+        await page.goto(`${suite.server.baseUrl}chat`);
+        const { trigger, picker, option } = modelPicker(page);
+        await polledText(trigger).toContain("Demo");
+        const probe = await holdModuleResponse(page, /\/index\.html$/u);
+        try {
+          await trigger.click();
+          await probe.request;
+          await polledVisible(picker.getByRole("status")).toBe(true);
+        } finally {
+          probe.release();
+        }
+        const alert = picker.getByRole("alert");
+        await alert.waitFor();
+        expect(documents).toBe(1);
+        await Promise.all([
+          page.waitForEvent("domcontentloaded"),
+          alert.getByRole("button").click(),
+        ]);
+        expect(documents).toBe(2);
+        await trigger.click();
+        await polledVisible(option("vllm/demo")).toBe(true);
+      },
+    );
+  });
+
   it("refreshes the mounted composer's account identity after an auth publication", async () => {
     await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
       const models = [{ id: "shared-alpha", name: "Shared Alpha", provider: "openai" }];

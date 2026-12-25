@@ -2,12 +2,11 @@ import {
   createMemo,
   onCleanup,
   createSignal,
-  Errored,
   lazy,
-  Loading,
   Show,
   type Element as SolidElement,
 } from "solid-js";
+import { retryControlUiImport } from "../../../app/stale-chunk-reload.ts";
 import { hasProviderBrandIcon } from "../../../components/provider-icon-data.ts";
 import { Icon } from "../../../components/solid/icon.tsx";
 import { ProviderBrandIcon } from "../../../components/solid/provider-icon.tsx";
@@ -16,6 +15,7 @@ import type { ChatModelCatalogState as ModelCatalogState } from "../../../lib/mo
 import type { ModelProviderAuthLabel } from "../../../lib/model-provider-auth-label.ts";
 import { registerEnglishCatalog, t } from "../../../lib/reactive/i18n.ts";
 import type { ChatContextWindowControlParams } from "./chat-context-window-control.tsx";
+import { ChatLazyBoundary } from "./chat-lazy-boundary.tsx";
 import type { ChatModelAccountSection } from "./chat-model-account-control.ts";
 import {
   isModelPickerOptionSelected,
@@ -32,9 +32,10 @@ import { createChatPickerOverlay } from "./chat-picker-overlay.ts";
 
 registerEnglishCatalog(registerModelControlsEnglish);
 
-const ChatModelPickerPanel = lazy(() => import("./chat-model-picker-panel.tsx"), {
-  export: "ChatModelPickerPanel",
-});
+const ChatModelPickerPanel = lazy(
+  () => retryControlUiImport(() => import("./chat-model-picker-panel.tsx")),
+  { export: "ChatModelPickerPanel" },
+);
 
 export type ChatModelPickerParams = {
   providerAuth?: ReadonlyMap<string, ModelProviderAuthLabel>;
@@ -243,23 +244,18 @@ function ModelPickerPopover(params: ChatModelPickerParams) {
           popover="manual"
         >
           <Show when={choicesMounted()}>
-            <Errored
-              fallback={(_error, reset) => (
+            <ChatLazyBoundary
+              fallback={
                 <div
                   class="chat-controls__model-menu chat-controls__model-catalog-state chat-controls__model-catalog-state--empty"
-                  role="alert"
+                  role="status"
                 >
-                  {t("chat.modelControls.modelsUnavailable")}
-                  <button class="chat-controls__model-catalog-action" type="button" onClick={reset}>
-                    {t("common.retry")}
-                  </button>
+                  {t("chat.modelControls.loadingModels")}
                 </div>
-              )}
+              }
             >
-              <Loading>
-                <ChatModelPickerPanel params={params} />
-              </Loading>
-            </Errored>
+              <ChatModelPickerPanel params={params} />
+            </ChatLazyBoundary>
           </Show>
         </div>
       </details>
