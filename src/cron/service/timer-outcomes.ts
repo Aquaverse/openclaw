@@ -181,6 +181,15 @@ export function applyJobResult(
     result.status === "error" &&
     !result.interruptedByRestart &&
     result.errorClassification?.kind !== "aborted";
+  const retryAfterFailure = () =>
+    resolveTransientCronRetryDecision({
+      deliveryResult: result,
+      error: result.error,
+      errorClassification: result.errorClassification,
+      lastErrorReason: job.state.lastErrorReason,
+      executionStarted: result.executionStarted,
+      consecutiveErrors: job.state.consecutiveErrors,
+    });
   const previousConsecutiveErrors = normalizeConsecutiveErrors(job.state.consecutiveErrors);
   const computeNaturalNext = (restartInterval: boolean) => {
     try {
@@ -382,13 +391,7 @@ export function applyJobResult(
         job.enabled = false;
         job.state.nextRunAtMs = undefined;
       } else if (result.status === "error") {
-        const retryDecision = resolveTransientCronRetryDecision({
-          error: result.error,
-          errorClassification: result.errorClassification,
-          lastErrorReason: job.state.lastErrorReason,
-          executionStarted: result.executionStarted,
-          consecutiveErrors: job.state.consecutiveErrors,
-        });
+        const retryDecision = retryAfterFailure();
         if (retryDecision.retryable && retryDecision.backoffMs !== undefined) {
           // Schedule retry with backoff (#24355).
           if (scheduleNextRun(result.endedAt + retryDecision.backoffMs) !== undefined) {
@@ -470,13 +473,7 @@ export function applyJobResult(
         "cron: auto-disabled job after consecutive run failures",
       );
     } else if (result.status === "error" && isJobEnabled(job)) {
-      const retryDecision = resolveTransientCronRetryDecision({
-        error: result.error,
-        errorClassification: result.errorClassification,
-        lastErrorReason: job.state.lastErrorReason,
-        executionStarted: result.executionStarted,
-        consecutiveErrors: job.state.consecutiveErrors,
-      });
+      const retryDecision = retryAfterFailure();
       // Within the quick-retry budget the next run is at most minutes away, whether it is the
       // retry itself or an earlier natural slot, so a provider outage holds notifications.
       const holdsForRetry =

@@ -1,5 +1,6 @@
 /** Model actions bound to one admitted automation invocation. */
 import { parseDurationMs } from "../../cli/parse-duration.js";
+import { missingQueries } from "../../cron/scheduled-query.js";
 import {
   createAutomationResultRecorder,
   createAutomationRunGuard,
@@ -56,6 +57,19 @@ export function createCronAutomationActions(opts?: CronToolOptions) {
           const expectedRevision = readNonNegativeIntegerParam(params, "expectedRevision");
           if (expectedRevision === undefined) {
             throw new Error("scratch_set requires expectedRevision from scratch_get");
+          }
+          // The scratch may be the only successful comparison baseline. Completion
+          // validation would be too late after an overwrite or clear.
+          const check = automationRun?.scheduledCheck;
+          if (
+            check?.required.length &&
+            (missingQueries(check).length ||
+              automationRun?.result?.outcome === "blocked" ||
+              automationRun?.result?.outcome === "needs_attention")
+          ) {
+            throw new Error(
+              "Keep the previous baseline. Complete the required lookups before replacing scratch; if blocked, leave it unchanged.",
+            );
           }
           return jsonResult(
             await callGateway("cron.scratch.set", gatewayOpts, {

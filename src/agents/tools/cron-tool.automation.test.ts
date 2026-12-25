@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { createScheduledCheck, observeScheduledTool } from "../../cron/scheduled-query.js";
 import {
   claimAgentRunContext,
   clearAgentRunContext,
@@ -133,6 +134,27 @@ describe("automation invocation tools", () => {
       expect(callGatewayMock).not.toHaveBeenCalled();
     },
   );
+
+  it("keeps the baseline until all reads succeed and never clears it after a blocker", async () => {
+    const { invocation, tool } = createInvocation();
+    const check = createScheduledCheck("检查日历和邮件", false);
+    invocation.scheduledCheck = check;
+    const replace = { action: "scratch_set", expectedRevision: 1, content: "next" };
+    observeScheduledTool(check, "calendar_list", {}, {}, true);
+    observeScheduledTool(check, "gmail_search", {}, { ok: false }, false);
+    await expect(tool.execute("partial", replace)).rejects.toThrow("baseline");
+    expect(callGatewayMock).not.toHaveBeenCalled();
+    observeScheduledTool(check, "gmail_search", {}, { ok: true }, true);
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+    await tool.execute("complete", replace);
+    await tool.execute("blocked", {
+      action: "record_result",
+      outcome: "blocked",
+      summary: "Delivery unavailable",
+    });
+    await expect(tool.execute("clear", { ...replace, content: null })).rejects.toThrow("baseline");
+    expect(callGatewayMock).toHaveBeenCalledOnce();
+  });
 
   it("carries the exact invocation fence and caller revision to the scratch owner", async () => {
     const { invocation, tool } = createInvocation();

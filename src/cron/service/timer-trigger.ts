@@ -32,7 +32,12 @@ type TransientCronRetryDecision = {
   consecutiveErrors: number;
   retryCategory?: CronRetryOn;
   backoffMs?: number;
-  reason: "transient retry" | "max retries exhausted" | "permanent error" | "aborted";
+  reason:
+    | "possible delivery"
+    | "transient retry"
+    | "max retries exhausted"
+    | "permanent error"
+    | "aborted";
 };
 
 /** Persists trigger evaluation state without touching payload-run history. */
@@ -140,6 +145,7 @@ export function holdsFailureNotificationForRetry(
 }
 
 export function resolveTransientCronRetryDecision(params: {
+  deliveryResult?: CronRunDeliveryResult;
   error: string | undefined;
   errorClassification?: CronRunErrorClassification;
   lastErrorReason?: CronJob["state"]["lastErrorReason"];
@@ -158,6 +164,15 @@ export function resolveTransientCronRetryDecision(params: {
       retryable: false,
       consecutiveErrors: params.consecutiveErrors ?? 0,
       reason: "permanent error",
+    };
+  }
+  // A late provider failure does not undo a send. Retrying the entire
+  // occurrence can duplicate it, including when the receipt was lost.
+  if (params.deliveryResult && mayHaveDelivered(params.deliveryResult)) {
+    return {
+      retryable: false,
+      consecutiveErrors: params.consecutiveErrors ?? 0,
+      reason: "possible delivery",
     };
   }
   const retryHint =

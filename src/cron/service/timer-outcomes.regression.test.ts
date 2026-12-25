@@ -124,6 +124,36 @@ it.each([
   expect(once.job.enabled).toBe(false);
 });
 
+it.each([
+  { delivered: true },
+  { deliveryAttempted: true },
+  { delivery: { messageToolSentTo: [{ channel: "telegram", to: "123" }] } },
+])("does not repeat a provider timeout after possible delivery %#", (delivery) => {
+  const failure = {
+    status: "error",
+    error: "HTTP 504 Gateway Timeout",
+    errorClassification: { kind: "reason", reason: "server_error" },
+    ...delivery,
+  } as const;
+  const once = outcomeFixture(startedAt, {
+    schedule: { kind: "at", at: new Date(startedAt).toISOString() },
+  });
+  once.apply(failure);
+  expect(once.job.state.nextRunAtMs).toBeUndefined();
+  const recurring = outcomeFixture(startedAt, {
+    schedule: { kind: "every", everyMs: 3600000, anchorMs: startedAt },
+  });
+  recurring.apply(failure);
+  expect(recurring.job.state.nextRunAtMs).toBeGreaterThanOrEqual(startedAt + 3600000);
+});
+it("still retries a transient provider error before delivery", () => {
+  const { job, apply } = outcomeFixture(startedAt, {
+    schedule: { kind: "at", at: new Date(startedAt).toISOString() },
+  });
+  apply({ status: "error", error: "HTTP 504 Gateway Timeout", executionStarted: false });
+  expect(job.state.nextRunAtMs).toBeGreaterThan(startedAt);
+});
+
 function restartFailure() {
   return {
     status: "error",
