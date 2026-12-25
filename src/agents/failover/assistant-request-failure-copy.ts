@@ -11,11 +11,7 @@ import {
   formatTransportErrorCopy,
   parseApiErrorInfo,
 } from "../../shared/assistant-error-format.js";
-import {
-  isPrivacyBlockError,
-  PRIVACY_BLOCK_NOTICE,
-  REQUEST_DENIED_NOTICE,
-} from "../../shared/privacy-block.js";
+import { privacyBlockNotice, REQUEST_DENIED_NOTICE } from "../../shared/privacy-block.js";
 import { productMessage, runtimeProductName } from "../../shared/product-runtime-name.js";
 import { escapeMarkdownText } from "../../shared/text/escape-markdown.js";
 import { MODEL_REQUEST_POLICY_DENIED_TEXT } from "../harness/errors.js";
@@ -360,8 +356,9 @@ export function renderRecordedAssistantFailureCopy(
     return `⚠️ ${approvalMessage}`;
   }
   const raw = typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
-  if (isPrivacyBlockError(raw, message.errorCode) || raw === PRIVACY_BLOCK_NOTICE) {
-    return PRIVACY_BLOCK_NOTICE;
+  const notice = privacyBlockNotice(raw, message.errorCode);
+  if (notice) {
+    return notice;
   }
   // Terminal lifecycle errors can already contain our safe copy without the original failure facts.
   for (const copy of [

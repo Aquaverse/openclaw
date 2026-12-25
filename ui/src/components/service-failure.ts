@@ -1,4 +1,6 @@
 import {
+  IMAGE_REJECTION_NOTICES,
+  imageRejection,
   isPrivacyBlockError,
   LEGACY_PRIVACY_BLOCK_NOTICE,
   PRIVACY_BLOCK_NOTICE,
@@ -25,6 +27,26 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
     );
   const matches = (text: string) => original === text || original.endsWith(`: ${text}`);
   const zh = locale.startsWith("zh");
+  // Old clients saved the formatted rejection without the numeric HTTP status.
+  const saved = /^LLM request rejected: (.+)$/u.exec(original)?.[1]?.replaceAll("\\_", "_");
+  const imageError = imageRejection(original) ?? imageRejection(saved, 422);
+  const imageReasons = {
+    attachment_credential: "图片中含有登录凭据，请移除后重新上传。",
+    no_image_text: "未识别到可供隐私检查的文字，请尝试上传更清晰的图片。",
+    invalid_image_text: "无法验证图片中的文字，请尝试上传更清晰的图片。",
+  };
+  for (const key of Object.keys(IMAGE_REJECTION_NOTICES) as Array<
+    keyof typeof IMAGE_REJECTION_NOTICES
+  >) {
+    if (key === imageError || matches(IMAGE_REJECTION_NOTICES[key])) {
+      return {
+        kind: "blocked",
+        detail: zh
+          ? `${imageReasons[key]}这条消息不会作为对话历史发送给 AI。`
+          : IMAGE_REJECTION_NOTICES[key],
+      };
+    }
+  }
   if (
     isPrivacyBlockError(original) ||
     matches(PRIVACY_BLOCK_NOTICE) ||

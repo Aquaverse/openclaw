@@ -384,62 +384,75 @@ it("hashes prompt prefixes without assembling copies of their serialized fields"
   }
 });
 
-it("drops a managed privacy block from the next serialized completion request", async () => {
-  const model = makeProviderModelFixture<"openai-completions">({
-    id: "fixture-model",
-    provider: "openai",
-    api: "openai-completions",
-    baseUrl: "https://provider.invalid/v1",
-  });
-  const reasons = ["body", "attachment"].flatMap((source) =>
-    privacyBlockCategories.map((category) => ({ source, category })),
-  );
-  const privacyBlock = { reasons };
-  const requests: string[] = [];
-  const send: typeof fetch = async (_input, init) => {
-    requests.push(await new Response(init?.body).text());
-    if (requests.length === 1) {
-      return Response.json(
-        {
-          error: {
-            message: "Forbidden",
-            type: "permission_error",
-            code: "privacy_blocked",
-            provider_specific_fields: { privacy_block: privacyBlock },
-            param: null,
-          },
-        },
-        { status: 403 },
-      );
-    }
-    return new Response(
-      'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
-      { headers: { "content-type": "text/event-stream" } },
+it.each(["privacy_blocked", "attachment_credential", "invalid_image_text", "no_image_text"])(
+  "drops %s from the next serialized completion request",
+  async (reason) => {
+    const structured = reason === "privacy_blocked";
+    const model = makeProviderModelFixture<"openai-completions">({
+      id: "fixture-model",
+      input: ["text", "image"],
+      provider: "openai",
+      api: "openai-completions",
+      baseUrl: "https://provider.invalid/v1",
+    });
+    const reasons = ["body", "attachment"].flatMap((source) =>
+      privacyBlockCategories.map((category) => ({ source, category })),
     );
-  };
-  configureAiTransportHost({ ...originalHost, buildModelFetch: () => send });
-  const stream = createOpenAICompletionsTransportStreamFn();
-  const blocked = { role: "user" as const, content: "blocked input", timestamp: 1 };
-  const next = { role: "user" as const, content: "next question", timestamp: 2 };
-  const options = { apiKey: "fixture" };
-  const denial = await (await stream(model, { messages: [blocked] }, options)).result();
-  expect(providerPrivacyBlock(denial)).toEqual(privacyBlock);
-  expect(denial).toMatchObject({ stopReason: "error", errorCode: "privacy_blocked" });
-  const context = buildSessionContext(
-    [blocked, denial, next].map((message, i) => ({
-      type: "message" as const,
-      message,
-      id: String(i),
-      parentId: i ? String(i - 1) : null,
-      timestamp: new Date(message.timestamp).toISOString(),
-    })),
-  );
-  const reply = await (
-    await stream(model, { messages: convertToLlm(context.messages) }, options)
-  ).result();
-  expect(reply.stopReason).toBe("stop");
-  expect(requests).toHaveLength(2);
-  expect(requests[0]).toContain("blocked input");
-  expect(requests[1]).toContain("next question");
-  expect(requests[1]).not.toMatch(/blocked input|privacy_blocked/);
-});
+    const privacyBlock = structured ? { reasons } : undefined;
+    const requests: string[] = [];
+    const send: typeof fetch = async (_input, init) => {
+      requests.push(await new Response(init?.body).text());
+      if (requests.length === 1) {
+        return Response.json(
+          {
+            error: {
+              message: structured ? "Forbidden" : reason,
+              type: structured ? "permission_error" : "invalid_request_error",
+              code: structured ? reason : "422",
+              ...(structured && { provider_specific_fields: { privacy_block: privacyBlock } }),
+              param: null,
+            },
+          },
+          { status: structured ? 403 : 422 },
+        );
+      }
+      return new Response(
+        'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    };
+    configureAiTransportHost({ ...originalHost, buildModelFetch: () => send });
+    const stream = createOpenAICompletionsTransportStreamFn();
+    const blocked = {
+      role: "user" as const,
+      content: [
+        { type: "text" as const, text: "blocked input" },
+        { type: "image" as const, mimeType: "image/png", data: "aW1hZ2U=" },
+      ],
+      timestamp: 1,
+    };
+    const next = { role: "user" as const, content: "next question", timestamp: 2 };
+    const options = { apiKey: "fixture" };
+    const denial = await (await stream(model, { messages: [blocked] }, options)).result();
+    expect(providerPrivacyBlock(denial)).toEqual(privacyBlock);
+    expect(denial).toMatchObject({ stopReason: "error", errorCode: structured ? reason : "422" });
+    const context = buildSessionContext(
+      [blocked, denial, next].map((message, i) => ({
+        type: "message" as const,
+        message,
+        id: String(i),
+        parentId: i ? String(i - 1) : null,
+        timestamp: new Date(message.timestamp).toISOString(),
+      })),
+    );
+    const reply = await (
+      await stream(model, { messages: convertToLlm(context.messages) }, options)
+    ).result();
+    expect(reply.stopReason).toBe("stop");
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toContain("blocked input");
+    expect(requests[0]).toContain("aW1hZ2U=");
+    expect(requests[1]).toContain("next question");
+    expect(requests[1]).not.toMatch(/blocked input|privacy_blocked|aW1hZ2U=/);
+  },
+);

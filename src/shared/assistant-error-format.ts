@@ -3,7 +3,11 @@ import { normalizeOptionalString } from "@openclaw/normalization-core/string-coe
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import { inspectTlsCertificateError } from "../infra/tls-certificate-errors.js";
 import { extractHttpResponseBody } from "./http-error-response.js";
-import { isPrivacyBlockError, PRIVACY_BLOCK_NOTICE } from "./privacy-block.js";
+import {
+  IMAGE_REJECTION_NOTICES,
+  privacyBlockNotice,
+  PRIVACY_BLOCK_NOTICE,
+} from "./privacy-block.js";
 import { productMessage } from "./product-runtime-name.js";
 const ERROR_PAYLOAD_PREFIX_RE =
   /^(?:error|(?:[a-z][\w-]*\s+)?api\s*error|apierror|openai\s*error|anthropic\s*error|gateway\s*error|codex\s*error)(?:\s+\d{3})?[:\s-]+/i;
@@ -55,6 +59,7 @@ const PROVIDER_REFUSAL_NOTICE_RE =
 export function isProviderRefusalNoticeText(text: string): boolean {
   return (
     text === PRIVACY_BLOCK_NOTICE ||
+    Object.values(IMAGE_REJECTION_NOTICES).some((notice) => text === notice) ||
     text === PROVIDER_PRECAUTION_NOTICE ||
     text === PROVIDER_LEGACY_MISALIGNMENT_NOTICE ||
     PROVIDER_REFUSAL_NOTICE_RE.test(text)
@@ -66,8 +71,9 @@ export function formatProviderRefusalText(message: {
   errorCode?: unknown;
   errorMessage?: unknown;
 }): string | undefined {
-  if (isPrivacyBlockError(message.errorMessage, message.errorCode)) {
-    return PRIVACY_BLOCK_NOTICE;
+  const notice = privacyBlockNotice(message.errorMessage, message.errorCode);
+  if (notice) {
+    return notice;
   }
   const refusal = Array.isArray(message.diagnostics)
     ? message.diagnostics.find(

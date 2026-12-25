@@ -295,3 +295,14 @@ it("distinguishes a 502 from a policy denial and warns about completed actions",
   expect(detail).toContain("Check completed actions");
   await copy(detail);
 });
+
+it.each([
+  ["LLM request rejected: attachment\\_credential", "sign-in credentials"],
+  ["LLM request rejected: invalid_image_text", "could not be verified"],
+  ["HTTP 422: no_image_text", "No text was detected"],
+])("explains image rejection %s without offering a retry", (summary, reason) => {
+  drawNotice(failure(summary), { failureActionsRunId: "run-a", onRetryRun: vi.fn() });
+  expect(part("title")?.textContent).toContain(reason);
+  expect(part("title")?.textContent).toContain("won’t be sent to the AI as conversation history");
+  expect(part("retry")).toBeNull();
+});

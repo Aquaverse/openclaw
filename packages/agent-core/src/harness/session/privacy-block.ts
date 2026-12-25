@@ -1,10 +1,31 @@
 import type { AgentMessage } from "../../types.js";
 import type { SessionTreeEntry } from "../types.js";
 
+// The proxy serializes these image rejections with a numeric code and a stable message.
+// Keep free-form provider diagnostics and transient OCR failures in ordinary error handling.
+export function imageRejection(raw: unknown, code?: unknown) {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const text = raw.trim();
+  const reason =
+    /^(?:HTTP )?422:? (\w+)(?:; Retry-After: \d+ seconds)?$/u.exec(text)?.[1] ??
+    (code === "422" || code === 422 ? text : undefined);
+  switch (reason) {
+    case "attachment_credential":
+    case "no_image_text":
+    case "invalid_image_text":
+      return reason;
+    default:
+      return undefined;
+  }
+}
+
 export function isPrivacyBlockError(raw: unknown, code?: unknown): boolean {
   // Older gateways returned a numeric code. The SDK may append a retry hint.
   return (
     code === "privacy_blocked" ||
+    imageRejection(raw, code) !== undefined ||
     (typeof raw === "string" &&
       /^(?:HTTP )?403:? privacy_blocked(?:; Retry-After: \d+ seconds)?$/u.test(raw.trim()))
   );
