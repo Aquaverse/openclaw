@@ -228,8 +228,31 @@ suite.define(() => {
         expect(payloads).toContain("[redacted]");
         await trigger.click();
         await expect.poll(() => toggle.isEnabled()).toBe(true);
+        // Another device edits this same session while the update preview is open.
+        await update.click();
+        await dialog.waitFor();
+        await gateway.setMethodResponse("chat.history", {
+          sessionId: row.sessionId,
+          messages: [{ role: "user", content: "New private question" }],
+        });
+        await dialog.getByRole("button", { name: "Update snapshot" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        await page
+          .getByText(/The conversation changed\. Review the latest preview/)
+          .filter({ visible: true })
+          .first()
+          .waitFor();
+        expect(await gateway.getRequests(method, { action: "update" })).toHaveLength(1);
+        await trigger.click();
+        // Let the menu finish refreshing status before switching the fixture to the revoke response.
+        await expect.poll(() => toggle.isEnabled()).toBe(true);
+        await expect.poll(() => toggle.getAttribute("aria-checked")).toBe("true");
+        await expect
+          .poll(() => panel.locator(".chat-pane__sharing-url-text").textContent())
+          .toBe(url);
         await gateway.setMethodResponse(method, empty);
         await toggle.click();
+        await gateway.waitForRequest(method, { match: { action: "revoke" } });
         await expect.poll(() => toggle.getAttribute("aria-checked")).toBe("false");
         expect(await gateway.getRequests("session.publicShare.set")).toHaveLength(0);
         expect(await gateway.getRequests(method, { action: "revoke" })).toHaveLength(1);

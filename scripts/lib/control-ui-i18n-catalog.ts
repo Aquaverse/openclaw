@@ -410,6 +410,8 @@ export function loadControlUiSourceCatalog(): TranslationMap {
                       "localOnly",
                       "snapshotPolicyUnavailable",
                       "snapshotRestricted",
+                      "snapshotRunning",
+                      "snapshotChanged",
                       "emptySnapshot",
                       "largeSnapshot",
                     ]

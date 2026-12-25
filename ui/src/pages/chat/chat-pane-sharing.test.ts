@@ -226,12 +226,23 @@ describe("public session sharing", () => {
       expect.objectContaining({ enabled: true }),
     );
   });
-  it.each(["missing", "invalid", "restricted", "changed", "offline", "allowed"])(
-    "checks policy before preview and again before publication (%s)",
+  const snapshotScenarios = [
+    "missing",
+    "invalid",
+    "restricted",
+    "changed",
+    "offline",
+    "running",
+    "edited",
+    "allowed",
+  ];
+  it.each(snapshotScenarios)(
+    "checks conversation and policy before preview and publication (%s)",
     async (scenario) => {
       document.documentElement.dataset.askpepioAccount = "true";
       const row = sessionRow();
       const writes: unknown[] = [];
+      let question = "Project Aqua204";
       const request = vi.fn(async (method: string, params?: unknown) => {
         if (method === "session.members.listEvidence") {
           return sharingResult(row);
@@ -239,7 +250,8 @@ describe("public session sharing", () => {
         if (method === "chat.history") {
           return {
             sessionId: row.sessionId,
-            messages: [{ role: "user", content: "Project Aqua204" }],
+            inFlightRun: scenario === "running" ? { runId: "reply204" } : undefined,
+            messages: [{ role: "user", content: question }],
           };
         }
         if (method === "nexus.shares.snapshot") {
@@ -273,13 +285,23 @@ describe("public session sharing", () => {
           keywords: block ? [{ term: "aqua204", match: "standard" }] : [],
         });
       });
-      confirmPublicShare.mockResolvedValue(true);
+      confirmPublicShare.mockImplementation(async () => {
+        if (scenario === "edited") {
+          question = "A different question";
+        }
+        return true;
+      });
       await pane.loadSessionSharing(row);
       await pane.setSessionPublicShare(row, true);
       expect(confirmPublicShare).toHaveBeenCalledTimes(
-        ["offline", "changed", "allowed"].includes(scenario) ? 1 : 0,
+        ["offline", "changed", "edited", "allowed"].includes(scenario) ? 1 : 0,
       );
       expect(writes).toHaveLength(scenario === "allowed" ? 1 : 0);
+      if (scenario === "edited" || scenario === "running") {
+        expect(sharingState(pane, row)?.error).toMatch(
+          scenario === "edited" ? /conversation changed/i : /reply.*finish/i,
+        );
+      }
     },
   );
   it("publishes only approved text to the account and never copies the desktop URL", async () => {

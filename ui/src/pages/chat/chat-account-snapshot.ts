@@ -53,24 +53,14 @@ async function workspaceMatcher(agentId: string | undefined) {
   return matcher;
 }
 
-export async function previewAccountSnapshot(
-  target: Parameters<typeof loadCompleteChatHistory>[0],
-  update: boolean,
-  version: unknown,
-) {
-  const policy = snapshotPolicy(version);
-  if (!policy) {
-    throw new Error(t("chat.sessionSharing.snapshotPolicyUnavailable"));
-  }
-  const matcher = policy === "managed-v1" ? await workspaceMatcher(target.agentId) : undefined;
-  if (!target.isCurrent()) {
-    return undefined;
-  }
+type SnapshotTarget = Parameters<typeof loadCompleteChatHistory>[0];
+
+async function readSnapshotTurns(target: SnapshotTarget) {
+  const messages = await loadCompleteChatHistory({
+    ...target,
+    activeRunError: t("chat.sessionSharing.snapshotRunning"),
+  });
   const names = new Set<string>();
-  const messages = await loadCompleteChatHistory(target);
-  if (!target.isCurrent()) {
-    return undefined;
-  }
   const turns = visibleChatHistoryMessages(messages).flatMap((message) => {
     const entry = asOptionalRecord(message);
     const role = entry?.role;
@@ -92,9 +82,29 @@ export async function previewAccountSnapshot(
       turn.text = turn.text.replaceAll(name, "[attachment]");
     }
     turn.text = maskSnapshotText(turn.text);
-    if (matcher?.(turn.text).length) {
-      throw new Error(t("chat.sessionSharing.snapshotRestricted"));
-    }
+  }
+  return turns;
+}
+
+export async function previewAccountSnapshot(
+  target: SnapshotTarget,
+  update: boolean,
+  version: unknown,
+) {
+  const policy = snapshotPolicy(version);
+  if (!policy) {
+    throw new Error(t("chat.sessionSharing.snapshotPolicyUnavailable"));
+  }
+  const matcher = policy === "managed-v1" ? await workspaceMatcher(target.agentId) : undefined;
+  if (!target.isCurrent()) {
+    return undefined;
+  }
+  const turns = await readSnapshotTurns(target);
+  if (!target.isCurrent()) {
+    return undefined;
+  }
+  if (matcher && turns.some(({ text }) => matcher(text).length)) {
+    throw new Error(t("chat.sessionSharing.snapshotRestricted"));
   }
   if (!turns.some(({ text }) => text.replaceAll("[attachment]", "").trim())) {
     throw new Error(t("chat.sessionSharing.emptySnapshot"));
@@ -119,7 +129,7 @@ export async function previewAccountSnapshot(
     danger: true,
     canConfirm: target.isCurrent,
   });
-  if (!confirmed) {
+  if (!confirmed || !target.isCurrent()) {
     return undefined;
   }
   if (policy === "managed-v1") {
@@ -127,6 +137,15 @@ export async function previewAccountSnapshot(
     if (turns.some(({ text }) => current(text).length)) {
       throw new Error(t("chat.sessionSharing.snapshotRestricted"));
     }
+  }
+  // The same session can be edited or switch branches while the dialog is open.
+  // Only the exact text that was reviewed can be sent.
+  const latest = await readSnapshotTurns(target);
+  if (
+    turns.length !== latest.length ||
+    turns.some((turn, i) => turn.role !== latest[i]?.role || turn.text !== latest[i]?.text)
+  ) {
+    throw new Error(t("chat.sessionSharing.snapshotChanged"));
   }
   return { turns, chinese, policy };
 }

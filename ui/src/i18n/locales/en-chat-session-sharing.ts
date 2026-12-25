@@ -19,6 +19,8 @@ const catalog = {
       snapshotPolicyUnavailable:
         "Sharing is blocked because the privacy policy could not be verified. Reopen sharing and try again.",
       snapshotRestricted: "Your workspace policy blocks this content from being shared.",
+      snapshotRunning: "Wait for the reply to finish before sharing.",
+      snapshotChanged: "The conversation changed. Review the latest preview before sharing.",
       emptySnapshot: "There is no conversation text to share.",
       largeSnapshot: "This conversation exceeds the 20 MB sharing limit.",
       notPublic: "Only signed-in people with access can view this session.",
