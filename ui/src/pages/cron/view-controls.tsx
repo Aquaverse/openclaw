@@ -74,7 +74,9 @@ export function AdminRequired(props: CronProps) {
 }
 // Run now and pause/resume are visible controls (rows and detail header);
 // the menu only carries the low-traffic actions.
-export function JobMenu(props: CronJobActionProps & { job: CronJob; onEdit?: () => void }) {
+export function JobMenu(
+  props: CronJobActionProps & { job: CronJob; onEdit: (() => void) | undefined },
+) {
   const id = createUniqueId();
   const displayName = () => props.job.displayName ?? props.job.name;
   return (

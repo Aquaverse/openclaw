@@ -217,7 +217,15 @@ function DetailHeader(
                 >
                   <Icon name="play" /> {t("cron.actions.runNow")}
                 </button>
-                <JobMenu {...props} job={job} />
+                <JobMenu
+                  {...props}
+                  job={job}
+                  onEdit={
+                    productShellPolicy.userAutomationsOnly
+                      ? () => props.onDetailTabChange("settings")
+                      : undefined
+                  }
+                />
               </>
             ) : undefined}
           </div>
