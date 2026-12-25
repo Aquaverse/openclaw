@@ -1,10 +1,16 @@
 import "./isolated-agent.mocks.js";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { beforeAll, beforeEach, expect, it } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+  createTestContext,
+  endTool,
+} from "../agents/embedded-agent-subscribe.handlers.tools.test-support.js";
+import { runEmbeddedAgent } from "../agents/embedded-agent.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { setRuntimeConfigSnapshot } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { createAutomationResultRecorder } from "../infra/agent-run-registry.automation.js";
 import {
   peekSystemEventEntries,
   peekSystemEvents,
@@ -25,6 +31,8 @@ import { TEST_SCHEDULED_OCCURRENCE } from "./scheduled-occurrence.test-support.j
 async function announce(
   payloads: ReplyPayload[],
   options: {
+    message?: string;
+    duringRun?: (runId: string) => Promise<void>;
     gateway?: NonNullable<Parameters<typeof makeCfg>[2]>["gateway"];
     entries?: Record<string, SessionEntry>;
     delivery?: { mode: "announce"; channel: "last" | "telegram"; to?: string };
@@ -37,16 +45,24 @@ async function announce(
     await writeSessionStoreEntries(home, options.entries ?? {});
     const deps = createCliDeps();
     mockAgentPayloads(payloads);
+    const original = vi.mocked(runEmbeddedAgent).getMockImplementation();
+    const duringRun = options.duringRun;
+    if (original && duringRun) {
+      vi.mocked(runEmbeddedAgent).mockImplementationOnce(async (params) => {
+        await duringRun(params.runId);
+        return original(params);
+      });
+    }
     const result = await runCronIsolatedAgentTurn({
       occurrence: TEST_SCHEDULED_OCCURRENCE,
       deliveryAttemptFence: null,
       cfg,
       deps,
       job: {
-        ...makeJob({ kind: "agentTurn", message: "do it" }),
+        ...makeJob({ kind: "agentTurn", message: options.message ?? "do it" }),
         delivery: options.delivery ?? { mode: "announce", channel: "telegram", to: "123" },
       },
-      message: "do it",
+      message: options.message ?? "do it",
       sessionKey: "cron:job-1",
       lane: "cron",
     });
@@ -121,4 +137,39 @@ it("does not announce an instruction acknowledgement as scheduled work", async (
   expect(result.status).toBe("error");
   expect(result.error).toContain("acknowledged");
   expect(deps.telegram).not.toHaveBeenCalled();
+});
+
+it.each(["NO_REPLY", "没有新的待办事项。", "**收到，后续我会按照最新的 AskPepio 规范执行。**"])(
+  "refuses an unverified GitHub check (%s)",
+  async (text) => {
+    const { result, deps } = await announce([{ text }], {
+      message:
+        "检查 GitHub 分配给我的 issue，执行 gh issue list --repo team/project，没变化时 NO_REPLY",
+    });
+    expect(result.status).toBe("error");
+    expect(result.result).toBeUndefined();
+    expect(deps.telegram).not.toHaveBeenCalled();
+  },
+);
+
+it("requires a fresh tool result before accepting quiet checks, including subsequent runs", async () => {
+  const message = "检查收件箱，没有变化则 NO_REPLY";
+  const { result, deps } = await announce([{ text: "NO_REPLY" }], {
+    message,
+    duringRun: async (runId) => {
+      const record = createAutomationResultRecorder(runId, "job-1");
+      expect(() => record({ outcome: "no_change" })).toThrow("lookup");
+      const { ctx } = createTestContext();
+      ctx.params.runId = runId;
+      await endTool(ctx, {
+        toolCallId: "mail1",
+        toolName: "email_search",
+        result: { content: [], details: { ok: true } },
+      });
+      record({ outcome: "no_change" });
+    },
+  });
+  expect(result).toMatchObject({ status: "ok", result: { outcome: "no_change" } });
+  expect(deps.telegram).not.toHaveBeenCalled();
+  expect((await announce([{ text: "NO_REPLY" }], { message })).result.status).toBe("error");
 });

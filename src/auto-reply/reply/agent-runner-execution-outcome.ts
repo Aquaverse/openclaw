@@ -1,4 +1,7 @@
+import { hasOwedSessionSpawn } from "../../agents/accepted-session-spawn.js";
 import { hasCompletedSourceReplyDeliveryEvidence } from "../../agents/embedded-agent-runner/delivery-evidence.js";
+import { hasPendingAutomationContinuation } from "../../cron/automation-result.js";
+import { scheduledCompletionError } from "../../cron/scheduled-completion.js";
 import { getAgentRunContext } from "../../infra/agent-run-registry.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { withExecRequestTurn } from "../../infra/exec-request-context.js";
@@ -172,6 +175,33 @@ export async function runAgentTurnWithOutcome(
     if (automation && invocation) {
       invocation.closed = true;
       if (result.outcome.kind === "settled") {
+        const check = invocation.scheduledCheck;
+        if (check && result.outcome.status === "ok") {
+          const turn = result.outcome.result;
+          const payloads = turn.payloads ?? [];
+          const error = scheduledCompletionError({
+            runId,
+            check,
+            goal: check.goal,
+            text: turn.meta?.finalAssistantVisibleText || payloads.at(-1)?.text,
+            payloads,
+            recorded: Boolean(invocation.result),
+            sent: turn.didSendViaMessagingTool,
+            pending:
+              hasPendingAutomationContinuation(turn.meta) ||
+              hasOwedSessionSpawn(turn.acceptedSessionSpawns),
+          });
+          if (error) {
+            const failure = { isError: true, text: error };
+            invocation.result = undefined;
+            result.outcome = {
+              ...result.outcome,
+              status: "failed",
+              terminalFailurePayload: failure,
+              result: { ...turn, payloads: [failure] },
+            };
+          }
+        }
         result.outcome.automation = {
           result: invocation.result,
           includeReasoning:

@@ -1,8 +1,11 @@
 import { retireSessionMcpRuntime } from "../../agents/agent-bundle-mcp-tools.js";
 import { isSessionLifecycleChangedGatewayError } from "../../config/sessions/lifecycle.js";
+import { releaseAgentRunContext } from "../../infra/agent-run-registry.js";
+import { logWarn } from "../../logger.js";
 import { isCronSessionKey } from "../../routing/session-key.js";
 import { createLazyImportLoader } from "../../shared/lazy-promise.js";
 import type { CronJob } from "../types.js";
+import type { MutableCronSession } from "./run-session-state.js";
 
 const gatewayCallRuntimeLoader = createLazyImportLoader(
   () => import("../../agents/tools/in-process-gateway.js"),
@@ -77,4 +80,27 @@ function shouldDeleteCronRunSessionAfterRun(params: {
   agentSessionKey: string;
 }): boolean {
   return params.job.deleteAfterRun === true && isCronSessionKey(params.agentSessionKey);
+}
+
+// Release the full session snapshot after persistence and delivery to avoid retaining skill prompts.
+export async function disposeCronRunContext(params: {
+  runId: string;
+  sessionId: string;
+  cronSession: MutableCronSession;
+  ownsSessionRuntime: boolean;
+  runContextOwnerToken?: string;
+}): Promise<void> {
+  releaseAgentRunContext(params.runId, params.runContextOwnerToken);
+  if (params.ownsSessionRuntime) {
+    await retireSessionMcpRuntime({
+      sessionId: params.sessionId,
+      reason: "isolated-cron-dispose",
+      onError: (error, sid) => {
+        logWarn(
+          `[cron] Failed to retire MCP runtime during isolated cron dispose ${sid}: ${String(error)}`,
+        );
+      },
+    }).catch(() => {});
+  }
+  params.cronSession.store = {};
 }

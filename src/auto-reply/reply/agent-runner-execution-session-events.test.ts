@@ -156,6 +156,32 @@ describe("ordinary session event execution", () => {
     },
   );
 
+  it.each([
+    ["检查收件箱", "NO_REPLY"],
+    ["查询订单", "没有变化"],
+    ["撰写一首诗", "收到，后续我会按照最新的 AskPepio 规范执行。"],
+  ])("rejects unfulfilled session schedules: %s", async (message, text) => {
+    const automation = createScheduledAutomation();
+    automation.job.payload = { kind: "agentTurn", message };
+    const event = createEventExecution();
+    const followupRun = createFollowupRun({
+      scheduledAutomation: automation,
+      internalEventExecution: event,
+    });
+    state.runEmbeddedAgentMock.mockResolvedValueOnce({ payloads: [{ text }], meta: {} });
+    const result = await executeAgentTurn(createMinimalRunAgentTurnParams({ followupRun }));
+    expect(result.outcome).toMatchObject({
+      kind: "settled",
+      status: "failed",
+      terminalFailurePayload: { isError: true },
+    });
+    expect(event.onTerminal).toHaveBeenCalledWith(
+      result.runId,
+      "failed",
+      expect.objectContaining({ payloads: [expect.objectContaining({ isError: true })] }),
+    );
+  });
+
   it("captures a structured result and binds the scheduled grant to the policy session", async () => {
     const runId = "automation-result-capture";
     const policySessionKey = "agent:main:irc:default:direct:alice";

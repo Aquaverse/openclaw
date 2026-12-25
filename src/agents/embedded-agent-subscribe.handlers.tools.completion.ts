@@ -1,8 +1,12 @@
 import { asOptionalObjectRecord, asRecord } from "@openclaw/normalization-core/record-coerce";
 import { normalizeOptionalLowercaseString } from "@openclaw/normalization-core/string-coerce";
+import { observeScheduledTool } from "../cron/scheduled-query.js";
 import { projectAgentToolActivity } from "../infra/agent-activity-events.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
-import { readAutomationDisplayState } from "../infra/agent-run-registry.automation.js";
+import {
+  getScheduledCheck,
+  readAutomationDisplayState,
+} from "../infra/agent-run-registry.automation.js";
 import type { PluginHookAfterToolCallEvent } from "../plugins/types.js";
 import { projectProgressCardChannelUpdate } from "../session-cards/progress-card-channel-summary.js";
 import { normalizeAcceptedSessionSpawnResult } from "./accepted-session-spawn.js";
@@ -189,6 +193,21 @@ export async function prepareToolExecutionEnd(
     ...(codeModeSuspended ? { codeModeSuspended: true } : {}),
   };
   ctx.state.toolMetas.push(terminalMeta);
+  const check = getScheduledCheck(runId);
+  if (check) {
+    observeScheduledTool(
+      check,
+      toolName,
+      startArgs,
+      readToolResultDetails(result),
+      executionStarted &&
+        !observerIsError &&
+        !isToolError &&
+        !asyncStarted &&
+        !codeModeSuspended &&
+        result != null,
+    );
+  }
   const acceptedSessionSpawn =
     toolName === "sessions_spawn" && !isToolError
       ? normalizeAcceptedSessionSpawnResult(sanitizedResult)

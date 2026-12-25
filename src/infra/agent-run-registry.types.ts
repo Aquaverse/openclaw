@@ -64,6 +64,7 @@ export type AgentRunContext = {
   cronRunsByJobId?: Map<
     string,
     {
+      scheduledCheck?: import("../cron/scheduled-query.js").ScheduledCheck;
       nextCheckEnabled: boolean;
       nextCheckMs?: number;
       assertCurrent?: () => void;

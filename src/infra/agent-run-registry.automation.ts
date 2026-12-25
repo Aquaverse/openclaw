@@ -1,4 +1,5 @@
 import { parseAutomationResult } from "../cron/automation-result.js";
+import { missingQueries } from "../cron/scheduled-query.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import {
   getAgentRunContext,
@@ -47,6 +48,15 @@ export function cronRunAcceptance(
   };
   assertAccepted();
   return assertAccepted;
+}
+
+export function getScheduledCheck(runId: string | undefined) {
+  const runs = runId ? getAgentRunContext(runId)?.cronRunsByJobId : undefined;
+  if (runs?.size !== 1) {
+    return undefined;
+  }
+  const invocation = runs.values().next().value;
+  return invocation?.closed ? undefined : invocation?.scheduledCheck;
 }
 
 /** Presentation reads the existing invocation; it never decides execution or delivery. */
@@ -132,6 +142,15 @@ export function createAutomationResultRecorder(
     if (!normalized) {
       throw new Error(
         "record_result requires a valid outcome and trimmed summary of 1–2000 characters (optional only for no_change)",
+      );
+    }
+    if (
+      normalized.outcome !== "blocked" &&
+      normalized.outcome !== "needs_attention" &&
+      missingQueries(run.scheduledCheck).length
+    ) {
+      throw new Error(
+        "Missing a successful current-run lookup. Query the requested sources before recording results, or report blocked. Never repeat mail or writes.",
       );
     }
     run.result = normalized;

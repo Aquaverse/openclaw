@@ -24,7 +24,8 @@ import {
   createCronRunDiagnosticsFromError,
   mergeCronRunDiagnostics,
 } from "../run-diagnostics.js";
-import { isScheduledAcknowledgement } from "../scheduled-acknowledgement.js";
+import { scheduledCompletionError } from "../scheduled-completion.js";
+import type { ScheduledCheck } from "../scheduled-query.js";
 import type {
   CronDeliveryTrace,
   CronFailureNotificationDetail,
@@ -75,6 +76,7 @@ export function resolveCronRecoveryClassification(
 export async function finalizeCronRun(params: {
   runId: string;
   prepared: PreparedCronRunContext;
+  scheduledCheck?: ScheduledCheck;
   automationResult?: AutomationResult;
   execution: CronExecutionResult;
   abortReason: () => string;
@@ -290,20 +292,22 @@ export async function finalizeCronRun(params: {
     hasFatalErrorPayload = true;
     embeddedRunError = "Automation record_result was rejected. Check the outcome and summary.";
   }
-  const acknowledgementOnly =
-    prepared.input.trigger !== "event" &&
-    !hasFatalErrorPayload &&
-    !params.automationResult &&
-    !pendingContinuation &&
-    !hasOwedSessionSpawn(finalRunResult.acceptedSessionSpawns) &&
-    !finalRunResult.didSendViaMessagingTool &&
-    deliveryPayloads.length <= 1 &&
-    !deliveryPayloads.some((payload) => payload.mediaUrl || payload.mediaUrls?.length) &&
-    isScheduledAcknowledgement(synthesizedText, prepared.input.message);
-  if (acknowledgementOnly) {
+  const unverified =
+    prepared.input.trigger === "event"
+      ? undefined
+      : scheduledCompletionError({
+          runId: params.runId,
+          check: params.scheduledCheck,
+          goal: prepared.input.message,
+          text: synthesizedText,
+          payloads: deliveryPayloads,
+          recorded: Boolean(params.automationResult),
+          sent: finalRunResult.didSendViaMessagingTool,
+          pending: pendingContinuation || hasOwedSessionSpawn(finalRunResult.acceptedSessionSpawns),
+        });
+  if (unverified && !hasFatalErrorPayload) {
     hasFatalErrorPayload = true;
-    embeddedRunError =
-      "Scheduled task acknowledged instructions without a result. Check the run history before retrying.";
+    embeddedRunError = unverified;
     summary = embeddedRunError;
     outputText = undefined;
   }
@@ -379,7 +383,7 @@ export async function finalizeCronRun(params: {
           : {}),
       ...output,
       result:
-        pendingContinuation || spawnOnlyHandoff || disposition?.kind === "pending"
+        unverified || pendingContinuation || spawnOnlyHandoff || disposition?.kind === "pending"
           ? undefined
           : params.automationResult,
       ...(params.automationResult &&
@@ -447,7 +451,7 @@ export async function finalizeCronRun(params: {
     messageToolSentTargets: finalRunResult.messagingToolSentTargets,
   });
   const hasIntentionalSilentReply = replyDisposition === "silent";
-  if (acknowledgementOnly || (hasFatalStructuredErrorPayload && prepared.deliveryRequested)) {
+  if (unverified || (hasFatalStructuredErrorPayload && prepared.deliveryRequested)) {
     // Structured run error payloads belong in cron state and failure alerts,
     // not the normal completion announce path where provider JSON can leak.
     await cleanupRunSession("cron-delete-after-run-fatal-error");

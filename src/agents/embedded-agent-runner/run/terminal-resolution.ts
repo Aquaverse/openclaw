@@ -5,7 +5,6 @@ import {
   retainSilentFinalPayloads,
   setReplyPayloadMetadata,
 } from "../../../auto-reply/reply-payload.js";
-import { isScheduledAcknowledgement } from "../../../cron/scheduled-acknowledgement.js";
 import { freezeDiagnosticTraceContext } from "../../../infra/diagnostic-trace-context.js";
 import { formatErrorMessage } from "../../../infra/errors.js";
 import { classifyGatewayStorageFailure } from "../../../infra/sqlite-error-diagnostics.js";
@@ -61,6 +60,7 @@ import {
   YIELD_DIAGNOSTIC_TEXT,
 } from "./incomplete-turn-resolution.js";
 import type { RunEmbeddedAgentInternalParams as TerminalRunParams } from "./internal-params.js";
+import { continueScheduledTask } from "./scheduled-continuation.js";
 import {
   isEmbeddedRunTerminalAbort,
   isEmbeddedRunTerminalInterrupted,
@@ -168,36 +168,22 @@ export async function resolveEmbeddedRunTerminal(
   // A failed isolated finalization is terminal for this user turn. Do not let
   // its settled side effects cascade into any ordinary retry family.
   const settledTurnFinalizationAttempted = input.settledTurnFinalizationOutcome !== "not-attempted";
-  // Only continue a proven untouched first dispatch. Never replay a job or a tool batch.
   if (
     runParams.trigger === "cron" &&
-    input.firstDispatch &&
-    input.prepared.replyDeliveryState === "missing" &&
-    input.prepared.sourceReplyDeliveryState === "missing" &&
-    input.attemptAssistant?.stopReason === "stop" &&
-    isScheduledAcknowledgement(input.prepared.finalAssistantRawText, runParams.prompt) &&
-    !terminalAborted &&
-    !terminalTimedOut &&
-    !terminalInterrupted &&
-    !signalOwnedInterruption &&
-    !externalAbort &&
-    !promptError &&
-    !settledTurnFinalizationAttempted &&
-    !input.pluginHarnessOwnsTransport &&
-    !sessionPromptState.activePrompt.internal &&
-    !input.replayState.hadPotentialSideEffects &&
-    !input.replayState.replayInvalid &&
-    attempt.currentAttemptReplayMetadata?.replaySafe === true &&
-    attempt.currentAttemptReplayMetadata.hadPotentialSideEffects === false &&
-    attempt.toolMetas.length === 0 &&
-    !attempt.lastToolError &&
-    !attempt.runtimeContinuationStarted &&
-    !hasAttemptTerminalState(attempt) &&
-    terminalFacts.rawPayloadCount <= 1
+    continueScheduledTask(
+      input,
+      Boolean(
+        terminalAborted ||
+        terminalTimedOut ||
+        terminalInterrupted ||
+        signalOwnedInterruption ||
+        externalAbort ||
+        promptError ||
+        settledTurnFinalizationAttempted,
+      ),
+      terminalFacts.rawPayloadCount,
+    )
   ) {
-    sessionPromptState.activateInternalPrompt(
-      "You only acknowledged instructions. Complete the original scheduled task now using its output rules, including any silent result. Check prior progress first. Never repeat completed actions, mail or writes. If blocked, report the blocker.",
-    );
     return { action: "retry" };
   }
   const emptyAssistantReplyIsSilent = shouldTreatEmptyAssistantReplyAsSilent({

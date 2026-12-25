@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { makeTextToolResult } from "../../../../test/helpers/text-tool-result.js";
 import { setReplyPayloadMetadata } from "../../../auto-reply/reply-payload.js";
+import { createScheduledCheck, observeScheduledTool } from "../../../cron/scheduled-query.js";
+import {
+  registerAgentRunContext,
+  clearAgentRunContext,
+} from "../../../infra/agent-run-registry.js";
 import {
   buildEmbeddedRunnerAssistant,
   makeEmbeddedRunnerAttempt,
@@ -455,6 +460,49 @@ describe("scheduled acknowledgements", () => {
       },
     });
   }
+  it.each(["NO_REPLY", "已完成。", "收到，我会遵循更新后的 AskPepio 规范继续执行。"])(
+    "restates the original lookup once for %s",
+    async (text) => {
+      const input = scheduled(text);
+      const check = createScheduledCheck("查询工单", false);
+      input.runParams.prompt = "查询工单";
+      const { runId } = input.runParams;
+      registerAgentRunContext(runId, {
+        cronRunsByJobId: new Map([["job", { nextCheckEnabled: false, scheduledCheck: check }]]),
+      });
+      try {
+        expect((await resolveEmbeddedRunTerminal(input)).action).toBe("retry");
+        expect(input.sessionPromptState.activateInternalPrompt).toHaveBeenCalledWith(
+          expect.stringContaining(check.goal),
+        );
+        await resolveEmbeddedRunTerminal(input);
+        expect(input.sessionPromptState.activateInternalPrompt).toHaveBeenCalledOnce();
+      } finally {
+        clearAgentRunContext(runId);
+      }
+    },
+  );
+  it.each(["restart", "email_send", "google_sheets_values_update"])(
+    "never reissues a query after %s",
+    async (reason) => {
+      const input = scheduled("NO_REPLY");
+      input.runParams.sessionKey = "agent:main:cron:heartbeat-main";
+      const check = createScheduledCheck("检查收件箱，更新表格并发送日报", reason === "restart");
+      if (reason !== "restart") {
+        observeScheduledTool(check, reason, {}, undefined, true);
+      }
+      const { runId } = input.runParams;
+      registerAgentRunContext(runId, {
+        cronRunsByJobId: new Map([["job", { nextCheckEnabled: false, scheduledCheck: check }]]),
+      });
+      try {
+        expect((await resolveEmbeddedRunTerminal(input)).action).toBe("complete");
+        expect(input.sessionPromptState.activateInternalPrompt).not.toHaveBeenCalled();
+      } finally {
+        clearAgentRunContext(runId);
+      }
+    },
+  );
   it("continues an untouched scheduled turn only once", async () => {
     const input = scheduled();
     expect((await resolveEmbeddedRunTerminal(input)).action).toBe("retry");

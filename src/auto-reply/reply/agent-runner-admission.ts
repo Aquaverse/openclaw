@@ -5,7 +5,9 @@ import { selectLiveRuntimeConfig } from "../../config/runtime-snapshot.js";
 import { composeSessionSourceAssertion } from "../../config/sessions/session-source-authority.js";
 import { captureOwnedTranscriptWriteAssertion } from "../../config/sessions/transcript-write-context.js";
 import { resolveCronJobConfigRevision } from "../../cron/config-revision.js";
+import { STARTUP_INTERRUPTED_ERROR } from "../../cron/execution-error-constants.js";
 import { prepareCronRunAdmission } from "../../cron/run-admission.js";
+import { createScheduledCheck } from "../../cron/scheduled-query.js";
 import { isCronOneShotContinuationJob } from "../../cron/service/one-shot-schedule.js";
 import { resolveCronAuthenticatedChannelRequester } from "../../cron/tools-allow-provenance.js";
 import { resolveCronRunToolsAllow } from "../../cron/tools-allow.js";
@@ -17,6 +19,7 @@ import {
   bindGatewayContextResolver,
   getPluginRuntimeGatewayRequestScope,
 } from "../../plugins/runtime/gateway-request-scope.js";
+import { isExternalHookSession } from "../../security/external-content-source.js";
 import { captureCommandOwnerAssertion } from "../command-owner-authority.js";
 import type { AgentTurnParams } from "./agent-runner-execution.types.js";
 import { resolveReplyScheduledToolPolicy } from "./agent-runner-run-params.js";
@@ -174,6 +177,16 @@ export function prepareReplyTurnRunSource(params: AgentTurnParams, runId: string
               [
                 automation.job.id,
                 {
+                  scheduledCheck:
+                    automation.job.payload.kind === "agentTurn" &&
+                    !automation.maintenance &&
+                    !automation.job.payload.externalContentSource &&
+                    !isExternalHookSession(params.followupRun.run.sessionKey ?? "")
+                      ? createScheduledCheck(
+                          automation.job.payload.message,
+                          automation.job.state.lastError === STARTUP_INTERRUPTED_ERROR,
+                        )
+                      : undefined,
                   nextCheckEnabled:
                     automation.job.pacing !== undefined ||
                     isCronOneShotContinuationJob(automation.job),
