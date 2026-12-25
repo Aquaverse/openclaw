@@ -4,8 +4,13 @@ import { highlightCodeHtml } from "../../components/markdown-code-blocks.ts";
 import { Icon } from "../../components/solid/icon.tsx";
 import { SanitizedHtml } from "../../components/solid/sanitized-html.tsx";
 import { SettingsPage } from "../../components/solid/settings-ui.tsx";
-import { isCronJobActiveFailure, resolveCronJobLastRunStatus } from "../../lib/cron-status.ts";
+import {
+  isCronJobActiveFailure,
+  isCronJobRunning,
+  resolveCronJobLastRunStatus,
+} from "../../lib/cron-status.ts";
 import { jobToForm } from "../../lib/cron/form.ts";
+import { formatMs } from "../../lib/format.ts";
 import { formatCronCadence } from "../../lib/presenter.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { productShellPolicy } from "../../product-shell-policy.ts";
@@ -93,7 +98,7 @@ export function DetailView(
   const editing = () => props.mode !== "job" || props.detailTab !== "history";
   const failedJob = () => {
     const job = selectedJob();
-    return job && isCronJobActiveFailure(job) ? job : undefined;
+    return job && !isCronJobRunning(job) && isCronJobActiveFailure(job) ? job : undefined;
   };
   const conditionActivity = () => {
     const job = selectedJob();
@@ -138,13 +143,7 @@ export function DetailView(
             <Show when={selectedJob()} keyed>
               {(job) => (
                 <>
-                  <Show when={checkOutcomeLabel(resolveCronJobLastRunStatus(job))}>
-                    {(label) => (
-                      <NoticeBanner
-                        notice={label() + " · " + job.state.lastMeaningfulResult?.summary}
-                      />
-                    )}
-                  </Show>
+                  <NoticeBanner notice={runNotice(job)} />
                   <SavedPrompt {...props} job={job} />
                   <Show when={failedJob()}>
                     {(failed) => (
@@ -172,6 +171,15 @@ export function DetailView(
     </section>
   );
 }
+// A new occurrence retains the previous outcome until it settles.
+function runNotice(job: CronJob): string | null {
+  if (isCronJobRunning(job)) {
+    return `${t("cron.runs.runStatusRunning")} · ${t("cron.runEntry.runAt")} ${formatMs(job.state.runningAtMs)}`;
+  }
+  const label = checkOutcomeLabel(resolveCronJobLastRunStatus(job));
+  return label ? `${label} · ${job.state.lastMeaningfulResult?.summary}` : null;
+}
+
 function DetailHeader(
   props: CronProps & {
     mode: CronPanelMode;
@@ -224,7 +232,7 @@ function DetailHeader(
                   type="button"
                   class="btn btn--sm cron-run-now"
                   data-test-id="cron-run-now"
-                  disabled={props.busy || !props.connected}
+                  disabled={props.busy || !props.connected || isCronJobRunning(job)}
                   onClick={() => props.onRun(job)}
                 >
                   <Icon name="play" /> {t("cron.actions.runNow")}

@@ -2,7 +2,6 @@ import { createSignal, createUniqueId, Show } from "solid-js";
 import type { CronJob } from "../../api/types.ts";
 import { formatRunFailure } from "../../components/service-failure.ts";
 import { Icon } from "../../components/solid/icon.tsx";
-import { isCronJobRunning } from "../../lib/cron-status.ts";
 import { createMsFormatter } from "../../lib/format.ts";
 import { getLocale, t } from "../../lib/reactive/i18n.ts";
 
@@ -25,9 +24,6 @@ export function FailureDetails(props: { job: CronJob; onReviewRun?: () => void }
   const outcome = () => {
     if (props.job.state.autoDisabled) {
       return t("cron.attention.effectsUnknown");
-    }
-    if (isCronJobRunning(props.job)) {
-      return t("cron.attention.running");
     }
     const nextRunAtMs = props.job.state.nextRunAtMs;
     return typeof nextRunAtMs === "number"

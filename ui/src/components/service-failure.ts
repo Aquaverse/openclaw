@@ -31,7 +31,7 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
     /^Scheduled check (blocked: no verified current-run|failed: incomplete or failed) lookup \(([a-z, ]+)\)\. Check access and run history before retrying\.$/u.exec(
       original,
     );
-  if (lookup) {
+  if (lookup?.[1] && lookup[2]) {
     const failed = lookup[1].startsWith("failed");
     const names: Record<string, string> = {
       github: "GitHub",

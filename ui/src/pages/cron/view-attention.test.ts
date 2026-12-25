@@ -59,12 +59,28 @@ it("does not imply that a recurring failure with a next run has stopped", async 
   expect(warning?.textContent).not.toContain("will not retry");
 });
 
-it("shows a run already in progress rather than implying that scheduling stopped", async () => {
-  const job = createJob("running", {
-    state: { lastRunStatus: "error", runningAtMs: 10, lastError: "Previous failure" },
-  });
-  const container = await renderView({ editingJob: job, detailTab: "history" });
-  const warning = container.querySelector(".cron-failure-details");
-  expect(warning?.textContent).toContain("A new run is in progress");
-  expect(warning?.textContent).not.toContain("No further run");
-});
+it.each(["error", "ok"] as const)(
+  "shows the active run instead of the previous %s result",
+  async (lastRunStatus) => {
+    const job = createJob("running", {
+      state: {
+        lastRunStatus,
+        lastRunAtMs: 1,
+        lastDurationMs: 5,
+        runningAtMs: 10,
+        lastError: "Previous failure",
+        lastMeaningfulResult: { outcome: "needs_attention", summary: "Previous update", atMs: 6 },
+      },
+    });
+    const container = await renderView({ editingJob: job, detailTab: "history" });
+    expect(container.querySelector(".cron-failure-details")).toBeNull();
+    expect(container.textContent).not.toContain("No further run");
+    expect(container.textContent).not.toContain("Previous update");
+    expect(container.querySelector('#cron-detail-panel [role="status"]')?.textContent).toContain(
+      "Running · Started at",
+    );
+    expect(
+      container.querySelector<HTMLButtonElement>('[data-test-id="cron-run-now"]')?.disabled,
+    ).toBe(true);
+  },
+);
