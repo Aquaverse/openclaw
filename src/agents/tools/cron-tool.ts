@@ -59,6 +59,7 @@ import {
 } from "./cron-tool-creator-cap.js";
 import { buildCronToolDescription } from "./cron-tool-description.js";
 import { createCronToolGatewayCaller } from "./cron-tool-gateway.js";
+import { readCronRunHistory, requireCronJobIdParam } from "./cron-tool-history.js";
 import { CronToolOutputSchema } from "./cron-tool-output-schema.js";
 import { formatCronTerminalPresentation } from "./cron-tool-presentation.js";
 import {
@@ -91,14 +92,6 @@ export {
   captureFinalEffectiveCronCreatorToolAllowlist,
   replaceWithEffectiveCronCreatorToolAllowlist,
 } from "./cron-tool-creator-cap.js";
-
-function requireCronJobIdParam(params: Record<string, unknown>): string {
-  const id = readToolStringParam(params, "jobId") ?? readToolStringParam(params, "id");
-  if (!id) {
-    throw new Error("jobId required (id accepted for backward compatibility)");
-  }
-  return id;
-}
 
 const CRON_RUN_MAX_WAIT_MS = 10 * 60_000;
 const CRON_RUN_ENQUEUE_TIMEOUT_MS = 60_000;
@@ -402,25 +395,17 @@ export function createCronTool(opts?: CronToolOptions): AnyAgentTool {
                 }),
               );
             }
-            case "get":
             case "runs":
+              return await readCronRunHistory(
+                params,
+                callGateway,
+                gatewayOpts,
+                config?.agents?.defaults?.userTimezone,
+              );
+            case "get":
             case "bind": {
               const id = requireCronJobIdParam(params);
-              const runId = action === "runs" ? readToolStringParam(params, "runId") : undefined;
-              return jsonResult(
-                await callGateway(`cron.${action}`, gatewayOpts, {
-                  id,
-                  ...(runId ? { runId } : {}),
-                  ...(action === "runs"
-                    ? {
-                        limit: readPositiveIntegerParam(params, "limit", {
-                          max: CRON_TOOL_LIST_MAX_LIMIT,
-                        }),
-                        offset: readNonNegativeIntegerParam(params, "offset"),
-                      }
-                    : {}),
-                }),
-              );
+              return jsonResult(await callGateway(`cron.${action}`, gatewayOpts, { id }));
             }
             case "add": {
               const canonicalJob = stripCronCreateNullClears(readCronToolJob(params, "add").job);

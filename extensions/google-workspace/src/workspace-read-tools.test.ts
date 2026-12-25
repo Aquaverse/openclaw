@@ -42,9 +42,8 @@ import { registerGoogleSheetsAndDocsTools } from "./workspace-read-tools.js";
 function registeredTools() {
   const registerTool = vi.fn<OpenClawPluginApi["registerTool"]>();
   const on = vi.fn<OpenClawPluginApi["on"]>();
-  registerGoogleSheetsAndDocsTools(
-    createTestPluginApi({ id: "google-workspace", registerTool, on }),
-  );
+  const api = createTestPluginApi({ id: "google-workspace", registerTool, on });
+  registerGoogleSheetsAndDocsTools(api);
   const tool = (name: string) => {
     const factory = registerTool.mock.calls.find(([, options]) => options?.name === name)?.[0];
     assert(factory && typeof factory !== "function" && "create" in factory, `missing ${name}`);
@@ -52,7 +51,9 @@ function registeredTools() {
     assert(created && !Array.isArray(created), `expected one ${name} tool`);
     return created;
   };
-  const beforeToolCall = on.mock.calls.find(([name]) => name === "before_tool_call")?.[1];
+  const beforeToolCall = vi
+    .mocked(api.on<"before_tool_call">)
+    .mock.calls.find(([name]) => name === "before_tool_call")?.[1];
   assert(beforeToolCall, "missing before_tool_call hook");
   return { tool, beforeToolCall };
 }
@@ -177,7 +178,10 @@ it("applies each service's read policy without requiring cron approval", async (
 
   mocks.decisions.sheets = "ask";
   await expect(
-    beforeToolCall({ toolName: "google_sheets_values_get", params: {} }, undefined),
+    beforeToolCall(
+      { toolName: "google_sheets_values_get", params: {} },
+      { toolName: "google_sheets_values_get" },
+    ),
   ).resolves.toMatchObject({ requireApproval: { title: "Access Google Sheets" } });
   await expect(
     beforeToolCall(
@@ -192,7 +196,10 @@ it("applies each service's read policy without requiring cron approval", async (
     blockReason: "Google Docs access is set to Deny in Apps & connections.",
   };
   await expect(
-    beforeToolCall({ toolName: "google_docs_document_get", params: {} }, undefined),
+    beforeToolCall(
+      { toolName: "google_docs_document_get", params: {} },
+      { toolName: "google_docs_document_get" },
+    ),
   ).resolves.toEqual(denied);
   await expect(
     beforeToolCall(
@@ -210,7 +217,7 @@ it("uses the conservative shared-edit policy without consulting Drive", async ()
     params: { spreadsheetId: "shared-sheet", requests: [{ addSheet: {} }] },
   };
 
-  await expect(beforeToolCall(event, undefined)).resolves.toMatchObject({
+  await expect(beforeToolCall(event, { toolName: event.toolName })).resolves.toMatchObject({
     requireApproval: { title: "Access Google Sheets" },
   });
   await expect(
@@ -218,7 +225,7 @@ it("uses the conservative shared-edit policy without consulting Drive", async ()
   ).resolves.toBeUndefined();
 
   mocks.actionDecisions.sheets.editSharedSpreadsheets = "deny";
-  await expect(beforeToolCall(event, undefined)).resolves.toEqual({
+  await expect(beforeToolCall(event, { toolName: event.toolName })).resolves.toEqual({
     block: true,
     blockReason: "Google Sheets access is set to Deny in Apps & connections.",
   });
@@ -272,4 +279,59 @@ it("creates and edits Sheets and Docs through their service APIs", async () => {
       ["https://docs.googleapis.com/v1/documents/document-from-drive:batchUpdate", "POST"],
     ]),
   );
+});
+
+it("requires a snapshot for scheduled writes and stops before PUT on a moved row", async () => {
+  const { tool, beforeToolCall } = registeredTools();
+  const toolName = "google_sheets_values_update";
+  const params = { spreadsheetId: "sample", range: "Plan!A2:B2", values: [["id", "new"]] };
+  await expect(
+    beforeToolCall({ toolName, params }, { toolName, trigger: "cron" }),
+  ).resolves.toMatchObject({ block: true });
+  mocks.guardedGoogleJson.mockResolvedValue({ values: [["other", "old"]] });
+  for (const expectedValues of [[], [["id", "old"]]]) {
+    await expect(tool(toolName).execute("sync", { ...params, expectedValues })).rejects.toThrow(
+      /changed/,
+    );
+  }
+  expect(mocks.guardedGoogleJson.mock.calls.map(([call]) => call.init.method)).toEqual([
+    "GET",
+    "GET",
+  ]);
+});
+
+it("checks the exact range and account before a guarded write", async () => {
+  const { tool } = registeredTools();
+  const update = tool("google_sheets_values_update");
+  const params = {
+    spreadsheetId: "sample",
+    range: "'Plan A'!A2:B2",
+    values: [[null, "new"]],
+    expectedValues: [["id", ""]],
+  };
+  await expect(update.execute("sync", { ...params, range: "Plan!A2" })).rejects.toThrow(/range/);
+  mocks.guardedGoogleJson
+    .mockResolvedValueOnce({ values: [["id"]] })
+    .mockResolvedValueOnce({ updatedCells: 1 });
+  await update.execute("sync", params);
+  expect(mocks.guardedGoogleJson.mock.calls.map(([call]) => call.init.method)).toEqual([
+    "GET",
+    "PUT",
+  ]);
+  expect(mocks.resolveWorkspaceCredential).toHaveBeenCalledTimes(1);
+});
+
+it("respects read policy when checking prior values", async () => {
+  const { beforeToolCall } = registeredTools();
+  const toolName = "google_sheets_values_update";
+  const event = { toolName, params: { expectedValues: [] } };
+  mocks.decisions.sheets = "ask";
+  await expect(beforeToolCall(event, { toolName: event.toolName })).resolves.toMatchObject({
+    requireApproval: { title: "Access Google Sheets" },
+  });
+  await expect(beforeToolCall(event, { toolName, trigger: "cron" })).resolves.toBeUndefined();
+  mocks.decisions.sheets = "deny";
+  await expect(beforeToolCall(event, { toolName, trigger: "cron" })).resolves.toMatchObject({
+    block: true,
+  });
 });

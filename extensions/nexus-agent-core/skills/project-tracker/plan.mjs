@@ -48,17 +48,25 @@ export function plan({
   const rows = new Map(),
     review = [],
     writes = [];
-  const expected = readback === undefined ? undefined : values.map((row) => row.slice(0, 13));
+  const expected = values.map((row) => row.slice(0, 13));
   const change = (row, cells, check = false) => {
-    const range = check ? "L" + row + ":M" + row : "A" + row + ":K" + row;
+    // Review writes follow data writes. Check the ID and the post-update row
+    // even when only L:M changes, so a sort cannot attach a note to another task.
+    const range = "A" + row + (check ? ":M" : ":K") + row;
     const target = check ? reviewWrites : writes;
-    target.push({ range, values: [cells.map((v) => (v ? "'" + v : ""))] });
-    if (expected) {
-      const snapshot = (expected[row - 1] ??= []);
-      cells.forEach((cell, i) => {
-        snapshot[(check ? 11 : 0) + i] = cell;
-      });
-    }
+    const snapshot = (expected[row - 1] ??= []);
+    const before = snapshot.slice(0, check ? 13 : 11);
+    const patch = check ? Array(11).fill(null) : [];
+    cells.forEach((cell) => {
+      const col = patch.length;
+      if (before.length && text(before[col]) === cell) {
+        patch.push(null);
+      } else {
+        patch.push(cell ? "'" + cell : "");
+        snapshot[col] = cell;
+      }
+    });
+    target.push({ range, values: [patch], expectedValues: before.length ? [before] : [] });
   };
   if (!values.length) {
     change(1, columns);
@@ -211,13 +219,14 @@ export function plan({
   // Read back formatted A:M. A moved row or a partial Sheets write requires
   // replanning against the new sheet, never replaying the original ranges.
   const verified =
-    expected &&
-    readback.length === expected.length &&
-    expected.every((row, i) =>
-      [...columns, ...reviewHeader].every(
-        (_, col) => (readback[i]?.[col] ?? "") === (row[col] ?? ""),
-      ),
-    );
+    readback === undefined
+      ? undefined
+      : readback.length === expected.length &&
+        expected.every((row, i) =>
+          [...columns, ...reviewHeader].every(
+            (_, col) => (readback[i]?.[col] ?? "") === (row[col] ?? ""),
+          ),
+        );
   const drafts = [];
   for (const id of new Set(followUp)) {
     const task = weekly.find((t) => t.id === id);
@@ -271,8 +280,8 @@ export function plan({
     .join("\n");
   return {
     verified,
-    writes: expected ? [] : writes,
-    reviewWrites: expected ? [] : reviewWrites,
+    writes: readback !== undefined ? [] : writes,
+    reviewWrites: readback !== undefined ? [] : reviewWrites,
     weekly,
     review,
     missingChannels,

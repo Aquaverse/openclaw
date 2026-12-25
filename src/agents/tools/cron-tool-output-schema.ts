@@ -209,7 +209,18 @@ export const CronToolOutputSchema = defineToolOutputSchema({
       closedObject({ ok: Type.Literal(false), removed: Type.Literal(false) }),
     ]),
     run: CronRunOutputSchema,
-    runs: closedObject({ entries: Type.Array(CronRunLogEntrySchema), ...page }),
+    runs: closedObject({
+      timeZone: Type.String(),
+      entries: Type.Array(
+        closedObject({
+          ...CronRunLogEntrySchema.properties,
+          startedLocal: Type.Optional(Type.String()),
+          finishedLocal: Type.Optional(Type.String()),
+          nextRunLocal: Type.Optional(Type.String()),
+        }),
+      ),
+      ...page,
+    }),
     next_check: closedObject({
       ok: Type.Literal(true),
       delayMs: Type.Number({ exclusiveMinimum: 0 }),

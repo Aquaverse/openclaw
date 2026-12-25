@@ -120,6 +120,30 @@ describe("automations output contract", () => {
     onTestFinished(clearRuntimeConfigSnapshot);
   });
 
+  it("distinguishes run start and finish in the configured timezone without changing timestamps", async () => {
+    const runAtMs = Date.parse("2026-12-23T15:59:00Z");
+    const ts = runAtMs + 120000;
+    mockGateway(
+      vi.fn().mockResolvedValue({ ...history, entries: [{ ...history.entries[0], runAtMs, ts }] }),
+    );
+    const tool = createCronTool({
+      config: { agents: { defaults: { userTimezone: "Asia/Shanghai" } } },
+    });
+    const result = await tool.execute("history", { action: "runs", jobId: job.id });
+    expect(result.details).toMatchObject({
+      timeZone: "Asia/Shanghai",
+      entries: [
+        {
+          ts,
+          runAtMs,
+          startedLocal: expect.stringContaining("2026-12-23 23:59"),
+          finishedLocal: expect.stringContaining("2026-12-24 00:01"),
+        },
+      ],
+    });
+    expectOutput(tool, result.details);
+  });
+
   it("keeps older full inventories valid after compact fallback", async () => {
     const gatewayCall = vi
       .fn()

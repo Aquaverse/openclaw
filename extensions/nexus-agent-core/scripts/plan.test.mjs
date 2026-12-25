@@ -103,11 +103,13 @@ test("persist review separately, suppress tomorrow's reminder and protect custom
   const conflict = plan({ values, events: [{ ...base, status: "阻塞" }] });
   assert.deepEqual(
     conflict.reviewWrites.map((w) => w.range),
-    ["L1:M1", "L2:M2"],
+    ["A1:M1", "A2:M2"],
   );
   const sheet = values.map((row) => row.slice());
   for (const [i, w] of conflict.reviewWrites.entries()) {
-    sheet[i].push(...w.values[0].map((c) => c.slice(1)));
+    assert.deepEqual(w.expectedValues, [sheet[i]]);
+    assert.deepEqual(w.values[0].slice(0, 11), Array(11).fill(null));
+    sheet[i].push(...w.values[0].slice(11).map((c) => c.slice(1)));
   }
   const again = plan({ values: sheet, events: [], followUp: [base.id] });
   assert.equal(again.weekly[0].status, "待核");
@@ -117,12 +119,15 @@ test("persist review separately, suppress tomorrow's reminder and protect custom
     values: sheet,
     events: [{ ...base, at: "2026-12-24T00:00:00Z", resolved: true }],
   });
-  assert.deepEqual(fixed.reviewWrites, [{ range: "L2:M2", values: [["", ""]] }]);
+  assert.equal(fixed.reviewWrites.length, 1);
+  assert.equal(fixed.reviewWrites[0].range, "A2:M2");
+  assert.equal(fixed.reviewWrites[0].expectedValues[0][0], base.id);
+  assert.deepEqual(fixed.reviewWrites[0].values[0], [...Array(11).fill(null), "", ""]);
   sheet[0][11] = "custom";
   assert.throws(() => plan({ values: sheet, events: [] }), /layout/);
   const missing = plan({ events: [{ ...base, owner: undefined }] });
   assert.equal(missing.weekly[0].status, "待核");
-  assert.match(missing.reviewWrites[1].values[0][1], /负责人/);
+  assert.match(missing.reviewWrites[1].values[0][12], /负责人/);
 });
 
 test("ignore a mismatched sender or obsolete reminder and require evidence after write", () => {
@@ -152,7 +157,7 @@ test("ignore a mismatched sender or obsolete reminder and require evidence after
   const result = plan({ values, receipts: [receipt], events: [reply] });
   assert.equal(result.writes.length, 1);
   const readback = values.map((row) => row.slice());
-  readback[1] = result.writes[0].values[0].map((c) => c.slice(1));
+  readback[1] = result.writes[0].values[0].map((c, i) => (c === null ? values[1][i] : c.slice(1)));
   assert.deepEqual(plan({ values: readback, receipts: [receipt], events: [reply] }).writes, []);
 });
 
@@ -167,7 +172,9 @@ test("block dispatch on uncertain delivery, stale readback or a moved row", () =
   assert.deepEqual(pending.drafts, []);
   assert.deepEqual(pending.writes, []);
   const sheet = values.map((row) => row.slice());
-  sheet[1] = plan(input).writes[0].values[0].map((c) => c.slice(1));
+  sheet[1] = plan(input).writes[0].values[0].map((c, i) =>
+    c === null ? values[1][i] : c.slice(1),
+  );
   const done = plan({ ...input, readback: sheet });
   assert.equal(done.verified, true);
   assert.equal(done.drafts.length, 1);
@@ -180,4 +187,13 @@ test("block dispatch on uncertain delivery, stale readback or a moved row", () =
     [],
   );
   assert.equal(plan({ ...input, readback: [sheet[0], sheet[2], sheet[1]] }).verified, false);
+});
+
+test("guard new and existing rows using the original snapshot, skipping unchanged cells", () => {
+  assert.deepEqual(first.writes[1].expectedValues, []);
+  const change = plan({ values, events: [{ ...base, at: "2026-12-24T09:00:00Z", status: "阻塞" }] })
+    .writes[0];
+  assert.deepEqual(change.expectedValues, [values[1]]);
+  assert.equal(change.values[0][0], null);
+  assert.equal(change.values[0][5], "'阻塞");
 });

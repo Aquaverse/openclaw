@@ -73,6 +73,17 @@ export function report({
       review.push({ url: p.url, handle: name, reason: "同一帖子归属或类型冲突" });
       continue;
     }
+    // A later pass over the same capture can fill in a delayed Views counter.
+    if (
+      old &&
+      Date.parse(p.capturedAt) === Date.parse(old.capturedAt) &&
+      old.views === null &&
+      p.type !== "repost" &&
+      number(p.views) !== null
+    ) {
+      old.views = number(p.views);
+      old.featured = old.views > (p.type === "original" ? 300 : 100);
+    }
     if (old && !(Date.parse(p.capturedAt) > Date.parse(old.capturedAt))) {
       continue;
     }
@@ -96,9 +107,16 @@ export function report({
       featured: views === null ? null : views > (p.type === "original" ? 300 : 100),
     });
   }
+  const missingViews = new Map();
   for (const [id, p] of records) {
     if (!conflicts.has(id)) {
       detail.push(p);
+      if (p.type !== "repost" && p.views === null) {
+        review.push({ url: p.url, handle: p.handle, reason: "缺少浏览量，请补采原帖" });
+        const urls = missingViews.get(p.handle) ?? [];
+        urls.push(p.url);
+        missingViews.set(p.handle, urls);
+      }
     }
   }
   for (const [name, a] of byHandle) {
@@ -226,13 +244,16 @@ export function report({
             .missing?.map((tab) => (tab === "posts" ? "帖子" : "回复"))
             .join("、") || "核对原始来源",
         action:
-          row.coverage === "403" || row.coverage === "blocked"
+          (row.coverage === "403" || row.coverage === "blocked"
             ? "访问受限，请核对权限或使用已授权导出"
             : row.coverage === "login"
               ? "重新登录后补采"
               : row.coverage === "review"
                 ? "核对原始账号、日期和帖子链接"
-                : "补采缺失页面，确认全天覆盖范围",
+                : "补采缺失页面，确认全天覆盖范围") +
+          (missingViews.has(row.handle)
+            ? " · 补采浏览量 " + missingViews.get(row.handle).join(" ")
+            : ""),
       })),
     detail,
     review,

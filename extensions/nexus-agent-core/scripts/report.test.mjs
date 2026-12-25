@@ -254,11 +254,15 @@ test("reconcile X profile pages by original roster and retry only incomplete acc
 test("bounded visible X scan preserves earlier cards and never assumes a complete day", async (t) => {
   const old = globalThis.location;
   let page = 0;
+  let reads = 0;
   globalThis.location = new URL("https://x.com/example");
   globalThis.document = {
     querySelectorAll: () => [
       {
         querySelector(selector) {
+          if (selector.includes("analytics") && page === 0 && ++reads > 1) {
+            return { textContent: "123" };
+          }
           if (selector.startsWith("time")) {
             return {
               dateTime: "2026-12-20T08:00:00Z",
@@ -286,7 +290,21 @@ test("bounded visible X scan preserves earlier cards and never assumes a complet
   });
   const scan = await visiblePosts({ date, expectedHandle: "@example", pages: 2 });
   assert.equal(scan.cards.length, 2);
+  assert.equal(scan.cards[0].views, 123);
+  assert.equal(scan.cards[1].views, null);
   assert.equal(scan.date, date);
   assert.equal(scan.coverage, "partial");
   assert.throws(() => visiblePosts({ date, expectedHandle: "other" }), /profile/);
+});
+
+test("missing views queue the original post and suspend KPI until an exact reading arrives", () => {
+  const card = post("a", 42, "original", null);
+  const input = { date, accounts: accounts.slice(0, 1), posts: [card] };
+  const result = report(input);
+  assert.equal(result.summary[0].status, "待核");
+  assert.equal(result.summary[0].publishGap, null);
+  assert.ok(result.retry[0].action.includes(card.url));
+  const filled = report({ ...input, posts: [card, { ...card, views: 0 }] });
+  assert.equal(filled.summary[0].views, 0);
+  assert.deepEqual(filled.retry, []);
 });

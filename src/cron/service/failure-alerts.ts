@@ -267,6 +267,7 @@ function buildFailureAlertPayload(params: {
   consecutiveErrors: number;
   route: ResolvedFailureAlert;
   status: "error" | "skipped";
+  repeatedRestart?: boolean;
   localProviderUnavailable?: boolean;
   /** The failure auto-disabled the job: lead with the safety notice and recovery command. */
   autoDisabled?: boolean;
@@ -274,7 +275,9 @@ function buildFailureAlertPayload(params: {
   const safeJobName = params.job.name || params.job.id;
   const errorReason = params.status === "error" ? params.errorReason : undefined;
   let text: string;
-  if (params.autoDisabled) {
+  if (params.repeatedRestart) {
+    text = `Repeated Gateway restarts interrupted automation "${safeJobName}". Check run history and delivery before retrying.`;
+  } else if (params.autoDisabled) {
     const notice = buildCronAutoDisableNotice({
       job: params.job,
       reason: "consecutive-failures",
@@ -425,6 +428,7 @@ function maybeEmitFailureAlert(
     failureNotificationDetail?: CronFailureNotificationDetail;
     runAtMs: number;
     consecutiveCount: number;
+    repeatedRestart?: boolean;
     terminalOneShot?: boolean;
     terminalRecurring?: boolean;
     deferredNotifications: DeferredCronNotifications;
@@ -476,6 +480,7 @@ function maybeEmitFailureAlert(
       consecutiveErrors: params.consecutiveCount,
       route: alertConfig,
       status: params.status,
+      repeatedRestart: params.repeatedRestart,
       localProviderUnavailable,
       autoDisabled: terminal,
     }),
@@ -498,6 +503,7 @@ function maybeEmitFailureAlert(
   // A recurring job's auto-disable notice goes straight to the route: a repair turn can
   // fail the same way the job did and leave the route silent.
   if (
+    !params.repeatedRestart &&
     !hasJobFailureDestination &&
     !terminalRecurring &&
     (terminalOneShot || alertConfig.mode === "announce") &&
@@ -556,6 +562,7 @@ export function finalizeCronFailureNotifications(
     /** The recurring job was auto-disabled by this failure; the route carries its safety notice. */
     terminalRecurring?: boolean;
     terminalOneShot?: boolean;
+    repeatedRestart?: boolean;
     /** A quick re-run for a provider outage is scheduled; alert/repair wait for its outcome. */
     pendingTransientRetry?: boolean;
     replay?: boolean;
@@ -566,7 +573,7 @@ export function finalizeCronFailureNotifications(
     resolveFailureIncident(params.job);
     return undefined;
   }
-  if (params.result.errorClassification?.kind === "aborted") {
+  if (params.result.errorClassification?.kind === "aborted" && !params.repeatedRestart) {
     return undefined;
   }
   recordUnresolvedFailure(params.job, params.result.failureNotificationDetail);
@@ -582,14 +589,18 @@ export function finalizeCronFailureNotifications(
       job: params.job,
       alertConfig: params.alertConfig,
       status: params.result.status,
-      error: params.result.error,
+      repeatedRestart: params.repeatedRestart,
+      error: params.repeatedRestart ? "Repeated Gateway restarts" : params.result.error,
       errorReason: params.job.state.lastErrorReason,
       failureNotificationDetail: params.result.failureNotificationDetail,
       runAtMs: params.result.startedAt,
-      consecutiveCount:
-        (params.result.status === "skipped"
-          ? params.job.state.consecutiveSkipped
-          : params.job.state.consecutiveErrors) ?? 0,
+      // Only the last interruption is retained. Report two confirmed interruptions
+      // without inflating the failure streak or starting a parallel repair turn.
+      consecutiveCount: params.repeatedRestart
+        ? 2
+        : ((params.result.status === "skipped"
+            ? params.job.state.consecutiveSkipped
+            : params.job.state.consecutiveErrors) ?? 0),
       terminalOneShot: params.terminalOneShot,
       terminalRecurring: params.terminalRecurring,
       deferredNotifications: params.deferredNotifications,

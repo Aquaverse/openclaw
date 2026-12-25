@@ -696,3 +696,22 @@ it("leaves a newer operator edit alone when a pause result is stale", () => {
   expect(job.enabled).toBe(true);
   expect(deferredNotifications.filter((notice) => notice.kind === "auto-disabled")).toEqual([]);
 });
+
+it("alerts on repeated Gateway interruptions without disabling the schedule or replaying delivery", () => {
+  const { job, apply, deferredNotifications } = outcomeFixture(startedAt, {
+    failureAlert: { after: 1, cooldownMs: 0 },
+  });
+  apply(restartFailure());
+  expect(deferredNotifications).toEqual([]);
+  apply({ ...restartFailure(), startedAt: startedAt + 31_000, endedAt: startedAt + 32_000 });
+  expect(deferredNotifications).toMatchObject([
+    {
+      kind: "failure-alert",
+      payload: { text: expect.stringContaining("Repeated Gateway restarts") },
+    },
+  ]);
+  expect(job.state.startupCatchupAtMs).toBe(startedAt + 62_000);
+  expect(job.state.consecutiveErrors ?? 0).toBe(0);
+  apply({ ...restartFailure(), startedAt: startedAt + 63_000, endedAt: startedAt + 64_000 });
+  expect(deferredNotifications.filter((notice) => notice.kind === "failure-alert")).toHaveLength(1);
+});

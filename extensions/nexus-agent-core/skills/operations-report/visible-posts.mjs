@@ -15,22 +15,36 @@ export function visiblePosts({ date, expectedHandle, pages = 1 } = {}) {
     }
     return (async () => {
       const initial = visiblePosts({ date, expectedHandle });
-      const cards = new Map(initial.cards.map((card) => [card.url, card]));
-      let idle = 0;
-      for (let i = 1; i < pages && idle < 2; i++) {
-        window.scrollBy(0, Math.floor(window.innerHeight * 0.8));
-        await new Promise((resolve) => {
-          setTimeout(resolve, 750);
-        });
-        const next = visiblePosts({ date, expectedHandle });
-        if (next.source !== initial.source) {
+      const cards = new Map();
+      const collect = (snapshot) => {
+        if (snapshot.source !== initial.source) {
           throw new Error("X profile tab changed during scan");
         }
-        const size = cards.size;
-        for (const card of next.cards) {
-          cards.set(card.url, card);
+        for (const card of snapshot.cards) {
+          if (card.views !== null || cards.get(card.url)?.views == null) {
+            cards.set(card.url, card);
+          }
         }
-        idle = size === cards.size ? idle + 1 : 0;
+      };
+      let idle = 0;
+      for (let i = 0; i < pages && idle < 2; i++) {
+        if (i) {
+          window.scrollBy(0, Math.floor(window.innerHeight * 0.8));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 750);
+          });
+        }
+        const size = cards.size;
+        const next = i ? visiblePosts({ date, expectedHandle }) : initial;
+        collect(next);
+        // Counters can render after the post, including on the first screen.
+        if (next.cards.some((card) => card.views === null)) {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 500);
+          });
+          collect(visiblePosts({ date, expectedHandle }));
+        }
+        idle = i && size === cards.size ? idle + 1 : 0;
       }
       return { ...initial, cards: [...cards.values()] };
     })();

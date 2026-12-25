@@ -45,6 +45,27 @@ function valuesMatrix(value: unknown): Array<Array<string | number | boolean | n
   });
 }
 
+// A single-cell anchor can expand on PUT. Require the entire write footprint
+// to be covered by the preflight read, including skipped cells and row IDs.
+function assertSnapshotRange(range: string, rows: number, width: number) {
+  const match =
+    /^(?:'(?:[^']|'')+'|[^'!]+)!([A-Z]{1,3})([1-9]\d{0,7})(?::([A-Z]{1,3})([1-9]\d{0,7}))?$/i.exec(
+      range,
+    );
+  const column = (letters: string) =>
+    Array.from(letters.toUpperCase()).reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+  if (
+    !match?.[1] ||
+    !width ||
+    Number(match[4] ?? match[2]) - Number(match[2]) + 1 !== rows ||
+    column(match[3] ?? match[1]) - column(match[1]) + 1 !== width
+  ) {
+    throw new Error(
+      "Use an explicit tab and exact A1 range matching the values matrix, e.g. Plan!A2:K2.",
+    );
+  }
+}
+
 async function workspaceApiJson<T>(params: {
   service: "sheets" | "docs";
   accessToken: string;
@@ -247,12 +268,13 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
         name: "google_sheets_values_update",
         label: "Update Google Sheets values",
         description:
-          "Replace values in an A1 range. Values use USER_ENTERED semantics so formulas, dates, and currency are parsed by Google Sheets.",
+          "Update a tab-qualified A1 range with USER_ENTERED values. Use null to skip unchanged cells. For sync or scheduled writes supply expectedValues from a fresh FORMULA read of the exact range including row IDs, [] only for empty ranges. On conflict re-read and replan by ID.",
         parameters: {
           type: "object",
           properties: {
             spreadsheetId: { type: "string", minLength: 1, maxLength: 256 },
             range: { type: "string", minLength: 1, maxLength: 1000 },
+            expectedValues: { type: "array", maxItems: 1000, items: { type: "array" } },
             values: { type: "array", minItems: 1, maxItems: 1000, items: { type: "array" } },
           },
           required: ["spreadsheetId", "range", "values"],
@@ -264,13 +286,59 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
           const params = toolRecord(input);
           const spreadsheetId = requiredToolString(params.spreadsheetId, "spreadsheetId", 256);
           const range = requiredToolString(params.range, "range", 1000);
+          const values = valuesMatrix(params.values);
+          const path = `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}`;
+          const guarded = params.expectedValues !== undefined;
+          if (guarded) {
+            assertSnapshotRange(range, values.length, Math.max(...values.map((row) => row.length)));
+          }
           const credential = await connectedCredential(api, "sheets");
+          if (guarded) {
+            const expected =
+              Array.isArray(params.expectedValues) && !params.expectedValues.length
+                ? []
+                : valuesMatrix(params.expectedValues);
+            context.assertInvocationCurrent();
+            signal?.throwIfAborted();
+            const snapshot = await workspaceApiJson<{ values?: unknown; range?: string }>({
+              service: "sheets",
+              accessToken: credential.accessToken,
+              path: path + "?valueRenderOption=FORMULA&majorDimension=ROWS",
+              auditContext: "google-workspace.sheets.spreadsheets.values.get",
+            });
+            if (!snapshot.range && !Array.isArray(snapshot.values)) {
+              throw new Error("Cannot verify the Google Sheets range. Read the sheet again.");
+            }
+            const current =
+              snapshot.values === undefined ||
+              (Array.isArray(snapshot.values) && !snapshot.values.length)
+                ? []
+                : valuesMatrix(snapshot.values);
+            const width = Math.max(...values.map((row) => row.length));
+            if (
+              [current, expected].some(
+                (matrix) =>
+                  matrix.length > values.length || matrix.some((row) => row.length > width),
+              ) ||
+              values.some((_row, r) =>
+                Array.from({ length: width }, (_, c) => c).some(
+                  (c) => (current[r]?.[c] ?? "") !== (expected[r]?.[c] ?? ""),
+                ),
+              )
+            ) {
+              throw new Error(
+                "Sheet changed. Nothing written. Re-read the table and replan by task ID before retrying.",
+              );
+            }
+            context.assertInvocationCurrent();
+            signal?.throwIfAborted();
+          }
           const result = await workspaceApiJson<Record<string, unknown>>({
             service: "sheets",
             accessToken: credential.accessToken,
-            path: `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`,
+            path: path + "?valueInputOption=USER_ENTERED",
             method: "PUT",
-            body: { range, majorDimension: "ROWS", values: valuesMatrix(params.values) },
+            body: { range, majorDimension: "ROWS", values },
             auditContext: "google-workspace.sheets.spreadsheets.values.update",
           });
           context.assertInvocationCurrent();
@@ -556,15 +624,31 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
     if (!service || !action) {
       return undefined;
     }
-    const decision = (await getWorkspaceActionPolicies(api, service))[action];
+    const policies = await getWorkspaceActionPolicies(api, service);
+    const decision = policies[action];
+    const snapshotRead =
+      event.toolName === "google_sheets_values_update" && event.params.expectedValues !== undefined
+        ? policies.accessSpreadsheets
+        : undefined;
     const label = service === "sheets" ? "Google Sheets" : "Google Docs";
-    if (decision === "deny") {
+    if (decision === "deny" || snapshotRead === "deny") {
       return {
         block: true,
         blockReason: `${label} access is set to Deny in Apps & connections.`,
       };
     }
-    if (decision === "ask" && context?.trigger !== "cron") {
+    if (
+      event.toolName === "google_sheets_values_update" &&
+      context?.trigger === "cron" &&
+      !Array.isArray(event.params.expectedValues)
+    ) {
+      return {
+        block: true,
+        blockReason:
+          "Scheduled Sheets updates require expectedValues. Read the exact range with FORMULA first, include row IDs and use [] only for a blank target.",
+      };
+    }
+    if ((decision === "ask" || snapshotRead === "ask") && context?.trigger !== "cron") {
       return {
         requireApproval: {
           title: `Access ${label}`,

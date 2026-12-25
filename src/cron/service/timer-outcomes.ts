@@ -280,6 +280,8 @@ export function applyJobResult(
             completionStatus,
             terminalRecurring,
             terminalOneShot,
+            repeatedRestart:
+              previousRunInterruptedByRestart && result.interruptedByRestart === true,
             pendingTransientRetry,
             replay: opts.replay,
             deferredNotifications: opts.deferredNotifications,
