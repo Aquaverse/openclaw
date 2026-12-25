@@ -1,3 +1,4 @@
+import { Show } from "solid-js";
 import "../components/modal-dialog.tsx";
 import { Icon } from "../components/solid/icon.tsx";
 import {
@@ -88,6 +89,7 @@ export function AppsConnectionsDialog(props: {
         <div class="oc-dialog__body apps-connections__dialog-body">
           {props.current === "github" ? (
             <>
+              <p>{props.copy.githubDescription}</p>
               {props.github.read().statusReadable ? (
                 <GitHubVerification identity={props.github} />
               ) : null}
@@ -133,5 +135,29 @@ export function AppsConnectionsDialog(props: {
         </div>
       </div>
     </openclaw-modal-dialog>
+  );
+}
+
+export function PendingGitHubStatus(props: {
+  github: ReturnType<typeof createGitHubIdentityView>;
+  copy: AppsConnectionsCopy;
+}) {
+  return (
+    <div role="status" class="apps-connections__row">
+      <span class="apps-connections__row-icon" aria-hidden="true">
+        <Icon name="github" />
+      </span>
+      <span class="apps-connections__row-copy">
+        {props.copy.github} ·{" "}
+        {props.github.read().loading
+          ? t("githubConnections.checking")
+          : t("githubConnections.statusUnavailable")}
+      </span>
+      <Show when={!props.github.read().loading && props.github.read().statusReadable}>
+        <button class="btn btn--sm" onClick={() => void props.github.verify()}>
+          {t("common.retry")}
+        </button>
+      </Show>
+    </div>
   );
 }

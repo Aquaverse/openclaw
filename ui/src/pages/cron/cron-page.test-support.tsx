@@ -19,6 +19,7 @@ import { CronPageContent } from "./cron-page.tsx";
 
 type CronPageState = ReturnType<typeof createCronPage>;
 export type CronTestPage = HTMLElement & {
+  revision: () => number;
   context: ApplicationContext;
   routeSearch: string;
   cron: ReturnType<CronPageState["cron"]>;
@@ -217,6 +218,7 @@ export function createPage(
     runNow ? state.actions.onSubmitRunNow() : state.actions.onSubmit();
   page.selectJob = state.actions.onSelectJob;
   page.removeJob = state.actions.onRemove;
+  page.revision = state.revision;
   page.refreshView = () => state.publish();
   page.hideView = hideView;
   page.settle = async () => {

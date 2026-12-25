@@ -133,7 +133,7 @@ export function formatControlUiGitHubPreviewError(error: unknown): {
         // The shared server credential must not reveal whether a private repository exists.
         return {
           message:
-            "GitHub could not find this item or confirm access (HTTP 404). Check the link. For private content, reconnect GitHub and verify repository access for this account. Public-only readers cannot access private repositories.",
+            "GitHub could not find this item or confirm access (HTTP 404). Check the link and organization access. Without a personal connection only public repositories are available. If signed out, reconnect My GitHub and verify repository access.",
           retryable: false,
         };
       case 429: {

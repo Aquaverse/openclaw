@@ -112,7 +112,8 @@ it("mounts the host-owned connections surface and follows locale and presentatio
       slackBotIdentity: "Bot identity",
       slackPersonalIdentity: "Personal account",
       github: "GitHub",
-      githubDescription: "Manage my GitHub connection.",
+      githubDescription:
+        "Chats and scheduled tasks use your connected GitHub account first to read and search repositories, including private repositories it can access.",
       fireflies: "Fireflies",
       firefliesDescription: "Authorize Fireflies to read meeting notes and transcripts.",
       whatsapp: "WhatsApp",
@@ -220,7 +221,8 @@ it("mounts the host-owned connections surface and follows locale and presentatio
       slackBotIdentity: "机器人身份",
       slackPersonalIdentity: "个人账号身份",
       github: "GitHub",
-      githubDescription: "管理我的 GitHub 连接。",
+      githubDescription:
+        "对话和定时任务会优先使用你连接的 GitHub 账号读取和搜索仓库，包括该账号有权访问的私有仓库。",
       fireflies: "Fireflies",
       firefliesDescription: "授权 Fireflies 账户，读取会议总结和完整记录。",
       whatsapp: "WhatsApp",

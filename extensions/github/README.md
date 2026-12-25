@@ -9,9 +9,9 @@ OpenClaw. This official plugin is included with OpenClaw and enabled by default.
 - Open supported GitHub links in the reader beside chat.
 - Read descriptions, discussion and review comments, and expandable file diffs.
 - Inspect pull request checks for the current head commit and refresh their status.
-- Ask the agent to read a known public issue, pull request, or commit with `github_read`.
-- Read a completed public Actions job log by giving `github_read` its job URL.
-- Find public issues and pull requests in a chosen repository with `github_search`.
+- Ask the agent to read a known issue, pull request, or commit with `github_read`.
+- Read a completed Actions job log by giving `github_read` its job URL.
+- Find issues and pull requests in a chosen repository with `github_search`.
 
 ## Get started
 
@@ -33,7 +33,7 @@ not need GitHub credentials or network access in their shells.
 Actions job URLs use `/OWNER/REPO/actions/runs/RUN_ID/job/JOB_ID`. The tool reads
 the last 64 KiB of the completed job's log and includes its run, job, conclusion,
 and commit identity. Earlier output is explicitly marked omitted. Logs remain
-public-only, are redacted and treated as untrusted content, and are fetched fresh.
+read-only, are redacted and treated as untrusted content, and are fetched fresh.
 Unavailable logs return an error; the selected identity may need Actions read
 access. Download URLs and credentials stay in the Gateway. UI job links continue
 to open on GitHub, and no CI rerun or archive download is provided.
@@ -50,14 +50,19 @@ case. Query text cannot contain GitHub qualifiers, quotes, backslashes or parent
 
 Both tools are included in the coding profile and default sandbox allowlist. Explicit
 tool allowlists and deny rules still apply; disabling the plugin removes both tools.
-The plugin does not provide a GitHub Copilot model provider. Reading and search are limited to
-public repositories and do not change issues, post comments, or merge pull
-requests. Use **Open on GitHub** for private repositories or editing.
+The plugin does not provide a GitHub Copilot model provider.
 
-No GitHub sign-in is required for public content. When available, the reader uses
-the selected agent's managed GitHub identity or the configured Control UI GitHub
-token for API requests. GitHub rate limits still apply, and large discussions or
-diffs can be incomplete; the reader marks those limits.
+In chats and scheduled tasks, `github_read` and `github_search` use the requesting operator's connected
+personal GitHub account first. This includes private repositories that GitHub
+allows the account to access. Results appear in the conversation, so only ask
+for private content where it is appropriate to share. If the connection expires,
+verify it in Apps & connections. The tools do not switch to another credential
+when a personal read fails. If the connection is missing or lacks access, the
+agent can use another authorized read tool such as the user's configured `gh`.
+
+Without a personal connection, these tools retain public-only access. Ordinary
+link previews remain public-only. Neither tool changes issues, posts comments,
+or merges pull requests. GitHub rate limits and result size limits still apply.
 
 See the [GitHub plugin documentation](https://docs.openclaw.ai/plugins/github) for
 reader behavior, access, and troubleshooting. For model access, see the separate

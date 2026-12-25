@@ -357,3 +357,25 @@
   min-width: 0;
   width: 100%;
 }
+
+.schedule-preview {
+  display: block;
+  flex-basis: 100%;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+.schedule-preview strong {
+  color: var(--text);
+}
+.schedule-following {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: var(--control-ui-text-xs);
+  font-weight: 400;
+  color: var(--muted);
+}
+.schedule-following time {
+  white-space: nowrap;
+}

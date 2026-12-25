@@ -7,6 +7,7 @@ import { formatMs } from "../../lib/format.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { productShellPolicy } from "../../product-shell-policy.ts";
 import { describeClock, ScheduleClock } from "./schedule-clock.tsx";
+import { SchedulePreview } from "./schedule-preview.tsx";
 import { EventSourceFields } from "./view-event-source.tsx";
 import {
   FieldRow,
@@ -299,6 +300,9 @@ export function ScheduleSummary(props: CronProps) {
               </>
             ) : undefined}
           </span>
+          {productShellPolicy.userAutomationsOnly && !savedOneShot() ? (
+            <SchedulePreview form={form()} job={props.editingJob ?? undefined} />
+          ) : null}
         </div>
       ) : undefined}
     </>

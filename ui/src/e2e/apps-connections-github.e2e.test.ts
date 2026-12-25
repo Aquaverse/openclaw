@@ -86,8 +86,22 @@ suite.define(() => {
             await gateway.waitForRequest("users.github.status");
 
             await expect(surface).toBeVisible();
+            if (visit === 0 && host === "web") {
+              await page.screenshot({ path: path.join(suite.artifactDir, "github-pending.png") });
+            }
+            await expect(surface.locator(".apps-connections__section").first()).toBeVisible({
+              timeout: 2000,
+            });
             await expect(surface.locator(".apps-connections__count")).toHaveCount(0);
-            await expect(surface.getByText("GitHub", { exact: true })).toHaveCount(0);
+            await expect(surface.getByRole("status").filter({ hasText: "GitHub" })).toBeVisible();
+            if (visit === 0) {
+              await gateway.rejectDeferred("users.github.status", { message: "Offline" });
+              const status = surface.getByRole("status").filter({ hasText: "GitHub" });
+              await expect(status).toContainText("Couldn’t load account status");
+              await gateway.deferNext("users.github.status");
+              await status.getByRole("button", { name: "Retry" }).click();
+              await expect(status).toContainText("Loading account status");
+            }
             await gateway.resolveDeferred("users.github.status", { personal: saved });
             await expect(card.getByText("Needs attention")).toBeVisible();
             await expect(

@@ -427,6 +427,26 @@ it("keeps the periodic inventory recovery visible-only", async () => {
   page.remove();
 });
 
+it("bounds overview publications while cron events arrive during a pending refresh", async () => {
+  const pending = gate();
+  const request = cronRpc({
+    "cron.list": async () => {
+      await pending.promise;
+      return cronListResponse([]);
+    },
+    "cron.status": () => schedulerStatus(),
+  });
+  const { page, gateway } = mountCronPage(request);
+  await page.settle();
+  const before = page.revision();
+  emitEvent(gateway, "cron", {}, 50);
+  await page.settle();
+  expect(page.revision() - before).toBeLessThanOrEqual(6);
+  expect(callsFor(request, "cron.runs")).toHaveLength(0);
+  pending.resolve();
+  page.remove();
+});
+
 it("coalesces a cron event burst into one trailing refresh of the current page", async () => {
   const freshJob = createCronViewJob("fresh-job", { configRevision: "fresh-config", state: {} });
   const freshRun = createCronViewRun({

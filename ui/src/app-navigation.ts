@@ -72,13 +72,11 @@ export type SidebarNavigationView = (typeof SIDEBAR_NAVIGATION_VIEWS)[number];
 export function sidebarSectionForRoute(
   route: NavigationRouteId,
 ): "automations" | "customize" | "online" | undefined {
-  return route === "cron"
-    ? "automations"
-    : isPluginsHubRoute(route)
-      ? "customize"
-      : route === "activity"
-        ? "online"
-        : undefined;
+  // The schedules board owns its list on both page navigation and rail hover.
+  if (route === "cron") {
+    return productShellPolicy.userAutomationsOnly ? undefined : "automations";
+  }
+  return isPluginsHubRoute(route) ? "customize" : route === "activity" ? "online" : undefined;
 }
 
 /**
@@ -92,9 +90,6 @@ export function sidebarViewForPage(
   pluginKey?: string,
   pluginSection = false,
 ): ReturnType<typeof sidebarSectionForRoute> | "sessions" | "plugin" {
-  if (route === "cron" && productShellPolicy.userAutomationsOnly) {
-    return undefined;
-  }
   const section =
     sidebarSectionForRoute(route) ??
     (route === "plugin" && pluginKey && USERS_SECTION_PLUGIN_PAGES.has(pluginKey)

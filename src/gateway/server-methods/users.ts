@@ -337,11 +337,14 @@ export const usersHandlers: GatewayRequestHandlers = {
     (options) =>
       runPersonalGitHub(options, "My GitHub is unavailable.", async (action, service) => {
         const config = options.context.getRuntimeConfig();
-        const system = await resolveSystemGitHubIdentityStatus({
-          config,
-          sourceConfig: getActiveSecretsRuntimeConfigSnapshot()?.sourceConfig ?? config,
-        });
-        const personal = await service.status(action);
+        const [personal, system] = await Promise.all([
+          service.status(action),
+          resolveSystemGitHubIdentityStatus({
+            config,
+            sourceConfig: getActiveSecretsRuntimeConfigSnapshot()?.sourceConfig ?? config,
+          }),
+        ]);
+        action.assertCurrent();
         return { personal, system };
       }),
   ),

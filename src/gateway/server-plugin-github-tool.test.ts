@@ -33,8 +33,10 @@ import {
 import { createPluginRecord } from "../plugins/status.test-helpers.js";
 import type { OpenClawPluginDefinition } from "../plugins/types.js";
 import { createDeferredCore } from "../shared/deferred.js";
+import * as connections from "../state/user-github-connections.js";
 import { loadBundledPluginFacade } from "../test-utils/bundled-plugin-public-surface.js";
 import { createOpenClawTestState } from "../test-utils/openclaw-test-state.js";
+import * as oauth from "./github-oauth-lifecycle.js";
 import { captureGatewayOperatorRunAuthority } from "./operator-run-authority.js";
 import { createRequestGatewayMethodRegistry } from "./server-methods.js";
 import { createControlUiRequestOptions } from "./server-methods/control-ui-request.test-support.js";
@@ -75,7 +77,7 @@ afterEach(async () => {
   await state.cleanup();
 });
 
-async function createFixture(allow?: string[], throughSearch = false) {
+async function createFixture(allow?: string[], throughSearch = false, scheduled = false) {
   const config: OpenClawConfig = {
     agents: {
       entries: { reader: { workspace: state.workspaceDir, tools: { github: { profileId } } } },
@@ -133,6 +135,7 @@ async function createFixture(allow?: string[], throughSearch = false) {
   cleanups.push(host.closeAdmission, host.closeHost);
   const caller = createAdmittedGatewayToolCallerIdentity({
     admittedRunContext: host.admittedRunContext,
+    ...(scheduled ? { cronAuthorityCheck: () => true } : {}),
     receiptAuthority: host.hostCapabilities.assertActive,
     agentId: "reader",
     sessionKey: "agent:reader:github",
@@ -336,6 +339,78 @@ describe("GitHub agent reader", () => {
       );
       expect(JSON.stringify(result)).not.toContain(token);
       expect(JSON.stringify(result)).not.toContain("sig=synthetic");
+    },
+  );
+
+  it.each([false, true])(
+    "uses only the requesting operator's account for private reads and search (cron capability: %s)",
+    async (scheduled) => {
+      fixture = await createFixture(undefined, false, scheduled);
+      let accountId = 42;
+      const reader = fixture;
+      const owner = expectDefined(reader.captured?.authority.profileId, "operator");
+      const personalToken = "synthetic-personal-reader";
+      await writeManagedGitHubProfileFiles(
+        resolveManagedGitHubProfileDir({ agentId: "", scope: "personal", profileId }),
+        { login: "reader", token: personalToken },
+      );
+      const refresh = vi.spyOn(oauth, "requestCurrentPersonalGitHubRefresh").mockResolvedValue();
+      const connection = vi
+        .spyOn(connections, "prepareUserGitHubConnection")
+        .mockImplementation(async (id) => {
+          expect(id).toBe(owner);
+          return {
+            read: () => ({
+              version: 1,
+              generation: "11111111-1111-4111-8111-111111111111",
+              selection: {
+                kind: "connected",
+                profileId,
+                accountId,
+                login: "reader",
+                scopes: ["repo"],
+                refreshToken: "synthetic",
+                accessExpiresAtMs: Date.now() + 600000,
+                refreshExpiresAtMs: Date.now() + 900000,
+              },
+            }),
+          };
+        });
+      cleanups.push(
+        () => connection.mockRestore(),
+        () => refresh.mockRestore(),
+      );
+      const upstream = expectDefined(reader.fetcher.getMockImplementation(), "upstream");
+      reader.fetcher.mockImplementation((input, init) => {
+        const url = new URL(requestUrl(input));
+        if (url.pathname === "/repos/octocat/reader") {
+          return Promise.resolve(
+            Response.json({
+              id: 123,
+              full_name: "octocat/reader",
+              private: true,
+              visibility: "private",
+            }),
+          );
+        }
+        return upstream(input, init);
+      });
+      expect((await reader.read()).details).toMatchObject({ title: "Public reader issue" });
+      expect((await reader.search()).details).toMatchObject({ repository: "octocat/reader" });
+      expect(connection).toHaveBeenCalledWith(owner);
+      for (const [input, init] of reader.fetcher.mock.calls) {
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer " + personalToken);
+        expect(new URL(requestUrl(input)).searchParams.get("q") ?? "").not.toContain("is:public");
+      }
+      accountId = 99;
+      const count = reader.fetcher.mock.calls.length;
+      await expect(reader.read()).rejects.toThrow();
+      for (const [input] of reader.fetcher.mock.calls.slice(count)) {
+        expect(new URL(requestUrl(input)).pathname).toBe("/user");
+      }
+      connection.mockResolvedValue({ read: () => undefined });
+      await expect(reader.read()).rejects.toThrow(/404|not public/);
+      await expect(reader.search()).rejects.toThrow(/404|not public/);
     },
   );
 

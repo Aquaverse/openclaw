@@ -55,7 +55,7 @@ export function ScheduleClock(props: CronProps) {
           </select>
           <input
             type="time"
-            aria-label={t("cron.form.schedule")}
+            aria-label={t("cron.form.runAt")}
             value={current().time}
             onChange={(e) => update(e.currentTarget.value, current().day)}
           />

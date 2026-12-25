@@ -166,8 +166,11 @@ suite.define(() => {
         .locator("openclaw-app-sidebar")
         .getByRole("button", { name: "Collapse sidebar", exact: true })
         .click();
+      await page.locator('.sidebar-rail [data-navigation-view="sessions"]:visible').first().hover();
+      await page.locator("openclaw-app-sidebar[data-peek]").waitFor({ timeout: 5000 });
       await clock.hover();
-      await page.locator("openclaw-app-sidebar[data-peek]").waitFor();
+      await page.waitForTimeout(550);
+      expect(await page.locator("openclaw-app-sidebar[data-peek]").count()).toBe(0);
       await clock.locator("a").click();
       await openAutomation(page, job.id);
       await page.screenshot({ path: path.join(artifacts, "paused.png") });

@@ -289,16 +289,14 @@ async function resolveGitHubIdentityFacts(
   };
 }
 
-export function preparePersonalGitHubPublicationIdentity(
-  params: PersonalGitHubIdentityPreparation & { forDisplay: true },
-): Promise<Omit<PreparedGitHubPublicationIdentity, "env">>;
-export function preparePersonalGitHubPublicationIdentity(
-  params: PersonalGitHubIdentityPreparation & { forDisplay?: never },
-): Promise<PreparedGitHubPublicationIdentity>;
-/** Only publication needs a credential-bearing child environment; display verifies the account. */
-export async function preparePersonalGitHubPublicationIdentity(
-  params: PersonalGitHubIdentityPreparation,
-): Promise<Omit<PreparedGitHubPublicationIdentity, "env"> & { env?: NodeJS.ProcessEnv }> {
+export async function preparePersonalGitHubReadToken(
+  params: Omit<PersonalGitHubIdentityPreparation, "forDisplay">,
+) {
+  const { token } = await verifyPersonalGitHubProfile(params);
+  return token;
+}
+
+async function verifyPersonalGitHubProfile(params: PersonalGitHubIdentityPreparation) {
   const { profileId, accountId, assertCurrent } = params;
   assertCurrent();
   const host = resolveGitHubHost();
@@ -315,10 +313,6 @@ export async function preparePersonalGitHubPublicationIdentity(
     throw new Error("My GitHub profile is unavailable; reconnect My GitHub.");
   }
   assertSelected();
-  const env = params.forDisplay ? undefined : withGitHubToken(process.env, token);
-  if (env) {
-    Object.assign(env, { GH_CONFIG_DIR: profileDir, GH_PROMPT_DISABLED: "1" });
-  }
   const probe = await verifyGitHubCredential(token, { allowStale: params.forDisplay });
   assertSelected();
   if (probe.status !== "available") {
@@ -326,6 +320,25 @@ export async function preparePersonalGitHubPublicationIdentity(
   }
   if (probe.account.accountId !== accountId) {
     throw new GitHubAccountMismatchError("My GitHub account changed; reconnect My GitHub.");
+  }
+  return { token, profileDir, probe };
+}
+
+export function preparePersonalGitHubPublicationIdentity(
+  params: PersonalGitHubIdentityPreparation & { forDisplay: true },
+): Promise<Omit<PreparedGitHubPublicationIdentity, "env">>;
+export function preparePersonalGitHubPublicationIdentity(
+  params: PersonalGitHubIdentityPreparation & { forDisplay?: never },
+): Promise<PreparedGitHubPublicationIdentity>;
+/** Only publication needs a credential-bearing child environment; display verifies the account. */
+export async function preparePersonalGitHubPublicationIdentity(
+  params: PersonalGitHubIdentityPreparation,
+): Promise<Omit<PreparedGitHubPublicationIdentity, "env"> & { env?: NodeJS.ProcessEnv }> {
+  const { profileId } = params;
+  const { token, profileDir, probe } = await verifyPersonalGitHubProfile(params);
+  const env = params.forDisplay ? undefined : withGitHubToken(process.env, token);
+  if (env) {
+    Object.assign(env, { GH_CONFIG_DIR: profileDir, GH_PROMPT_DISABLED: "1" });
   }
   return Object.freeze({
     source: "personal",

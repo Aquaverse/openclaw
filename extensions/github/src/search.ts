@@ -8,7 +8,7 @@ import {
   withOptionalGitHubAuth,
 } from "./github-api.js";
 import type { ControlUiGitHubPreviewIdentity } from "./preview-contract.js";
-import { assertPublicGitHubRepository } from "./preview.js";
+import { assertReadableGitHubRepository } from "./preview.js";
 import {
   quoteGitHubSearchKeywords,
   validGitHubSearchRepository,
@@ -25,7 +25,7 @@ async function searchWithIdentity(
   fetchImpl: typeof fetch,
 ) {
   const repositoryUrl = `${GITHUB_API_ORIGIN}/repos/${params.repository}`;
-  const repository = await assertPublicGitHubRepository(
+  const repository = await assertReadableGitHubRepository(
     repositoryUrl,
     fetchImpl,
     identity?.token,
@@ -44,7 +44,7 @@ async function searchWithIdentity(
   const keywords = quoteGitHubSearchKeywords(params.query);
   const query = [
     `repo:${canonical}`,
-    "is:public",
+    ...(repository.private === true ? [] : ["is:public"]),
     `is:${params.kind === "pull" ? "pull-request" : "issue"}`,
     ...(params.state === "all" ? [] : [`is:${params.state}`]),
     ...(keywords ? [keywords] : []),
@@ -108,13 +108,13 @@ async function searchWithIdentity(
     };
   });
   // Visibility can change while authenticated search is pending; do not disclose that page.
-  const current = await assertPublicGitHubRepository(
+  const current = await assertReadableGitHubRepository(
     `${GITHUB_API_ORIGIN}/repos/${canonical}`,
     fetchImpl,
     identity?.token,
     identity,
   );
-  if (current.id !== repository.id) {
+  if (current.id !== repository.id || current.visibility !== repository.visibility) {
     throw new ControlUiGitHubError(404, "GitHub repository is not public or has changed");
   }
   await identity?.revalidate();

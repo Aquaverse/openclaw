@@ -11,6 +11,7 @@ import { t } from "../../lib/reactive/i18n.ts";
 import { productShellPolicy } from "../../product-shell-policy.ts";
 import { failedRunId } from "./route-model.ts";
 import { describeClock } from "./schedule-clock.tsx";
+import { SchedulePreview, nextRunLabel } from "./schedule-preview.tsx";
 import { FailureDetails } from "./view-attention.tsx";
 import {
   AdminRequired,
@@ -262,8 +263,11 @@ function SavedPrompt(props: CronProps & { job: CronJob }) {
             <dd>{cadence()}</dd>
           </div>
           <div>
-            <dt>{t("cron.jobs.nextRun")}</dt>
-            <dd>{describeJobNextRun(props.job, true, props.runs)}</dd>
+            <dt>{nextRunLabel()}</dt>
+            <dd>
+              {describeJobNextRun(props.job, true, props.runs)}
+              <SchedulePreview job={props.job} />
+            </dd>
           </div>
           <div>
             <dt>{t("cron.runs.delivery")}</dt>

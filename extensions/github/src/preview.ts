@@ -67,7 +67,24 @@ export function isPublicGitHubRepository(value: unknown): value is Record<string
   return isRecord(value) && value.private === false && value.visibility === "public";
 }
 
-export async function assertPublicGitHubRepository(
+export function canReadGitHubRepository(
+  value: unknown,
+  identity?: ControlUiGitHubPreviewIdentity,
+): value is Record<string, unknown> {
+  return (
+    isPublicGitHubRepository(value) ||
+    Boolean(
+      identity?.personalRepositoryAccess &&
+      identity.token &&
+      !identity.optionalAuth &&
+      isRecord(value) &&
+      value.private === true &&
+      (value.visibility === "private" || value.visibility === "internal"),
+    )
+  );
+}
+
+export async function assertReadableGitHubRepository(
   repositoryUrl: string,
   fetchImpl: typeof fetch,
   token?: string,
@@ -80,7 +97,7 @@ export async function assertPublicGitHubRepository(
     signal,
     apiBaseUrl: GITHUB_API_ORIGIN,
   });
-  if (!isPublicGitHubRepository(repository)) {
+  if (!canReadGitHubRepository(repository, identity)) {
     throw new ControlUiGitHubError(404, "GitHub repository is not public");
   }
   return repository;
@@ -283,7 +300,15 @@ async function fetchPreview(
       assertSessionRepositoryUrl(url, session);
       return readSessionGitHubRepository(session, fetchImpl, signal);
     }
-    return assertPublicGitHubRepository(url, fetchImpl, token, identity, signal);
+    return assertReadableGitHubRepository(
+      url,
+      fetchImpl,
+      token,
+      identity?.personalRepositoryAccess
+        ? { ...identity, personalRepositoryAccess: undefined }
+        : identity,
+      signal,
+    );
   };
   const repositoryUrl = `${apiBaseUrl}/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`;
   const collection =
@@ -428,11 +453,19 @@ export async function loadControlUiGitHubPreview(
     () => {
       // Refreshes retain credential checks before every dispatch, including redirects.
       const signal = AbortSignal.timeout(GITHUB_PREVIEW_TIMEOUT_MS);
-      return identity && !identity.optionalAuth
-        ? fetchPreview(target, fetchImpl, signal, token, identity)
-        : withOptionalGitHubAuth(token, (requestToken) =>
-            fetchPreview(target, fetchImpl, signal, requestToken, identity),
-          );
+      const pending =
+        identity && !identity.optionalAuth
+          ? fetchPreview(target, fetchImpl, signal, token, identity)
+          : withOptionalGitHubAuth(token, (requestToken) =>
+              fetchPreview(target, fetchImpl, signal, requestToken, identity),
+            );
+      return pending.catch((error: unknown) => {
+        // Cache our own deadline like other upstream failures, never a caller cancellation.
+        if (signal.aborted && error === signal.reason) {
+          throw new ControlUiGitHubError(502, "GitHub preview timed out");
+        }
+        throw error;
+      });
     },
     { refresh },
   );

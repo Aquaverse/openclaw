@@ -38,7 +38,10 @@ import {
   type AppsConnectionsCopy,
   emptyAppsConnectionsCopy,
 } from "./control-ui-apps-connections-copy.ts";
-import { AppsConnectionsDialog } from "./control-ui-apps-connections-dialog.tsx";
+import {
+  AppsConnectionsDialog,
+  PendingGitHubStatus,
+} from "./control-ui-apps-connections-dialog.tsx";
 import { openGitHubDevicePage, syncPersonalGitHub } from "./control-ui-apps-connections-github.ts";
 import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
 import { createGmailConnectionsController } from "./control-ui-gmail-connections.tsx";
@@ -273,10 +276,13 @@ function AppsConnectionsSurface(
   });
   const personalGitHub = () => github.read().personal;
   const hasPersonalGitHub = () => Boolean(personalGitHub()?.account);
+  const githubUnknown = () =>
+    !personalGitHub() || (personalGitHub()?.state === "unavailable" && !hasPersonalGitHub());
   const githubLogin = () => personalGitHub()?.account?.login;
   const githubNeedsAttention = () => {
     const status = personalGitHub();
     return (
+      github.read().verificationFailed ||
       status?.state !== "connected" ||
       status.refreshState === "expired" ||
       status.refreshState === "failed"
@@ -377,16 +383,21 @@ function AppsConnectionsSurface(
           <SettingsPageHeader title={props.title} subtitle={props.subtitle} stacked />
 
           <Show
-            when={githubInitialized() && (!github.read().loading || personalGitHub())}
+            when={githubInitialized()}
             fallback={<div role="status">{t("common.loading")}</div>}
           >
             <section class="apps-connections__section" aria-labelledby="apps-connections-mine">
               <div class="apps-connections__section-heading">
                 <h2 id="apps-connections-mine">{props.copy.myConnections}</h2>
-                <span class="apps-connections__count" aria-label={String(connectedCount())}>
-                  {connectedCount()}
-                </span>
+                <Show when={!githubUnknown()}>
+                  <span class="apps-connections__count" aria-label={String(connectedCount())}>
+                    {connectedCount()}
+                  </span>
+                </Show>
               </div>
+              <Show when={githubUnknown()}>
+                <PendingGitHubStatus github={github} copy={props.copy} />
+              </Show>
               <Show when={disconnectError()} keyed>
                 {(message) => (
                   <InlineAlert tone="danger" role="alert">
@@ -590,7 +601,7 @@ function AppsConnectionsSurface(
                     onAction={() => openChannel("slack")}
                   />
                 </Show>
-                <Show when={!hasPersonalGitHub()}>
+                <Show when={!hasPersonalGitHub() && !githubUnknown()}>
                   <ConnectionRow
                     title={props.copy.github}
                     description={props.copy.githubDescription}
