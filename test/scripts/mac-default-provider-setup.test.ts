@@ -56,37 +56,55 @@ exec "$FIXTURE_CLI" "$@"
 }
 
 describe.skipIf(process.platform === "win32")("mac default-provider setup", () => {
-  it("commits the account catalog once and syncs only its provider's key", () => {
-    const root = tempDirs.make("account-provider-");
-    const cli = path.join(root, "openclaw");
-    const catalog = path.join(root, "catalog");
-    writeFileSync(catalog, JSON.stringify({ models: ["gpt-test", "second"] }));
-    writeFileSync(path.join(root, "key"), "synthetic-key");
-    writeExecutable(
-      cli,
-      `#!/bin/bash
+  it.each([false, true])(
+    "syncs account credentials and replaces managed choices (empty=%s)",
+    (empty) => {
+      const root = tempDirs.make("account-provider-");
+      const cli = path.join(root, "openclaw");
+      const catalog = path.join(root, "catalog");
+      writeFileSync(catalog, JSON.stringify({ models: empty ? [] : ["gpt-test", "second"] }));
+      writeFileSync(path.join(root, "key"), "synthetic-key");
+      writeExecutable(
+        cli,
+        `#!/bin/bash
 set -eu
 case "$*" in
-  onboard*) ;;
-  "config get agents.defaults --json") echo '{"model":{"primary":"vllm/gpt-test"},"models":{"other/model":{},"vllm/old":{}}}' ;;
+  onboard*) while [[ "$1" != --custom-model-id ]]; do shift; done; echo "$2" > "$FIXTURE_ROOT/id" ;;
+  "config get agents.defaults --json") echo '{"model":{"primary":"vllm/'"$(cat "$FIXTURE_ROOT/id")"'"},"models":{"other/model":{},"vllm/old":{}}}' ;;
   "config get models.providers --json") echo '{"vllm":{"baseUrl":"https://models.example.invalid/v1","models":[]}}' ;;
   "config set --batch-json "*) echo "$4" >> "$FIXTURE_ROOT/batch" ;;
   "models auth paste-api-key "*) test "$ASKPEPIO_SYNC_ACCOUNT_PROVIDER" = vllm && cat > "$FIXTURE_ROOT/synced" ;;
   *) exit 9 ;;
 esac
 `,
-    );
-    const result = runSetup(root, cli, ["--account-models-file", catalog]);
-    expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(readFileSync(path.join(root, "batch"), "utf8"))).toMatchObject([
-      {
-        path: "agents.defaults.models",
-        value: { "other/model": {}, "vllm/gpt-test": {}, "vllm/second": {} },
-      },
-      { path: "models.providers.vllm.models", value: [{ id: "gpt-test" }, { id: "second" }] },
-    ]);
-    expect(readFileSync(path.join(root, "synced"), "utf8")).toBe("synthetic-key");
-  });
+      );
+      const result = runSetup(root, cli, [
+        "--account-models-file",
+        catalog,
+        ...(empty ? ["--model-id", ""] : []),
+      ]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(path.join(root, "synced"), "utf8")).toBe("synthetic-key");
+      const batch = JSON.parse(readFileSync(path.join(root, "batch"), "utf8"));
+      if (empty) {
+        expect(readFileSync(path.join(root, "resolved-model"), "utf8").trim()).toBe("");
+        expect(batch).toEqual([
+          { path: "agents.defaults.models", value: { "other/model": {} } },
+          { path: "agents.defaults.model", value: {} },
+          { path: "models.providers.vllm.params.askpepioAccount", value: true },
+          { path: "models.providers.vllm.models", value: [] },
+        ]);
+        return;
+      }
+      expect(batch).toMatchObject([
+        {
+          path: "agents.defaults.models",
+          value: { "other/model": {}, "vllm/gpt-test": {}, "vllm/second": {} },
+        },
+        { path: "models.providers.vllm.models", value: [{ id: "gpt-test" }, { id: "second" }] },
+      ]);
+    },
+  );
 
   it("selects the installer default over a previously selected provider", () => {
     const root = tempDirs.make("openclaw-default-provider-preserve-primary-");

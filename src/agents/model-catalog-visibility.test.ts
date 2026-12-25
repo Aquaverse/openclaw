@@ -36,6 +36,32 @@ const visible = (catalog: ModelCatalogEntry[], params: Partial<VisibleParams> = 
 
 describe("resolveLogicalVisibleModelCatalog", () => {
   afterEach(() => vi.restoreAllMocks());
+  it.each([true, false])(
+    "hides cached and retained rows only for an authoritative empty account catalog (managed=%s)",
+    async (managed) => {
+      const cfg: OpenClawConfig = {
+        agents: { defaults: { model: {}, models: {} } },
+        auth: { profiles: { "fixture:manual": { provider: "fixture", mode: "api_key" } } },
+        models: {
+          providers: {
+            fixture: {
+              baseUrl: "https://models.example.invalid/v1",
+              apiKey: "fixture:manual",
+              models: [],
+              ...(managed ? { params: { askpepioAccount: true } } : {}),
+            },
+          },
+        },
+      };
+      const result = await visible([row("fixture", "old")], {
+        cfg,
+        view: "default",
+        retainedModel: { provider: "fixture", model: "old" },
+      });
+      expect(result.map((entry) => entry.id)).toEqual(managed ? [] : ["old"]);
+    },
+  );
+
   it("keeps the selected model ahead of curated and live rows in a large catalog", async () => {
     const catalog = Array.from({ length: 300 }, (_, index) =>
       row("fixture", `model-${String(index).padStart(3, "0")}`, {

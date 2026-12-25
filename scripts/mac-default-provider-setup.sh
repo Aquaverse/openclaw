@@ -136,11 +136,15 @@ if (process.argv[4]) {
   const ids = Array.isArray(catalog) ? catalog : catalog.models;
   const providerId = process.argv[5];
   const provider = providers[providerId];
-  if (!provider || !Array.isArray(ids) || ids[0] !== process.argv[6] || ids.some(id => typeof id !== "string" || !id.trim())) {
+  if (!provider || !Array.isArray(ids) || (ids[0] ?? "") !== process.argv[6] || ids.some(id => typeof id !== "string" || !id.trim())) {
     throw Error("Invalid account model catalog");
   }
   const entries = JSON.parse(process.argv[7]);
   batch.push({path: "agents.defaults.models", value: accountModelPicker(providerId, ids, entries)});
+  if (!ids.length) {
+    batch.push({path: "agents.defaults.model", value: {}});
+    batch.push({path: "models.providers." + providerId + ".params.askpepioAccount", value: true});
+  }
   const existing = new Map(provider.models.map(model => [model.id, model]));
   provider.models = ids.map(id => {
     const entry = existing.get(id) ?? {id, name:id};
@@ -262,7 +266,13 @@ if (
   exit 0
 fi
 
-if [[ -z "$BASE_URL" || -z "$MODEL_ID" || -z "$DAEMON_MODE" ]]; then
+ONBOARD_MODEL_ID="$MODEL_ID"
+if [[ -z "$MODEL_ID" && -n "$ACCOUNT_MODELS_FILE" && "$DAEMON_MODE" == "--skip-daemon" ]]; then
+  # Custom onboarding requires an ID to resolve provider conflicts. Remove it
+  # with the picker in the same batch, before binding the account credential.
+  ONBOARD_MODEL_ID="no-default-models"
+fi
+if [[ -z "$BASE_URL" || -z "$ONBOARD_MODEL_ID" || -z "$DAEMON_MODE" ]]; then
   echo "ERROR: --base-url, --model-id and one daemon mode are required" >&2
   exit 2
 fi
@@ -280,7 +290,7 @@ ONBOARD_ARGS=(
   --skip-health --skip-ui --skip-hooks --skip-channels --skip-search --skip-skills --skip-bootstrap
   --auth-choice custom-api-key
   --custom-base-url "$BASE_URL"
-  --custom-model-id "$MODEL_ID"
+  --custom-model-id "$ONBOARD_MODEL_ID"
   --custom-compatibility openai
 )
 if [[ -n "$PROVIDER_ID" ]]; then
@@ -328,12 +338,12 @@ fi
 MODEL_REF="${MODEL_REF#\"}"
 MODEL_REF="${MODEL_REF%\"}"
 EFFECTIVE_PROVIDER_ID="${MODEL_REF%%/*}"
-if [[ -z "$EFFECTIVE_PROVIDER_ID" || "$EFFECTIVE_PROVIDER_ID" == "$MODEL_REF" || "${MODEL_REF#*/}" != "$MODEL_ID" ]]; then
+if [[ -z "$EFFECTIVE_PROVIDER_ID" || "$EFFECTIVE_PROVIDER_ID" == "$MODEL_REF" || "${MODEL_REF#*/}" != "$ONBOARD_MODEL_ID" ]]; then
   echo "ERROR: onboarding selected an unexpected bundled model" >&2
   exit 1
 fi
 if [[ -n "$RESOLVED_MODEL_FILE" ]]; then
-  printf '%s\n' "$MODEL_REF" > "$RESOLVED_MODEL_FILE"
+  printf '%s\n' "${MODEL_ID:+$MODEL_REF}" > "$RESOLVED_MODEL_FILE"
 fi
 
 # Advertise the request contract without exposing the installer endpoint to UI clients.

@@ -8,7 +8,8 @@ export function workspaceModelIds(cfg: OpenClawConfig, provider: string) {
   const picker = cfg.agents?.defaults?.models;
   if (
     !config?.baseUrl ||
-    !config.models?.length ||
+    !Array.isArray(config.models) ||
+    (!config.models.length && config.params?.askpepioAccount !== true) ||
     !picker ||
     (config.apiKey ?? profile) !== profile ||
     cfg.auth?.profiles?.[profile]?.provider !== provider ||

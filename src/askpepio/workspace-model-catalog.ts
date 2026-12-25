@@ -17,7 +17,12 @@ import { accountModelPicker, modelContextWindow } from "./model-window.mjs";
 
 class ModelDiscoveryError extends Error {
   constructor(
-    readonly reason: "http" | "invalid-endpoint" | "empty" | "invalid-model" | "missing-credential",
+    readonly reason:
+      | "http"
+      | "invalid-endpoint"
+      | "invalid-response"
+      | "invalid-model"
+      | "missing-credential",
     readonly status?: number,
   ) {
     super("Model discovery failed");
@@ -54,8 +59,8 @@ async function fetchRows(url: URL, key: string, loopback: boolean, signal?: Abor
   } finally {
     await release();
   }
-  if (!isRecord(body) || !Array.isArray(body.data) || !body.data.length) {
-    throw new ModelDiscoveryError("empty");
+  if (!isRecord(body) || !Array.isArray(body.data)) {
+    throw new ModelDiscoveryError("invalid-response");
   }
   return body.data as unknown[];
 }
@@ -169,6 +174,9 @@ export async function refreshConfiguredVision(
         continue;
       }
       const rows = await listModels(endpoint, auth.key.trim(), current, signal, true);
+      if (!rows.size) {
+        continue;
+      }
       // Keep the operator's provider, aliases, picker and default intact.
       const models = provider.models.map((model) =>
         model.params?.supportsPiiReplace === true &&
@@ -276,10 +284,12 @@ export async function refreshWorkspaceModels(
   const picker = accountModelPicker(id, ids, defaults?.models ?? {});
   const selected = typeof defaults?.model === "string" ? defaults.model : defaults?.model?.primary;
   const prefix = id + "/";
-  const replaceDefault =
-    !selected || (selected.startsWith(prefix) && !rows.has(selected.slice(prefix.length)));
+  const replaceDefault = selected
+    ? selected.startsWith(prefix) && !rows.has(selected.slice(prefix.length))
+    : ids.length > 0;
   if (
     !replaceDefault &&
+    (ids.length > 0 || provider.params?.askpepioAccount === true) &&
     isDeepStrictEqual(models, provider.models) &&
     isDeepStrictEqual(picker, defaults?.models)
   ) {
@@ -309,10 +319,17 @@ export async function refreshWorkspaceModels(
         throw new Error("Workspace provider changed");
       }
       managed.models = models;
+      if (!ids.length) {
+        // With no model rows, retain evidence that this is an account-owned list.
+        managed.params = { ...managed.params, askpepioAccount: true };
+      }
       draft.agents ??= {};
       const next = (draft.agents.defaults ??= {});
       next.models = picker;
-      if (replaceDefault) {
+      if (replaceDefault && !ids.length) {
+        next.model = typeof next.model === "string" ? {} : { ...next.model };
+        delete next.model.primary;
+      } else if (replaceDefault) {
         const primary = prefix + ids[0];
         next.model = typeof next.model === "string" ? primary : { ...next.model, primary };
       }
@@ -338,7 +355,7 @@ export async function refreshPickerCatalog(
   const start = Date.now();
   const source = options?.source ?? "picker";
   const warn = (message: string) => (options ? options.log.warn(message) : console.warn(message));
-  let count = 0;
+  let count: number | undefined;
   try {
     const changed = await refreshWorkspaceModels(target, current, {
       signal: options?.signal,
@@ -347,7 +364,7 @@ export async function refreshPickerCatalog(
         count = total;
       },
     });
-    if (!current() || count === 0) {
+    if (!current() || count === undefined) {
       warn(
         `[AskPepio] ${source} discovery skipped reason=${!current() ? "workspace-changed" : "provider-unavailable"} durationMs=${Date.now() - start}`,
       );
@@ -370,11 +387,11 @@ export async function refreshPickerCatalog(
               ? "timeout"
               : !current()
                 ? "workspace-changed"
-                : count
+                : count !== undefined
                   ? "config-write"
                   : "request";
     warn(
-      `[AskPepio] ${source} discovery failed status=${status} reason=${reason} count=${count} durationMs=${Date.now() - start}`,
+      `[AskPepio] ${source} discovery failed status=${status} reason=${reason} count=${count ?? 0} durationMs=${Date.now() - start}`,
     );
     return null;
   }

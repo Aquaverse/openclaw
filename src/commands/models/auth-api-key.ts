@@ -169,6 +169,10 @@ export async function saveModelProviderApiKey(params: {
       }
     }
   };
+  const syncAccount =
+    connectionId !== undefined &&
+    !params.assertCurrent &&
+    process.env.ASKPEPIO_SYNC_ACCOUNT_PROVIDER === connectionId;
   await withCurrentCredentials(async () => {
     validateReplacement(store.profiles[profileId]);
     await upsertAuthProfileWithLockOrThrow({
@@ -176,10 +180,7 @@ export async function saveModelProviderApiKey(params: {
       credential: { type: "api_key", provider, key },
       agentDir,
       preserveApiKeyMetadata: true,
-      skipIdenticalApiKey:
-        connectionId !== undefined &&
-        !params.assertCurrent &&
-        process.env.ASKPEPIO_SYNC_ACCOUNT_PROVIDER === connectionId,
+      skipIdenticalApiKey: syncAccount,
       resetFailureState: true,
       validateCurrentCredential: validateReplacement,
       assertCurrent: params.assertCurrent,
@@ -225,7 +226,9 @@ export async function saveModelProviderApiKey(params: {
           };
         }
         next = structuredClone(next);
-        modelAccess = allowProviderModelsInConfig(next, params.agentId, provider);
+        if (!syncAccount || next.models?.providers?.[connectionId]?.models.length !== 0) {
+          modelAccess = allowProviderModelsInConfig(next, params.agentId, provider);
+        }
         configChanged = !isDeepStrictEqual(current, next);
         return next;
       }),

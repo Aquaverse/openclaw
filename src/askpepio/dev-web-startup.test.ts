@@ -142,9 +142,13 @@ it("resumes the last verified workspace on normal restarts and forgets it on exp
   }
 });
 
-it.each([false, true])(
-  "hands the verified browser off with an idle connection (enterprise=%s)",
-  async (enterprise) => {
+it.each([
+  { enterprise: false, models: ["fixture"] },
+  { enterprise: true, models: ["fixture"] },
+  { enterprise: true, models: [] },
+])(
+  "hands the verified browser off with an idle connection (enterprise=$enterprise, models=$models)",
+  async ({ enterprise, models }) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "askpepio-browser-handoff-"));
     const accounts = "https://accounts.example.test";
     const request = globalThis.fetch;
@@ -157,7 +161,7 @@ it.each([false, true])(
         ap_user_id: user,
         email: "dev@example.org",
         virtual_key: "fixture",
-        models: ["fixture"],
+        models,
         browser_refresh_token: "fixture",
         access_expires_at: null,
         refresh_expires_at: null,

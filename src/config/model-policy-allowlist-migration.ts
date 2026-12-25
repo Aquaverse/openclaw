@@ -66,7 +66,12 @@ export function materializeModelPolicyAllowlist(
     allow &&
     Object.keys(cfg.models?.providers ?? {}).some((provider) => {
       const prefix = provider + "/";
-      if (!allow.some((ref) => ref.startsWith(prefix)) || !workspaceModelIds(cfg, provider)) {
+      // After an empty account listing the legacy picker has no refs for this provider.
+      if (
+        (!allow.some((ref) => ref.startsWith(prefix)) &&
+          cfg.models?.providers?.[provider]?.params?.askpepioAccount !== true) ||
+        !workspaceModelIds(cfg, provider)
+      ) {
         return false;
       }
       const others = new Set(allow.filter((ref) => !ref.startsWith(prefix)));

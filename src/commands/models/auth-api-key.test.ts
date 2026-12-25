@@ -158,6 +158,15 @@ afterEach(async () => {
   }
 });
 
+it("does not grant a wildcard when an account signs in without models", async () => {
+  vi.stubEnv("ASKPEPIO_SYNC_ACCOUNT_PROVIDER", "sample");
+  const config = boundConfig();
+  config.agents = { defaults: { modelPolicy: { allow: ["other/manual"] } } };
+  writeConfig(config);
+  await save();
+  expect((await readConfig()).agents?.defaults?.modelPolicy?.allow).toEqual(["other/manual"]);
+});
+
 it("keeps scheduled authorization only for an unchanged managed key sync", async () => {
   writeConfig(boundConfig());
   const { profileId } = await save();

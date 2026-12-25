@@ -357,7 +357,9 @@ enum DesktopAccount {
                                         accessExpiresAt: login.accessExpiresAt, refreshToken: login.refreshToken,
                                         refreshExpiresAt: login.refreshExpiresAt, accessRefreshLeftDays: login.accessRefreshLeftDays,
                                         instanceID: login.instanceId, agentID: login.agentId)
-        guard let model = login.models.first, !model.isEmpty, !login.virtualKey.isEmpty else { throw Failure.setup }
+        guard !login.virtualKey.isEmpty,
+              login.models.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { throw Failure.setup }
         try self.insert("legacy-owner", Data(login.apUserId.uuidString.utf8))
         let profile = try self.profile(for: login.apUserId)
         try self.lockManagedModel(profile)
@@ -380,7 +382,7 @@ enum DesktopAccount {
         encoder.keyEncodingStrategy = .convertToSnakeCase
         try encoder.encode(Catalog(models: login.models, modelConfigurations: login.modelConfigurations)).write(to: catalog)
         var args = ["/bin/bash", script.path, "--openclaw-bin", runtime.bun.path,
-                    "--bundled-entrypoint", runtime.cliCommand[1], "--base-url", base, "--model-id", model,
+                    "--bundled-entrypoint", runtime.cliCommand[1], "--base-url", base, "--model-id", login.models.first ?? "",
                     "--api-key-file", file.path, "--account-models-file", catalog.path, "--skip-daemon"]
         if let name = profile.name { args += ["--profile", name] }
         if let provider = self.provider["DEFAULT_AI_PROVIDER"], !provider.isEmpty {

@@ -34,7 +34,6 @@ async function activateWorkspace(
     typeof key !== "string" ||
     !key ||
     !Array.isArray(models) ||
-    !models.length ||
     !models.every((m) => typeof m === "string" && m.trim())
   ) {
     throw new Error("Invalid account response");
@@ -66,7 +65,7 @@ async function activateWorkspace(
         "--base-url",
         base,
         "--model-id",
-        models[0],
+        models[0] ?? "",
         "--account-models-file",
         catalog,
         "--api-key-file",

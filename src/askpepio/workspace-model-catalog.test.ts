@@ -9,7 +9,12 @@ import * as fetchGuard from "../infra/net/fetch-guard.js";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { closeOpenClawAgentDatabasesAsync } from "../state/openclaw-agent-db.js";
 import { closeOpenClawStateDatabaseAsync } from "../state/openclaw-state-db.js";
-import { refreshWorkspaceModels, refreshConfiguredVision } from "./workspace-model-catalog.js";
+import {
+  refreshPickerCatalog,
+  refreshWorkspaceModels,
+  refreshConfiguredVision,
+} from "./workspace-model-catalog.js";
+import { workspaceModelIds } from "./workspace-model-selection.js";
 
 async function withCatalog(run: (file: string) => Promise<void>) {
   const state = await mkdtemp(path.join(os.tmpdir(), "pep-catalog-"));
@@ -173,7 +178,7 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
     expect(fetchModels).toHaveBeenCalledTimes(4);
     expect(await read()).toBe(updated);
     for (const data of [
-      { data: [] },
+      { data: null },
       { data: [{ id: "*" }] },
       { data: [{ id: "bad" }, {}] },
       { models: ["bad"] },
@@ -202,6 +207,20 @@ it("publishes only the signed-in key's choices, retaining aliases, other provide
       "other/local",
       "vllm/openai/new",
     ]);
+    fetchModels.mockResolvedValueOnce(Response.json({ data: [] }));
+    expect(await refreshPickerCatalog(endpoint, () => true)).toEqual({ changed: true });
+    const empty = (await readConfigFileSnapshot()).sourceConfig;
+    expect(empty.models?.providers?.vllm?.models).toEqual([]);
+    expect(empty.agents?.defaults?.model).not.toHaveProperty("primary");
+    expect(empty.agents?.defaults?.models).toEqual({ "other/local": {} });
+    expect(workspaceModelIds(empty, "vllm")).toEqual(new Set());
+    fetchModels.mockResolvedValueOnce(Response.json({ data: [] }));
+    expect(await refreshPickerCatalog(endpoint, () => true)).toEqual({ changed: false });
+    await refresh();
+    const restored = (await readConfigFileSnapshot()).sourceConfig;
+    expect(restored.agents?.defaults?.model).toEqual({ primary: "vllm/openai/new" });
+    expect(workspaceModelIds(restored, "vllm")?.has("openai/new")).toBe(true);
+    expect(resolveConfiguredModelPolicyAllow({ cfg: restored }).refs).toContain("vllm/openai/new");
     const managed = JSON.parse(await read());
     const policy = { allow: ["other/local", "vllm/openai/new"] };
     managed.agents.defaults.modelPolicy = policy;
