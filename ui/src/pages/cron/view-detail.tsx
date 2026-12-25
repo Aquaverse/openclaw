@@ -4,7 +4,7 @@ import { highlightCodeHtml } from "../../components/markdown-code-blocks.ts";
 import { Icon } from "../../components/solid/icon.tsx";
 import { SanitizedHtml } from "../../components/solid/sanitized-html.tsx";
 import { SettingsPage } from "../../components/solid/settings-ui.tsx";
-import { isCronJobActiveFailure } from "../../lib/cron-status.ts";
+import { isCronJobActiveFailure, resolveCronJobLastRunStatus } from "../../lib/cron-status.ts";
 import { jobToForm } from "../../lib/cron/form.ts";
 import { formatCronCadence } from "../../lib/presenter.ts";
 import { t } from "../../lib/reactive/i18n.ts";
@@ -22,7 +22,12 @@ import {
   NoticeBanner,
 } from "./view-controls.tsx";
 import { Editor, EditorActions } from "./view-editor.tsx";
-import { describeJobNextRun, describeJobSchedule, TriggerIndicator } from "./view-job-status.tsx";
+import {
+  checkOutcomeLabel,
+  describeJobNextRun,
+  describeJobSchedule,
+  TriggerIndicator,
+} from "./view-job-status.tsx";
 import { RunHistory } from "./view-runs.tsx";
 import { CronSuggestionLists } from "./view-suggestions.tsx";
 import type { CronProps, CronPanelMode } from "./view-types.ts";
@@ -133,6 +138,13 @@ export function DetailView(
             <Show when={selectedJob()} keyed>
               {(job) => (
                 <>
+                  <Show when={checkOutcomeLabel(resolveCronJobLastRunStatus(job))}>
+                    {(label) => (
+                      <NoticeBanner
+                        notice={label() + " · " + job.state.lastMeaningfulResult?.summary}
+                      />
+                    )}
+                  </Show>
                   <SavedPrompt {...props} job={job} />
                   <Show when={failedJob()}>
                     {(failed) => (

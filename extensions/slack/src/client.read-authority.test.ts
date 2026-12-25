@@ -2,10 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveSlackWebClientOptions } from "./client-options.js";
 import { createSlackReadClient, createSlackLookupClient } from "./client.js";
 
+const systemProxy = vi.hoisted(() => vi.fn());
+const retry = vi.hoisted(() => vi.fn());
+vi.mock("openclaw/plugin-sdk/runtime-fetch", async (original) => ({
+  ...(await original<typeof import("openclaw/plugin-sdk/runtime-fetch")>()),
+  fetchWithRuntimeDispatcher: retry,
+}));
 const scope = vi.hoisted(() => ({ current: undefined as (() => void) | undefined }));
 vi.mock("openclaw/plugin-sdk/fetch-runtime", async (original) => ({
   ...(await original<typeof import("openclaw/plugin-sdk/fetch-runtime")>()),
   captureChannelReadAuthority: () => scope.current,
+  resolveSystemReadProxy: systemProxy,
+  createHttp1ProxyAgent: () => ({ close: async () => {} }),
 }));
 afterEach(() => {
   scope.current = undefined;
@@ -72,4 +80,36 @@ describe("Slack read request authority", () => {
     ).rejects.toThrow("read authority revoked");
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it("retries a Slack history read via the system proxy but never replays a write", async () => {
+  for (const key of [
+    "https_proxy",
+    "http_proxy",
+    "all_proxy",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "ALL_PROXY",
+    "SLACK_API_URL",
+  ]) {
+    vi.stubEnv(key, "");
+  }
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNRESET")));
+  try {
+    systemProxy.mockResolvedValue("http://127.0.0.1:8118");
+    retry.mockResolvedValue(Response.json({ ok: true }));
+    const { fetch: read } = resolveSlackWebClientOptions();
+    const init = { method: "POST", body: "channel=CEXAMPLE" };
+    await expect(
+      read?.("https://slack.com/api/conversations.history", init),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(read?.("https://slack.com/api/chat.postMessage", init)).rejects.toThrow(
+      "ECONNRESET",
+    );
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(systemProxy).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });

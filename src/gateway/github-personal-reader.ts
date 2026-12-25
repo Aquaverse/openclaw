@@ -84,6 +84,7 @@ export async function preparePersonalGitHubReader(
   return {
     token,
     personalRepositoryAccess: true,
+    personalLogin: initial.selection.login,
     cacheScope: JSON.stringify(["personal", owner, profileId, accountId, initial.generation]),
     assertSelected,
     revalidate: async () => assertSelected(),

@@ -40,6 +40,11 @@ const GITHUB_SEARCH_PARAMETERS = {
         "Plain-text keywords; up to 256 characters after each word is quoted. No qualifiers, quotes, backslashes, or parentheses. Omit to list matches for the filters.",
     },
     kind: { type: "string", enum: ["issue", "pull"] },
+    assignee: {
+      type: "string",
+      description:
+        "Exact GitHub login, or @me for the connected Personal account. Use this filter for assigned issues.",
+    },
     state: { type: "string", enum: ["all", "open", "closed"], default: "all" },
     page: { type: "integer", minimum: 1, maximum: 50, default: 1 },
   },
@@ -62,7 +67,7 @@ async function wrappedGitHubResult(
 }
 
 const readAccountHint =
-  " Chats and scheduled tasks prefer the user's connected GitHub account. If it is missing or lacks repository access, another authorized read tool such as the user's configured gh may be used.";
+  " For chat and scheduled reads prefer the user's connected Personal GitHub account unless another method was requested first. If unavailable or unsuccessful, try the other authorized route (Personal tools or configured gh) once for the same user and scope unless forbidden. Never bypass approvals, repeat a failed route or switch identities.";
 
 export default definePluginEntry({
   id: "github",

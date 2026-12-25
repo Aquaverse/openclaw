@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { resolveSystemReadProxy } from "openclaw/plugin-sdk/fetch-runtime";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import {
   buildOAuthCallbackOriginResolver,
@@ -155,14 +156,27 @@ async function guardedMicrosoftJson<T>(params: {
 }): Promise<T> {
   let guarded: Awaited<ReturnType<typeof fetchWithSsrFGuard>>;
   try {
-    guarded = await fetchWithSsrFGuard({
+    const request = {
       url: params.url,
       init: params.init,
-      mode: "trusted_env_proxy",
       policy: { allowedHostnames: [params.hostname] },
       auditContext: params.auditContext,
       timeoutMs: 30_000,
-    });
+    };
+    guarded = await fetchWithSsrFGuard({ ...request, mode: "trusted_env_proxy" }).catch(
+      async (error: unknown) => {
+        const proxyUrl = await resolveSystemReadProxy(error, params.url, params.init);
+        if (!proxyUrl) {
+          throw error;
+        }
+        return fetchWithSsrFGuard({
+          ...request,
+          mode: "trusted_explicit_proxy",
+          dispatcherPolicy: { mode: "explicit-proxy", proxyUrl, allowPrivateProxy: true },
+          maxRedirects: 0,
+        });
+      },
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/timed? out|timeout|couldn't connect|failed to connect/iu.test(message)) {

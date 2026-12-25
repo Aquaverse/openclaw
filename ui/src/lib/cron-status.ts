@@ -1,15 +1,37 @@
 import type { CronJob, CronRunStatus } from "../api/types.ts";
 
-type CronJobLastRunStatus = CronRunStatus | "unknown";
+type CronJobLastRunStatus = CronRunStatus | "unknown" | "blocked" | "needs_attention";
 type CronStatusJob = {
   enabled: boolean;
-  state?: Pick<CronJob["state"], "lastRunStatus" | "lastStatus" | "runningAtMs" | "autoDisabled">;
+  state?: Pick<
+    CronJob["state"],
+    | "lastRunStatus"
+    | "lastStatus"
+    | "runningAtMs"
+    | "autoDisabled"
+    | "lastRunAtMs"
+    | "lastDurationMs"
+    | "lastMeaningfulResult"
+  >;
 };
 
 export function resolveCronJobLastRunStatus(
   job: Pick<CronStatusJob, "state">,
 ): CronJobLastRunStatus {
-  return job.state?.lastRunStatus ?? job.state?.lastStatus ?? "unknown";
+  const state = job.state;
+  const status = state?.lastRunStatus ?? state?.lastStatus ?? "unknown";
+  const result = state?.lastMeaningfulResult;
+  // A quiet no_change intentionally retains the previous meaningful result.
+  if (
+    status === "ok" &&
+    state?.lastRunAtMs != null &&
+    state.lastDurationMs != null &&
+    result?.atMs === state.lastRunAtMs + state.lastDurationMs &&
+    (result.outcome === "blocked" || result.outcome === "needs_attention")
+  ) {
+    return result.outcome;
+  }
+  return status;
 }
 
 // The gateway intentionally leaves nextRunAtMs past-due while a run executes

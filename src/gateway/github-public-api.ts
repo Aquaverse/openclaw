@@ -32,6 +32,7 @@ type GitHubGraphQLUnavailableError = ControlUiGitHubError;
 export type ControlUiGitHubPreviewIdentity = {
   /** Only a host-verified, operator-owned chat credential. */
   personalRepositoryAccess?: true;
+  personalLogin?: string;
   token: string | undefined;
   cacheScope: string;
   /** Host service/env credentials may retry a stale HTTP 401 anonymously. */
@@ -69,6 +70,7 @@ type GitHubReadTarget =
 type GitHubSearchParams = {
   repository: string;
   query: string;
+  assignee?: string;
   kind: "issue" | "pull";
   state: "all" | "open" | "closed";
   page: number;

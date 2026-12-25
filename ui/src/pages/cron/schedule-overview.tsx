@@ -14,7 +14,7 @@ import { getLocale, t } from "../../lib/reactive/i18n.ts";
 import { describeClock } from "./schedule-clock.tsx";
 import { scheduleDraft } from "./schedule-draft.ts";
 import { EnabledSwitch, JobMenu } from "./view-controls.tsx";
-import { describeJobNextRun } from "./view-job-status.tsx";
+import { checkOutcomeLabel, describeJobNextRun } from "./view-job-status.tsx";
 import type { CronProps } from "./view-types.ts";
 import "../../styles/cron-schedules.css";
 
@@ -32,11 +32,15 @@ function category(job: CronJob): Filter {
   if (isCronJobRunning(job)) {
     return "active";
   }
-  if (isCronJobActiveFailure(job)) {
+  const status = resolveCronJobLastRunStatus(job);
+  if (
+    isCronJobActiveFailure(job) ||
+    ((job.enabled || job.schedule.kind === "at") &&
+      (status === "blocked" || status === "needs_attention"))
+  ) {
     return "attention";
   }
   if (job.schedule.kind === "at" && job.state?.nextRunAtMs == null) {
-    const status = resolveCronJobLastRunStatus(job);
     if (status === "ok") {
       return "done";
     }
@@ -293,13 +297,14 @@ export function ScheduleOverview(props: CronProps) {
                       </small>
                       <small class="schedule-last" data-result={last()}>
                         {job().state?.lastRunAtMs ? stamp(job().state.lastRunAtMs) + " · " : ""}
-                        {last() === "unknown"
-                          ? copy("尚无运行记录", "No runs yet", "Noch keine Ausführung")
-                          : last() === "ok"
-                            ? t("cron.runs.runStatusOk")
-                            : last() === "skipped"
-                              ? t("cron.runs.runStatusSkipped")
-                              : t("cron.runs.runStatusError")}
+                        {checkOutcomeLabel(last()) ??
+                          (last() === "unknown"
+                            ? copy("尚无运行记录", "No runs yet", "Noch keine Ausführung")
+                            : last() === "ok"
+                              ? t("cron.runs.runStatusOk")
+                              : last() === "skipped"
+                                ? t("cron.runs.runStatusSkipped")
+                                : t("cron.runs.runStatusError"))}
                       </small>
                     </span>
                   </button>

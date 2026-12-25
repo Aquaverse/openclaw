@@ -45,3 +45,18 @@ it("supplies the retained result as data without changing job instructions", asy
   expect(commandBody).toContain("repeated known blockers quiet");
   expect(commandBody).toContain("Explicitly requested recurring digests or reports still deliver");
 });
+
+it("keeps a legacy gh command while providing alternate read and baseline rules", async () => {
+  const message = "Use gh issue list --assignee @me";
+  const { commandBody } = await buildCronCommandBody({
+    job: { id: "check", name: "Issues", payload: { kind: "agentTurn", message } },
+    cfg: {},
+    message,
+    baseSessionKey: "cron:check",
+    formattedTime: "now",
+    timeLine: "now",
+  });
+  expect(commandBody).toContain(message);
+  expect(commandBody).toContain("github_search");
+  expect(commandBody).toContain("last successful baseline");
+});

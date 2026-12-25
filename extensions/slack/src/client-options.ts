@@ -3,6 +3,8 @@ import { WebAPIRateLimitedError, type RetryOptions, type WebClientOptions } from
 import {
   addActiveManagedProxyTlsOptions,
   createHttp1EnvHttpProxyAgent,
+  createHttp1ProxyAgent,
+  resolveSystemReadProxy,
   captureChannelReadAuthority,
   resolveFetch,
   resolveEnvHttpProxyAgentOptions,
@@ -175,16 +177,50 @@ function buildSlackFetch(
 
 function fenceSlackReadFetch(
   slackFetch: NonNullable<WebClientOptions["fetch"]>,
+  direct: boolean,
   assertDirectAdapterHandoff?: () => void,
 ): NonNullable<WebClientOptions["fetch"]> {
   // Read/lookup clients are operation-local. Capture before the SDK queues or
   // retries, and also honor a caller scope when an unscoped client is reused.
   const assertReadAuthority = captureChannelReadAuthority();
-  return async (input, init) => {
+  const assertCurrent = () => {
     assertReadAuthority?.();
     captureChannelReadAuthority()?.();
     assertDirectAdapterHandoff?.();
-    return slackFetch(input, init);
+  };
+  return async (input, init) => {
+    assertCurrent();
+    try {
+      return await slackFetch(input, init);
+    } catch (error) {
+      // Slack serializes Web API reads as form POSTs. Only these methods are replayable.
+      const url = String(input);
+      if (
+        !direct ||
+        (init?.body != null && typeof init.body !== "string") ||
+        !/^https:\/\/slack\.com\/api\/(?:auth\.test|conversations\.(?:list|info|history|replies|members)|users\.(?:info|list|lookupByEmail)|search\.messages|files\.info)(?:\?|$)/.test(
+          url,
+        )
+      ) {
+        throw error;
+      }
+      const proxy = await resolveSystemReadProxy(error, url, { signal: init?.signal });
+      if (!proxy) {
+        throw error;
+      }
+      assertCurrent();
+      init?.signal?.throwIfAborted();
+      const dispatcher = createHttp1ProxyAgent({ uri: proxy });
+      try {
+        return await fetchWithRuntimeDispatcher(input, {
+          ...normalizeSlackFetchInit(init),
+          redirect: "manual",
+          dispatcher,
+        });
+      } finally {
+        void dispatcher.close().catch(() => {});
+      }
+    }
   };
 }
 
@@ -206,7 +242,11 @@ function resolveSlackClientOptions(
       throw new Error("Slack request fetch is unavailable for live authority.");
     }
   } else {
-    options.fetch = fenceSlackReadFetch(fetch, assertDirectAdapterHandoff);
+    options.fetch = fenceSlackReadFetch(
+      fetch,
+      !options.fetch && !dispatcher && !isDebugProxyGlobalFetchPatchInstalled(),
+      assertDirectAdapterHandoff,
+    );
   }
   return options;
 }

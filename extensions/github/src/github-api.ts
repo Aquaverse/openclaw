@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { pruneMapToMaxSize } from "openclaw/plugin-sdk/collection-runtime";
 import { createSubsystemLogger } from "openclaw/plugin-sdk/diagnostic-runtime";
 import { materializeErrorStack } from "openclaw/plugin-sdk/error-runtime";
+import { createHttp1ProxyAgent, resolveSystemReadProxy } from "openclaw/plugin-sdk/fetch-runtime";
 import { readResponseWithLimit } from "openclaw/plugin-sdk/response-limit-runtime";
 import { parseRetryAfterHeaderSeconds } from "openclaw/plugin-sdk/retry-runtime";
+import { fetchWithRuntimeDispatcher } from "openclaw/plugin-sdk/runtime-fetch";
 import {
   asFiniteNumber,
   isRecord,
@@ -329,7 +331,7 @@ export async function fetchGitHubApi(
     }
     let response: Response;
     try {
-      response = await fetchImpl(url.href, {
+      const init: RequestInit = {
         headers: {
           ...githubApiHeaders(token),
           ...(etag && redirects === 0 ? { "If-None-Match": etag } : {}),
@@ -338,17 +340,37 @@ export async function fetchGitHubApi(
         ...(graphql ? { method: "POST", body: JSON.stringify(graphql) } : {}),
         redirect: "manual",
         signal,
-      }).finally(() => {
-        const finishedAt = performance.now();
-        if (authMs + finishedAt - authorizedAt >= 500) {
-          log.debug("Slow GitHub API request", {
-            authMs,
-            networkMs: Math.round(finishedAt - authorizedAt),
-            resource,
-            aborted: signal.aborted,
-          });
-        }
-      });
+      };
+      response = await fetchImpl(url.href, init)
+        .catch(async (error: unknown) => {
+          if (fetchImpl !== globalThis.fetch || url.origin !== GITHUB_API_ORIGIN || graphql) {
+            throw error;
+          }
+          const proxy = await resolveSystemReadProxy(error, url.href, init);
+          if (!proxy) {
+            throw error;
+          }
+          await identity?.revalidate();
+          identity?.assertSelected();
+          signal.throwIfAborted();
+          const dispatcher = createHttp1ProxyAgent({ uri: proxy });
+          try {
+            return await fetchWithRuntimeDispatcher(url.href, { ...init, dispatcher });
+          } finally {
+            void dispatcher.close().catch(() => {});
+          }
+        })
+        .finally(() => {
+          const finishedAt = performance.now();
+          if (authMs + finishedAt - authorizedAt >= 500) {
+            log.debug("Slow GitHub API request", {
+              authMs,
+              networkMs: Math.round(finishedAt - authorizedAt),
+              resource,
+              aborted: signal.aborted,
+            });
+          }
+        });
     } catch (error) {
       // Invocation cancellation is not a cacheable upstream failure.
       identity?.signal?.throwIfAborted();

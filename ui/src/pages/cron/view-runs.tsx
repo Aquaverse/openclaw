@@ -19,6 +19,7 @@ import {
   formatCompactTokenCount,
 } from "../../lib/format.ts";
 import { registerEnglishCatalog, getLocale, t } from "../../lib/reactive/i18n.ts";
+import { checkOutcomeLabel } from "./view-job-status.tsx";
 import type { CronProps } from "./view-types.ts";
 registerEnglishCatalog(registerCronEnglish);
 type CronRunsSectionProps = Pick<
@@ -431,6 +432,9 @@ function runDisplayStatus(entry: CronRunLogEntry) {
     if (entry.completionStatus === "failed") {
       return "error";
     }
+    if (entry.result?.outcome === "blocked" || entry.result?.outcome === "needs_attention") {
+      return entry.result.outcome;
+    }
     if (entry.completionStatus === "unknown") {
       return "unknown";
     }
@@ -482,10 +486,11 @@ function Run(props: {
   const status = () =>
     conditionFailed()
       ? t("cron.runEntry.conditionCheckFailed")
-      : t(
+      : (checkOutcomeLabel(outcome()) ??
+        t(
           Array.from(RUN_STATUS_LABELS).find(([key]) => key === outcome())?.[1] ??
             "cron.runs.runStatusUnknown",
-        );
+        ));
   // An unknown outcome is not a fact worth showing.
   const delivery = () => {
     const deliveryStatus = props.entry.deliveryStatus ?? "not-requested";
@@ -513,7 +518,7 @@ function Run(props: {
   // A failed run can repeat the same diagnostic in all three fields. Preserve
   // ordinary Markdown reports, including reports that mention product names.
   const summary = createMemo(() => {
-    const raw = props.entry.summary;
+    const raw = props.entry.summary ?? props.entry.result?.summary;
     if (!raw || raw.trim() === "NO_REPLY") {
       return raw ? t("cron.runEntry.noReply") : raw;
     }

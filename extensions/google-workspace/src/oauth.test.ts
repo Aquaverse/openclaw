@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import * as fetchRuntime from "openclaw/plugin-sdk/fetch-runtime";
 import { describe, expect, it, vi } from "vitest";
 
 const { guardedFetch } = vi.hoisted(() => ({
@@ -238,4 +239,29 @@ it("keeps a guarded Google response open while a binary consumer reads it", asyn
     ),
   ).resolves.toBe("binary-content");
   expect(release).toHaveBeenCalledOnce();
+});
+
+it("retries a reset through the configured system proxy with the same Google host policy", async () => {
+  const proxy = vi
+    .spyOn(fetchRuntime, "resolveSystemReadProxy")
+    .mockResolvedValueOnce("http://127.0.0.1:8118");
+  try {
+    guardedFetch.mockClear().mockRejectedValueOnce(new Error("ECONNRESET"));
+    await gmailApiJson({
+      accessToken: "synthetic",
+      path: "users/me/messages",
+      auditContext: "google-workspace.gmail.test",
+    });
+    expect(guardedFetch).toHaveBeenCalledTimes(2);
+    expect(guardedFetch).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        mode: "trusted_explicit_proxy",
+        maxRedirects: 0,
+        policy: { allowedHostnames: ["gmail.googleapis.com"] },
+        dispatcherPolicy: expect.objectContaining({ proxyUrl: "http://127.0.0.1:8118" }),
+      }),
+    );
+  } finally {
+    proxy.mockRestore();
+  }
 });

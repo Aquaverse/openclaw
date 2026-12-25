@@ -4,6 +4,7 @@ import { isValidOwner, isValidRepo } from "./targets.js";
 export type GitHubSearchParams = {
   repository: string;
   query: string;
+  assignee?: string;
   kind: "issue" | "pull";
   state: "all" | "open" | "closed";
   page: number;
@@ -32,13 +33,15 @@ export function parseGitHubSearchParams(value: unknown): GitHubSearchParams | nu
     !isRecord(value) ||
     !validGitHubSearchRepository(value.repository) ||
     Object.keys(value).some(
-      (key) => !["repository", "query", "kind", "state", "page"].includes(key),
+      (key) => !["repository", "query", "assignee", "kind", "state", "page"].includes(key),
     )
   ) {
     return null;
   }
-  const { query = "", kind, state = "all", page = 1 } = value;
+  const { query = "", assignee, kind, state = "all", page = 1 } = value;
   if (
+    (assignee !== undefined &&
+      (typeof assignee !== "string" || (assignee !== "@me" && !isValidOwner(assignee)))) ||
     typeof query !== "string" ||
     query.length > 256 ||
     /["\\:()\p{Cc}]/u.test(query) ||
@@ -52,5 +55,12 @@ export function parseGitHubSearchParams(value: unknown): GitHubSearchParams | nu
   ) {
     return null;
   }
-  return { repository: value.repository, query: query.trim(), kind, state, page };
+  return {
+    repository: value.repository,
+    query: query.trim(),
+    ...(assignee ? { assignee } : {}),
+    kind,
+    state,
+    page,
+  };
 }

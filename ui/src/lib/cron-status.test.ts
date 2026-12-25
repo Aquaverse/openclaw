@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { CronJob } from "../api/types.ts";
-import { isCronJobActiveFailure } from "./cron-status.ts";
+import { isCronJobActiveFailure, resolveCronJobLastRunStatus } from "./cron-status.ts";
 
 function failedJob(enabled: boolean): CronJob {
   return {
@@ -26,4 +26,21 @@ describe("isCronJobActiveFailure", () => {
     };
     expect(isCronJobActiveFailure(job)).toBe(true);
   });
+});
+
+it("only associates a blocked check with the matching execution", () => {
+  const state = {
+    lastRunStatus: "ok",
+    lastRunAtMs: 100,
+    lastDurationMs: 30,
+    lastMeaningfulResult: { outcome: "blocked", summary: "Network reset", atMs: 130 },
+  } as const;
+  expect(resolveCronJobLastRunStatus({ state })).toBe("blocked");
+  expect(resolveCronJobLastRunStatus({ state: { ...state, lastRunAtMs: 200 } })).toBe("ok");
+  expect(resolveCronJobLastRunStatus({ state: { ...state, lastRunStatus: "error" } })).toBe(
+    "error",
+  );
+  expect(resolveCronJobLastRunStatus({ state: { ...state, lastRunStatus: "skipped" } })).toBe(
+    "skipped",
+  );
 });

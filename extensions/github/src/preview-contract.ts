@@ -5,6 +5,7 @@ import { parseGitHubTarget, type GitHubTarget } from "./targets.js";
 export type ControlUiGitHubPreviewIdentity = {
   /** Only a host-verified, operator-owned chat credential. */
   personalRepositoryAccess?: true;
+  personalLogin?: string;
   token: string | undefined;
   cacheScope: string;
   /** Host service/env credentials may retry a stale HTTP 401 anonymously. */

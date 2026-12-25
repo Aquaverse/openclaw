@@ -204,7 +204,7 @@ async function createFixture(allow?: string[], throughSearch = false, scheduled 
       return Response.json({
         total_count: 21,
         incomplete_results: false,
-        items: [searchItem(page)],
+        items: [searchItem(page, { assignees: [{ login: "reader" }] })],
       });
     }
     return Response.json({
@@ -396,7 +396,14 @@ describe("GitHub agent reader", () => {
         return upstream(input, init);
       });
       expect((await reader.read()).details).toMatchObject({ title: "Public reader issue" });
-      expect((await reader.search()).details).toMatchObject({ repository: "octocat/reader" });
+      expect((await reader.search({ assignee: "@me" })).details).toMatchObject({
+        repository: "octocat/reader",
+      });
+      expect(
+        reader.fetcher.mock.calls.some(([input]) =>
+          new URL(requestUrl(input)).searchParams.get("q")?.includes("assignee:reader"),
+        ),
+      ).toBe(true);
       expect(connection).toHaveBeenCalledWith(owner);
       for (const [input, init] of reader.fetcher.mock.calls) {
         expect(new Headers(init?.headers).get("authorization")).toBe("Bearer " + personalToken);
@@ -416,6 +423,9 @@ describe("GitHub agent reader", () => {
 
   it("searches a public repository, follows a bounded page and reads its result", async () => {
     fixture = await createFixture();
+    await expect(fixture.search({ assignee: "@me" })).rejects.toThrow(/Personal/);
+    await expect(fixture.search({ assignee: "someone-else" })).rejects.toThrow(/outside.*scope/);
+    fixture.fetcher.mockClear();
     const first = await fixture.search({
       query: "gateway OR streaming",
       kind: "issue",
@@ -514,6 +524,7 @@ describe("GitHub agent reader", () => {
     fixture = await createFixture();
     for (const params of [
       { query: "repo:other/private" },
+      { assignee: "me repo:other/private" },
       { kind: "all" },
       { query: Array(80).fill("zz").join(" ") },
       { query: 'text" OR is:private' },

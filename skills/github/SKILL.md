@@ -23,7 +23,7 @@ metadata:
 
 # GitHub
 
-Use `gh` for GitHub. Use `git` for local commits/branches/push/pull. Use code-reading tools for deep reviews.
+Prefer connected Personal `github_read` and `github_search` for reads unless the user requested another method first. On failure, use the other authorized method once (including configured `gh`) for the same user and scope unless prohibited. Do not repeat a failed route or bypass approvals. Use `git` for local commits/branches/push/pull. Use code-reading tools for deep reviews.
 
 ## Auth
 

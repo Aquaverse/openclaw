@@ -97,6 +97,15 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
   };
   try {
     const personal = await preparePersonalGitHubReader(options, assertActive);
+    if (!personal && operation.type === "search" && operation.params.assignee === "@me") {
+      respondError(
+        respond,
+        ErrorCodes.UNAVAILABLE,
+        "@me requires a connected Personal GitHub account. Use a verified login or another authorized reader.",
+        { retryable: false },
+      );
+      return;
+    }
     const { identity, assertSelected } = personal
       ? { identity: personal, assertSelected: personal.assertSelected }
       : await prepareGitHubReaderIdentity(context, caller.agentId, assertActive);

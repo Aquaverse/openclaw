@@ -14,7 +14,7 @@ import {
   validGitHubSearchRepository,
   type GitHubSearchParams,
 } from "./search-params.js";
-import { parseGitHubLinkParams } from "./targets.js";
+import { isValidOwner, parseGitHubLinkParams } from "./targets.js";
 
 const PAGE_SIZE = 20;
 const RESULT_LIMIT = 1_000;
@@ -24,6 +24,19 @@ async function searchWithIdentity(
   identity: ControlUiGitHubPreviewIdentity | undefined,
   fetchImpl: typeof fetch,
 ) {
+  // Resolve @me against the host-selected account, never a service credential.
+  const assignee =
+    params.assignee === "@me"
+      ? identity?.personalRepositoryAccess && identity.token
+        ? identity.personalLogin
+        : undefined
+      : params.assignee;
+  if (params.assignee !== undefined && (!assignee || !isValidOwner(assignee))) {
+    throw new ControlUiGitHubError(
+      403,
+      "Searching for @me requires a connected Personal GitHub account.",
+    );
+  }
   const repositoryUrl = `${GITHUB_API_ORIGIN}/repos/${params.repository}`;
   const repository = await assertReadableGitHubRepository(
     repositoryUrl,
@@ -47,6 +60,7 @@ async function searchWithIdentity(
     ...(repository.private === true ? [] : ["is:public"]),
     `is:${params.kind === "pull" ? "pull-request" : "issue"}`,
     ...(params.state === "all" ? [] : [`is:${params.state}`]),
+    ...(assignee ? [`assignee:${assignee}`] : []),
     ...(keywords ? [keywords] : []),
   ].join(" ");
   const url = new URL(`${GITHUB_API_ORIGIN}/search/issues`);
@@ -90,6 +104,14 @@ async function searchWithIdentity(
       item.number !== parsed.target.number ||
       (item.pull_request ? "pull" : "issue") !== parsed.target.kind ||
       parsed.target.kind !== params.kind ||
+      (assignee &&
+        (!Array.isArray(item.assignees) ||
+          !item.assignees.some(
+            (user: unknown) =>
+              isRecord(user) &&
+              typeof user.login === "string" &&
+              user.login.toLowerCase() === assignee.toLowerCase(),
+          ))) ||
       (item.state !== "open" && item.state !== "closed") ||
       (params.state !== "all" && item.state !== params.state)
     ) {

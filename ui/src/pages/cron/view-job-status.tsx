@@ -4,7 +4,22 @@ import { isCronJobRunning } from "../../lib/cron-status.ts";
 import { formatUiExternalText } from "../../lib/format-error.ts";
 import { formatMs, formatRelativeTimestamp } from "../../lib/format.ts";
 import { formatCronSchedule } from "../../lib/presenter.ts";
-import { t } from "../../lib/reactive/i18n.ts";
+import { getLocale, t } from "../../lib/reactive/i18n.ts";
+export function checkOutcomeLabel(status: string): string | undefined {
+  const lang = getLocale();
+  if (status === "blocked") {
+    return lang.startsWith("zh")
+      ? "检查受阻"
+      : lang === "de"
+        ? "Prüfung blockiert"
+        : "Check blocked";
+  }
+  if (status === "needs_attention") {
+    return lang.startsWith("zh") ? "待处理" : lang === "de" ? "Handlungsbedarf" : "Needs attention";
+  }
+  return undefined;
+}
+
 export function describeJobSchedule(job: CronJob): string {
   if (job.schedule.kind !== "event") {
     return formatCronSchedule(job);

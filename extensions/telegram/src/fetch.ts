@@ -17,6 +17,7 @@ import {
   matchesNoProxy,
   resolveEnvHttpProxyAgentOptions,
   resolveFetch,
+  resolveSystemReadProxy,
   type PinnedDispatcherPolicy,
 } from "openclaw/plugin-sdk/fetch-runtime";
 import {
@@ -642,6 +643,38 @@ export function resolveTelegramTransport(
         return response;
       } catch (caught) {
         signal?.throwIfAborted();
+        // Bot API reads may use JSON POST. Never replay sends or consumed request bodies.
+        if (
+          attemptIndex === startIndex &&
+          defaultDispatcher.mode === "direct" &&
+          !(input instanceof Request) &&
+          (init?.body == null || typeof init.body === "string")
+        ) {
+          const url = resolveRequestUrl(input);
+          if (
+            /^https:\/\/api\.telegram\.org\/bot[^/]+\/(getMe|getChat|getChatMember|getWebhookInfo|getFile|getUpdates)(?:\?|$)/i.test(
+              url,
+            )
+          ) {
+            const proxy = await resolveSystemReadProxy(caught, url, { signal });
+            if (proxy) {
+              signal?.throwIfAborted();
+              const dispatcher = createHttp1ProxyAgent({ uri: proxy });
+              try {
+                const response = await requestFetch(
+                  input,
+                  { ...init, redirect: "manual" },
+                  dispatcher,
+                );
+                signal?.throwIfAborted();
+                captureResponse(response);
+                return response;
+              } finally {
+                void dispatcher.close().catch(() => {});
+              }
+            }
+          }
+        }
         const tunnelFailure = describeProxyTunnelFailure(
           attempt.exportAttempt.dispatcherPolicy?.mode,
           caught,

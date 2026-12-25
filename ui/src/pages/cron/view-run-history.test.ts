@@ -28,6 +28,26 @@ describe("cron view run history", () => {
       [{ deliveryStatus: "not-requested" }, "Completed", "Not requested"],
       [{}, "Completed", "Not requested"],
       [
+        {
+          status: "ok",
+          completionStatus: "succeeded",
+          result: { outcome: "blocked", summary: "Read failed" },
+          deliveryStatus: "delivered",
+        },
+        "Check blocked",
+        "Delivered",
+      ],
+      [
+        { status: "ok", result: { outcome: "needs_attention", summary: "Review needed" } },
+        "Needs attention",
+        "Not requested",
+      ],
+      [
+        { status: "error", result: { outcome: "blocked", summary: "Read failed" } },
+        "Error",
+        "Not requested",
+      ],
+      [
         { status: "error", completionStatus: "failed", error: "Execution failed" },
         "Error",
         "Not requested",
