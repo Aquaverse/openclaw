@@ -138,6 +138,8 @@ function ManagedPrivacyControl(props: {
   agentId: string;
   connected: boolean;
   preference?: PiiReplaceSelection;
+  showReplacements?: boolean;
+  onShowReplacements: (checked: boolean) => void;
   disabled: boolean;
   disabledReason?: string;
   onChange: (selection: PiiReplaceSelection) => Promise<void>;
@@ -308,6 +310,17 @@ function ManagedPrivacyControl(props: {
                 <Show when={value().scope !== "all"}>
                   <div class="chat-privacy__muted">{copy("pasted")}</div>
                 </Show>
+                <div class="chat-privacy__row">
+                  <span>{copy("showReplacements")}</span>
+                  <Switch
+                    size="sm"
+                    ariaLabel={copy("showReplacements")}
+                    checked={props.showReplacements === true}
+                    disabled={props.disabled}
+                    onChange={(checked) => props.onShowReplacements(checked)}
+                  />
+                </div>
+                <div class="chat-privacy__muted">{copy("noticeHelp")}</div>
                 <Show when={hasRequiredRules()}>
                   <div class="chat-privacy__note">
                     <strong>{copy("always")}</strong>
@@ -335,6 +348,8 @@ export function ChatPrivacyControl(
     | "piiReplace"
     | "piiReplaceMutationDisabledReason"
     | "onPiiReplaceSelect"
+    | "piiShowReplacements"
+    | "onPiiShowReplacementsSelect"
   > & { model?: string; disabled: boolean; supported: boolean },
 ) {
   const piiReplaceSelection = createPiiReplaceSelection(props);
@@ -364,22 +379,43 @@ export function ChatPrivacyControl(
         a?.model === b?.model,
     },
   );
+  const setShowReplacements = (checked: boolean) => {
+    void props.onPiiShowReplacementsSelect?.(checked, props.sessionKey);
+  };
   const basicToggle = () => (
-    <openclaw-tooltip prop:content={props.piiReplaceMutationDisabledReason ?? piiReplaceTooltip()}>
-      <button
-        type="button"
-        class={["chat-controls__pii-toggle", { "is-active": piiReplaceSelection.read() }]}
-        aria-label={piiReplaceTooltip()}
-        aria-pressed={piiReplaceSelection.read() ? "true" : "false"}
-        disabled={props.disabled}
-        data-pii-replace={piiReplaceSelection.read() ? "true" : "false"}
-        onClick={() => {
-          void piiReplaceSelection.select(!piiReplaceSelection.read());
-        }}
+    <>
+      <openclaw-tooltip
+        prop:content={props.piiReplaceMutationDisabledReason ?? piiReplaceTooltip()}
       >
-        <Icon name={piiReplaceSelection.read() ? "shieldCheck" : "shield"} />
-      </button>
-    </openclaw-tooltip>
+        <button
+          type="button"
+          class={["chat-controls__pii-toggle", { "is-active": piiReplaceSelection.read() }]}
+          aria-label={piiReplaceTooltip()}
+          aria-pressed={piiReplaceSelection.read() ? "true" : "false"}
+          disabled={props.disabled}
+          data-pii-replace={piiReplaceSelection.read() ? "true" : "false"}
+          onClick={() => {
+            void piiReplaceSelection.select(!piiReplaceSelection.read());
+          }}
+        >
+          <Icon name={piiReplaceSelection.read() ? "shieldCheck" : "shield"} />
+        </button>
+      </openclaw-tooltip>
+      <openclaw-tooltip
+        prop:content={props.piiReplaceMutationDisabledReason ?? copy("showReplacements")}
+      >
+        <button
+          type="button"
+          class={["chat-controls__pii-toggle", { "is-active": props.piiShowReplacements === true }]}
+          aria-label={copy("showReplacements")}
+          aria-pressed={props.piiShowReplacements === true ? "true" : "false"}
+          disabled={props.disabled}
+          onClick={() => setShowReplacements(!props.piiShowReplacements)}
+        >
+          <Icon name={props.piiShowReplacements ? "eye" : "eyeOff"} />
+        </button>
+      </openclaw-tooltip>
+    </>
   );
   return (
     <Show keyed when={privacyScope()} fallback={basicToggle()}>
@@ -390,6 +426,8 @@ export function ChatPrivacyControl(
           preference={piiReplaceSelection.preference()}
           disabled={props.disabled}
           disabledReason={props.piiReplaceMutationDisabledReason}
+          showReplacements={props.piiShowReplacements}
+          onShowReplacements={setShowReplacements}
           onChange={piiReplaceSelection.select}
           legacy={() => (props.supported ? basicToggle() : null)}
         />

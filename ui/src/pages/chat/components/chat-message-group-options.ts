@@ -49,6 +49,7 @@ export type RenderMessageGroupOptions = Omit<
     /** Null means the transcript tail is no longer an activity group. */
     activityGroupKey?: string | null;
     bubbleActivityGroupKey?: string;
+    privacyNotice?: import("../../../../../src/shared/privacy-notice.ts").PrivacyNotice;
     turnDurations?: ReadonlyMap<string, number>;
     /** Frame bodies are pre-rendered by the frame owner; ordinary groups omit them. */
     frameContent?: readonly unknown[];

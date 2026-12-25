@@ -304,8 +304,7 @@ export const sessionCreateHandlers: GatewayRequestHandlers = {
         })
       : undefined;
     if (preparedFolder && !preparedFolder.ok) {
-      respond(false, undefined, preparedFolder.error);
-      return;
+      return respond(false, undefined, preparedFolder.error);
     }
     const deviceFolder = preparedFolder?.value.deviceFolder;
     deviceFolderAuthority.assertCurrent = preparedFolder?.value.assertCurrent;
@@ -529,6 +528,7 @@ export const sessionCreateHandlers: GatewayRequestHandlers = {
       ...resolveSessionCreateRootParameters(p, preparedRoot?.value),
       permissionMode: p.permissionMode,
       piiReplace: p.piiReplace,
+      piiShowReplacements: p.piiShowReplacements,
       applyAgentPermissionDefault: isAttendedSessionCreator(client),
       ...(p.toolOverrides !== undefined ? { toolOverrides: p.toolOverrides } : {}),
       ...(p.communication !== undefined ? { communication: p.communication } : {}),

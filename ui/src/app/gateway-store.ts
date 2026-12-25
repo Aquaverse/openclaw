@@ -19,6 +19,7 @@ import { CONTROL_UI_BUILD_INFO, controlUiBuildDiffersFrom } from "../build-info.
 import { configuredUiDevGateway, isConfiguredUiDevGateway } from "../dev-gateway.ts";
 import { t } from "../i18n/index.ts";
 import { retireStoredGoalOperations } from "../lib/chat/goal-operation-storage.ts";
+import { consumePrivacyEvent } from "../lib/chat/privacy-notices.ts";
 import { readConnectionAuthReason } from "../lib/connection-hints.ts";
 import { formatUiError, formatUiExternalText } from "../lib/format-error.ts";
 import { resolveSessionKey } from "../lib/sessions/navigation.ts";
@@ -609,8 +610,9 @@ export function createApplicationGateway(
         isAttached: () => client === nextClient,
         isCurrent: () => isCurrentClient(nextClient),
         project: (event) => {
-          const presenceEvent = presenceObserver.receive(event);
-          return presenceEvent && metadataObserver.receive(presenceEvent, snapshot);
+          const presenceEvent =
+            !consumePrivacyEvent(nextClient, event) && presenceObserver.receive(event);
+          return presenceEvent ? metadataObserver.receive(presenceEvent, snapshot) : undefined;
         },
         record: recordGatewayEvent,
         listeners: eventListeners,

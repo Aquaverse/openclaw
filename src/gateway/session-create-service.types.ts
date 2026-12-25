@@ -163,6 +163,7 @@ export type CreateGatewaySessionParams = {
   defaultSessionRoot?: string;
   permissionMode?: SessionEntry["permissionMode"];
   piiReplace?: SessionEntry["piiReplace"];
+  piiShowReplacements?: SessionEntry["piiShowReplacements"];
   /** Direct profiled operator creation only; never inherited by autonomous callers. */
   applyAgentPermissionDefault?: boolean;
   toolOverrides?: SessionToolOverrides;

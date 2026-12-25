@@ -3,6 +3,7 @@ import {
   PROVIDER_CONTEXT_HANDOFF,
   PROVIDER_INPUT_SOURCES,
   PROVIDER_MODEL_INPUT,
+  PROVIDER_PRIVACY_NOTICE,
   type ProviderStreamOptions,
 } from "../provider-types.js";
 import { modelRequestBodyState } from "../transports/model-request-body.js";
@@ -26,6 +27,7 @@ export function buildBaseOptions(
   const baseOptions = {
     [PROVIDER_CONTEXT_HANDOFF]: options?.[PROVIDER_CONTEXT_HANDOFF],
     [PROVIDER_MODEL_INPUT]: options?.[PROVIDER_MODEL_INPUT],
+    [PROVIDER_PRIVACY_NOTICE]: options?.[PROVIDER_PRIVACY_NOTICE],
     [PROVIDER_INPUT_SOURCES]: options?.[PROVIDER_INPUT_SOURCES],
     temperature: options?.temperature,
     ...(options?.serviceTier ? { serviceTier: options.serviceTier } : {}),

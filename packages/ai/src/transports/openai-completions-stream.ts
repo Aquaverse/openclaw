@@ -134,6 +134,7 @@ export async function processCompletionsStream(
     emitReasoning?: boolean;
     strictReasoningTags?: boolean;
     sawStreamDONE?: () => boolean;
+    onPrivacyNotice?: (notice: unknown) => void;
   } & (
     | {
         mode: "direct";
@@ -407,11 +408,15 @@ export async function processCompletionsStream(
   const events = directMode ? responseStream : iterateModelStream(responseStream, options?.signal);
   let maxReasoningTokens = 0;
   let providerProcessingMs: number | undefined;
+  let privacyNotice: unknown;
   for await (const rawChunk of events) {
     throwIfModelStreamAborted(options?.signal);
     chunkPushedEvent = false;
     if (!rawChunk || typeof rawChunk !== "object") {
       continue;
+    }
+    if (options?.onPrivacyNotice && "privacy_notice" in rawChunk) {
+      privacyNotice = rawChunk.privacy_notice;
     }
     const chunk = rawChunk as OpenAICompatibleChatCompletionChunk;
     const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined;
@@ -657,6 +662,13 @@ export async function processCompletionsStream(
       });
     },
   });
+  if (
+    finishReason === "stop" &&
+    privacyNotice !== undefined &&
+    !output.content.some((block) => block.type === "toolCall")
+  ) {
+    options?.onPrivacyNotice?.(privacyNotice);
+  }
   output.usage.usageReport ??= { state: "unavailable" };
   if (
     (!output.usage.contextUsage || output.usage.usageReport.state === "unavailable") &&

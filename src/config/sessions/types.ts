@@ -510,6 +510,7 @@ type SessionEntryCore = SessionEntryProvenance &
     fastMode?: FastMode;
     /** Explicit replacement preference for the current session. */
     piiReplace?: PiiReplaceSelection;
+    piiShowReplacements?: boolean;
     toolOverrides?: SessionToolOverrides;
     /** Swarm group for collector-mode child sessions. */
     swarmGroupId?: string;

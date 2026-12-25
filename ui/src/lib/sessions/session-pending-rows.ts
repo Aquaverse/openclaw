@@ -37,6 +37,7 @@ export const optimisticSessionRowFields = [
   "thinkingLevel",
   "fastMode",
   "piiReplace",
+  "piiShowReplacements",
   "cyberAccessProgram",
   "effectiveFastMode",
   "contextWindow",
@@ -66,7 +67,7 @@ export type SessionPatchRowFact = {
     | SessionReadFields
     | (SessionPinFields & SessionReadFields)
     | SessionArchiveFields
-    | Pick<GatewaySessionRow, "fastMode" | "piiReplace">
+    | Pick<GatewaySessionRow, "fastMode" | "piiReplace" | "piiShowReplacements">
     | Pick<GatewaySessionRow, "cyberAccessProgram">
     | Pick<
         GatewaySessionRow,
@@ -339,6 +340,7 @@ export function createOptimisticRowField<
     | "thinkingLevel"
     | "cyberAccessProgram"
     | "piiReplace"
+    | "piiShowReplacements"
     | "contextWindow",
 >(host: PendingRowCopyHost, field: Field) {
   return createOptimisticRowPatches(host, {
@@ -376,6 +378,7 @@ export function createOptimisticSettingsPatches(host: PendingRowCopyHost) {
   const thinking = createOptimisticRowField(host, "thinkingLevel");
   const accessProgram = createOptimisticRowField(host, "cyberAccessProgram");
   const piiReplace = createOptimisticRowField(host, "piiReplace");
+  const piiShowReplacements = createOptimisticRowField(host, "piiShowReplacements");
   const fastMode = createOptimisticRowPatches(host, {
     read: (row): SessionFastModeFields => ({
       fastMode: row?.fastMode,
@@ -396,27 +399,48 @@ export function createOptimisticSettingsPatches(host: PendingRowCopyHost) {
   });
   const contextWindow = createOptimisticRowField(host, "contextWindow");
   return {
-    owners: [thinking, fastMode, contextWindow, accessProgram, piiReplace] as const,
+    owners: [
+      thinking,
+      fastMode,
+      contextWindow,
+      accessProgram,
+      piiReplace,
+      piiShowReplacements,
+    ] as const,
     read(identity: string) {
       const thinkingValue = thinking.read(identity);
       const speedValue = fastMode.read(identity);
       const contextValue = contextWindow.read(identity);
       const accessProgramValue = accessProgram.read(identity);
       const piiReplaceValue = piiReplace.read(identity);
-      return thinkingValue || speedValue || contextValue || accessProgramValue || piiReplaceValue
+      const piiShowReplacementsValue = piiShowReplacements.read(identity);
+      return thinkingValue ||
+        speedValue ||
+        contextValue ||
+        accessProgramValue ||
+        piiReplaceValue ||
+        piiShowReplacementsValue
         ? {
             ...(thinkingValue ? { thinkingLevel: thinkingValue.next } : {}),
             ...speedValue?.next,
             ...(accessProgramValue ? { cyberAccessProgram: accessProgramValue.next } : {}),
             ...(contextValue ? { contextWindow: contextValue.next } : {}),
             ...(piiReplaceValue ? { piiReplace: piiReplaceValue.next } : {}),
+            ...(piiShowReplacementsValue
+              ? { piiShowReplacements: piiShowReplacementsValue.next }
+              : {}),
           }
         : undefined;
     },
     prepare(
       patch: Pick<
         SessionPatch,
-        "thinkingLevel" | "fastMode" | "contextWindow" | "cyberAccessProgram" | "piiReplace"
+        | "thinkingLevel"
+        | "fastMode"
+        | "contextWindow"
+        | "cyberAccessProgram"
+        | "piiReplace"
+        | "piiShowReplacements"
       >,
       isCurrent: () => boolean,
     ) {
@@ -457,6 +481,12 @@ export function createOptimisticSettingsPatches(host: PendingRowCopyHost) {
         starts.push([
           piiReplace,
           piiReplace.prepare(() => patch.piiReplace ?? undefined, isCurrent),
+        ]);
+      }
+      if (patch.piiShowReplacements !== undefined) {
+        starts.push([
+          piiShowReplacements,
+          piiShowReplacements.prepare(() => patch.piiShowReplacements ?? undefined, isCurrent),
         ]);
       }
       return starts.length === 0

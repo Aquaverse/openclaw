@@ -692,6 +692,7 @@ export class NewSessionModelControl extends NewSessionModelSelection {
           : undefined),
       daybreakAccessProgram: this.daybreakAccessProgram,
       piiReplace: this.piiReplace,
+      piiShowReplacements: this.piiShowReplacements,
       privacyAgentId: normalizeAgentId(options.agentId),
       privacyConnection: client,
       selectedAgentRuntime: this.agentRuntime,
@@ -713,6 +714,7 @@ export class NewSessionModelControl extends NewSessionModelSelection {
       onThinkingSelect: this.selectThinkingLevel,
       onAccessProgramSelect: this.selectAccessProgram,
       onPiiReplaceSelect: this.selectPiiReplace,
+      onPiiShowReplacementsSelect: this.selectPiiShowReplacements,
       onFastModeSelect: this.selectFastMode,
       onContextWindowSelect: (value) => {
         this.selectionGeneration += 1;

@@ -1,5 +1,6 @@
 import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
+import { privacyNoticeHandler } from "../askpepio/privacy-notice.js";
 import {
   findConfiguredProviderModel,
   resolveMergedModelProviderConfig,
@@ -48,6 +49,7 @@ export function resolvePiiSessionForModel(
 /** A replayed scope pair would take precedence over the current turn's single boolean. */
 export function omitPiiSelection(metadata: Record<string, unknown> | undefined) {
   const inherited = { ...metadata };
+  delete inherited.pii_show_replacements;
   delete inherited.pii_replace;
   delete inherited.pii_replace_body;
   delete inherited.pii_replace_attachment;
@@ -83,6 +85,26 @@ export function resolvePiiReplaceRequestMetadata(params: {
   };
 }
 
+export async function prepareAttemptPrivacy(
+  attempt: EmbeddedRunAttemptParams,
+  defaults: unknown,
+  signal: AbortSignal,
+) {
+  const managedPrivacy =
+    attempt.config &&
+    modelSupportsPiiReplace({
+      config: attempt.config,
+      provider: attempt.model.provider,
+      model: attempt.model.id,
+    });
+  if (!managedPrivacy || attempt.model.api !== "openai-completions") {
+    return { managedPrivacy };
+  }
+  const onPrivacyNotice = privacyNoticeHandler(attempt.runId, attempt.sessionKey);
+  const applyPrivacy = await preparePiiPayload(attempt, defaults, signal, Boolean(onPrivacyNotice));
+  return { managedPrivacy, onPrivacyNotice, applyPrivacy };
+}
+
 // Finalize only the admitted managed Completions request. Hooks or a session fork
 // may carry stale metadata, so only the current turn can opt in to attachment PII.
 export async function preparePiiPayload(
@@ -92,12 +114,14 @@ export async function preparePiiPayload(
   >,
   defaults: unknown,
   signal: AbortSignal,
+  showReplacements = false,
 ) {
   const session = piiSessionId(attempt.sessionId);
   if (!session) {
     return undefined;
   }
-  const selection = attempt.streamParams?.metadata;
+  const selection = { ...attempt.streamParams?.metadata };
+  delete selection.pii_show_replacements;
   const protectAttachments = selection?.pii_replace_attachment ?? selection?.pii_replace;
   const media = attempt.inputAttachmentMedia ?? attempt.media;
   let attachPdfs: ((payload: Record<string, unknown>) => void) | undefined;
@@ -129,6 +153,7 @@ export async function preparePiiPayload(
         ...asOptionalRecord(payload.metadata),
       }),
       ...selection,
+      ...(showReplacements ? { pii_show_replacements: true } : {}),
       session_id: session,
     };
   };

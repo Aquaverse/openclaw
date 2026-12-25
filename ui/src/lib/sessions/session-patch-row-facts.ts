@@ -46,6 +46,9 @@ export function projectSessionPatchRowFields(
   if (patch.piiReplace !== undefined) {
     fields.push({ piiReplace: entry.piiReplace });
   }
+  if (patch.piiShowReplacements !== undefined) {
+    fields.push({ piiShowReplacements: entry.piiShowReplacements });
+  }
   if (patch.archived !== undefined) {
     fields.push(projectSessionArchiveFields(patch.archived, entry));
   }

@@ -74,6 +74,7 @@ export type GatewaySessionRow = Omit<SessionRow, "archivedBy" | "updatedAt" | "w
   cyberAccessProgram?: SessionEntry["cyberAccessProgram"];
   fastMode?: FastMode;
   piiReplace?: SessionEntry["piiReplace"];
+  piiShowReplacements?: SessionEntry["piiShowReplacements"];
   effectiveFastMode?: FastMode;
   effectiveFastModeSource?: FastModeSource;
   fastAutoOnSeconds?: number;

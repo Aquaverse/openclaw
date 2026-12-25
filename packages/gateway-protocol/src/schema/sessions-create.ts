@@ -57,6 +57,7 @@ export const SessionsCreateParamsSchema = closedObject({
   ),
   permissionMode: Type.Optional(SessionPermissionModeSchema),
   piiReplace: Type.Optional(PiiReplaceSelectionSchema),
+  piiShowReplacements: Type.Optional(Type.Boolean()),
   communication: Type.Optional(SessionCommunicationPolicySchema),
   toolOverrides: Type.Optional(SessionToolOverridesSchema),
   incognito: Type.Optional(Type.Boolean()),

@@ -4,6 +4,22 @@
   outline: none;
 }
 
+.chat-privacy-log {
+  margin-block-start: 8px;
+  color: var(--muted);
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.chat-privacy-log summary {
+  cursor: default;
+}
+
+.chat-privacy-log code {
+  white-space: pre-wrap;
+}
+
 .chat-position-rail {
   contain: layout;
   /* Centered previews need clearance at both ends of a capped rail. */

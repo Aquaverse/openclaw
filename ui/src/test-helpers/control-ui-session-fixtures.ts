@@ -125,8 +125,7 @@ export function createControlUiSessionFixtures(
     const value = record(key);
     const next = { ...value.row };
     // Validate before touching the owner: rejected or deferred writes must not leak.
-    const archived = fields.archived ?? next.archived;
-    if (archived && fields.pinned === true) {
+    if ((fields.archived ?? next.archived) && fields.pinned === true) {
       return {
         __mockError: {
           code: "INVALID_REQUEST",
@@ -143,6 +142,7 @@ export function createControlUiSessionFixtures(
       "thinkingLevel",
       "fastMode",
       "piiReplace",
+      "piiShowReplacements",
       "cyberAccessProgram",
       "permissionMode",
       "label",

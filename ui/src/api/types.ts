@@ -168,6 +168,7 @@ export type SessionsPatchResult = SessionsPatchResultBase<{
   thinkingLevel?: string;
   fastMode?: FastMode;
   piiReplace?: GatewaySessionRow["piiReplace"];
+  piiShowReplacements?: GatewaySessionRow["piiShowReplacements"];
   cyberAccessProgram?: CyberAccessProgram;
   verboseLevel?: string;
   reasoningLevel?: string;

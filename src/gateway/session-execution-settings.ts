@@ -42,6 +42,11 @@ export function applySessionExecutionSettings(
   } else if (patch.piiReplace !== undefined) {
     next.piiReplace = patch.piiReplace;
   }
+  if (patch.piiShowReplacements === null) {
+    delete next.piiShowReplacements;
+  } else if (patch.piiShowReplacements !== undefined) {
+    next.piiShowReplacements = patch.piiShowReplacements;
+  }
   if (
     patch.nativeRuntimeConsent === null ||
     next.permissionMode !== "full" ||

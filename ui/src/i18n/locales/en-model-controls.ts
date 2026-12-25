@@ -127,6 +127,12 @@ const enModelControls = {
         disabled: "Redaction off",
         body: "Redact message",
         attachment: "Redact attachments",
+        showReplacements: "Show privacy protection log",
+        noticeHelp:
+          "Show replacements below each reply in this chat. The log disappears on reload.",
+        notice: "Privacy protection log",
+        noticeBody: "Message",
+        noticeAttachment: "Attachment",
         locked: "Required",
         required: "Your organization requires redaction before forwarding to the model.",
         help: "Applies to this chat starting with the next message.",

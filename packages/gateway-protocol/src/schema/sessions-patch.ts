@@ -66,6 +66,7 @@ const SessionsPatchMutationProperties = {
   ),
   /** Omission preserves the current preference. Null clears it. */
   piiReplace: Type.Optional(Type.Union([PiiReplaceSelectionSchema, Type.Null()])),
+  piiShowReplacements: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
   toolOverrides: Type.Optional(Type.Union([SessionToolOverridesSchema, Type.Null()])),
   verboseLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
   traceLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),

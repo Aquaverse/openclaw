@@ -45,6 +45,7 @@ import { ChatSendStatus, ChatSteerNow, ChatSteerRow } from "./chat-message-send-
 import { StreamGroupParts } from "./chat-message-stream-view.tsx";
 import type { AssistantMessageDisclosure } from "./chat-message-text-view.tsx";
 import { MessageMeta } from "./chat-message-timestamp-view.tsx";
+import { ChatPrivacyLog } from "./chat-privacy-log.tsx";
 import {
   NO_REPLY_LINE,
   resolveGroupReplyLine,
@@ -534,6 +535,17 @@ function FramedMessageGroup(props: {
           fallback={<FramedMessages frame={frame()} />}
         >
           {options().frameContent}
+        </Show>
+        <Show
+          when={
+            frame().normalizedRole === "assistant" &&
+            !frame().isForwarded &&
+            !props.group.isStreaming &&
+            options().frameFooter !== false &&
+            options().privacyNotice
+          }
+        >
+          {(notice) => <ChatPrivacyLog notice={notice()} />}
         </Show>
         <Show when={Boolean(options().activeContinuation)}>
           <StreamGroupParts

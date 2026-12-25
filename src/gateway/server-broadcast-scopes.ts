@@ -27,6 +27,7 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   agent: [SESSION_READ_SCOPE],
   [GATEWAY_EVENT_ID_PEOPLE_CHANGED]: [ADMIN_SCOPE],
   chat: [SESSION_READ_SCOPE],
+  "chat.privacy": [SESSION_READ_SCOPE],
   // This keyless, redacted invalidation tells session readers to refresh their own projection.
   "chat.metadata.changed": [SESSION_READ_SCOPE],
   "board.changed": [SESSION_READ_SCOPE],

@@ -29,6 +29,7 @@ export function buildSelectedSessionCreateParams(
     fastMode: place.modelControl.fastMode,
     cyberAccessProgram: place.modelControl.accessProgramForSubmission(),
     piiReplace: place.modelControl.piiReplace,
+    piiShowReplacements: place.modelControl.piiShowReplacements,
     projectId: selectedDraftProjectId(place),
     projectGitUrl: place.hostedEnvironment ? undefined : place.browser.remoteProject?.cloneUrl,
     repository: place.remoteRepository,
@@ -105,6 +106,9 @@ export function buildSelectedSessionCreateParams(
       ? { cyberAccessProgram: draft.cyberAccessProgram }
       : {}),
     ...(draft.piiReplace !== undefined ? { piiReplace: draft.piiReplace } : {}),
+    ...(draft.piiShowReplacements !== undefined
+      ? { piiShowReplacements: draft.piiShowReplacements }
+      : {}),
     ...(draft.toolOverrides ? { toolOverrides: draft.toolOverrides } : {}),
     ...(draft.permissionMode ? { permissionMode: draft.permissionMode } : {}),
     ...(projectId ? { projectId } : {}),

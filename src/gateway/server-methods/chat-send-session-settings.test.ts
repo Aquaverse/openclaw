@@ -10,6 +10,7 @@ describe("captureAdmittedChatSendSessionSettings", () => {
         sessionId: "pii-session",
         updatedAt: 1,
         piiReplace,
+        piiShowReplacements: true,
       } satisfies SessionEntry;
 
       const admitted = captureAdmittedChatSendSessionSettings({
@@ -21,6 +22,8 @@ describe("captureAdmittedChatSendSessionSettings", () => {
 
       expect(admitted?.piiReplace).toBe(piiReplace);
       entry.piiReplace = !piiReplace;
+      entry.piiShowReplacements = false;
+      expect(admitted?.piiShowReplacements).toBe(true);
       expect(admitted?.piiReplace).toBe(piiReplace);
     },
   );

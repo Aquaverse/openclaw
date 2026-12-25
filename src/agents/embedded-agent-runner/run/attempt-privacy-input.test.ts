@@ -7,6 +7,7 @@ import {
 } from "@openclaw/ai/internal/shared";
 import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
 import { expect, it, vi } from "vitest";
+import { withPrivacyNoticeRecipient } from "../../../askpepio/privacy-notice.js";
 import { bindStreamLlmRuntime } from "../../../llm/model-runtime-binding.js";
 import { attachModelProviderRuntimePluginHandle } from "../../../plugins/provider-hook-runtime.js";
 import {
@@ -28,10 +29,18 @@ it("sends only verified user text offsets to a privacy-enabled chat gateway", as
     handle,
   );
   const bodies: Array<{ metadata?: Record<string, unknown>; messages: unknown[] }> = [];
+  const notice = {
+    replacements: [
+      { type: "EMAIL", original: "current@example.org", surrogate: "alias@example.org" },
+    ],
+  };
+  const receive = vi.fn();
   const send: typeof fetch = async (input, init) => {
     bodies.push(await new Request(input, init).json());
     return new Response(
-      'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      'data: {"privacy_notice":' +
+        JSON.stringify(notice) +
+        ',"choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
       { headers: { "content-type": "text/event-stream" } },
     );
   };
@@ -58,7 +67,11 @@ it("sends only verified user text offsets to a privacy-enabled chat gateway", as
   configureAiTransportHost({ ...originalHost, buildModelFetch: () => send });
   const network = vi.spyOn(globalThis, "fetch").mockImplementation(send);
   try {
-    for (const managed of [true, false]) {
+    for (const [managed, enabled] of [
+      [true, true],
+      [false, true],
+      [true, false],
+    ] as const) {
       const { input } = await createFixture({ exerciseTerminalMerges: false });
       const session = input.prepared.sessionRuntime.agentSession.activeSession;
       bindStreamLlmRuntime(session.agent.streamFn!, defaultLlmRuntime);
@@ -66,6 +79,7 @@ it("sends only verified user text offsets to a privacy-enabled chat gateway", as
       Object.assign(input.attempt, {
         model,
         modelId: model.id,
+        sessionKey: "agent:main:main",
         provider: model.provider,
         resolvedApiKey: "synthetic-key",
         config: {
@@ -73,24 +87,33 @@ it("sends only verified user text offsets to a privacy-enabled chat gateway", as
           models: { providers: { custom: { baseUrl: model.baseUrl, models: [definition] } } },
         },
       });
-      await prepareEmbeddedAttemptTransport({
-        attempt: input.attempt,
-        session,
-        settingsManager: createAutoCompactionSettings(),
-        providerThinkingLevel: undefined,
-        sessionAgentId: "main",
-        workspaceDir: input.agentDir,
-        workspaceOnly: true,
-        agentDir: input.agentDir,
-        abortSignal: input.runAbortController.signal,
-        getProviderRuntimeHandle: () => handle,
-        sandboxSessionKey: "agent:main:main",
-        codeModeControlsEnabled: false,
-        providerPromptState: { state: {}, effectiveContextTokenBudget: 32_768 },
-      });
+      await withPrivacyNoticeRecipient(
+        {
+          runId: enabled ? input.attempt.runId : "other-run",
+          sessionKey: "agent:main:main",
+          send: receive,
+        },
+        () =>
+          prepareEmbeddedAttemptTransport({
+            attempt: input.attempt,
+            session,
+            settingsManager: createAutoCompactionSettings(),
+            providerThinkingLevel: undefined,
+            sessionAgentId: "main",
+            workspaceDir: input.agentDir,
+            workspaceOnly: true,
+            agentDir: input.agentDir,
+            abortSignal: input.runAbortController.signal,
+            getProviderRuntimeHandle: () => handle,
+            sandboxSessionKey: "agent:main:main",
+            codeModeControlsEnabled: false,
+            providerPromptState: { state: {}, effectiveContextTokenBudget: 32_768 },
+          }),
+      );
       const systemPrompt = `Stable${SYSTEM_PROMPT_RELOCATABLE_BOUNDARY}${footer}${SYSTEM_PROMPT_RELOCATABLE_BOUNDARY_END}`;
       const response = await session.agent.streamFn!(model, { messages, systemPrompt });
       const result = await response.result();
+      expect(JSON.stringify(result)).not.toContain("current@example.org");
       expect(result.stopReason, result.errorMessage).toBe("stop");
     }
   } finally {
@@ -102,6 +125,12 @@ it("sends only verified user text offsets to a privacy-enabled chat gateway", as
     { role: "system", content: "Stable" },
     { role: "user", content: wireText },
     { role: "user", content: update },
+  ]);
+  expect(receive).toHaveBeenCalledExactlyOnceWith(notice);
+  expect(bodies.map((body) => body.metadata?.pii_show_replacements)).toEqual([
+    true,
+    undefined,
+    undefined,
   ]);
   expect(bodies[0]?.metadata?.openclaw_input).toEqual({
     version: 1,

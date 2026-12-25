@@ -35,6 +35,7 @@ export function buildSessionCreateSettingsPatch(
     | "communication"
     | "permissionMode"
     | "piiReplace"
+    | "piiShowReplacements"
   >,
   selected: {
     key: string;
@@ -63,6 +64,9 @@ export function buildSessionCreateSettingsPatch(
     ...(params.communication !== undefined ? { communication: params.communication } : {}),
     ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
     ...(params.piiReplace !== undefined ? { piiReplace: params.piiReplace } : {}),
+    ...(params.piiShowReplacements !== undefined
+      ? { piiShowReplacements: params.piiShowReplacements }
+      : {}),
   };
 }
 
@@ -95,6 +99,7 @@ async function existingSessionSelectionWouldChange(params: {
   loadGatewayModelCatalogSnapshot?: () => Promise<ModelCatalogSnapshot>;
   requestedModel?: string;
   requestedPiiReplace?: SessionEntry["piiReplace"];
+  requestedPiiShowReplacements?: SessionEntry["piiShowReplacements"];
   requestedAgentRuntime?: string;
   requestedContextWindow?: string;
   requestedCyberAccessProgram?: SessionEntry["cyberAccessProgram"] | null;
@@ -106,6 +111,12 @@ async function existingSessionSelectionWouldChange(params: {
     // Public catalog creates cannot include a key, and the service rejects
     // catalog targets for existing rows. If a trusted caller reaches this,
     // keep catalog-owned model/runtime adoption fail-closed.
+    return true;
+  }
+  if (
+    params.requestedPiiShowReplacements !== undefined &&
+    params.requestedPiiShowReplacements !== params.existingEntry.piiShowReplacements
+  ) {
     return true;
   }
   if (
@@ -291,6 +302,7 @@ export async function validateExistingSessionCreateSelection(
     loadGatewayModelCatalogSnapshot: request.loadGatewayModelCatalogSnapshot,
     requestedModel: request.model,
     requestedPiiReplace: request.piiReplace,
+    requestedPiiShowReplacements: request.piiShowReplacements,
     requestedAgentRuntime: request.agentRuntime,
     requestedContextWindow: request.contextWindow,
     requestedCyberAccessProgram: request.cyberAccessProgram,

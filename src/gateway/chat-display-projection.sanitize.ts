@@ -7,6 +7,7 @@ import {
 import { prepareAgentRunReplyText } from "../agents/agent-run-terminal-reply.js";
 import { decodeRequesterOrigin } from "../agents/requester-origin.js";
 import { normalizeContextUsage } from "../agents/usage.js";
+import { withoutLegacyPrivacyNotice } from "../askpepio/legacy-privacy-notice.js";
 import { buildInboundMediaUriFromPath } from "../media/inbound-media-path.js";
 import { parseInboundMediaUri } from "../media/inbound-media-uri.js";
 import { STATE_CONTENTION_DIAGNOSTIC } from "../sessions/session-run-error-presentation.js";
@@ -370,20 +371,23 @@ function sanitizeNumericMetadata(
 
 /** Prepares raw stored text before display transforms, retaining its visible disposition. */
 export function prepareAssistantHistoryMessage(message: unknown): unknown {
-  const entry = readObjectRecord(message);
+  const raw = readObjectRecord(message);
+  if (raw?.role !== "assistant") {
+    return message;
+  }
+  const entry = withoutLegacyPrivacyNotice(raw);
   if (
-    entry?.role !== "assistant" ||
     entry.display === true ||
     entry.display === false ||
     readTerminalSourceReplyDeliveryMirror(entry) ||
     isProjectedForwardedMessage(entry)
   ) {
-    return message;
+    return entry;
   }
   const field = typeof entry.text === "string" ? "text" : "content";
   const inlineText = entry[field];
   if (typeof inlineText !== "string" && !Array.isArray(entry.content)) {
-    return message;
+    return entry;
   }
   const finalBlocks = readAssistantTextBlocksForPhase(entry, "final_answer");
   const blocks = finalBlocks.length ? finalBlocks : readAssistantTextBlocksForPhase(entry);
@@ -391,7 +395,7 @@ export function prepareAssistantHistoryMessage(message: unknown): unknown {
     typeof inlineText === "string" ? inlineText : blocks.map((block) => block.text).join("");
   const text = prepareAgentRunReplyText(rawText);
   if (text === undefined || text === rawText) {
-    return message;
+    return entry;
   }
   // History is projected more than once. This is already prepared text,
   // even when it is itself NO_REPLY or starts with another control-looking line.

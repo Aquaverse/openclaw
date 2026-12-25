@@ -15,7 +15,7 @@ import {
   reasoningTagTextPolicy,
   type OpenAICompletionsOptions,
 } from "../provider-options.js";
-import { resolveProviderContext } from "../provider-types.js";
+import { PROVIDER_PRIVACY_NOTICE, resolveProviderContext } from "../provider-types.js";
 import { resolveCacheRetention } from "../providers/cache-retention.js";
 import { buildCopilotDynamicHeaders } from "../providers/github-copilot-headers.js";
 import { finalizeOpenAICompletionsToolCalls } from "../providers/openai-completions-tool-calls.js";
@@ -607,6 +607,7 @@ export function streamOpenAICompletionsRequest(
             emitReasoning,
             strictReasoningTags: reasoningTagTextPolicy.isStrict(options),
             sawStreamDONE,
+            onPrivacyNotice: discardCandidate ? undefined : options?.[PROVIDER_PRIVACY_NOTICE],
           },
         );
         if (discardCandidate) {

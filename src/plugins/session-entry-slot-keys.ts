@@ -110,6 +110,7 @@ const SESSION_ENTRY_RESERVED_SLOT_KEY_LIST = [
   "cyberAccessProgram",
   "fastMode",
   "piiReplace",
+  "piiShowReplacements",
   "toolOverrides",
   "verboseLevel",
   "traceLevel",

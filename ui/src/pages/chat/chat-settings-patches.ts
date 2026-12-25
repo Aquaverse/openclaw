@@ -34,8 +34,9 @@ const pendingChatPickerPatches = new WeakMap<
   SessionCapability,
   Map<string, PendingChatPickerPatch>
 >();
-type PendingPiiReplace = { value: PiiReplaceSelection; ready: Promise<boolean> };
-const deferredChatPiiReplace = new WeakMap<object, Map<string, PiiReplaceSelection>>();
+type PrivacyDraft = { piiReplace?: PiiReplaceSelection; piiShowReplacements?: boolean };
+type PendingPiiReplace = { value: PrivacyDraft; ready: Promise<boolean> };
+const deferredChatPiiReplace = new WeakMap<object, Map<string, PrivacyDraft>>();
 const materializingDeferredChatPiiReplace = new WeakMap<object, Map<string, PendingPiiReplace>>();
 
 function createChatPickerPatchReceipt(sessions: SessionCapability) {
@@ -108,6 +109,14 @@ export function readDeferredChatPiiReplace(
   sessionKey: string,
   agentId?: string,
 ): PiiReplaceSelection | undefined {
+  return readDeferredChatPrivacy(host, sessionKey, agentId)?.piiReplace;
+}
+
+export function readDeferredChatPrivacy(
+  host: ChatPickerPatchHost,
+  sessionKey: string,
+  agentId?: string,
+) {
   return deferredChatPiiReplace
     .get(host)
     ?.get(resolveChatPickerPatchKey(host, sessionKey, agentId));
@@ -116,13 +125,16 @@ export function readDeferredChatPiiReplace(
 export function setDeferredChatPiiReplace(
   host: ChatPickerPatchHost,
   sessionKey: string,
-  value: PiiReplaceSelection,
+  value: PiiReplaceSelection | PrivacyDraft,
   agentId?: string,
 ): void {
   const key = resolveChatPickerPatchKey(host, sessionKey, agentId);
-  const drafts = deferredChatPiiReplace.get(host) ?? new Map<string, PiiReplaceSelection>();
+  const drafts = deferredChatPiiReplace.get(host) ?? new Map<string, PrivacyDraft>();
   deferredChatPiiReplace.set(host, drafts);
-  drafts.set(key, value);
+  drafts.set(key, {
+    ...drafts.get(key),
+    ...(typeof value === "object" ? value : { piiReplace: value }),
+  });
 }
 
 /** Promote a new-conversation draft into the existing settings tail before its first send. */
@@ -146,7 +158,7 @@ export function materializeDeferredChatPiiReplace(
   if (active?.value === value) {
     return active.ready;
   }
-  const operation = patchChatSessionSettings(host, sessionKey, { piiReplace: value }, { agentId });
+  const operation = patchChatSessionSettings(host, sessionKey, value, { agentId });
   const ready = operation.then(
     (result) => {
       if (result && drafts?.get(key) === value) {

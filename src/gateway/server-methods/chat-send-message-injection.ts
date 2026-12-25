@@ -77,7 +77,7 @@ export function createChatSendMessageInjectionStarter(params: {
     | "resolvedSessionModel"
   >;
   admittedSessionSettings?: Readonly<
-    Pick<SessionEntry, "permissionMode" | "toolOverrides" | "piiReplace">
+    Pick<SessionEntry, "permissionMode" | "toolOverrides" | "piiReplace" | "piiShowReplacements">
   >;
   turn: Pick<
     Awaited<ReturnType<typeof prepareChatSendUserTurn>>,

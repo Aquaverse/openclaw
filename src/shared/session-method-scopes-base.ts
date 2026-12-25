@@ -171,6 +171,7 @@ const SESSIONS_PATCH_WRITE_SCOPE_MUTATIONS: ReadonlySet<string> = new Set([
   "cyberAccessProgram",
   "fastMode",
   "piiReplace",
+  "piiShowReplacements",
   "permissionMode",
   "communication",
 ]);

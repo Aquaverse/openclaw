@@ -99,9 +99,10 @@ suite.define(() => {
       available = true;
       await panel.getByRole("button", { name: "Retry" }).click();
       await expect.poll(() => trigger.textContent()).toBe("Redaction off");
-      for (const name of ["Redact message", "Redact attachments"]) {
+      for (const name of ["Redact message", "Redact attachments", "Show privacy protection log"]) {
         expect(await panel.getByRole("switch", { name }).isChecked()).toBe(false);
       }
+      await panel.getByRole("switch", { name: "Show privacy protection log" }).click();
       await panel.getByText("Organization rules").click();
       const identity = panel.getByRole("group", { name: "Identity and documents" });
       expect(await identity.locator('dt:has-text("Mask") + dd').textContent()).toContain(
@@ -116,9 +117,98 @@ suite.define(() => {
       await page.getByRole("button", { name: "Start session", exact: true }).click();
       expect((await gateway.waitForRequest("sessions.create")).params).toMatchObject({
         piiReplace: false,
+        piiShowReplacements: true,
       });
     });
   });
+
+  it.each(["body", "attachment", "both"])(
+    "renders private replacements only in the matching live reply (%s)",
+    async (scope) => {
+      await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
+        const sessionKey = "agent:main:main";
+        await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "zh-CN"));
+        const sessionId = "session:" + sessionKey;
+        const gateway = await installMockGateway(page, {
+          methodResponses: {
+            "sessions.list": modelSessionList(
+              {
+                key: sessionKey,
+                sessionId,
+                kind: "direct",
+                updatedAt: 1,
+                piiShowReplacements: true,
+              },
+              {},
+            ),
+          },
+          historyMessages: [{ role: "user", content: "Example", timestamp: 1 }],
+        });
+        await page.goto(suite.server.baseUrl + "chat");
+        await page.getByText("Example", { exact: true }).first().waitFor();
+        const runId = "private-response";
+        const payload = {
+          sessionKey,
+          sessionId,
+          runId,
+          notice: {
+            replacements: [
+              {
+                source: "body",
+                type: "EMAIL",
+                original: "reader@example.org",
+                surrogate: "alias@example.org",
+              },
+              {
+                source: "attachment",
+                type: "EMAIL",
+                original: "file@example.org",
+                surrogate: "other-file@example.org",
+              },
+            ].filter((row) => scope === "both" || row.source === scope),
+          },
+        };
+        await gateway.emitGatewayEvent("chat.privacy", payload);
+        const other = {
+          replacements: [
+            { type: "EMAIL", original: "different@example.org", surrogate: "other@example.org" },
+          ],
+        };
+        await gateway.emitGatewayEvent("chat.privacy", {
+          ...payload,
+          sessionId: "other",
+          notice: other,
+        });
+        await gateway.emitGatewayEvent("chat.privacy", {
+          ...payload,
+          runId: "other",
+          notice: other,
+        });
+        await gateway.emitChatFinal({ runId, text: "Seven items" });
+        await page.getByText("Seven items", { exact: true }).first().waitFor();
+        const log = page.locator(".chat-privacy-log");
+        await log.locator("summary").click({ timeout: 5000 });
+        const rows = log.locator("div");
+        expect(await rows.count()).toBe(scope === "both" ? 2 : 1);
+        for (const row of payload.notice.replacements) {
+          const label = row.source === "attachment" ? "附件" : "正文";
+          const line = rows.filter({ has: page.getByText(label, { exact: true }) });
+          expect(await line.locator("code").allTextContents()).toEqual([
+            row.original,
+            row.surrogate,
+          ]);
+        }
+        expect(await log.textContent()).not.toContain("different@example.org");
+        expect((await page.locator(".chat-bubble").allTextContents()).join("")).not.toContain(
+          "@example.org",
+        );
+        await log.screenshot({ path: suite.artifactDir + "/privacy-log.png" });
+        await page.reload();
+        await page.getByText("Example", { exact: true }).first().waitFor();
+        expect(await log.count()).toBe(0);
+      });
+    },
+  );
 
   it("applies the current enterprise privacy policy in a running chat", async () => {
     await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
@@ -316,7 +406,9 @@ suite.define(() => {
       };
       await reopen("all");
       await expectStatus("企业强制脱敏");
-      expect(await toggle.count()).toBe(0);
+      const showLog = panel.getByRole("switch", { name: "显示隐私保护记录" });
+      expect(await toggle.count()).toBe(1);
+      expect(await showLog.isChecked()).toBe(false);
       expect(await panel.getByText("企业强制", { exact: true }).count()).toBe(2);
       await panel.getByText("企业处理规则").click();
       await panel.getByText("内网 IP").waitFor();
@@ -404,6 +496,12 @@ suite.define(() => {
         );
       await panel.getByText("始终生效的企业规则").waitFor();
       await capture("user-off");
+      await showLog.click();
+      await expect.poll(() => showLog.isChecked()).toBe(true);
+      expect((await gateway.getRequests("sessions.patch")).at(-1)?.params).toMatchObject({
+        key: sessionKey,
+        piiShowReplacements: true,
+      });
       await trigger.click();
       await panel.waitFor({ state: "hidden" });
       await page.route("**/__askpepio/privacy/ruleset?agent_id=main", (route) =>

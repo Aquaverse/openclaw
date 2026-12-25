@@ -23,6 +23,7 @@ export type SessionPatch = Pick<
   | "thinkingLevel"
   | "fastMode"
   | "piiReplace"
+  | "piiShowReplacements"
   | "cyberAccessProgram"
   | "verboseLevel"
   | "reasoningLevel"

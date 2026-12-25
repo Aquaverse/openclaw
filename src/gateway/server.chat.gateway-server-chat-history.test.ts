@@ -301,6 +301,14 @@ describe("gateway server chat", () => {
     });
   });
 
+  test("chat.history omits stored privacy mappings from the entire WebSocket response", async () => {
+    const saved =
+      "7 件\n\n---\n🔒 **隐私保护记录**（仅在此处显示，不会发给模型）\n- `desk01@example.invalid` → `alias@example.com`";
+    const messages = await loadChatHistoryWithMessages([assistantContent(saved, 1)]);
+    expect(collectHistoryTextValues(messages)).toEqual(["7 件"]);
+    expect(JSON.stringify(messages)).not.toMatch(/隐私保护记录|desk01|alias@/u);
+  });
+
   const contextOverflowCopy =
     "Context overflow: prompt too large for the model. Try /reset (or /new) to start a fresh session, or use a larger-context model.";
 

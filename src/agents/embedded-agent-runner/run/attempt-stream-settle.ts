@@ -1,4 +1,8 @@
-import { PROVIDER_INPUT_SOURCES, PROVIDER_MODEL_INPUT } from "@openclaw/ai/provider-types";
+import {
+  PROVIDER_INPUT_SOURCES,
+  PROVIDER_MODEL_INPUT,
+  PROVIDER_PRIVACY_NOTICE,
+} from "@openclaw/ai/provider-types";
 import {
   isAnthropicServerToolClearingEnabled,
   isCompactionReplayCheckpoint,
@@ -19,7 +23,7 @@ import type { AgentRunAttemptFailureSource } from "../../agent-run-terminal-outc
 import type { subscribeEmbeddedAgentSession } from "../../embedded-agent-subscribe.js";
 import { resolveSelectedModelCredential } from "../../model-auth-selected-credential.js";
 import { configuredModelSupportsNativeVideo } from "../../model-input.js";
-import { modelSupportsPiiReplace, preparePiiPayload } from "../../pii-replace.js";
+import { prepareAttemptPrivacy } from "../../pii-replace.js";
 import { wrapStreamFnTextTransforms } from "../../plugin-text-transforms.js";
 import { registerProviderStreamForModel } from "../../provider-stream.js";
 import { resolveModelCallUrgency } from "../../run-trigger.js";
@@ -533,6 +537,7 @@ export async function prepareEmbeddedAttemptTransport(input: {
       ...options,
       openclawThinkingExplicit: attempt.thinkingExplicit,
       ...(providerInput ? { [PROVIDER_MODEL_INPUT]: providerInput } : {}),
+      [PROVIDER_PRIVACY_NOTICE]: model.api === "openai-completions" ? onPrivacyNotice : undefined,
       [PROVIDER_INPUT_SOURCES]: managedPrivacy && model.api === "openai-completions",
     };
     // Async payload preparation outlives stream admission; managed fetch rechecks Access at egress.
@@ -543,17 +548,11 @@ export async function prepareEmbeddedAttemptTransport(input: {
   // Install inside provider/config wrappers so their full onPayload chain runs
   // before admission hashes the request body that the built-in transport sends.
   const sessionFork = attempt.sessionForkRequest;
-  const managedPrivacy =
-    attempt.config &&
-    modelSupportsPiiReplace({
-      config: attempt.config,
-      provider: attempt.model.provider,
-      model: attempt.model.id,
-    });
-  const applyPrivacy =
-    managedPrivacy && attempt.model.api === "openai-completions"
-      ? await preparePiiPayload(attempt, effectiveExtraParams.metadata, input.abortSignal)
-      : undefined;
+  const { managedPrivacy, onPrivacyNotice, applyPrivacy } = await prepareAttemptPrivacy(
+    attempt,
+    effectiveExtraParams.metadata,
+    input.abortSignal,
+  );
   assertRunCurrent();
   session.agent.streamFn = wrapStreamFnWithProviderPromptState({
     streamFn: session.agent.streamFn,

@@ -165,6 +165,39 @@ function projectStable(
   return projected;
 }
 
+it.each([
+  "🔒 **隐私保护记录**（仅在此处显示，不会发给模型）",
+  "🔒 **Privacy protection log** (shown here only, never sent to the model)",
+  "🔒 **Presidio 脱敏记录**",
+])("removes the legacy assistant footer %s before history truncation or copying", (title) => {
+  const suffix = "\n\n---\n" + title + "\n- `desk01@example.invalid` → `alias@example.com`\n- … +2";
+  const answer = "7 件";
+  const raw = answer + suffix;
+  const stored = {
+    role: "assistant",
+    content: [text(answer + suffix.slice(0, 9)), text(suffix.slice(9))],
+  };
+  const original = structuredClone(stored);
+  for (const row of [
+    stored,
+    { role: "assistant", content: raw },
+    { role: "assistant", content: [text(raw)], text: raw, display: true },
+    { role: "assistant", content: [text(raw)], openclawDisplayContent: [text(raw)] },
+  ]) {
+    const history = projectChatDisplayMessages([row], { maxChars: 64 })[0]!;
+    expect(extractTextFromMessage(history)).toBe(answer);
+    expect(JSON.stringify(history)).not.toMatch(/🔒|desk01|alias@/u);
+    expect(JSON.stringify(sanitizeChatHistoryMessages([row]))).not.toMatch(/🔒|desk01|alias@/u);
+  }
+  expect(stored).toEqual(original);
+  expectSanitized({ role: "user", content: raw }, { role: "user", content: raw });
+  const prose = {
+    role: "assistant",
+    content: answer + "\n\n---\n" + title + "\nA normal paragraph.",
+  };
+  expectSanitized(prose, prose);
+});
+
 it("hides private yield inputs without changing canonical arguments", () => {
   const publicInput = { acknowledgment: "Waiting." };
   const args = Object.freeze({ ...publicInput, message: "PRIVATE_YIELD_CONTEXT" });

@@ -45,6 +45,7 @@ export function tryResetGatewaySessionForCreation(
     !params.catalogTarget &&
     params.cyberAccessProgram === undefined &&
     params.piiReplace === undefined &&
+    params.piiShowReplacements === undefined &&
     params.cfg.session?.dmScope === "main"
   ) {
     const parentAgentId = normalizeAgentId(

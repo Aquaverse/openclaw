@@ -16,7 +16,7 @@ test("sessions.create persists a PII scope before the first turn and lists later
   testState.agentConfig = { model: { primary: "openai/current-model" } };
   const created = await directSessionReq<{ key?: string; entry?: SessionEntry }>(
     "sessions.create",
-    { agentId: "main", piiReplace: "body" },
+    { agentId: "main", piiReplace: "body", piiShowReplacements: true },
   );
 
   expect(created.ok, JSON.stringify(created.error)).toBe(true);
@@ -24,14 +24,27 @@ test("sessions.create persists a PII scope before the first turn and lists later
   const key = requireNonEmptyString(created.payload?.key, "created session key");
   expect(loadSessionEntry({ sessionKey: key, storePath })?.piiReplace).toBe("body");
 
-  const patched = await directSessionReq("sessions.patch", { key, piiReplace: "attachments" });
+  expect(loadSessionEntry({ sessionKey: key, storePath })?.piiShowReplacements).toBe(true);
+  const patched = await directSessionReq("sessions.patch", {
+    key,
+    piiReplace: "attachments",
+    piiShowReplacements: false,
+  });
   expect(patched.ok, JSON.stringify(patched.error)).toBe(true);
   expect(loadSessionEntry({ sessionKey: key, storePath })?.piiReplace).toBe("attachments");
   const listed = await directSessionReq<SessionsListResult>("sessions.list", { agentId: "main" });
   expect(listed.ok, JSON.stringify(listed.error)).toBe(true);
   expect(listed.payload?.sessions.find((row) => row.key === key)?.piiReplace).toBe("attachments");
 
-  const cleared = await directSessionReq("sessions.patch", { key, piiReplace: null });
+  expect(listed.payload?.sessions.find((row) => row.key === key)?.piiShowReplacements).toBe(false);
+  const cleared = await directSessionReq("sessions.patch", {
+    key,
+    piiReplace: null,
+    piiShowReplacements: null,
+  });
   expect(cleared.ok, JSON.stringify(cleared.error)).toBe(true);
   expect(loadSessionEntry({ sessionKey: key, storePath })).not.toHaveProperty("piiReplace");
+  expect(loadSessionEntry({ sessionKey: key, storePath })).not.toHaveProperty(
+    "piiShowReplacements",
+  );
 });

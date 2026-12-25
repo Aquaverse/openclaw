@@ -56,6 +56,7 @@ import { createChatSendReplyDispatch } from "./chat-send-reply-dispatch.js";
 import { finalizeChatSendDispatchedReplies } from "./chat-send-reply-finalization.js";
 // Detached chat.send dispatch owns runtime delivery, post-dispatch persistence, and terminalization.
 import { createAcceptedChatSendRetry, waitForAcceptedChatSendRetry } from "./chat-send-retry.js";
+import { dispatchWithPrivacyNotice } from "./chat-send-session-settings.js";
 import { finalizeChatSendSourceReplies } from "./chat-send-source-finalization.js";
 import { registerChatSendToolEventRecipients } from "./chat-send-tool-event-recipients.js";
 import { createChatSendTurnAdoptionLifecycle } from "./chat-send-turn-adoption.js";
@@ -86,7 +87,6 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
     turn,
     userTurn,
   } = params;
-  const { imageOrder } = attachments;
   const progressRefresh = isProgressCardRefreshInputProvenance(request.systemInputProvenance);
   const {
     activeRunAbort,
@@ -424,7 +424,7 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
                   onQueuedFollowupReplyBatch: queuedFollowup.onQueuedFollowupReplyBatch,
                   turnAdoptionLifecycle: queuedFollowup.lifecycle,
                   images: replyOptionImages,
-                  imageOrder: imageOrder.length > 0 ? imageOrder : undefined,
+                  imageOrder: attachments.imageOrder.length ? attachments.imageOrder : undefined,
                   media: replyOptionMedia,
                   ...(p.timeoutMs !== undefined ? { timeoutOverrideMs: p.timeoutMs } : {}),
                   thinkingLevelOverride: p.thinking,
@@ -502,7 +502,7 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
             workspacePreparation,
             async () => {
               try {
-                return await runDispatch();
+                return await dispatchWithPrivacyNotice(params, isRunCurrent, runDispatch);
               } finally {
                 if (workspacePreparation) {
                   // Preparation overlaps execution; charge only the remaining readiness wait.

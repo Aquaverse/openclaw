@@ -105,6 +105,7 @@ export abstract class NewSessionModelSelection {
   contextWindow = "";
   thinkingLevel = "";
   fastMode: FastMode | undefined;
+  piiShowReplacements?: boolean;
   private draftPiiReplace?: PiiReplaceSelection;
   cyberAccessProgram: CyberAccessProgram | undefined;
   daybreakAccessProgram: Exclude<CyberAccessProgram, "standard"> | undefined;
@@ -156,7 +157,14 @@ export abstract class NewSessionModelSelection {
 
   clearDraftPrivacy() {
     this.draftPiiReplace = undefined;
+    this.piiShowReplacements = undefined;
   }
+
+  protected readonly selectPiiShowReplacements = (value: boolean) => {
+    this.piiShowReplacements = value;
+    this.notify();
+    return true;
+  };
 
   protected readonly selectPiiReplace = (value: PiiReplaceSelection) => {
     this.draftPiiReplace = value;

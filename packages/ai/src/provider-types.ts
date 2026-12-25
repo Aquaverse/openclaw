@@ -4,8 +4,9 @@ export type * from "./types.js";
 export const PROVIDER_CONTEXT_HANDOFF: unique symbol = Symbol("providerContextHandoff");
 export const PROVIDER_MODEL_INPUT: unique symbol = Symbol("providerModelInput");
 
-/** Transient projection facts. Neither symbol is part of the transcript or provider JSON. */
+/** Transient projection facts. None of these symbols are part of the transcript or provider JSON. */
 export const PROVIDER_USER_TEXT: unique symbol = Symbol("providerUserText");
+export const PROVIDER_PRIVACY_NOTICE: unique symbol = Symbol("providerPrivacyNotice");
 export const PROVIDER_INPUT_SOURCES: unique symbol = Symbol("providerInputSources");
 
 export type VideoContent = Omit<Llm.ImageContent, "type"> & { type: "video" };
@@ -26,6 +27,7 @@ export type ProviderStreamOptions = Llm.StreamOptions & {
   [PROVIDER_CONTEXT_HANDOFF]?: ProviderContextHandoff;
   [PROVIDER_MODEL_INPUT]?: ProviderModel["input"];
   [PROVIDER_INPUT_SOURCES]?: boolean;
+  [PROVIDER_PRIVACY_NOTICE]?: (notice: unknown) => void;
 };
 export type ProviderStreamFunction<
   TApi extends Llm.Api = Llm.Api,

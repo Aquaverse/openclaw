@@ -48,6 +48,7 @@ export type ChatModelControlsProps = {
   fastModeDisplay?: ChatFastModePresentation;
   accessProgramMutationDisabledReason?: string;
   piiReplace?: PiiReplaceSelection;
+  piiShowReplacements?: boolean;
   privacyAgentId?: string;
   privacyConnection?: object | null;
   piiReplaceMutationDisabledReason?: string;
@@ -59,6 +60,7 @@ export type ChatModelControlsProps = {
     previous?: Exclude<CyberAccessProgram, "standard">,
   ) => unknown;
   onPiiReplaceSelect?: (value: PiiReplaceSelection, sessionKey: string) => unknown;
+  onPiiShowReplacementsSelect?: (value: boolean, sessionKey: string) => unknown;
   sending: boolean;
   sessionKey: string;
   selectedSession: SessionsListResult["sessions"][number] | undefined;

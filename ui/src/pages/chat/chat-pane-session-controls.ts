@@ -23,7 +23,7 @@ import { readChatSessionActionAccess } from "./chat-session-action-access.ts";
 import { switchChatModel, switchChatSetting } from "./chat-session.ts";
 import {
   patchChatSessionSettings,
-  readDeferredChatPiiReplace,
+  readDeferredChatPrivacy,
   setDeferredChatPiiReplace,
 } from "./chat-settings-patches.ts";
 import type { ChatState } from "./chat-state-contract.ts";
@@ -260,14 +260,14 @@ export function renderChatPaneComposerControls(params: {
   );
   const thinkingLevelOverride = state.sessions.think(sessionKey, agentScope.agentId);
   const settingsPreview = state.sessions.settingsPreview(sessionKey, agentScope.agentId);
-  const deferredPiiReplace = readDeferredChatPiiReplace(state, sessionKey, agentScope.agentId);
+  const deferredPrivacy = readDeferredChatPrivacy(state, sessionKey, agentScope.agentId);
   const settingsSession =
-    thinkingLevelOverride || settingsPreview || deferredPiiReplace !== undefined
+    thinkingLevelOverride || settingsPreview || deferredPrivacy !== undefined
       ? {
           ...selectedSession,
           ...(thinkingLevelOverride ? { thinkingLevel: thinkingLevelOverride } : {}),
           ...settingsPreview,
-          ...(deferredPiiReplace !== undefined ? { piiReplace: deferredPiiReplace } : {}),
+          ...deferredPrivacy,
         }
       : selectedSession;
   const acceptedHistory = getAcceptedChatHistorySession(state);
@@ -328,6 +328,7 @@ export function renderChatPaneComposerControls(params: {
         thinkingSession: settingsSession,
         fastModeTarget: settingsSession,
         piiReplace: settingsSession?.piiReplace,
+        piiShowReplacements: settingsSession?.piiShowReplacements,
         privacyAgentId: resolveChatAgentId(state),
         privacyConnection: client,
         piiReplaceMutationDisabledReason:
@@ -396,6 +397,27 @@ export function renderChatPaneComposerControls(params: {
           effortAccess.allowed && canPatch({ fastMode: null }, targetSessionKey)
             ? switchChatSetting(state, { kind: "fastMode", value: next }, targetSessionKey)
             : Promise.resolve(false),
+        onPiiShowReplacementsSelect: (next, targetSessionKey) => {
+          if (
+            !piiReplaceAccess.allowed ||
+            !areUiSessionKeysEquivalent(targetSessionKey, sessionKey)
+          ) {
+            return Promise.resolve(false);
+          }
+          const patch = { piiShowReplacements: next };
+          if (!selectedChatSessionRow(state)?.sessionId) {
+            setDeferredChatPiiReplace(state, sessionKey, patch, agentScope.agentId);
+            state.accessPreferenceRevision = (state.accessPreferenceRevision ?? 0) + 1;
+            return Promise.resolve(true);
+          }
+          return canPatch(patch, targetSessionKey)
+            ? switchChatSetting(
+                state,
+                { kind: "piiShowReplacements", value: next },
+                targetSessionKey,
+              )
+            : Promise.resolve(false);
+        },
         onPiiReplaceSelect: (next, targetSessionKey) => {
           if (
             !piiReplaceAccess.allowed ||

@@ -493,6 +493,7 @@ export function materializeSessionRow(
     cyberAccessProgram: entry?.cyberAccessProgram,
     fastMode: entry?.fastMode,
     piiReplace: entry?.piiReplace,
+    piiShowReplacements: entry?.piiShowReplacements,
     toolOverrides: entry?.toolOverrides,
     effectiveFastMode: input.fastModeState.mode,
     effectiveFastModeSource: input.fastModeState.source,

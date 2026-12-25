@@ -211,7 +211,12 @@ async function applyChatSetting(
   captured: ReturnType<typeof captureChatSettingsTarget>,
   patch: Pick<
     SessionPatch,
-    "thinkingLevel" | "fastMode" | "contextWindow" | "cyberAccessProgram" | "piiReplace"
+    | "thinkingLevel"
+    | "fastMode"
+    | "contextWindow"
+    | "cyberAccessProgram"
+    | "piiReplace"
+    | "piiShowReplacements"
   >,
   setting: "thinking" | "speed" | "contextWindow" | "accessProgram" | "piiReplace",
 ): Promise<boolean> {
@@ -249,6 +254,7 @@ export function switchChatSetting(
   selection:
     | { kind: "cyberAccessProgram"; value: CyberAccessProgram | null }
     | { kind: "fastMode"; value: "" | "on" | "off" | "auto" | "ultrafast" }
+    | { kind: "piiShowReplacements"; value: boolean }
     | { kind: "piiReplace"; value: PiiReplaceSelection }
     | { kind: "thinkingLevel" | "contextWindow"; value: string },
   targetSessionKey = host.sessionKey,
@@ -275,6 +281,15 @@ export function switchChatSetting(
       return Promise.resolve(true);
     }
     return applyChatSetting(host, targetSessionKey, captured, { fastMode: next ?? null }, "speed");
+  }
+  if (selection.kind === "piiShowReplacements") {
+    return applyChatSetting(
+      host,
+      targetSessionKey,
+      captured,
+      { piiShowReplacements: selection.value },
+      "piiReplace",
+    );
   }
   if (selection.kind === "piiReplace") {
     if (captured.settings.piiReplace === selection.value) {
