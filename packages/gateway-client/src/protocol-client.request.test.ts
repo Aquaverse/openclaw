@@ -338,6 +338,67 @@ describe("GatewayProtocolClient requests", () => {
     await Promise.all([groups, list]);
   });
 
+  it("restores the sidebar and exact automation after wake without replaying actions", async () => {
+    const onRequestTiming = vi.fn();
+    await createRequestHarness(
+      { onRequestTiming, nowMs: () => Date.now() },
+      { type: "hello-ok", snapshot: { suspension: { phase: "prepared" } } },
+    );
+    const methods = [
+      "plugins.controlUi.list",
+      "users.self",
+      "agents.list",
+      "cron.get",
+      "cron.list",
+      "cron.status",
+      "cron.runs",
+    ];
+    const reads = methods.map((method) =>
+      sendRequest(method, undefined, method === "cron.get" ? { id: "existing" } : {}),
+    );
+    for (const method of ["cron.run", "cron.update", "chat.send", "send"]) {
+      const write = sendRequest(method);
+      expect(last().method).toBe(method);
+      refuseBootstrapRead();
+      await expect(write).rejects.toThrow("suspended");
+    }
+    await advance(25_000, 4);
+    notify("accepting");
+    notify("accepting");
+    expectMethods("cron.run", "cron.update", "chat.send", "send", ...methods);
+    expect(connection.frames.find((frame) => frame.method === "cron.get")?.params).toEqual({
+      id: "existing",
+    });
+    for (const frame of connection.frames.slice(4)) {
+      reply({ result: frame.method }, frame.id);
+    }
+    await expect(Promise.all(reads)).resolves.toEqual(methods.map((result) => ({ result })));
+    expect(onRequestTiming).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "plugins.controlUi.list",
+        waitedForResume: true,
+        durationMs: 25_000,
+        ok: true,
+      }),
+    );
+  });
+
+  it("probes one refused detail read with backoff and releases the catalog without a resume event", async () => {
+    const detail = sendRequest("cron.get").catch((error: unknown) => error);
+    refuseBootstrapRead(last().id, 1_000);
+    const catalog = sendRequest("plugins.controlUi.list");
+    await advance(1_000, 2);
+    expect(last().method).toBe("cron.get");
+    refuseBootstrapRead(last().id, 1_000);
+    await advance(1_999, 2);
+    await advance(1, 3);
+    reply({ id: "existing" });
+    expectMethods("cron.get", "cron.get", "cron.get", "plugins.controlUi.list");
+    reply({ plugins: [] });
+    await expect(detail).resolves.toEqual({ id: "existing" });
+    await expect(catalog).resolves.toEqual({ plugins: [] });
+  });
+
   it("seeds the identity wait from hello and keeps writes synchronous", async () => {
     await createRequestHarness(
       {},

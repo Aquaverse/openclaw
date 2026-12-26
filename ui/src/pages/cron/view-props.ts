@@ -9,6 +9,7 @@ import { currentConfigObject } from "../../lib/config/config-state-model.ts";
 import { hasCronFormErrors } from "../../lib/cron/form.ts";
 import { resolveConfiguredCronModelSuggestions } from "../../lib/cron/model-suggestions.ts";
 import { getCronRunsViewState } from "../../lib/cron/runs.ts";
+import { isGatewayAvailable } from "../../lib/gateway-availability.ts";
 import { profileDirectory } from "../../lib/profile-directory.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { areUiSessionKeysEquivalent } from "../../lib/sessions/session-key.ts";
@@ -132,7 +133,10 @@ export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
     connected: page.cron().connected,
     status: page.cron().cronStatus,
     jobs: page.cron().cronJobs,
-    jobsLoading: page.cron().cronLoading || page.cron().cronJobsLoadingMore,
+    jobsLoading:
+      cron.cronLoading ||
+      cron.cronJobsLoadingMore ||
+      (cron.connected && !isGatewayAvailable(page.context().gateway.snapshot)),
     jobsHasMore: page.cron().cronJobsHasMore,
     reads: page.reads,
     editingJob: page.cron().cronEditingJob,

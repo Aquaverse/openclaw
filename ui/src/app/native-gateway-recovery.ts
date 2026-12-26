@@ -23,19 +23,20 @@ export function nativeGatewayRecovery(host: NativeHost, doc: Document) {
     return;
   }
   let since: number | undefined;
+  let pausedAt: number | undefined;
   let lastAttempt = 0;
   let attempts = 0;
   let revision: number | undefined;
   let reloaded = false;
   let closeCode = 0;
-  const trace = (stage: string) => {
+  const trace = (stage: string, startedAt = since) => {
     try {
       const payload = {
         type: "gateway-recovery",
         stage,
         attempts,
         closeCode,
-        elapsedMs: Date.now() - (since ?? Date.now()),
+        elapsedMs: Math.max(0, Date.now() - (startedAt ?? Date.now())),
       };
       // WKScriptMessageHandler accepts only the payload, unlike Window.postMessage.
       // oxlint-disable-next-line unicorn/require-post-message-target-origin
@@ -46,6 +47,30 @@ export function nativeGatewayRecovery(host: NativeHost, doc: Document) {
   };
   return {
     sync(state: Snapshot, currentRevision: number | undefined) {
+      // A connected socket can still be waiting for admission. Time this separately
+      // from transport loss so the wait never counts toward a document reload.
+      if (revision !== currentRevision) {
+        pausedAt = undefined;
+      }
+      if (
+        state.phase === "connected" &&
+        state.suspensionPhase &&
+        state.suspensionPhase !== "accepting"
+      ) {
+        if (pausedAt === undefined) {
+          pausedAt = Date.now();
+          trace("paused", pausedAt);
+        }
+        since = undefined;
+        attempts = 0;
+        closeCode = 0;
+        revision = currentRevision;
+        return;
+      }
+      if (pausedAt !== undefined && state.phase === "connected" && !state.restartPending) {
+        trace("connected", pausedAt);
+      }
+      pausedAt = undefined;
       if (
         state.phase !== "reconnecting" ||
         state.lastErrorCode ||

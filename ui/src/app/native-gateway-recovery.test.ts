@@ -94,3 +94,22 @@ it("does not reload with a pending bootstrap credential, queued intent or approv
   expect(tick()).toBe("retry");
   expect(reload).not.toHaveBeenCalled();
 });
+
+it("times a connected suspension through readiness without escalating or crossing accounts", () => {
+  const { recovery, state, postMessage, tick, reload } = setup();
+  const paused = { ...state, phase: "connected" as const, suspensionPhase: "prepared" as const };
+  recovery.sync(paused, 1);
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ stage: "paused" }));
+  expect(tick()).toBe("wait");
+  recovery.sync(paused, 1);
+  vi.advanceTimersByTime(14000);
+  recovery.sync({ ...paused, suspensionPhase: "accepting" }, 1);
+  expect(postMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ stage: "connected", elapsedMs: 24000 }),
+  );
+  recovery.sync(paused, 1);
+  postMessage.mockClear();
+  recovery.sync({ ...paused, suspensionPhase: "accepting" }, 2);
+  expect(postMessage).not.toHaveBeenCalled();
+  expect(reload).not.toHaveBeenCalled();
+});

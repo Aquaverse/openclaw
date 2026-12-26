@@ -387,8 +387,7 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
 
   function afterRender() {
     const routeData = routeSelection.target;
-    const client = cron.client;
-    if (routeData?.jobId && client && cron.connected && !routeSelection.requested) {
+    if (routeData?.jobId && gatewayAvailable && !routeSelection.requested) {
       const connectionScope = gateway.capture();
       void presentation.runTask((current) =>
         routeSelection.resolve(

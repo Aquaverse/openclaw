@@ -24,6 +24,7 @@ export type GatewayProtocolRequestTiming = {
   startedAtMs: number;
   endedAtMs: number;
   errorCode?: string;
+  waitedForResume?: boolean;
 };
 
 type GatewayPendingRequest = {
@@ -40,6 +41,7 @@ type GatewayPendingRequest = {
   retryStartup?: (retryAfterMs?: number) => void;
   prepareRetry: () => boolean;
   waitingForResume?: boolean;
+  waitedForResume?: boolean;
   afterHello?: () => void;
 };
 
@@ -66,6 +68,7 @@ export class GatewayPendingRequests {
         retryAtMs: number;
         revision: number;
         announced: boolean;
+        probeDelayMs?: number;
       }
     | undefined;
 
@@ -90,9 +93,13 @@ export class GatewayPendingRequests {
         : GATEWAY_SUSPEND_IDENTITY_RETRY_AFTER_MS,
     );
     const pause = (this.bootstrapPause ??= { retryAtMs: nowMs, revision: 0, announced });
+    // Back off only repeated probes. Concurrent initial refusals share one wait.
+    if (pause.probe && !announced) {
+      pause.probeDelayMs = Math.min(8_000, (pause.probeDelayMs ?? delayMs) * 2);
+    }
     pause.announced ||= announced;
     pause.revision += 1;
-    pause.retryAtMs = Math.max(pause.retryAtMs, nowMs + delayMs);
+    pause.retryAtMs = Math.max(pause.retryAtMs, nowMs + Math.max(delayMs, pause.probeDelayMs ?? 0));
     clearTimeout(pause.timer);
     pause.timer = undefined;
     // An announced drain ends through readiness or connection retirement, not a read probe.
@@ -266,6 +273,7 @@ export class GatewayPendingRequests {
             pause && (pause.announced || pause.probe?.pending !== pending),
           );
           if (pending.waitingForResume) {
+            pending.waitedForResume = true;
             return;
           }
           try {
@@ -302,6 +310,15 @@ export class GatewayPendingRequests {
           startupRetry.unref?.();
         };
         if (
+          // Read-only bootstrap for navigation and the automation route. Never queue
+          // cron.run, mutations, chat sends or arbitrary plugin operations here.
+          method === "plugins.controlUi.list" ||
+          method === "users.self" ||
+          method === "agents.list" ||
+          method === "cron.get" ||
+          method === "cron.list" ||
+          method === "cron.status" ||
+          method === "cron.runs" ||
           method === "agent.identity.get" ||
           method === "sessions.subscribe" ||
           method === "sessions.groups.list" ||
@@ -370,9 +387,6 @@ export class GatewayPendingRequests {
         return;
       }
       // The admission fence refused execution. Keep the original deadline and cancellation.
-      if (this.bootstrapPause?.probe?.pending === pending) {
-        this.bootstrapPause.probe = undefined;
-      }
       this.pauseBootstrapRequests(
         isGatewayRestartUnavailableError(frame.error)
           ? Math.ceil(
@@ -381,6 +395,10 @@ export class GatewayPendingRequests {
             )
           : frame.error.retryAfterMs,
       );
+      if (this.bootstrapPause?.probe?.pending === pending) {
+        this.bootstrapPause.probe = undefined;
+      }
+      pending.waitedForResume = true;
       pending.waitingForResume = true;
       return;
     }
@@ -438,6 +456,7 @@ export class GatewayPendingRequests {
         startedAtMs: pending.startedAtMs,
         endedAtMs,
         errorCode,
+        ...(pending.waitedForResume ? { waitedForResume: true } : {}),
       }),
     );
   }

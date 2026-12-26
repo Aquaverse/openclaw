@@ -21,6 +21,7 @@ import { beginNativeWindowDragFromTopInset } from "../app/native-window-drag.ts"
 import { handleContextMenuEvent } from "../lib/keyboard-shortcuts.ts";
 import { handleNavigationClick } from "../lib/navigation-click.ts";
 import { projectOnlinePresenceViewers, presenceViewerLabel } from "../lib/presence-users.ts";
+import { projectGateway } from "../lib/reactive/application.ts";
 import { useApplication } from "../lib/reactive/context.ts";
 import { elementRef } from "../lib/reactive/element-ref.ts";
 import { t } from "../lib/reactive/i18n.ts";
@@ -31,6 +32,7 @@ import { navigationItemCurrent } from "../plugins/navigation-sections.ts";
 import { productShellPolicy } from "../product-shell-policy.ts";
 import { isSidebarRouteActive } from "./app-sidebar-nav-menus.tsx";
 import { SidebarPeopleRailButton } from "./app-sidebar-people-rail.tsx";
+import { createRailDestinations } from "./app-sidebar-personal-navigation.ts";
 import {
   sidebarCollapsedByChoice,
   renderSidebarAgentCard,
@@ -257,26 +259,16 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
     );
   });
   const standsForSection = (key: string) => !sectionsYielding().has(key);
-  // Plugin destinations that declare `rail: "sessions"` sit just below the Sessions avatar
-  // (the agent card) and above the People button, in their own order. They are a plugin-declared
-  // placement, not user pins, so they never enter sidebarEntries.
-  const railNavigationKeys = createMemo(() =>
-    host
-      .pluginNavigation()
-      .filter(
-        (entry) =>
-          entry.value.rail === "sessions" &&
-          !entry.value.parent &&
-          !productShellPolicy.hiddenPluginRailKeys.has(entry.key),
-      )
-      .toSorted(
-        (a, b) =>
-          (a.value.order ?? 0) - (b.value.order ?? 0) || a.value.label.localeCompare(b.value.label),
-      )
-      .map((entry) => entry.key),
-  );
+  const gateway = app && projectGateway(app.gateway);
+  const readRail = createRailDestinations();
+  const rail = createMemo(() => {
+    opened();
+    gateway?.revision();
+    return readRail(app, host.pluginNavigation());
+  });
+  const railNavigationKeys = createMemo(() => rail().live.map((item) => item.key));
   const railNavigationLabel = (key: string) =>
-    host.pluginNavigation().find((entry) => entry.key === key)?.value.label ?? "";
+    rail().live.find((item) => item.key === key)?.label ?? "";
   return [
     <nav
       ref={elementRef((element: HTMLElement) => attachRailPeek(host, element))}
@@ -287,6 +279,20 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
     >
       {renderSidebarAgentCard(host)}
       <div class="sidebar-rail__views">
+        <For each={rail().recovering}>
+          {(item) => (
+            <openclaw-tooltip prop:content={t("connection.restoring")}>
+              <div
+                class="sidebar-rail__pin sidebar-rail__navigation"
+                data-rail-navigation={item.key}
+              >
+                <button type="button" class="sidebar-rail__button" disabled aria-label={item.label}>
+                  <Icon name={item.icon} />
+                </button>
+              </div>
+            </openclaw-tooltip>
+          )}
+        </For>
         <For each={railNavigationKeys()}>
           {(key) => (
             <openclaw-tooltip prop:content={railNavigationLabel(key)}>

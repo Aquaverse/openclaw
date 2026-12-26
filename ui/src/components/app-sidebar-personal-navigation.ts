@@ -12,6 +12,7 @@ import { readSessionChangedEvent } from "../lib/sessions/session-row-reconcile.t
 import { isSessionSnoozed } from "../lib/sessions/session-snooze.ts";
 import { showToast } from "../lib/toast.ts";
 import { SETTINGS_ROUTE_TARGETS } from "../pages/config/route-data.ts";
+import { productShellPolicy } from "../product-shell-policy.ts";
 import { projectSidebarSessionReference } from "./app-sidebar-agent-session-rows.ts";
 import {
   buildReconciledSidebarZone,
@@ -24,6 +25,7 @@ import {
   type SidebarRecentSession,
   type SidebarPinZone,
 } from "./app-sidebar-session-types.ts";
+import { isIconName, type IconName } from "./icon-data.ts";
 import type { SessionDataOwner } from "./session-data.ts";
 import type { SessionOwnerFilter } from "./session-owner-filter.ts";
 import type { SidebarSnapshotModel } from "./sidebar-snapshot-model.ts";
@@ -52,6 +54,51 @@ type PersonalNavigationHost = Parameters<typeof projectSidebarSessionReference>[
   ): SidebarRecentSession | undefined;
   pluginNavigation(): Parameters<typeof buildReconciledSidebarZone>[0]["pluginNavigation"];
 };
+
+/** Same-account display only. Never retain plugin hosts, actions, URLs or page parameters. */
+export function createRailDestinations() {
+  type Destination = { key: string; label: string; icon: IconName };
+  let retained: { scope: number; items: Destination[] } | undefined;
+  return (
+    app: Pick<ApplicationContext, "gateway" | "plugins"> | undefined,
+    registrations: ReturnType<PersonalNavigationHost["pluginNavigation"]>,
+  ) => {
+    // Plugin-declared session rail destinations are not user pins.
+    const live = registrations
+      .filter(
+        ({ key, value }) =>
+          value.rail === "sessions" &&
+          !value.parent &&
+          !productShellPolicy.hiddenPluginRailKeys.has(key),
+      )
+      .toSorted(
+        (a, b) =>
+          (a.value.order ?? 0) - (b.value.order ?? 0) || a.value.label.localeCompare(b.value.label),
+      )
+      .map<Destination>(({ key, value }) => ({
+        key,
+        label: value.label,
+        icon: isIconName(value.icon) ? value.icon : "plug",
+      }));
+    const snapshot = app?.gateway.snapshot;
+    if (!app || !snapshot?.hello || !snapshot.client || snapshot.client.offlineRecoveryRetired) {
+      retained = undefined;
+      return { live, recovering: undefined };
+    }
+    const scope = gatewayPresentationScope(app.gateway).key;
+    if (scope !== retained?.scope || app.plugins.registryStatus === "failed") {
+      retained = undefined;
+    }
+    if (snapshot.phase === "connected" && app.plugins.registryStatus === "complete") {
+      retained = { scope, items: live };
+    }
+    return {
+      live,
+      recovering:
+        !live.length && app.plugins.registryStatus === "pending" ? retained?.items : undefined,
+    };
+  };
+}
 
 export function hidePersonalSidebarCatalog(
   host: {

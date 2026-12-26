@@ -108,6 +108,8 @@ async function fixture() {
   return {
     sidebar,
     provider,
+    gateway,
+    plugins,
     sessions,
     publishTab,
     notifyPlugins,
@@ -274,6 +276,43 @@ describe("Pages navigation identity", () => {
     expect(pageRow(sidebar, "plugin:fleet/a")).toBeNull();
     expect(pageRow(sidebar, "plugin:fleet/b")).toBeNull();
     expect(pageRow(sidebar, fleetKey)).not.toBeNull();
+  });
+
+  it("keeps only inert rail icons during same-account recovery and drops them on account switch", async () => {
+    const state = await fixture();
+    const { sidebar, gateway, plugins } = state;
+    const hello = gateway.gateway.snapshot.hello!;
+    const account = (recoveryScope: string) => ({
+      ...hello,
+      auth: { ...hello.auth!, recoveryScope },
+    });
+    gateway.publish({ hello: account("first") });
+    const item = { ...state.fleet, value: { ...state.fleet.value, rail: "sessions" as const } };
+    const rail = () => sidebar.querySelector('[data-rail-navigation="fleet/overview"]');
+    state.registrations.navigation = [item];
+    state.notifyPlugins();
+    await settleLitElement(sidebar);
+    expect(rail()?.querySelector("a")).toBeTruthy();
+    const disconnect = async () => {
+      plugins.registryStatus = "pending";
+      state.registrations.navigation = [];
+      gateway.publish({ phase: "reconnecting" });
+      state.notifyPlugins();
+      await settleLitElement(sidebar);
+    };
+    await disconnect();
+    expect(rail()?.querySelector("a")).toBeNull();
+    expect(rail()?.querySelector("button:disabled svg")).toBeTruthy();
+    gateway.publish({ phase: "connected" });
+    state.registrations.navigation = [item];
+    plugins.registryStatus = "complete";
+    state.notifyPlugins();
+    await settleLitElement(sidebar);
+    expect(rail()?.querySelector("a")).toBeTruthy();
+    await disconnect();
+    gateway.publish({ phase: "connected", hello: account("second") });
+    await settleLitElement(sidebar);
+    expect(rail()).toBeNull();
   });
 
   it("collapses the conversation panel when a rail destination is opened, and never opens a closed one", async () => {

@@ -235,7 +235,17 @@ export class GatewayBrowserClient {
         this.lastInboundActivityAtMs = Date.now();
         this.firstUnansweredRequestAtMs = null;
       },
-      onRequestTiming: (timing) => this.opts.onRequestTiming?.(timing),
+      onRequestTiming: (timing) => {
+        if (timing.waitedForResume) {
+          console.info("[gateway] resume read", {
+            method: timing.method,
+            durationMs: timing.durationMs,
+            ok: timing.ok,
+            errorCode: timing.errorCode,
+          });
+        }
+        this.opts.onRequestTiming?.(timing);
+      },
       onTiming: ({ phase }) => {
         if (phase === "request-sent") {
           this.connectDispatch.resolve(true);

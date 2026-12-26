@@ -2,6 +2,7 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { createControlUiE2eArtifactDir } from "../test-helpers/control-ui-e2e-artifacts.ts";
 import { installMockGateway } from "../test-helpers/control-ui-e2e.ts";
+import { installNativePluginMockGateway } from "../test-helpers/control-ui-plugin-e2e.ts";
 import {
   createCronJob,
   cronListResponseFixture,
@@ -16,6 +17,50 @@ const suite = createControlUiE2eSuite({
   unavailableMessage: () => "Chromium required",
 });
 suite.define(() => {
+  it("resumes an automation link on a suspended hello without running it", async () => {
+    const dir = createControlUiE2eArtifactDir("automation-resume");
+    await suite.withPage(
+      { locale: "zh-CN", viewport: { width: 1280, height: 820 } },
+      async ({ page }) => {
+        const job = createCronJob("daily", "每日工作简报");
+        const gateway = await installNativePluginMockGateway(page, {
+          nativePlugins: [
+            {
+              pluginId: "nexus-agent-core",
+              rootDir: path.resolve("extensions/nexus-agent-core"),
+              source: "./browser/index.ts",
+            },
+          ],
+          awaitInitialRoster: false,
+          gatewaySuspensionPhase: "prepared",
+          featureMethods: [...cronSidebarFeatureMethods],
+          methodResponses: {
+            "cron.list": cronListResponseFixture(cronJobsListResponse([job])),
+            "cron.get": job,
+            "cron.runs": createCronRunsResult([]),
+            "cron.status": { enabled: true, jobs: 1 },
+          },
+        });
+        await page.goto(suite.server.baseUrl + "automations?job=daily");
+        await page.locator("openclaw-cron-page").waitFor();
+        await page.locator(".schedule-blank").waitFor();
+        expect(await page.getByText("暂无自动化", { exact: true }).count()).toBe(0);
+        await page.screenshot({ path: path.join(dir, "paused.png") });
+        expect(await gateway.getRequests("cron.get")).toHaveLength(0);
+        expect(await gateway.getRequests("plugins.controlUi.list")).toHaveLength(0);
+        await gateway.emitGatewayEvent("gateway.suspension", { phase: "accepting" });
+        await gateway.waitForRequest("plugins.controlUi.list");
+        await gateway.waitForRequest("cron.get");
+        await page.locator('[data-test-id="cron-back"]').waitFor();
+        await page.locator("[data-rail-navigation] a").nth(4).waitFor({ timeout: 8000 });
+        await page.screenshot({ path: path.join(dir, "resumed.png") });
+        expect(await gateway.getRequests("cron.run")).toHaveLength(0);
+        expect(await gateway.getRequests("cron.update")).toHaveLength(0);
+        expect(await gateway.getRequests("chat.send")).toHaveLength(0);
+      },
+    );
+  });
+
   it("opens preset and edit dialogs over the list and updates only the selected job", async () => {
     const dir = createControlUiE2eArtifactDir("schedules");
     await suite.withPage(
