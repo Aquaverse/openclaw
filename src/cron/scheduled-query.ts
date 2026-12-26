@@ -43,10 +43,21 @@ export function createScheduledCheck(goal: string, restarting: boolean): Schedul
     /检查|查看|看看|查下|跟踪|有哪些|有无|有没有|汇总|摘要|整理|\b(?:check|inspect|list|read|review|summarize|monitor|track)\b/iu;
   const liveData =
     /天气|价格|库存|工单|待办|新闻|日志|数据|消息|订单|告警|最新动态|未读|变动|更新情况|队列|服务状态|运行状态|余额|行情|实时|群聊|\b(?:queue|status|balances?|weather|prices?|tickets?|news|logs?|alerts?|orders?|messages?|servers?|incidents?|deployments?|releases?)\b/iu;
+  // A simulated subject is not a live request. Strip only that subject when
+  // the next instruction specifies a literal response and forbids tools.
+  // Keep every subsequent clause, including any actual lookup.
+  const simulation =
+    /^\s*(?:[^。；;！!?，,\n.]{1,100}的模拟测试|simulate\s+[^。；;！!?，,\n.]{1,100})[。.！!]\s*(?=(?:仅回复|只回复|only reply)\s*(?!NO_REPLY\b)[\p{L}\d_-]+[。.,，；;]\s*(?:禁止调用工具|不要调用工具|do not use tools\b))/iu.exec(
+      goal,
+    );
+  const intent =
+    simulation && !/实际|真实|然后|并且|\b(?:real|actual|then)\b/iu.test(simulation[0])
+      ? goal.slice(simulation[0].length)
+      : goal;
   // A context-only review (for example an existing heartbeat checklist) can
   // use the supplied context. Require evidence when it names live data.
   if (!reminder) {
-    for (const part of goal.split(
+    for (const part of intent.split(
       /[。；;！!?\n]|(?:然后|并且|并|，|,|\bthen\b|\band\b)\s*(?=(?:查询|检查|监控|读取|拉取|搜索|获取|查看|check\b|fetch\b|search\b|read\b))/iu,
     )) {
       const clause = part.split(

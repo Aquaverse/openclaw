@@ -6,6 +6,8 @@ import { scheduledCompletionError } from "./scheduled-completion.js";
 import { createScheduledCheck, missingQueries, observeScheduledTool } from "./scheduled-query.js";
 
 it.each([
+  "每小时汇总 Gmail 和 IMAP 新邮件的模拟测试。仅回复 AP157-RUN-OK，禁止调用工具、访问邮箱、读写数据或发送通知",
+  "Simulate a Gmail inbox check. Only reply OK. Do not use tools.",
   HEARTBEAT_PROMPT,
   DEFAULT_PROACTIVE_PROMPT,
   "提醒我检查收件箱",
@@ -21,6 +23,13 @@ it.each([
 });
 
 it.each([
+  ["模拟测试后实际查询邮箱，仅回复结果", "email_search"],
+  [
+    "每小时汇总 Gmail 新邮件的模拟测试。仅回复 OK，禁止调用工具。然后查询 GitHub issues",
+    "github_read",
+  ],
+  ["查询真实邮箱然后执行日报的模拟测试。仅回复 OK，禁止调用工具", "email_search"],
+  ["汇总新邮件的模拟测试。仅回复 NO_REPLY，禁止调用工具", "email_search"],
   ["今天的天气", "weather"],
   ["Check queue.", "queue_list"],
   ["查询未处理工单", "helpdesk_search"],

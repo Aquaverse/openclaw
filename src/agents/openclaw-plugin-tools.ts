@@ -318,7 +318,7 @@ type PluginToolOptions = {
 export async function resolveOpenClawPluginToolsForOptionsAsync(
   params: PluginToolOptions,
 ): Promise<AnyAgentTool[]> {
-  const steps = resolveOpenClawPluginToolSteps(params);
+  const steps = resolveOpenClawPluginToolSteps(params, true);
   let step = steps.next();
   while (!step.done) {
     await step.value;
@@ -339,6 +339,7 @@ export function resolveOpenClawPluginToolsForOptions(params: PluginToolOptions):
 
 function* resolveOpenClawPluginToolSteps(
   params: PluginToolOptions,
+  cooperative = false,
 ): Generator<Promise<void>, AnyAgentTool[], void> {
   const inputConfig = params.resolvedConfig ?? params.options?.config;
   const availabilityConfig = selectLiveRuntimeConfig(inputConfig);
@@ -543,8 +544,8 @@ function* resolveOpenClawPluginToolSteps(
       : {}),
   };
   const pluginTools = applySkillLibraryGrant(
-    captureAgentWorkspaceReadiness(pluginToolInputs.context.sessionKey)
-      ? yield* resolvePluginToolsSteps(resolution)
+    cooperative || captureAgentWorkspaceReadiness(pluginToolInputs.context.sessionKey)
+      ? yield* resolvePluginToolsSteps(resolution, cooperative)
       : resolvePluginTools(resolution),
     params.options,
     runtimeRegistry,

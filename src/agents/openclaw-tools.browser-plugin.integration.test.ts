@@ -40,6 +40,10 @@ import { jsonResult } from "./tools/common.js";
 const hoisted = vi.hoisted(() => ({ resolvePluginTools: vi.fn<typeof resolvePluginTools>() }));
 vi.mock("../plugins/tools.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../plugins/tools.js")>()),
+  *resolvePluginToolsSteps(params: Parameters<typeof resolvePluginTools>[0]) {
+    yield Promise.resolve();
+    return hoisted.resolvePluginTools(params);
+  },
   resolvePluginTools: (...args: Parameters<typeof resolvePluginTools>) =>
     hoisted.resolvePluginTools(...args),
 }));

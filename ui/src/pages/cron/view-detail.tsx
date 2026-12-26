@@ -29,6 +29,7 @@ import {
 import { Editor, EditorActions } from "./view-editor.tsx";
 import {
   checkOutcomeLabel,
+  finishedOccurrence,
   describeJobNextRun,
   describeJobSchedule,
   TriggerIndicator,
@@ -96,6 +97,10 @@ export function DetailView(
   );
   // A saved automation opens on its prompt and history; Edit (the settings tab) swaps in the form.
   const editing = () => props.mode !== "job" || props.detailTab !== "history";
+  const currentNotice = () => {
+    const job = selectedJob();
+    return !job || editing() || finishedOccurrence(job, props.runs) ? null : runNotice(job);
+  };
   const failedJob = () => {
     const job = selectedJob();
     return job && !isCronJobRunning(job) && isCronJobActiveFailure(job) ? job : undefined;
@@ -133,6 +138,7 @@ export function DetailView(
         <AdminRequired {...props} />
         <ErrorBanner error={props.error} reads={editing() ? props.reads : undefined} />
         <NoticeBanner notice={props.notice} />
+        <NoticeBanner notice={currentNotice()} />
         <div id="cron-detail-panel" class="cron-tab-panel">
           {editing() ? (
             <>
@@ -143,7 +149,6 @@ export function DetailView(
             <Show when={selectedJob()} keyed>
               {(job) => (
                 <>
-                  <NoticeBanner notice={runNotice(job)} />
                   <SavedPrompt {...props} job={job} />
                   <Show when={failedJob()}>
                     {(failed) => (
@@ -232,7 +237,11 @@ function DetailHeader(
                   type="button"
                   class="btn btn--sm cron-run-now"
                   data-test-id="cron-run-now"
-                  disabled={props.busy || !props.connected || isCronJobRunning(job)}
+                  disabled={
+                    props.busy ||
+                    !props.connected ||
+                    (isCronJobRunning(job) && !finishedOccurrence(job, props.runs))
+                  }
                   onClick={() => props.onRun(job)}
                 >
                   <Icon name="play" /> {t("cron.actions.runNow")}

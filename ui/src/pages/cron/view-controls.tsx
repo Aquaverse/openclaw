@@ -44,7 +44,9 @@ export function NoticeBanner(props: { notice: string | null }) {
   );
 }
 /** Without a sidebar listing the automations, the page's own list is the way back. */
-export function BackRow(props: Pick<CronProps, "listsJobs" | "busy" | "onClosePanel">) {
+export function BackRow(
+  props: Pick<CronProps, "listsJobs" | "busy" | "onClosePanel" | "detailTab">,
+) {
   return (
     <Show when={props.listsJobs}>
       <div class="cron-back-row">
@@ -52,7 +54,7 @@ export function BackRow(props: Pick<CronProps, "listsJobs" | "busy" | "onClosePa
           type="button"
           class="cron-back"
           data-test-id="cron-back"
-          disabled={props.busy}
+          disabled={props.busy && props.detailTab !== "history"}
           onClick={() => props.onClosePanel()}
         >
           <Icon name="arrowLeft" /> {t("cron.detail.back")}

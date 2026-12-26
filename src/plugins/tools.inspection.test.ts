@@ -4,7 +4,10 @@ import { afterEach, assert, expect, it } from "vitest";
 import { createDeferred } from "../../test/helpers/promise.js";
 import { createOpenClawCodingToolsAsync } from "../agents/agent-tools.js";
 import { createAdmittedHostCapabilityTestFixture } from "../agents/harness/host-capability.test-support.js";
-import { resolveOpenClawPluginToolsForOptions } from "../agents/openclaw-plugin-tools.js";
+import {
+  resolveOpenClawPluginToolsForOptions,
+  resolveOpenClawPluginToolsForOptionsAsync,
+} from "../agents/openclaw-plugin-tools.js";
 import { createOpenClawToolsAsync } from "../agents/openclaw-tools.js";
 import { runWithAgentWorkspaceReadiness } from "../agents/workspace-readiness.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
@@ -412,3 +415,26 @@ it.each(["a-first", "z-second"])(
     });
   },
 );
+
+it("lets Gateway callbacks run before cold discovery completes without losing tools", async () => {
+  await withInspectionState(async (state) => {
+    const events = state.path("cold-events.jsonl");
+    const ids = ["first", "second"];
+    const paths = ids.map((id) => writeToolPlugin({ root: state.path(id), id, events }));
+    const config = { plugins: pluginConfig(paths, ids) };
+    const before = new Promise<number>((resolve) => {
+      setImmediate(() => resolve(readEvents(events, "factory").length));
+    });
+    const tools = await resolveOpenClawPluginToolsForOptionsAsync({
+      options: {
+        config,
+        workspaceDir: state.workspaceDir,
+        pluginToolAllowlist: ids.map((id) => id + "_tool"),
+      },
+      resolvedConfig: config,
+    });
+    expect(tools.map((tool) => tool.name).toSorted()).toEqual(["first_tool", "second_tool"]);
+    expect(await before).toBe(0);
+    expect(readEvents(events, "factory")).toHaveLength(2);
+  });
+});

@@ -65,7 +65,7 @@ suite.define(() => {
       const gateway = await installMockGateway(page, {
         featureMethods: cronSidebarFeatureMethods,
         methodResponses: {
-          ...cronResponses([alpha]),
+          ...cronResponses([{ ...alpha, state: {} }]),
           "cron.runs": history([earlier]),
           "cron.run": { ok: true, enqueued: true, runId: "current" },
         },
@@ -76,7 +76,7 @@ suite.define(() => {
       await clock.click();
       await openAutomation(page, alpha.id);
       const status = page.locator(".cron-detail-meta .cron-detail-sub");
-      await expect.poll(() => status.textContent()).toContain("Running");
+      await gateway.setMethodResponse("cron.get", alpha);
       await page.locator('[data-test-id="cron-run-now"]').click();
       const queued = page.getByRole("status").filter({ hasText: "Run queued" });
       await queued.waitFor();
@@ -94,6 +94,10 @@ suite.define(() => {
         runAtMs: 2000,
       });
       await queued.waitFor({ state: "detached" });
+      await expect.poll(() => status.textContent()).toContain("Running");
+      await expect
+        .poll(() => page.locator(".callout[role=status]").filter({ hasText: "Running" }).count())
+        .toBe(1);
       await gateway.setMethodResponse("cron.runs", history([run("current", 2000), earlier]));
       await gateway.emitGatewayEvent("cron", {
         jobId: alpha.id,
@@ -102,6 +106,9 @@ suite.define(() => {
         runAtMs: 2000,
       });
       await expect.poll(() => status.textContent()).toContain("Completed");
+      await expect
+        .poll(() => page.locator(".callout[role=status]").filter({ hasText: "Running" }).count())
+        .toBe(0);
       const beforeMissing = await gateway.deferNext("cron.get", { id: alpha.id });
       await gateway.emitGatewayEvent("cron", { jobId: alpha.id, action: "removed" });
       await gateway.waitForRequest("cron.get", { match: { id: alpha.id }, after: beforeMissing });

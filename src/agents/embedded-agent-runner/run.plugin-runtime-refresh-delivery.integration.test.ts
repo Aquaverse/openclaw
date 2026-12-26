@@ -183,18 +183,23 @@ vi.doMock("../tools/message-tool-execution.js", async () => {
     },
   };
 });
+const refreshTools = () => [
+  pluginToolWithExecute(
+    "reload_runtime",
+    "Request a deferred plugin refresh",
+    async (_id, _args, signal) => {
+      await requestRefresh(signal);
+      return { ...jsonResult({ requested: true }), terminate: true };
+    },
+  ),
+];
 vi.doMock("../../plugins/tools.js", async () => ({
   ...(await vi.importActual<typeof import("../../plugins/tools.js")>("../../plugins/tools.js")),
-  resolvePluginTools: () => [
-    pluginToolWithExecute(
-      "reload_runtime",
-      "Request a deferred plugin refresh",
-      async (_id, _args, signal) => {
-        await requestRefresh(signal);
-        return { ...jsonResult({ requested: true }), terminate: true };
-      },
-    ),
-  ],
+  resolvePluginTools: refreshTools,
+  *resolvePluginToolsSteps() {
+    yield Promise.resolve();
+    return refreshTools();
+  },
 }));
 const { runEmbeddedAgent } = await import("./run.js");
 

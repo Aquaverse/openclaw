@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { ApprovalHistoryResult } from "../../../../packages/gateway-protocol/src/schema/approvals.js";
 import type {
   ExecApprovalGrantsListResult,
@@ -477,6 +477,7 @@ it("discloses one entry's fields and omits missing ones", async () => {
 });
 
 it("translates known plugin actions while preserving commands and custom titles", async () => {
+  onTestFinished(() => i18n.setLocale("en"));
   await i18n.setLocale("zh-CN");
   const items = ["Send email", "Access Google Docs", "Custom action"].map((title, index) => {
     const item = terminal(String(index), 3000 - index);

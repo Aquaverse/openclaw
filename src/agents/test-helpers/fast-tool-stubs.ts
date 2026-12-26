@@ -39,4 +39,8 @@ vi.mock("../tools/web-tools.js", () => ({
 
 vi.mock("../../plugins/tools.js", () => ({
   resolvePluginTools: () => [],
+  *resolvePluginToolsSteps() {
+    yield Promise.resolve();
+    return [];
+  },
 }));

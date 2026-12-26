@@ -1,4 +1,5 @@
 /** Builds agent tools registered by plugins, preserving plugin scope around callbacks and descriptors. */
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { isRecord, isStringArray } from "@openclaw/normalization-core/record-coerce";
 import { compileGlobPatterns, matchesAnyGlobPattern } from "../agents/glob-pattern.js";
 import { normalizeToolPolicyName } from "../agents/tool-policy.js";
@@ -7,10 +8,7 @@ import { captureAgentWorkspaceReadiness } from "../agents/workspace-readiness.js
 import { normalizeConversationReadInvocationOrigin } from "../channels/plugins/conversation-read-origin.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { resolveEnvironmentKey } from "../shared/environment-key.js";
-import {
-  getLoadedRuntimePluginRegistry,
-  createRuntimePluginManifestLookup,
-} from "./active-runtime-registry.js";
+import { getLoadedRuntimePluginRegistry } from "./active-runtime-registry.js";
 import {
   isBundledConversationReadToolRegistration,
   isHostRestrictedConversationReadTool,
@@ -19,7 +17,11 @@ import {
 import { applyTestPluginDefaults, normalizePluginsConfig } from "./config-state.js";
 import type { PluginMetadataSnapshotScopeRunner } from "./current-plugin-metadata-snapshot.js";
 import { createInstalledPluginEnabledPredicate } from "./installed-plugin-index.js";
-import { acquirePluginRegistryForInspection, loadPluginRegistryHandle } from "./loader.js";
+import {
+  acquirePluginRegistryForInspection,
+  loadOpenClawPluginsAsync,
+  loadPluginRegistryHandle,
+} from "./loader.js";
 import {
   isManifestPluginAvailableForControlPlane,
   loadManifestContractSnapshot,
@@ -30,8 +32,6 @@ import { getPluginInstance } from "./plugin-instance-scope.js";
 import type { PluginMetadataManifestView } from "./plugin-metadata-snapshot.types.js";
 import { capturePluginLifecycleAuthority } from "./registry-lifecycle.js";
 import type { PluginRegistry, PluginToolRegistration } from "./registry-types.js";
-import { getPluginRegistryState, getPluginRegistryVersion } from "./runtime-state.js";
-import { getPluginRuntimeLoadContextState } from "./runtime/load-context-state.js";
 import {
   buildPluginRuntimeLoadOptions,
   setPluginRuntimeLoadContext,
@@ -54,6 +54,7 @@ import {
 } from "./tool-inspection-state.js";
 import { setPluginToolMeta } from "./tool-metadata.js";
 import { recordToolDiagnostic } from "./tool-registration-diagnostics.js";
+import { preparePluginToolRegistry } from "./tool-registry-facts.js";
 import type { OpenClawPluginToolContext } from "./types.js";
 
 function normalizeDenylist(list?: string[]) {
@@ -217,81 +218,6 @@ type PluginToolResolutionParams = {
 
 type PluginToolLoadState = NonNullable<ReturnType<typeof resolvePluginToolLoadState>>;
 
-type PluginToolRegistryFacts = {
-  registrations: Map<string, PluginToolRegistration[]>;
-  findOwner: ReturnType<typeof createRuntimePluginManifestLookup>;
-  settledOutcomes: Set<string>;
-};
-
-const registryToolFacts = new WeakMap<
-  PluginRegistry,
-  {
-    version: number | undefined;
-    loaderIdentity: object | undefined;
-    snapshots: WeakMap<
-      PluginMetadataManifestView["plugins"],
-      WeakMap<PluginMetadataManifestView["byPluginId"], PluginToolRegistryFacts>
-    >;
-  }
->();
-
-function preparePluginToolRegistry(registry: PluginRegistry, snapshot: PluginMetadataManifestView) {
-  const version = getPluginRegistryVersion(registry);
-  const loaderIdentity = getPluginRuntimeLoadContextState(registry)?.loaderCacheIdentity;
-  // Registration is mutable until publication or loader completion. Metadata views can
-  // differ within a generation; neither their source precedence nor turn authority is shared.
-  const cacheable =
-    !getPluginRegistryState()?.registrationContext &&
-    (version !== undefined || loaderIdentity !== undefined);
-  let generation = cacheable ? registryToolFacts.get(registry) : undefined;
-  if (
-    cacheable &&
-    (!generation || generation.version !== version || generation.loaderIdentity !== loaderIdentity)
-  ) {
-    generation = { version, loaderIdentity, snapshots: new WeakMap() };
-    registryToolFacts.set(registry, generation);
-  }
-  // Contract readers can project a fresh view around the same immutable metadata.
-  let snapshots = generation?.snapshots.get(snapshot.plugins);
-  if (generation && !snapshots) {
-    snapshots = new WeakMap();
-    generation.snapshots.set(snapshot.plugins, snapshots);
-  }
-  const cached = snapshots?.get(snapshot.byPluginId);
-  if (cached) {
-    return cached;
-  }
-  const registrations = new Map<string, PluginToolRegistration[]>();
-  for (const entry of registry.tools) {
-    const entries = registrations.get(entry.pluginId);
-    if (entries) {
-      entries.push(entry);
-    } else {
-      registrations.set(entry.pluginId, [entry]);
-    }
-  }
-  const facts: PluginToolRegistryFacts = {
-    registrations,
-    findOwner: createRuntimePluginManifestLookup(registry, snapshot.plugins),
-    settledOutcomes: new Set(
-      registry.plugins
-        .filter((record) => {
-          const manifest = snapshot.byPluginId.get(record.id);
-          return (
-            (record.status === "disabled" || record.status === "error") &&
-            manifest !== undefined &&
-            record.origin === manifest.origin &&
-            record.rootDir === manifest.rootDir &&
-            record.source === manifest.source
-          );
-        })
-        .map((record) => record.id),
-    ),
-  };
-  snapshots?.set(snapshot.byPluginId, facts);
-  return facts;
-}
-
 export type PluginToolInspectionScope = Omit<
   Parameters<typeof resolvePluginToolLoadState>[0],
   "preparedRuntime"
@@ -409,16 +335,32 @@ function resolvePluginToolsSynchronously(steps: Generator<Promise<void>, AnyAgen
 
 export function* resolvePluginToolsSteps(
   params: PluginToolResolutionParams,
+  cooperative = false,
 ): Generator<Promise<void>, AnyAgentTool[], void> {
+  const started = performance.now();
   const loadState = resolvePluginToolLoadState(params);
-  return loadState && loadState.onlyPluginIds.length > 0
-    ? yield* resolvePluginToolsFromRegistry(params, loadState)
-    : [];
+  const selected = performance.now();
+  if (!loadState || !loadState.onlyPluginIds.length) {
+    return [];
+  }
+  if (cooperative && selected - started >= 16) {
+    yield nextTurn();
+    params.assertInvocationCurrent?.();
+  }
+  const result = yield* resolvePluginToolsFromRegistry(params, loadState, cooperative);
+  const elapsed = performance.now() - started;
+  if (selected - started >= 250) {
+    loadState.context.logger.warn(
+      `[trace:plugin-tools] selected=${loadState.onlyPluginIds.length} selectionMs=${Math.round(selected - started)} totalMs=${Math.round(elapsed)} cooperative=${cooperative}`,
+    );
+  }
+  return result;
 }
 
 function* resolvePluginToolsFromRegistry(
   params: PluginToolResolutionParams,
   loadState: PluginToolLoadState,
+  cooperative = false,
 ): Generator<Promise<void>, AnyAgentTool[], void> {
   const { context, env, onlyPluginIds, allowlist, snapshot } = loadState;
   const workspace = captureAgentWorkspaceReadiness(params.context.sessionKey);
@@ -469,15 +411,29 @@ function* resolvePluginToolsFromRegistry(
       !samePluginToolSource(inspection?.manifests.get(pluginId), snapshot.byPluginId.get(pluginId)),
   );
   if (missingPluginIds.length > 0) {
-    const registry = loadPluginRegistryHandle({
-      ...loadState.loadOptions,
-      onlyPluginIds: missingPluginIds,
-    });
-    const registrations = preparePluginToolRegistry(registry, snapshot).registrations;
-    for (const pluginId of missingPluginIds) {
-      owners.set(pluginId, { registry, tools: registrations.get(pluginId) ?? [] });
+    const options = { ...loadState.loadOptions, onlyPluginIds: missingPluginIds, activate: false };
+    const started = performance.now();
+    const bind = (registry: PluginRegistry) => {
+      const registrations = preparePluginToolRegistry(registry, snapshot).registrations;
+      for (const pluginId of missingPluginIds) {
+        owners.set(pluginId, { registry, tools: registrations.get(pluginId) ?? [] });
+      }
+    };
+    if (cooperative) {
+      // Use the loader's existing per-candidate yields and same-generation in-flight join.
+      yield loadOpenClawPluginsAsync(options).then(bind);
+      params.assertInvocationCurrent?.();
+    } else {
+      bind(loadPluginRegistryHandle(options));
+    }
+    const elapsed = performance.now() - started;
+    if (elapsed >= 250) {
+      context.logger.warn(
+        `[trace:plugin-tools] coldOwners=${missingPluginIds.length} loadMs=${Math.round(elapsed)}`,
+      );
     }
   }
+  let sliceStart = performance.now();
   const blockedPlugins = new Set<string>();
   const factories = createPluginToolFactoryResolver((message) => context.logger.error(message));
 
@@ -487,6 +443,11 @@ function* resolvePluginToolsFromRegistry(
     const owner = owners.get(pluginId);
     if (!owner) {
       continue;
+    }
+    if (cooperative && performance.now() - sliceStart >= 16) {
+      yield nextTurn();
+      params.assertInvocationCurrent?.();
+      sliceStart = performance.now();
     }
     owners.delete(pluginId);
     const { registry, tools: registrations } = owner;

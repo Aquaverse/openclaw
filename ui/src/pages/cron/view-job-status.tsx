@@ -36,6 +36,16 @@ export function describeJobSchedule(job: CronJob): string {
     : `${t("cron.events.label")}: ${source}`;
 }
 
+// Only the matching occurrence can supersede an out-of-date cron.get response.
+export function finishedOccurrence(job: CronJob, history?: CronRunLogEntry[]) {
+  return isCronJobRunning(job)
+    ? history?.find(
+        (entry) =>
+          entry.jobId === job.id && entry.runAtMs === job.state.runningAtMs && entry.status,
+      )
+    : undefined;
+}
+
 /** Runtime facts, not the authored occurrence, decide what happens next. */
 export function describeJobNextRun(
   job: CronJob,
@@ -48,10 +58,7 @@ export function describeJobNextRun(
     skipped: "cron.runs.runStatusSkipped",
   };
   if (isCronJobRunning(job)) {
-    // A terminal history row supersedes a stale snapshot only for that exact occurrence.
-    const terminal = history?.find(
-      (entry) => entry.jobId === job.id && entry.runAtMs === job.state.runningAtMs && entry.status,
-    );
+    const terminal = finishedOccurrence(job, history);
     return t(terminal?.status ? labels[terminal.status] : "cron.runs.runStatusRunning");
   }
   if (job.schedule.kind === "at" && job.state?.nextRunAtMs == null && job.state?.lastRunStatus) {
