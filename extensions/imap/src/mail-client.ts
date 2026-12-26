@@ -398,8 +398,21 @@ export async function sendEmail(
     throw error;
   });
 
+  if (!result.accepted?.length) {
+    throw new Error(
+      result.rejected?.length
+        ? "SMTP rejected all recipients. Check recipient addresses before retrying."
+        : "SMTP delivery status unknown. Do not resend automatically. Check the server delivery log first.",
+    );
+  }
   const sent = {
-    delivery: "sent" as const,
+    delivery: result.rejected?.length ? ("partial" as const) : ("sent" as const),
+    ...(result.rejected?.length
+      ? {
+          guidance:
+            "SMTP accepted only some recipients. Check rejected addresses and do not resend to accepted recipients.",
+        }
+      : {}),
     accepted: result.accepted,
     rejected: result.rejected,
     messageId: result.messageId,

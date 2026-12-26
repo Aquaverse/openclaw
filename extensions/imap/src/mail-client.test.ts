@@ -329,3 +329,47 @@ it.each([
   expect(smtp.sendMail).toHaveBeenCalledOnce();
   expect(imap.append).not.toHaveBeenCalled();
 });
+
+it("distinguishes partial SMTP acceptance from complete submission", async () => {
+  smtp.sendMail.mockResolvedValueOnce({
+    accepted: ["first@example.test"],
+    rejected: ["second@example.test"],
+    messageId: "<partial@example.test>",
+  });
+  const result = await sendEmail(account(), {
+    to: ["first@example.test", "second@example.test"],
+    subject: "Fixture",
+    text: "Test",
+  });
+  expect(result).toMatchObject({
+    delivery: "partial",
+    sentCopy: { status: "saved" },
+    rejected: ["second@example.test"],
+  });
+  expect(smtp.sendMail).toHaveBeenCalledOnce();
+});
+it.each([
+  [{ code: "EAUTH", responseCode: 535 }, "authentication failed"],
+  [{ code: "EENVELOPE", responseCode: 550 }, "SMTP rejected"],
+  [{ command: "DATA", code: "ETIMEDOUT" }, "Do not resend automatically"],
+  [{ command: "DATA", code: "ECONNRESET" }, "Do not resend automatically"],
+] as const)("does not retry or save a sent copy after %j", async (failure, hint) => {
+  smtp.sendMail.mockRejectedValueOnce(Object.assign(new Error("fixture"), failure));
+  await expect(
+    sendEmail(account(), { to: ["first@example.test"], subject: "Fixture", text: "Test" }),
+  ).rejects.toThrow(hint);
+  expect(smtp.sendMail).toHaveBeenCalledOnce();
+  expect(imap.append).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ accepted: [], rejected: ["blocked@example.test"] }, "SMTP rejected"],
+  [{}, "Do not resend automatically"],
+] as const)("does not mark empty SMTP acceptance as sent: %j", async (response, hint) => {
+  smtp.sendMail.mockResolvedValueOnce(response);
+  await expect(
+    sendEmail(account(), { to: ["blocked@example.test"], subject: "Test", text: "Test" }),
+  ).rejects.toThrow(hint);
+  expect(smtp.sendMail).toHaveBeenCalledOnce();
+  expect(imap.append).not.toHaveBeenCalled();
+});
