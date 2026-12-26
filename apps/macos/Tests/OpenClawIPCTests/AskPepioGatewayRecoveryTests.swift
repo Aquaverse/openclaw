@@ -5,6 +5,26 @@ import Testing
 struct AskPepioGatewayRecoveryTests {
     private let distribution = AppDistribution(infoDictionary: ["OpenClawProductIdentityPrefix": "ai.pepio"])
 
+    @Test func connectionCopy() {
+        let distribution = AppDistribution(infoDictionary: [
+            "OpenClawProductIdentityPrefix": "ai.pepio",
+            "OpenClawProductDisplayName": "Ask Pepio",
+        ])
+        func translated(_ text: String, _ language: String = "zh-Hans") -> String {
+            AskPepioAccountText.gateway(text, distribution: distribution, language: language)
+        }
+        #expect(translated("OpenClaw starts and monitors the Gateway on this Mac.") == "AskPepio 在此 Mac 上启动并监控 Gateway。")
+        #expect(translated("Tailscale is not installed") == "未安装 Tailscale")
+        #expect(translated("linked · auth 1m") == "已连接 · 1 分钟前已认证")
+        #expect(translated("linked · auth unknown · check degraded · status 403") == "已连接 · 认证时间未知 · 检查异常 · 状态码 403")
+        #expect(translated("Not linked — run openclaw login") == "尚未连接，请在“应用与连接”中登录。")
+        #expect(translated("linked · auth 1m · OpenClaw").hasSuffix(" · AskPepio"))
+        #expect(translated("Slack ready") == "Slack 已就绪")
+        #expect(translated("Slack not configured") == "Slack 未配置")
+        #expect(translated("Slack degraded · 403") == "Slack 异常 · 403")
+        #expect(translated("linked · auth 1m", "en") == "linked · auth 1m")
+    }
+
     @Test func freshInstallOnlyReplacesOrphanedManagedIntent() throws {
         let profile = AppProfile(environment: [:], bundledDefaultProfile: "nexus", distribution: self.distribution)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

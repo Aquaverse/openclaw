@@ -71,6 +71,9 @@ struct ConnectionSettingsView: View {
         .onChange(of: self.isActive) { _, active in
             self.updateActiveWork(active: active)
         }
+        .onChange(of: self.state.connectionMode) { _, _ in
+            self.updateActiveWork(active: self.isActive)
+        }
         .onDisappear { self.gatewayDiscovery.stop() }
         .sheet(isPresented: self.$showConnectionEditor) {
             PrimaryGatewayConnectionEditor(state: self.state) {
@@ -81,12 +84,12 @@ struct ConnectionSettingsView: View {
 
     private func updateActiveWork(active: Bool) {
         guard !self.isPreview else { return }
-        if active {
-            self.refreshGatewayStatus()
+        if active, self.state.connectionMode == .remote {
             self.gatewayDiscovery.start()
-        } else {
-            self.gatewayDiscovery.stop()
+            return
         }
+        self.gatewayDiscovery.stop()
+        if active { self.refreshGatewayStatus(force: false) }
     }
 
     // MARK: - Status
@@ -147,8 +150,9 @@ struct ConnectionSettingsView: View {
     private var connectionStatusTitle: String {
         switch self.state.connectionMode {
         case .local: AskPepioAccountText.gateway("Local Gateway")
-        case .remote: self.state.remoteTransport == .ssh ? "Remote Gateway via SSH" : "Remote Gateway direct"
-        case .unconfigured: "Gateway not configured"
+        case .remote: AskPepioAccountText.gateway(
+                self.state.remoteTransport == .ssh ? "Remote Gateway via SSH" : "Remote Gateway direct")
+        case .unconfigured: AskPepioAccountText.gateway("Gateway not configured")
         }
     }
 
@@ -156,14 +160,14 @@ struct ConnectionSettingsView: View {
         if let failure = self.localGatewayFailure { return AskPepioAccountText.gateway(failure) }
         switch self.state.connectionMode {
         case .local:
-            return AppDistribution.current.branded(self.gatewayManager.installation == .external
+            return AskPepioAccountText.gateway(self.gatewayManager.installation == .external
                 ? "OpenClaw connects to an independently managed Gateway on this Mac."
                 : "OpenClaw starts and monitors the Gateway on this Mac.")
         case .remote:
             let target = self.state.remoteTransport == .ssh ? self.state.remoteTarget : self.state.remoteUrl
             let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
-                return "Enter a remote endpoint so this Mac app can attach cleanly."
+                return AskPepioAccountText.gateway("Enter a remote endpoint so this Mac app can attach cleanly.")
             }
             // Disconnected status lines already name the endpoint; avoid printing it twice.
             let statusLine = self.controlStatusLine
@@ -174,7 +178,7 @@ struct ConnectionSettingsView: View {
             }
             return parts.joined(separator: " · ")
         case .unconfigured:
-            return "Choose local or remote before the app can attach to a Gateway."
+            return AskPepioAccountText.gateway("Choose local or remote before the app can attach to a Gateway.")
         }
     }
 
@@ -231,7 +235,7 @@ struct ConnectionSettingsView: View {
                     self.gatewayInstallerRow
                 case .external:
                     LabeledContent {
-                        Text(self.gatewayManager.status.label)
+                        Text(AskPepioAccountText.gateway(self.gatewayManager.status.label))
                             .foregroundStyle(.secondary)
                     } label: {
                         Text("Independently managed Gateway")
@@ -269,12 +273,12 @@ struct ConnectionSettingsView: View {
             onInstall: {
                 CLIInstallPrompter.shared.checkAndPromptIfNeeded(userInitiated: true)
             },
-            onRecheck: self.refreshGatewayStatus)
+            onRecheck: { self.refreshGatewayStatus(force: true) })
     }
 
-    private func refreshGatewayStatus() {
+    private func refreshGatewayStatus(force: Bool) {
         guard self.state.connectionMode == .local, self.gatewayManager.installation == .managed else { return }
-        self.gatewayManager.refreshEnvironmentStatus(force: true)
+        self.gatewayManager.refreshEnvironmentStatus(force: force)
     }
 
     // MARK: - Remote
@@ -394,10 +398,8 @@ struct ConnectionSettingsView: View {
                 Button(AppDistribution.current.branded(String(localized: "Open OpenClaw Settings…"))) { AppNavigationActions.openSettings() }
             } label: {
                 Text("App settings")
-                Text("""
-                Permissions, Quick Chat, voice, and updates live in Settings → This Mac in the main window \
-                and need a Gateway release that includes those pages.
-                """)
+                Text(AskPepioAccountText.gateway(
+                    "Open Settings in the main window to manage permissions, Quick Chat, voice, and updates."))
             }
         }
     }
@@ -459,11 +461,9 @@ extension ConnectionSettingsView {
         }
 
         let alert = NSAlert()
-        alert.messageText = "Log file not found"
-        alert.informativeText = """
-        Looked for openclaw logs in /tmp/openclaw/.
-        Run a health check or send a message to generate activity, then try again.
-        """
+        alert.messageText = AskPepioAccountText.gateway("Log file not found")
+        alert.informativeText = AskPepioAccountText.gateway(
+            "Run a health check or send a message to generate activity, then try again.")
         alert.alertStyle = .informational
         alert.addButton(withTitle: "OK")
         AppActivation.shared.presentAlert(alert)

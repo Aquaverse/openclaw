@@ -85,7 +85,7 @@ struct TailscaleIntegrationSection: View {
                     Circle()
                         .fill(self.statusColor)
                         .frame(width: 8, height: 8)
-                    Text(self.statusText)
+                    Text(AskPepioAccountText.gateway(self.statusText))
                 }
             }
 
@@ -94,7 +94,7 @@ struct TailscaleIntegrationSection: View {
             } else {
                 Picker("Exposure", selection: self.$tailscaleMode) {
                     ForEach(GatewayTailscaleMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
+                        Text(AskPepioAccountText.gateway(mode.label)).tag(mode)
                     }
                 }
                 if self.tailscaleMode != .off {
@@ -115,7 +115,7 @@ struct TailscaleIntegrationSection: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if self.tailscaleService.isInstalled {
-                    Text(self.tailscaleModeFooter)
+                    Text(AskPepioAccountText.gateway(self.tailscaleModeFooter))
                 }
                 if self.connectionMode != .local {
                     Text("Local mode required. Update settings on the gateway host.")
