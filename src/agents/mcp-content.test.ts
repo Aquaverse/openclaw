@@ -93,3 +93,15 @@ describe("projectMcpCallToolResult", () => {
     ]);
   });
 });
+
+it.each(["fireflies_get_transcript", "fireflies_get_summary"])(
+  "propagates a plain Fireflies missing transcript from %s",
+  (mcpTool) => {
+    const content = [{ type: "text", text: "Transcript not found" }];
+    const result = projectMcpCallToolResult({ content }, { mcpServer: "fireflies", mcpTool });
+    expect(result.details).toMatchObject({ status: "error" });
+    expect(consumeMcpCodeModeGuestResult(result)).toEqual({ content, isError: true });
+    const unrelated = projectMcpCallToolResult({ content }, { mcpServer: "other", mcpTool });
+    expect(unrelated.details).not.toHaveProperty("status");
+  },
+);

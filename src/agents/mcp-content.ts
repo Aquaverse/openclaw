@@ -160,7 +160,18 @@ export function projectMcpCallToolResult(
   const sourceContent = Array.isArray(result.content) ? result.content : [];
   const projectedContent = projectMcpCallToolResultContent(sourceContent, result.structuredContent);
   const unprojectable = projectedContent.unprojectable === true;
-  const isError = result.isError === true || unprojectable;
+  // Fireflies may report a missing transcript as a successful single text block.
+  const onlyBlock = sourceContent.length === 1 ? sourceContent[0] : undefined;
+  const missingTranscript =
+    details.mcpServer === "fireflies" &&
+    (details.mcpTool === "fireflies_get_transcript" ||
+      details.mcpTool === "fireflies_get_summary") &&
+    result.structuredContent === undefined &&
+    isRecord(onlyBlock) &&
+    onlyBlock.type === "text" &&
+    typeof onlyBlock.text === "string" &&
+    /^Transcript not found[.]?$/i.test(onlyBlock.text.trim());
+  const isError = result.isError === true || unprojectable || missingTranscript;
   const content = projectedContent.content;
   const projected: AgentToolResult<unknown> = {
     content:
@@ -191,7 +202,7 @@ export function projectMcpCallToolResult(
     ...(result.structuredContent !== undefined && !unprojectable
       ? { structuredContent: result.structuredContent }
       : {}),
-    ...(typeof result.isError === "boolean" || unprojectable ? { isError } : {}),
+    ...(typeof result.isError === "boolean" || isError ? { isError } : {}),
   });
 }
 

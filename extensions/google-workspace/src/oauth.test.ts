@@ -293,3 +293,22 @@ it("routes Google token exchange through the system proxy once without replaying
     spy.mockRestore();
   }
 });
+
+it.each([
+  [400, "invalid message ID"],
+  [404, "message not found"],
+  [401, "sign in again"],
+] as const)("explains Gmail read failures (%s) without leaking payloads", async (status, hint) => {
+  guardedFetch.mockResolvedValueOnce({
+    response: new Response(JSON.stringify({ error: { message: "private body" } }), { status }),
+    finalUrl: "https://gmail.googleapis.com/gmail/v1/users/me/messages/example",
+    release: vi.fn(async () => undefined),
+  });
+  const request = gmailApiJson({
+    accessToken: "fixture",
+    path: "users/me/messages/example",
+    auditContext: "google-workspace.gmail.read",
+  });
+  await expect(request).rejects.toThrow(hint);
+  await expect(request).rejects.not.toThrow(/private body|fixture/);
+});

@@ -68,6 +68,17 @@ function googleApiFailureMessage(
     const apiLabel = serviceLabel ? `${serviceLabel} API` : "Google API";
     return `${apiLabel} is not enabled for the Google Cloud project used by Ask Pepio. Enable ${apiLabel} in that project, then try again.`;
   }
+  if (auditContext === "google-workspace.gmail.read") {
+    if (status === 400) {
+      return "Gmail rejected the request (400). Check for an invalid message ID and use the ID returned by gmail_search for this account.";
+    }
+    if (status === 404) {
+      return "Gmail message not found (404). Check the selected account and search again.";
+    }
+    if (status === 401) {
+      return "Gmail authentication failed (401). Please sign in again.";
+    }
+  }
   if (status === 403 && serviceLabel === "Gmail") {
     return "Google denied Gmail access (403). Verify that Gmail API is enabled in the OAuth client's Google Cloud project and that the selected account has Gmail enabled, then try again.";
   }
