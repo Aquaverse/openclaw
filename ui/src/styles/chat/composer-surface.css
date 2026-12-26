@@ -395,6 +395,12 @@
   min-width: 0;
 }
 
+.agent-chat__run-status-announcement.sr-only {
+  inset-block-end: 100%;
+  inset-inline-start: 0;
+  margin: 0;
+}
+
 .agent-chat__composer-combobox {
   position: relative;
   isolation: isolate;

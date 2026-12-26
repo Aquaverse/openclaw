@@ -171,6 +171,12 @@
   pointer-events: auto;
 }
 
+/* Reserve the actual action and timestamp slots even before hover. Absolute
+   positioning gives hidden controls the same accessibility bounds as their siblings. */
+.chat-group.user:not(.chat-group--peer) > .chat-group-footer--persistent-identity {
+  --chat-footer-detail-position: static;
+}
+
 /* Delivery recovery stays visible even when identity metadata is collapsed. */
 .chat-group-footer.chat-group-footer--send-status {
   --chat-footer-detail-position: static;
