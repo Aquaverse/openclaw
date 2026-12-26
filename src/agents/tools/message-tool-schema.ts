@@ -1,6 +1,7 @@
 import { Type, type TSchema } from "typebox";
 import { CHANNEL_MESSAGE_ACTION_NAMES } from "../../channels/plugins/message-action-names.js";
 import type { ChannelMessageActionName } from "../../channels/plugins/types.public.js";
+import { CHANNEL_HISTORY_DESCRIPTION } from "../../infra/outbound/channel-target.js";
 import { POLL_CREATION_PARAM_DEFS, SHARED_POLL_CREATION_PARAM_NAMES } from "../../poll-params.js";
 import { createCachedToolSchema } from "../schema/cached-schema.js";
 import {
@@ -554,7 +555,8 @@ function buildMessageToolSchema(actions: readonly string[], options: MessageTool
   return Type.Object({
     action: stringEnum(actions, {
       description:
-        'Select one action. For action="send", provide message or another send payload; fields for other actions do not count as send content.',
+        'Select one action. For action="send", provide message or another send payload; fields for other actions do not count as send content.' +
+        (activeActions.has("read") ? CHANNEL_HISTORY_DESCRIPTION : ""),
     }),
     ...properties,
     ...schemaOptions.extraProperties,

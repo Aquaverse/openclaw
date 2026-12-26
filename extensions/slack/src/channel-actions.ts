@@ -16,10 +16,17 @@ import {
   normalizeOptionalLowercaseString,
   normalizeOptionalString,
 } from "openclaw/plugin-sdk/string-coerce-runtime";
-import { resolveDefaultSlackAccountId, resolveSlackMarkdownOptions } from "./accounts.js";
+import {
+  resolveDefaultSlackAccountId,
+  resolveSlackMarkdownOptions,
+  resolveSlackAccount,
+  resolveSlackOperationToken,
+} from "./accounts.js";
 import type { SlackActionContext } from "./action-context.js";
 import type { SlackBlock } from "./blocks-render.js";
+import { getSlackWebApiErrorData } from "./errors.js";
 import { normalizeSlackOutboundText } from "./format.js";
+import { getSlackInstallationKind } from "./installation-identity-state.js";
 import { SLACK_EDIT_TEXT_MAX_BYTES } from "./limits.js";
 import { extractSlackToolSend } from "./message-actions.js";
 import { describeSlackMessageTool } from "./message-tool-api.js";
@@ -137,6 +144,21 @@ function resolveSlackActionContext(
     requesterSenderId: ctx.requesterSenderId ?? undefined,
     assertDirectAdapterHandoff: ctx.assertDirectAdapterHandoff,
   };
+}
+
+async function withSlackScopeHint<T>(fallback: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const data = getSlackWebApiErrorData(error);
+    if (data?.error !== "missing_scope") {
+      throw error;
+    }
+    throw new Error(
+      `Slack missing_scope. Grant ${normalizeOptionalString(data.needed) ?? fallback} and reconnect this account.`,
+      { cause: error },
+    );
+  }
 }
 
 export function createSlackActions(
@@ -309,15 +331,48 @@ export function createSlackActions(
       }
 
       if (action === "read") {
-        return await invokeSlackAction({
-          action: "readMessages",
-          channelId: resolveChannelId(),
-          limit: actionParams.limit,
-          before: readStringParam(actionParams, "before"),
-          after: readStringParam(actionParams, "after"),
-          messageId: readStringParam(actionParams, "messageId"),
-          threadId: readStringParam(actionParams, "threadId"),
-        });
+        const raw =
+          readStringParam(actionParams, "channelId") ??
+          readStringParam(actionParams, "to", { required: true });
+        let channelId: string;
+        if (raw.startsWith("#")) {
+          const account = resolveSlackAccount({ cfg, accountId });
+          const token = resolveSlackOperationToken(account, "read");
+          if (
+            !account.enabled ||
+            (account.actions ?? cfg.channels?.slack?.actions)?.messages === false ||
+            !token
+          ) {
+            throw new Error("Enable Slack messages and connect this account before reading.");
+          }
+          if (
+            !raw.slice(1).trim() ||
+            getSlackInstallationKind(account.accountId) === "enterprise"
+          ) {
+            throw new Error("Use a workspace-qualified Slack channel ID.");
+          }
+          const { resolveSlackChannelAllowlist } = await import("./resolve-channels.js");
+          const [match] = await withSlackScopeHint("channels:read or groups:read", () =>
+            resolveSlackChannelAllowlist({ token, entries: [raw] }),
+          );
+          if (!match?.resolved || !match.id || match.archived) {
+            throw new Error("Slack channel unavailable. Check membership or use a channel ID.");
+          }
+          channelId = match.id;
+        } else {
+          channelId = resolveChannelId();
+        }
+        return await withSlackScopeHint("channels:history or groups:history", () =>
+          invokeSlackAction({
+            action: "readMessages",
+            channelId,
+            limit: actionParams.limit,
+            before: readStringParam(actionParams, "before"),
+            after: readStringParam(actionParams, "after"),
+            messageId: readStringParam(actionParams, "messageId"),
+            threadId: readStringParam(actionParams, "threadId"),
+          }),
+        );
       }
 
       if (action === "edit") {
@@ -382,7 +437,9 @@ export function createSlackActions(
         const limit = readPositiveIntegerParam(actionParams, "limit", {
           message: "limit must be a positive integer.",
         });
-        return await invokeSlackAction({ action: "emojiList", limit });
+        return await withSlackScopeHint("emoji:read", () =>
+          invokeSlackAction({ action: "emojiList", limit }),
+        );
       }
 
       if (action === "download-file") {

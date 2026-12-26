@@ -163,6 +163,7 @@ async function getDirectoryEntries(params: {
   query?: string;
   runtime?: RuntimeEnv;
   preferLiveOnMiss?: boolean;
+  exactName?: (entry: ChannelDirectoryEntry) => boolean;
   plugin?: ChannelPlugin;
 }): Promise<ChannelDirectoryEntry[]> {
   const plugin = params.plugin ?? getRuntimeVisibleChannelPlugin(params.channel);
@@ -177,7 +178,10 @@ async function getDirectoryEntries(params: {
     accountId: params.accountId,
     kind: params.kind,
     // Plugin metadata is stable; in-place edits use the normal TTL or explicit reset.
-    signature: pluginId?.toString(),
+    signature: [
+      pluginId,
+      params.exactName ? "exact" : params.preferLiveOnMiss ? "fallback" : "local",
+    ].join("-"),
     query: cacheQuery,
   });
   const cached = directoryCache.get(cacheKey, params.cfg);
@@ -205,8 +209,14 @@ async function getDirectoryEntries(params: {
     });
   };
   let entries = await listEntries(false);
-  if (entries.length === 0 && params.preferLiveOnMiss) {
-    // Empty directory results get one live lookup before caching the final result.
+  // A substring hit in configured channels must not hide an exact live match.
+  if (
+    params.preferLiveOnMiss &&
+    (entries.length === 0 ||
+      (params.exactName &&
+        !entries.some(params.exactName) &&
+        plugin?.directory?.[params.kind === "user" ? "listPeersLive" : "listGroupsLive"]))
+  ) {
     entries = await listEntries(true);
   }
   directoryCache.set(cacheKey, entries, params.cfg);
@@ -356,6 +366,12 @@ export async function resolveNamedChannelTarget(params: {
   if (!kind || !query || !plugin?.directory) {
     return null;
   }
+  const fold = (value: string) => value.normalize("NFKC").toLowerCase();
+  const wanted = fold(query);
+  const bare = (value?: string) =>
+    value ? fold(stripTargetPrefixes(value, params.channel, plugin)) : "";
+  const exactName = (entry: ChannelDirectoryEntry) =>
+    bare(entry.name) === wanted || bare(entry.handle) === wanted;
   let entries: ChannelDirectoryEntry[];
   try {
     entries = await getDirectoryEntries({
@@ -364,6 +380,7 @@ export async function resolveNamedChannelTarget(params: {
       accountId: params.accountId,
       kind,
       query,
+      exactName,
       runtime: params.runtime,
       preferLiveOnMiss: true,
       plugin,
@@ -373,13 +390,7 @@ export async function resolveNamedChannelTarget(params: {
     // (IRC, Matrix, Telegram usernames) must still be sent to as typed.
     return null;
   }
-  const fold = (value: string) => value.normalize("NFKC").toLowerCase();
-  const wanted = fold(query);
-  const bare = (value?: string) =>
-    value ? fold(stripTargetPrefixes(value, params.channel, plugin)) : "";
-  const exact = entries.filter(
-    (entry) => bare(entry.name) === wanted || bare(entry.handle) === wanted,
-  );
+  const exact = entries.filter(exactName);
   if (exact.length > 1) {
     return {
       ok: false,

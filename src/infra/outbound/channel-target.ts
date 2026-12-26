@@ -7,3 +7,6 @@ export const CHANNEL_TARGET_DESCRIPTION =
 /** Human-readable description for repeated message-action destinations. */
 export const CHANNEL_TARGETS_DESCRIPTION =
   "Recipient/channel targets (same format as --target); accepts ids or names when the directory is available.";
+
+export const CHANNEL_HISTORY_DESCRIPTION =
+  " For read, Slack accepts a channel ID or #name. Telegram history is limited to the current authenticated group and topic, not desktop or other chats. WhatsApp history is unavailable.";

@@ -143,7 +143,7 @@ export function createHostedConversationTools(
       name: "conversations_list",
       displaySummary: "List exact external conversation addresses.",
       description:
-        "List external conversations as stable conversationRef values. Sessions hold local model context; conversationRef selects an exact external channel destination.",
+        "List external conversations as stable conversationRef values. Sessions hold local model context; conversationRef selects an exact external channel destination. Listing a destination does not grant history access.",
       parameters: ConversationsListSchema,
       outputSchema: ConversationListResultSchema,
       execute: async (_toolCallId, args) => {

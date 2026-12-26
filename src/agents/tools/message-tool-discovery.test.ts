@@ -261,7 +261,12 @@ describe("message tool discovery cache stability", () => {
       currentChannelProvider: "telegram",
       preparedMessageToolCatalog: catalog([channel("telegram", ["send", "react"])]),
     });
-    expect(result.schema.properties.action).toMatchObject({ enum: ["edit", "read"] });
+    expect(result.schema.properties.action).toMatchObject({
+      enum: ["edit", "read"],
+      description: expect.stringMatching(
+        /Slack.*#name.*Telegram.*current authenticated group and topic.*WhatsApp history is unavailable/,
+      ),
+    });
     expect(result.description).not.toContain("react");
   });
 });
