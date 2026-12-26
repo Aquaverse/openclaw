@@ -4,7 +4,7 @@ export const PEOPLE_FIX_MESSAGES = {
   "pp.btn.merge": ["合并到…", "Merge into…"],
   "pp.dlg.merge": ["合并“{name}”", "Merge “{name}”"],
   "pp.merge.intro": [
-    "只有“确实是同一个人”才合并。合并后，这条记录会收起（留一个“已合并到…”的标记），他的承诺、联系方式和名字都归到保留下来的那一位名下。",
+    "只有“确实是同一个人”才合并。合并后，这条记录会收起（留一个“已合并到…”的标记），该联系人的承诺、联系方式和名字都归到保留下来的那一位名下。",
     "Merge only when these are really the same person. This record folds away (leaving an “merged into…” marker); its commitments, contacts and names go to the person who stays.",
   ],
   "pp.merge.keep": ["保留哪一位", "Who stays"],
@@ -20,9 +20,9 @@ export const PEOPLE_FIX_MESSAGES = {
     "{n} 条未结案的承诺、{m} 条已结案的承诺，改记在 {name} 名下。这是同一个人，所以责任版本不变，已告知和对方回应都保留。",
     "{n} open and {m} closed commitments move to {name}. It is the same person, so the responsibility version and the told / response states stay.",
   ],
-  "pp.merge.noCommitments": ["他名下没有承诺。", "Nothing is recorded under this person."],
+  "pp.merge.noCommitments": ["其名下没有承诺。", "Nothing is recorded under this person."],
   "pp.merge.names": [
-    "“{from}”和他的别名会成为 {name} 的别名，以后用这些名字也能找到他。",
+    "“{from}”和已有别名会成为 {name} 的别名，以后用这些名字也能找到合并后的联系人。",
     "“{from}” and its aliases become aliases of {name}.",
   ],
   "pp.merge.contacts": [

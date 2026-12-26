@@ -99,7 +99,7 @@ export const WORK_MESSAGES = {
 
   // Detail
   "work.d.back": ["‹ 返回", "‹ Back"],
-  "work.d.want": ["我要的结果", "The result I want"],
+  "work.d.want": ["你要的结果", "The result you want"],
   "work.d.progress": ["现在进展", "Progress"],
   "work.d.next": ["下一步", "Next"],
   "work.d.updated": ["更新于 {time}", "Updated {time}"],
@@ -196,6 +196,9 @@ export const WORK_MESSAGES = {
   "work.lr.coordination": ["协作", "Coordination"],
   "work.lr.handoff_result": ["交接结果", "Handoff result"],
   "work.lr.output_dependency": ["依赖产出", "Output dependency"],
+  "work.actor.user": ["用户", "User"],
+  "work.actor.agent": ["智能体", "Agent"],
+  "work.actor.system": ["系统", "System"],
   "work.ev.created": ["创建", "Created"],
   "work.ev.retitled": ["改了标题", "Renamed"],
   "work.ev.outcome_changed": ["改了期望的结果", "Changed the wanted result"],

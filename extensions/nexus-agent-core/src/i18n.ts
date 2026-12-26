@@ -416,7 +416,7 @@ const CATALOG = {
     "I understand: a permanent purge cannot be undone and removes the file's content and index.",
   ],
   "files.purge.note": [
-    "只保证文件库内已清除；你自己的备份、云同步和快照里的副本不受影响。",
+    "只保证资料库内已清除；你自己的备份、云同步和快照里的副本不受影响。",
     "This only guarantees the file is gone from the vault; copies in your own backups, cloud sync or snapshots are not touched.",
   ],
   "files.sensitiveNote": [
@@ -484,7 +484,7 @@ const CATALOG = {
   "files.imp.path": ["路径", "Path"],
   "files.imp.placeholder": ["例如 ~/Downloads/invoice.pdf", "e.g. ~/Downloads/invoice.pdf"],
   "files.imp.note": [
-    "只能导入已配置文件夹里的普通文件，并复制一份到文件库。密钥目录、系统目录和 Ask Pepio 状态目录会被拒绝。",
+    "只能导入已配置文件夹里的普通文件，并复制一份到资料库。密钥目录、系统目录和 Ask Pepio 状态目录会被拒绝。",
     "Only regular files inside the configured folders can be imported, and the file is copied into the vault. Credential folders, system folders and the Ask Pepio state folder are refused.",
   ],
   "files.imp.send": ["导入", "Import"],

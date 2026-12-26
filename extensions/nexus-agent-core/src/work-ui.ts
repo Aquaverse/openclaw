@@ -462,14 +462,15 @@ function meansText(lang: Lang, detail: WorkDetail, now: number): string {
 }
 
 /** How a step reads as a completion criterion: met, in the person's or the world's hands, not started, or missed. */
-function criterionOf(phase: string): "ok" | "wait" | "todo" | "miss" {
+function criterionOf(phase: string): "ok" | "wait" | "todo" | "miss" | "partial" {
   switch (phase) {
     case "completed":
       return "ok";
     case "failed":
     case "cancelled":
-    case "partial":
       return "miss";
+    case "partial":
+      return "partial";
     case "running":
     case "waiting_input":
     case "waiting_approval":
@@ -480,7 +481,7 @@ function criterionOf(phase: string): "ok" | "wait" | "todo" | "miss" {
   }
 }
 
-const CRITERION_MARK = { ok: "✓", miss: "✕", wait: "", todo: "" } as const;
+const CRITERION_MARK = { ok: "✓", partial: "◐", miss: "✕", wait: "", todo: "" } as const;
 
 function criteriaSection(detail: WorkDetail, lang: Lang, withActions: boolean): string {
   const steps = detail.tasks.filter((task) => !task.superseded);
@@ -650,7 +651,7 @@ function detailPane(data: WorksPageData, lang: Lang, base: string, withActions: 
             .map((event) => ({
               when: shortTime(event.createdAt, now, lang),
               text: coded(lang, "work.ev.", event.kind),
-              tag: event.actor,
+              tag: coded(lang, "work.actor.", event.actor),
             })),
         )}</div>`
       : "";

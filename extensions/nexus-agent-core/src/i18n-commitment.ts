@@ -54,7 +54,7 @@ export const COMMITMENT_MESSAGES = {
   "cm.btn.toRequired": ["设为必要", "Make required"],
   "cm.btn.toReference": ["改为仅参考", "Make reference only"],
 
-  "cm.dlg.new": ["记录一项承诺", "Record a commitment"],
+  "cm.dlg.new": ["记录承诺", "Record a commitment"],
   "cm.dlg.edit": ["编辑承诺", "Edit commitment"],
   "cm.dlg.comm": ["记录告知情况", "Record that you told them"],
   "cm.dlg.accept": ["记录对方的回应", "Record their response"],

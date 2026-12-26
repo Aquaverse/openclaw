@@ -51,11 +51,11 @@ export const PEOPLE_HINT_MESSAGES = {
     "Undone; if “{name}” still matches, the reminder comes back.",
   ],
   "pp.dlg.off.prefill": [
-    "原因里预填的是上次删除他时写的，请按这次的情况修改。",
+    "原因里预填的是上次删除该联系人时写的，请按这次的情况修改。",
     "The reason is filled in from the last time this person was deleted; change it to fit this time.",
   ],
   "cm.imp.helpers": [
-    "有 {n} 位协助的人（{names}）：他们的协助记录会保留，不会被改动。",
+    "有 {n} 位协助的人（{names}）：这些协助记录会保留，不会被改动。",
     "{n} helpers ({names}): their records stay as they are.",
   ],
   "cm.f.helpers": ["协助的人（可选）", "People who help (optional)"],

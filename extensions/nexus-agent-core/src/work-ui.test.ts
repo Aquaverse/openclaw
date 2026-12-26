@@ -255,6 +255,32 @@ describe("work page list", () => {
 });
 
 describe("work page detail", () => {
+  it("distinguishes partial steps from failures and translates activity roles", () => {
+    const v = view("w1", "in_progress", {
+      tasks: ["partial", "failed"].map((phase) => ({
+        id: phase,
+        title: phase,
+        status: "failed",
+        phase,
+        superseded: false,
+      })),
+    });
+    const events = ["user", "agent", "system"].map((actor, seq) => ({
+      id: String(seq),
+      seq,
+      actor,
+      kind: "created",
+      createdAt: NOW,
+    }));
+    const html = renderWorksPage(
+      page({ picked: true, works: [v], detail: detailOf(v, { events }) }),
+      { lang: "zh" },
+    );
+    assert.match(html, /nx-ck-partial">◐/);
+    assert.match(html, /nx-ck-miss">✕/);
+    assert.match(visible(html), /系统.*智能体.*用户/);
+    assert.doesNotMatch(visible(html), /\b(user|agent|system)\b/);
+  });
   it("opens with the wanted result, the progress and the next step, and says what done means", () => {
     const v = view("w1", "in_progress", {
       tasks: [
@@ -272,10 +298,10 @@ describe("work page detail", () => {
       },
     );
     const text = visible(html);
-    assert.match(text, /我要的结果 订好去纽约的机票/);
+    assert.match(text, /你要的结果 订好去纽约的机票/);
     assert.match(text, /现在进展 1\/2 步已完成/);
     assert.match(html, /class="nx-ring nx-p50"/);
-    assert.match(text, /1\/2 步 我要的结果/);
+    assert.match(text, /1\/2 步 你要的结果/);
     assert.match(text, /完成标准 暂定：所有步骤都成功/);
     assert.doesNotMatch(html, /nexus-nav:\/tasks\//);
     assert.match(html, /nx-ck nx-ck-ok">✓/);
@@ -400,12 +426,12 @@ describe("work page detail", () => {
       renderWorksPage(page({ works: [v], detail: detailOf(v) }), { lang: "zh" }),
     );
     assert.doesNotMatch(json, /book_train_tickets/);
-    assert.match(json, /我要的结果 title w1/);
+    assert.match(json, /你要的结果 title w1/);
     v.work.requestText = "订两张去北京的火车票";
     const words = visible(
       renderWorksPage(page({ works: [v], detail: detailOf(v) }), { lang: "zh" }),
     );
-    assert.match(words, /我要的结果 订两张去北京的火车票/);
+    assert.match(words, /你要的结果 订两张去北京的火车票/);
   });
 
   it("shows the real first cause of a block", () => {
@@ -611,7 +637,7 @@ describe("work page detail", () => {
       }),
     );
     assert.match(text, /A decision is waiting for you/);
-    assert.match(text, /The result I want/);
+    assert.match(text, /The result you want/);
   });
 
   it("names what a link points at instead of showing its id, and falls back to the id when the name is gone", () => {

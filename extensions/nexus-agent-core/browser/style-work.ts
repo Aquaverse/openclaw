@@ -80,6 +80,7 @@ ${RING_CLASSES}
 .nx-ck-ok{background:var(--nx-green);color:#fff}
 .nx-ck-wait{border:1.5px solid var(--nx-amber)}
 .nx-ck-todo{border:1.5px dashed var(--nx-mute)}
+.nx-ck-partial{color:var(--nx-amber);background:var(--nx-amber-soft)}
 .nx-ck-miss{background:var(--nx-gray-soft);color:var(--nx-gray)}
 .nx-step-t{font-weight:500}
 .nexus-page .nx-li a{color:var(--nx-text);text-decoration:none}

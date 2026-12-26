@@ -14,7 +14,7 @@ export const PEOPLE_SPLIT_MESSAGES = {
     "There is nothing here to split. To add one more person, use “Add a person”.",
   ],
   "pp.split.intro": [
-    "“{name}”这条记录其实是两个人？先给新的那位起个名字，再选出属于他的联系方式、称呼和承诺；没选的都留在“{name}”名下。",
+    "“{name}”这条记录其实是两个人？先给新的那位起个名字，再选出属于新联系人的联系方式、称呼和承诺；没选的都留在“{name}”名下。",
     "Does “{name}” actually hold two people? Name the new one, then pick the contacts, names and commitments that are theirs; whatever you leave unpicked stays with “{name}”.",
   ],
   "pp.split.name": ["新的那位叫什么", "Who the new person is"],
