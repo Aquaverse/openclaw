@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 
@@ -31,7 +31,7 @@ export type BrowserSession = {
 
 export function readBrowserSession(value: unknown): BrowserSession | undefined {
   if (!isRecord(value)) {
-    return;
+    return undefined;
   }
   const {
     ap_user_id,
@@ -55,7 +55,7 @@ export function readBrowserSession(value: unknown): BrowserSession | undefined {
       (typeof refresh_expires_at === "number" && Number.isFinite(refresh_expires_at))
     )
   ) {
-    return;
+    return undefined;
   }
   return {
     ap_user_id,
@@ -68,6 +68,56 @@ export function readBrowserSession(value: unknown): BrowserSession | undefined {
 
 export function unexpired(expiry: number | null) {
   return expiry === null || expiry * 1000 > Date.now();
+}
+
+export function cookieName(req: IncomingMessage) {
+  return "askpepio_browser_" + req.socket.localPort;
+}
+
+export function browserSignature(secret: string, origin: string, value: string) {
+  return createHmac("sha256", secret)
+    .update(origin + "\n" + value)
+    .digest("hex");
+}
+
+export function matchesBrowserSignature(received: string, expected: string) {
+  return (
+    /^[a-f0-9]{64}$/.test(received) && timingSafeEqual(Buffer.from(received), Buffer.from(expected))
+  );
+}
+
+export function issueDesktopBridgeCookie(
+  req: IncomingMessage,
+  res: ServerResponse,
+  origin: string,
+  secret: string | undefined,
+  purpose: "desktop" | "desktop-renew",
+) {
+  const proof = req.headers["x-askpepio-desktop"];
+  if (
+    !secret ||
+    typeof proof !== "string" ||
+    !/^\d{10}\.[a-f0-9]{64}$/.test(proof) ||
+    Math.abs(Date.now() / 1000 - Number(proof.slice(0, 10))) >= 30 ||
+    !matchesBrowserSignature(
+      proof.slice(11),
+      browserSignature(secret, origin, purpose + ":" + proof.slice(0, 10)),
+    )
+  ) {
+    return false;
+  }
+  const expiry = String(Date.now() + 8 * 3600_000);
+  res.setHeader(
+    "Set-Cookie",
+    cookieName(req) +
+      "=" +
+      expiry +
+      "." +
+      browserSignature(secret, origin, expiry) +
+      "; HttpOnly; SameSite=Strict; Path=/" +
+      (origin.startsWith("https:") ? "; Secure" : ""),
+  );
+  return true;
 }
 
 export function writeBrowserSession(
@@ -90,7 +140,7 @@ export function writeBrowserSession(
   const maxAge = expiry === null ? 400 * 86400 : Math.max(0, Math.ceil(expiry - Date.now() / 1000));
   res.setHeader(
     "Set-Cookie",
-    `askpepio_browser_${req.socket.localPort}=${body}.${sign(body)}; Max-Age=${maxAge}; HttpOnly; SameSite=Strict; Path=/${origin.startsWith("https:") ? "; Secure" : ""}`,
+    `${cookieName(req)}=${body}.${sign(body)}; Max-Age=${maxAge}; HttpOnly; SameSite=Strict; Path=/${origin.startsWith("https:") ? "; Secure" : ""}`,
   );
 }
 

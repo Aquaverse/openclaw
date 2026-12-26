@@ -32,6 +32,7 @@ final class ControlUIDocumentHost {
     var hasLiveContent = false
     var isShowingFailurePage = false
     private(set) var pendingLoad: Task<Void, Never>?
+    private var desktopRenewal: Task<Void, Never>?
     var isAvailable: () -> Bool = { true }
     // A retained document may outlive its presentation while WebKit stops it.
     var isNativeAuthAvailable: () -> Bool = { false }
@@ -86,6 +87,7 @@ final class ControlUIDocumentHost {
     }
 
     isolated deinit {
+        self.desktopRenewal?.cancel()
         self.nativeStartupObservation?.cancel()
         self.cancelDownloads()
     }
@@ -139,7 +141,26 @@ final class ControlUIDocumentHost {
         self.hasLiveContent = false
         self.isShowingFailurePage = false
         guard let browserSessionLease else {
-            self.webView.load(DesktopAccount.documentRequest(url))
+            guard let session = DesktopAccount.desktopSession(for: url) else {
+                self.webView.load(URLRequest(url: url))
+                return
+            }
+            self.webView.load(session.documentRequest)
+            self.desktopRenewal = Task { @MainActor [weak self] in
+                // The eight-hour grant ages during sleep. ContinuousClock also
+                // counts sleep, so an overdue renewal runs as soon as we resume.
+                let interval = Duration.seconds(7 * 3600)
+                var delay = interval
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: delay, clock: .continuous) } catch { return }
+                    guard let self, self.isAvailable(), !self.isShowingFailurePage,
+                          Self.isTrustedLinkSource(self.webView.url, dashboardURL: self.currentURL)
+                    else { return }
+                    let status = await session.renew(in: self.webView)
+                    if status == 403 { return }
+                    delay = status == 204 ? interval : .seconds(30)
+                }
+            }
             return
         }
         let controller = self.webView.configuration.userContentController
@@ -160,6 +181,8 @@ final class ControlUIDocumentHost {
     }
 
     func retirePendingLoad() {
+        self.desktopRenewal?.cancel()
+        self.desktopRenewal = nil
         self.cancelDownloads()
         self.pendingLoad?.cancel()
         self.pendingLoad = nil

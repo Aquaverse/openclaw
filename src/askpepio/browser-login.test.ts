@@ -571,6 +571,58 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
         headers: { Authorization: `Privacy ${switchedOwner}:${desktopProof}` },
       }),
     );
+    // The WebView stays open through the workday and can sleep past the next renewal.
+    const renewDesktop = (previous: string, from = origin) => {
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const proof = createHmac("sha256", desktopSecret)
+        .update(origin + "\ndesktop-renew:" + timestamp)
+        .digest("hex");
+      return request(origin + "/__askpepio/desktop-session", {
+        method: "POST",
+        headers: { origin: from, cookie: previous, "x-askpepio-desktop": timestamp + "." + proof },
+      });
+    };
+    const started = Date.now();
+    const desktopClock = vi.spyOn(Date, "now");
+    try {
+      desktopClock.mockReturnValue(started + 7 * 3600_000);
+      const unsigned = await request(origin + "/__askpepio/desktop-session", {
+        method: "POST",
+        headers: { origin, cookie: desktopCookie },
+      });
+      expect(unsigned.status).toBe(403);
+      expect(unsigned.headers.has("set-cookie")).toBe(false);
+      const proactive = await renewDesktop(desktopCookie);
+      expect(proactive.status).toBe(204);
+      const renewed = responseCookie(proactive);
+      desktopClock.mockReturnValue(started + 9 * 3600_000);
+      const models = (value: string) =>
+        request(refresh, { method: "POST", headers: { origin, cookie: value } });
+      expect((await models(desktopCookie)).status).toBe(403);
+      expect((await models(renewed)).status).toBe(204);
+      desktopClock.mockReturnValue(started + 20 * 3600_000);
+      expect((await request(privacy, { headers: { cookie: renewed } })).status).toBe(403);
+      expect((await renewDesktop(renewed, "https://other.invalid")).status).toBe(403);
+      const awake = await renewDesktop(renewed);
+      expect(awake.status).toBe(204);
+      const resumed = responseCookie(awake);
+      expect((await models(resumed)).status).toBe(204);
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(desktopPolicy));
+      expect(await (await request(privacy, { headers: { cookie: resumed } })).json()).toEqual(
+        desktopPolicy,
+      );
+      expect(
+        (await request(origin + "/check-upgrade", { headers: { origin, cookie: resumed } })).status,
+      ).toBe(200);
+      await writeFile(marker, "");
+      expect((await renewDesktop(resumed)).status).toBe(403);
+      await unlink(marker);
+      await writeFile(file, randomUUID() + "\n" + randomBytes(32).toString("hex"));
+      expect((await renewDesktop(resumed)).status).toBe(403);
+      await bind("https://accounts.example.test", desktopProof);
+    } finally {
+      desktopClock.mockRestore();
+    }
     vi.mocked(globalThis.fetch).mockImplementationOnce(async () => {
       await bind("https://accounts.example.test", randomBytes(32).toString("hex"));
       return Response.json(policy);

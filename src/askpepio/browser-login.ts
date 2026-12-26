@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   existsSync,
   readFileSync,
@@ -29,6 +29,10 @@ import {
   waitForLogin,
 } from "./browser-login-page.js";
 import {
+  cookieName,
+  issueDesktopBridgeCookie,
+  matchesBrowserSignature,
+  browserSignature,
   readBrowserOwner,
   readBrowserSession,
   writeBrowserSession,
@@ -40,6 +44,7 @@ import { desktopResourcesInfo } from "./desktop-resources.js";
 import { issuedOrganizations, submitLogin } from "./enterprise-login.js";
 
 const refreshPath = "/__askpepio/models/refresh";
+const desktopSessionPath = "/__askpepio/desktop-session";
 const privacyPath = "/__askpepio/privacy";
 const rulesetPath = privacyPath + "/ruleset";
 const logoutPath = "/__askpepio/logout";
@@ -206,22 +211,6 @@ function localOrigin(req: IncomingMessage) {
   );
 }
 
-function signature(secret: string, origin: string, value: string) {
-  return createHmac("sha256", secret)
-    .update(origin + "\n" + value)
-    .digest("hex");
-}
-
-function matches(received: string, expected: string) {
-  return (
-    /^[a-f0-9]{64}$/.test(received) && timingSafeEqual(Buffer.from(received), Buffer.from(expected))
-  );
-}
-
-function cookieName(req: IncomingMessage) {
-  return "askpepio_browser_" + req.socket.localPort;
-}
-
 function browserGrant(req: IncomingMessage): BrowserSession | boolean {
   const origin = localOrigin(req);
   const active = currentOwner();
@@ -236,7 +225,10 @@ function browserGrant(req: IncomingMessage): BrowserSession | boolean {
     ?.slice(prefix.length);
   if (value?.startsWith("v2.")) {
     const [, payload, mac] = value.split(".");
-    if (!payload || !matches(mac ?? "", signature(active.secret, origin, "v2." + payload))) {
+    if (
+      !payload ||
+      !matchesBrowserSignature(mac ?? "", browserSignature(active.secret, origin, "v2." + payload))
+    ) {
       return false;
     }
     try {
@@ -250,7 +242,7 @@ function browserGrant(req: IncomingMessage): BrowserSession | boolean {
   return (
     typeof expiry === "string" &&
     Number(expiry) > Date.now() &&
-    matches(mac ?? "", signature(active.secret, origin, expiry))
+    matchesBrowserSignature(mac ?? "", browserSignature(active.secret, origin, expiry))
   );
 }
 
@@ -265,25 +257,6 @@ export function acceptsAskPepioBrowserUpgrade(req: IncomingMessage, browserClien
     (!signingOut &&
       ((!browserClient && req.headers.origin === undefined && !req.headers.cookie) ||
         (req.headers.origin === localOrigin(req) && signedIn(req))))
-  );
-}
-
-function issueDesktopBridgeCookie(
-  req: IncomingMessage,
-  res: ServerResponse,
-  secret: string,
-  origin: string,
-) {
-  const expiry = String(Date.now() + 8 * 3600_000);
-  res.setHeader(
-    "Set-Cookie",
-    cookieName(req) +
-      "=" +
-      expiry +
-      "." +
-      signature(secret, origin, expiry) +
-      "; HttpOnly; SameSite=Strict; Path=/" +
-      (origin.startsWith("https:") ? "; Secure" : ""),
   );
 }
 
@@ -335,6 +308,7 @@ export async function handleAskPepioBrowser(
   // an account switch even if the filesystem notification is still queued.
   if (
     login ||
+    pathname === desktopSessionPath ||
     pathname === logoutPath ||
     pathname === refreshPath ||
     privacy ||
@@ -356,6 +330,16 @@ export async function handleAskPepioBrowser(
     res.writeHead(503, { "Cache-Control": "no-store" }).end();
     return true;
   }
+  // Only a fresh native proof may renew a desktop grant, including after sleep.
+  if (pathname === desktopSessionPath) {
+    const renewed =
+      !startup &&
+      req.method === "POST" &&
+      req.headers.origin === origin &&
+      issueDesktopBridgeCookie(req, res, origin, currentOwner()?.secret, "desktop-renew");
+    res.writeHead(renewed ? 204 : 403, { "Cache-Control": "no-store" }).end();
+    return true;
+  }
   let grant = startup ? false : browserGrant(req);
   let authenticated = typeof grant === "boolean" ? grant : unexpired(grant.access_expires_at);
   if (
@@ -373,7 +357,7 @@ export async function handleAskPepioBrowser(
         if (next && authenticated) {
           grant = next;
           writeBrowserSession(req, res, origin, next, (value) =>
-            signature(active.secret, origin, value),
+            browserSignature(active.secret, origin, value),
           );
         }
         if (!next) {
@@ -549,8 +533,15 @@ export async function handleAskPepioBrowser(
     );
     return true;
   }
-  if (!startup && !login && authenticated) {
-    return false;
+  // Start a full lifetime on signed navigation even when an older cookie is valid.
+  if (!startup && !login) {
+    const desktop =
+      req.method === "GET" &&
+      req.headers["x-askpepio-desktop"] &&
+      issueDesktopBridgeCookie(req, res, origin, currentOwner()?.secret, "desktop");
+    if (desktop || authenticated) {
+      return false;
+    }
   }
   const active = startup ? null : currentOwner();
   if (!active && !startup) {
@@ -573,17 +564,6 @@ export async function handleAskPepioBrowser(
     return true;
   }
   if (!login) {
-    const proof = req.headers["x-askpepio-desktop"];
-    if (
-      active &&
-      typeof proof === "string" &&
-      /^\d{10}\.[a-f0-9]{64}$/.test(proof) &&
-      Math.abs(Date.now() / 1000 - Number(proof.slice(0, 10))) < 30 &&
-      matches(proof.slice(11), signature(active.secret, origin, "desktop:" + proof.slice(0, 10)))
-    ) {
-      issueDesktopBridgeCookie(req, res, active.secret, origin);
-      return false;
-    }
     if (
       req.method === "GET" &&
       (req.headers.accept?.includes("text/html") || req.headers["sec-fetch-mode"] === "navigate")
@@ -693,7 +673,7 @@ export async function handleAskPepioBrowser(
         return true;
       }
       writeBrowserSession(req, res, origin, session, (value) =>
-        signature(activation.secret, origin, value),
+        browserSignature(activation.secret, origin, value),
       );
       res.once("close", startup.ready);
       loginPage(
@@ -716,7 +696,7 @@ export async function handleAskPepioBrowser(
       return true;
     }
     writeBrowserSession(req, res, origin, session, (value) =>
-      signature(active.secret, origin, value),
+      browserSignature(active.secret, origin, value),
     );
     res.writeHead(303, { Location: next, "Cache-Control": "no-store" }).end();
   } catch {

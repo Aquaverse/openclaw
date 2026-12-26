@@ -314,20 +314,11 @@ enum DesktopAccount {
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
     }
 
-    @MainActor static func documentRequest(_ url: URL) -> URLRequest {
-        var request = URLRequest(url: url)
-        guard self.enabled, let scheme = url.scheme, ["http", "https"].contains(scheme),
-              let host = url.host, ["127.0.0.1", "localhost", "[::1]"].contains(host),
-              let port = url.port, port == GatewayEnvironment.gatewayPort(),
-              let record = try? String(contentsOf: self.loginDirectory(.current).appendingPathComponent("browser-owner"),
-                                       encoding: .utf8),
-              let secret = record.split(separator: "\n").dropFirst().first else { return request }
-        let instant = String(Int(Date().timeIntervalSince1970))
-        let data = Data("\(scheme)://\(host):\(port)\ndesktop:\(instant)".utf8)
-        let mac = HMAC<SHA256>.authenticationCode(for: data, using: SymmetricKey(data: Data(secret.utf8)))
-        request.setValue(instant + "." + mac.map { String(format: "%02x", $0) }.joined(),
-                         forHTTPHeaderField: "X-AskPepio-Desktop")
-        return request
+    @MainActor static func desktopSession(for url: URL) -> AskPepioDesktopSession? {
+        guard self.enabled else { return nil }
+        let owner = self.loginDirectory(.current).appendingPathComponent("browser-owner")
+        guard let record = try? String(contentsOf: owner, encoding: .utf8) else { return nil }
+        return AskPepioDesktopSession(url: url, gatewayPort: GatewayEnvironment.gatewayPort(), owner: record)
     }
 
     static func profile(for user: UUID) throws -> AppProfile {
