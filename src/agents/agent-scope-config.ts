@@ -6,6 +6,7 @@ import {
   normalizeOptionalString,
   resolvePrimaryStringValue,
 } from "@openclaw/normalization-core/string-coerce";
+import { resolveWorkspaceAgentModel } from "../askpepio/workspace-model-selection.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { hasExplicitModelPolicyAllow } from "../config/model-policy-allowlist-migration.js";
 import { resolveStateDir } from "../config/paths.js";
@@ -460,7 +461,8 @@ export function resolveAgentConfig(
     workspace: entry.workspace,
     workspaceFileMode: entry.workspaceFileMode ?? agentDefaults?.workspaceFileMode,
     agentDir: entry.agentDir,
-    model: entry.model,
+    model:
+      entry.runtime?.type === "acp" ? entry.model : resolveWorkspaceAgentModel(cfg, entry.model),
     ...(entry.models ? { models: entry.models } : {}),
     ...(entry.params ? { params: entry.params } : {}),
     ...(entry.runtime ? { runtime: entry.runtime } : {}),

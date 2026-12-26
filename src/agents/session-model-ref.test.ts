@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { resolveAgentConfig, resolveNativeModelPrimary } from "./agent-scope-config.js";
+import { resolveConfiguredModelRef } from "./model-selection-shared.js";
 import { resolveSessionModelIdentityRef, resolveSessionModelRef } from "./session-model-ref.js";
+import { makeConfiguredModel } from "./test-helpers/provider-model-fixture.js";
 
 function modelConfig(primary: string, models?: Record<string, object>): OpenClawConfig {
   return {
@@ -86,4 +89,54 @@ describe("resolveSessionModelIdentityRef", () => {
       );
     },
   );
+});
+
+test("uses the current workspace default for withdrawn agent pins without rewriting preferences", () => {
+  const model = (id: string) => makeConfiguredModel({ id, params: { supportsPiiReplace: true } });
+  const models = [model("team/current"), model("other")];
+  const cfg: OpenClawConfig = {
+    agents: {
+      defaults: {
+        model: { primary: "vllm/team/current" },
+        models: { "vllm/team/current": {}, "vllm/other": {} },
+      },
+      entries: {
+        main: { model: "vllm/old" },
+        worker: { model: { primary: "vllm/old", fallbacks: ["vllm/other"] } },
+        valid: { model: "vllm/other" },
+        external: { model: "custom/old" },
+        pinned: { model: "vllm/old@vllm:personal" },
+      },
+    },
+    auth: { profiles: { "vllm:manual": { provider: "vllm", mode: "api_key" } } },
+    models: {
+      providers: {
+        vllm: { baseUrl: "https://models.example.test/v1", apiKey: "vllm:manual", models },
+      },
+    },
+  };
+  const expected = { provider: "vllm", model: "team/current" };
+  expect(
+    resolveConfiguredModelRef({
+      cfg,
+      agentId: "main",
+      defaultProvider: "custom",
+      defaultModel: "unused",
+    }),
+  ).toEqual(expected);
+  expect(resolveNativeModelPrimary(cfg, "main")).toBe("vllm/team/current");
+  expect(resolveSessionModelRef(cfg, undefined, "main")).toEqual(expected);
+  expect(
+    resolveSessionModelRef(cfg, { providerOverride: "vllm", modelOverride: "old" }, "main"),
+  ).toEqual(expected);
+  expect(resolveAgentConfig(cfg, "worker")?.model).toEqual({
+    primary: "vllm/team/current",
+    fallbacks: ["vllm/other"],
+  });
+  expect(resolveNativeModelPrimary(cfg, "valid")).toBe("vllm/other");
+  expect(resolveNativeModelPrimary(cfg, "external")).toBe("custom/old");
+  expect(resolveNativeModelPrimary(cfg, "pinned")).toBe("vllm/old@vllm:personal");
+  expect(cfg.agents?.entries?.main?.model).toBe("vllm/old");
+  models.pop();
+  expect(resolveNativeModelPrimary(cfg, "main")).toBe("vllm/old");
 });
