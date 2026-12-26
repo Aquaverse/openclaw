@@ -842,6 +842,20 @@ const startupEnglish = {
     },
   },
   configForm: {
+    channelPolicy: {
+      contextVisibility: {
+        label: "Context visibility",
+        help: "Choose which context the agent sees. All retains everything. Allowlist includes only allowed senders. Allowlist_quote also includes directly quoted messages or replies from any sender.",
+      },
+      dmPolicy: {
+        label: "Direct message policy",
+        help: "Choose who can message the agent directly. Pairing requires approval for new senders. Allowlist permits selected senders. Open allows everyone. Disabled turns off direct messages.",
+      },
+      groupPolicy: {
+        label: "Group policy",
+        help: "Choose which groups can use the agent. Allowlist restricts access, open allows all groups, and disabled turns off group chat.",
+      },
+    },
     hideValue: "Hide value",
     revealValue: "Reveal value",
     defaultValue: "Default: {value}",

@@ -1,6 +1,7 @@
 import { createSignal, flush } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { i18n } from "../../i18n/index.ts";
 import "../../styles.css";
 import "../../styles/channels.css";
 import "../../styles/settings.css";
@@ -140,3 +141,85 @@ it("offers a real disconnect action inside connected channel settings", async ()
 
   expect(disconnect).toHaveBeenCalledWith("telegram");
 });
+
+it.each(["slack", "telegram", "whatsapp"])(
+  "localizes %s policy help without editing access",
+  async (channelId) => {
+    const original = i18n.getLocale();
+    await i18n.setLocale("zh-CN");
+    try {
+      const values = { contextVisibility: "all", dmPolicy: "pairing", groupPolicy: "allowlist" };
+      const onConfigPatch = vi.fn();
+      const props = createChannelsViewProps(null, null, {
+        onConfigPatch,
+        config: {
+          configForm: { channels: { [channelId]: values } },
+          configUiHints: Object.fromEntries(
+            Object.keys(values).map((key) => [
+              `channels.${channelId}.${key}`,
+              {
+                advanced: false,
+                help: "English policy help",
+                ...(key === "dmPolicy" ? { label: "DM policy" } : {}),
+              },
+            ]),
+          ),
+          configSchema: {
+            type: "object",
+            properties: {
+              channels: {
+                type: "object",
+                properties: {
+                  [channelId]: {
+                    type: "object",
+                    properties: Object.fromEntries(
+                      Object.keys(values).map((key) => [key, { type: "string" }]),
+                    ),
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      host = document.body.appendChild(document.createElement("div"));
+      view = mountSolid(
+        () =>
+          renderChannelDetail({
+            channelId,
+            label: channelId,
+            props,
+            onClose: () => {},
+            onSetup: () => {},
+          }),
+        { container: host },
+      );
+      const { dialog } = await getRenderedModalDialog(host);
+      await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+      for (const [label, detail] of [
+        ["上下文可见性", "发送者"],
+        ["私聊策略", "配对"],
+        ["群组策略", "群组白名单"],
+      ]) {
+        const row = [...dialog.querySelectorAll(".settings-row")].find((el) =>
+          el.textContent.includes(label),
+        );
+        expect(row, label).toBeDefined();
+        const button = row!.querySelector<HTMLButtonElement>(".config-field-help button")!;
+        button.click();
+        await vi.waitFor(() =>
+          expect(document.querySelector(".settings-section__help-panel")?.textContent).toContain(
+            detail,
+          ),
+        );
+        await userEvent.keyboard("{Escape}");
+        await vi.waitFor(() =>
+          expect(document.querySelector(".settings-section__help-panel")).toBeNull(),
+        );
+      }
+      expect(onConfigPatch).not.toHaveBeenCalled();
+    } finally {
+      await i18n.setLocale(original);
+    }
+  },
+);

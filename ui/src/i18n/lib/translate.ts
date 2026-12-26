@@ -284,6 +284,15 @@ class I18nManager {
 // Canonical translations take precedence as soon as the locale refresh supplies them.
 const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
   "zh-CN": {
+    "configForm.channelPolicy.contextVisibility.label": "上下文可见性",
+    "configForm.channelPolicy.contextVisibility.help":
+      "设置智能体能看到的引用内容。全部（all）保留所有上下文，白名单（allowlist）只保留名单内发送者的内容。允许直接引用（allowlist_quote）还会保留被直接引用或回复的消息，无论发送者是否在名单内。",
+    "configForm.channelPolicy.dmPolicy.label": "私聊策略",
+    "configForm.channelPolicy.dmPolicy.help":
+      "设置谁能私聊智能体。配对（pairing）需批准新发送者，白名单（allowlist）仅允许指定用户，开放（open）允许所有人，禁用（disabled）关闭私聊。",
+    "configForm.channelPolicy.groupPolicy.label": "群组策略",
+    "configForm.channelPolicy.groupPolicy.help":
+      "设置哪些群组可以使用智能体。选择群组白名单（allowlist）时仅允许指定范围，开放（open）允许所有群组，禁用（disabled）关闭群聊。",
     "chat.permissions.desktopControlHint":
       "此请求用于查看和操作 Mac 桌面。通过已连接的邮箱或聊天接口读取内容无需授予这些权限。",
     "chat.modelControls.privacy.version": "企业策略 v{version}",

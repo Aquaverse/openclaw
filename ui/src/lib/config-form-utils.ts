@@ -1,7 +1,7 @@
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import type { ConfigUiHint, ConfigUiHints } from "../api/types.ts";
 import { configHintTranslationKey } from "../i18n/lib/config-hint-translation.ts";
-import { translateActive } from "../i18n/lib/translate.ts";
+import { i18n, translateActive } from "../i18n/lib/translate.ts";
 
 export function isEnvPlaceholder(value: string): boolean {
   return /^\$\{[^}]*\}$/.test(value.trim());
@@ -153,20 +153,48 @@ export function isSecretConfigField(
   return false;
 }
 
+// Plugin schemas can supply only help (no label), or omit the hint entirely.
+// Prefer the active catalog when it includes a source-matched translation.
+function channelPolicyCopy(path: Array<string | number>): ConfigUiHint | undefined {
+  if (
+    i18n.getLocale() !== "zh-CN" ||
+    path[0] !== "channels" ||
+    !["slack", "telegram", "whatsapp"].includes(String(path[1])) ||
+    !(path.length === 3 || (path.length === 5 && path[2] === "accounts"))
+  ) {
+    return undefined;
+  }
+  const field = path.at(-1);
+  if (field !== "contextVisibility" && field !== "dmPolicy" && field !== "groupPolicy") {
+    return undefined;
+  }
+  return {
+    label: i18n.t(`configForm.channelPolicy.${field}.label`),
+    help: i18n.t(`configForm.channelPolicy.${field}.help`),
+  };
+}
+
 export function localizedHintForPath(path: Array<string | number>, hints: ConfigUiHints) {
   const resolved = resolveHintForPath(path, hints);
+  const fallback = channelPolicyCopy(path);
   if (!resolved) {
-    return undefined;
+    return fallback;
   }
   const { hint, hintPath } = resolved;
   return {
     ...hint,
-    label: hint.label
-      ? (translateActive(configHintTranslationKey(hintPath, "label", hint.label)) ?? hint.label)
-      : hint.label,
-    help: hint.help
-      ? (translateActive(configHintTranslationKey(hintPath, "help", hint.help)) ?? hint.help)
-      : hint.help,
+    label:
+      (hint.label
+        ? translateActive(configHintTranslationKey(hintPath, "label", hint.label))
+        : undefined) ??
+      fallback?.label ??
+      hint.label,
+    help:
+      (hint.help
+        ? translateActive(configHintTranslationKey(hintPath, "help", hint.help))
+        : undefined) ??
+      fallback?.help ??
+      hint.help,
   };
 }
 
