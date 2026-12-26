@@ -6,6 +6,7 @@ import type {
 import { GatewayRequestError } from "../api/gateway-connect-errors.ts";
 import { t } from "../i18n/index.ts";
 import { registerLinkReaderEnglish } from "../i18n/locales/en-link-reader.ts";
+import { onGitHubReaderChange } from "../lib/github-reader-identity.ts";
 import { createDockLayout } from "./dock-layout.ts";
 import { linkReaderErrorMessage } from "./link-reader-error.ts";
 import { LinkReaderImages } from "./link-reader-images.ts";
@@ -16,6 +17,8 @@ import {
 } from "./link-reader-panel-lifecycle.ts";
 import {
   readerHostedTabs,
+  reconcileReaderTabs,
+  setTabView,
   type LinkReaderPanelState,
   linkReaderPanelLayout,
   tabTarget,
@@ -97,7 +100,10 @@ export function createLinkReaderPanel(
     return !props.suppressed && (props.embedded ? props.presented : dockLayout.open);
   }
 
+  let stopGitHub: (() => void) | undefined;
   function dispose(): void {
+    stopGitHub?.();
+    stopGitHub = undefined;
     lifecycle.dispose();
     resetTabViews();
     state.tabs = [];
@@ -153,30 +159,7 @@ export function createLinkReaderPanel(
     if (readersChanged && (props.available || recoveryRetired)) {
       abortRequest();
       const previousTarget = currentTarget();
-      // Disabled or replaced contributions cannot retain old data or request authority.
-      state.tabs = state.tabs.flatMap((tab) => {
-        const current = tabTarget(tab);
-        if (!current) {
-          return props.readers.length > 0 ? [tab] : [];
-        }
-        if (!resolveLinkReaderTarget(current.href, props.readers)) {
-          setTabView(tab, { status: "idle" });
-          return [];
-        }
-        tab.history = tab.history.flatMap((entry) => {
-          const resolved = resolveLinkReaderTarget(entry.href, props.readers);
-          return resolved ? [resolved] : [];
-        });
-        tab.index = tab.history.findIndex((entry) => entry.href === current.href);
-        if (tabTarget(tab)?.reader !== current.reader) {
-          setTabView(tab, { status: "idle" });
-        }
-        tab.reloadPending = true;
-        return [tab];
-      });
-      if (!state.tabs.some((tab) => tab.id === state.activeId)) {
-        state.activeId = state.tabs[0]?.id ?? null;
-      }
+      reconcileReaderTabs(state, props.readers);
       if (currentTarget()?.href !== previousTarget?.href) {
         state.urlDraft = currentTarget()?.href ?? "";
       }
@@ -294,12 +277,6 @@ export function createLinkReaderPanel(
       }
     }
     refreshRequested = false;
-  }
-  function setTabView(tab: ReaderTab, view: ReaderTab["view"]): void {
-    if (tab.view.status === "ready") {
-      tab.view.images?.dispose();
-    }
-    tab.view = view;
   }
   function resetTabViews(): void {
     abortRequest();
@@ -691,6 +668,24 @@ export function createLinkReaderPanel(
     connect() {
       dockLayout.connect();
       lifecycle.connect();
+      stopGitHub ??= onGitHubReaderChange((client) => {
+        if (client !== props.client) {
+          return;
+        }
+        const tabs = state.tabs.filter((tab) => tabTarget(tab)?.reader.pluginId === "github");
+        if (!tabs.length) {
+          return;
+        }
+        if (currentTarget()?.reader.pluginId === "github") {
+          abortRequest();
+        }
+        for (const tab of tabs) {
+          setTabView(tab, { status: "idle" });
+          tab.reloadPending = false;
+        }
+        publish();
+        resume();
+      });
       publish();
     },
     inputsChanged: publish,

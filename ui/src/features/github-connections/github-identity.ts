@@ -11,6 +11,7 @@ import { t } from "../../i18n/index.ts";
 import { registerGitHubConnectionsEnglish } from "../../i18n/locales/en-github-connections.ts";
 import { resolveAgentConfig } from "../../lib/agents/display.ts";
 import type { RuntimeConfigCapability } from "../../lib/config/runtime-config-capability.ts";
+import { invalidateGitHubReader } from "../../lib/github-reader-identity.ts";
 import { generateUUID } from "../../lib/uuid.ts";
 import { createGitHubDeviceAuthorization } from "./github-device-authorization.ts";
 import {
@@ -82,6 +83,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
       if (owner.target.kind === "personal" && "personal" in result) {
         verificationFailed = false;
         personal = result.personal;
+        invalidateGitHubReader(owner.client);
       } else if (owner.target.kind === "shared" && "githubStatus" in result) {
         applyMutationStatus(
           { ...owner, target: owner.target },
@@ -432,6 +434,9 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
         }
         verificationFailed = result.personal.state === "unavailable" && !result.personal.account;
         if (!verificationFailed || !personal?.account) {
+          if (personal && personal.generation !== result.personal.generation) {
+            invalidateGitHubReader(owner.client);
+          }
           personal = result.personal;
         }
         system = result.system;
@@ -474,6 +479,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
         return false;
       }
       personal = null;
+      invalidateGitHubReader(owner.client);
       return true;
     });
     if (succeeded && isCurrent(owner)) {

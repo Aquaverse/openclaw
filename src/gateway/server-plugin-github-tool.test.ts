@@ -416,8 +416,12 @@ describe("GitHub agent reader", () => {
         expect(new URL(requestUrl(input)).pathname).toBe("/user");
       }
       connection.mockResolvedValue({ read: () => undefined });
-      await expect(reader.read()).rejects.toThrow(/404|not public/);
-      await expect(reader.search()).rejects.toThrow(/404|not public/);
+      await expect(reader.read()).rejects.toThrow(
+        /404.*https:\/\/github\.com\/octocat\/reader\/issues\/1/,
+      );
+      await expect(reader.search()).rejects.toThrow(
+        /404.*https:\/\/github\.com\/octocat\/reader\/issues/,
+      );
     },
   );
 
@@ -570,13 +574,17 @@ describe("GitHub agent reader", () => {
       }
       return fetcher(input, init);
     });
-    await expect(fixture.search()).rejects.toThrow(/public/);
+    await expect(fixture.search()).rejects.toThrow(
+      "could not find this item or confirm access (HTTP 404)",
+    );
     expect(searched).toBe(false);
     mode = "foreign";
     await expect(fixture.search()).rejects.toThrow(/outside.*scope/);
     mode = "changed";
     searched = false;
-    await expect(fixture.search()).rejects.toThrow(/public/);
+    await expect(fixture.search()).rejects.toThrow(
+      "could not find this item or confirm access (HTTP 404)",
+    );
   });
 
   it.each(["cancel", "caller closure"] as const)(
@@ -643,7 +651,9 @@ describe("GitHub agent reader", () => {
     fixture.fetcher
       .mockClear()
       .mockResolvedValue(Response.json({ id: 123, private: true, visibility: "private" }));
-    await expect(fixture.read({ refresh: false })).rejects.toThrow(/not found|private|public/i);
+    await expect(fixture.read({ refresh: false })).rejects.toThrow(
+      "could not find this item or confirm access (HTTP 404)",
+    );
     expect(
       fixture.fetcher.mock.calls.some(([input]) => requestUrl(input).includes("/issues/")),
     ).toBe(false);

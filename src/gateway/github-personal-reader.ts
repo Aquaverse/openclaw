@@ -13,7 +13,7 @@ import { requestCurrentPersonalGitHubRefresh } from "./github-oauth-lifecycle.js
 import type { ControlUiGitHubPreviewIdentity } from "./github-public-api.js";
 import type { GatewayRequestHandlerOptions } from "./server-methods/types.js";
 
-// Only an admitted chat or scheduled run can use My GitHub. Never infer a person
+// Tools require an admitted chat or scheduled run. Never infer a person
 // from the repository, agent, session owner, or model-supplied arguments.
 export async function preparePersonalGitHubReader(
   { client, context }: GatewayRequestHandlerOptions,
@@ -39,12 +39,22 @@ export async function preparePersonalGitHubReader(
   if (grant) {
     assertAdmittedRunOperatorAuthority(grant);
   }
-  const owner = operator.profileId;
-  const assertOwner = () => {
+  return prepareConnectedGitHubReader(operator.profileId, context, () => {
     assertActive();
     operator.assertCurrent();
     grant?.assertCurrent();
     participant?.assertCurrent();
+  });
+}
+
+/** Accept only a canonical owner from a verified operator or a personal profile action. */
+export async function prepareConnectedGitHubReader(
+  owner: string,
+  context: GatewayRequestHandlerOptions["context"],
+  assertActive: () => void,
+): Promise<ControlUiGitHubPreviewIdentity | undefined> {
+  const assertOwner = () => {
+    assertActive();
     if (resolveConfiguredGitHubHost(context.getRuntimeConfig()) !== "github.com") {
       throw new GitHubIdentityError("changed");
     }

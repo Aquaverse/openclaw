@@ -8,6 +8,7 @@ import type {
 import { GatewayRequestError } from "../api/gateway-connect-errors.ts";
 import type { GatewayBrowserClient } from "../api/gateway.ts";
 import { i18n } from "../i18n/index.ts";
+import { invalidateGitHubReader } from "../lib/github-reader-identity.ts";
 import { LinkReaderHovercardProvider } from "./link-reader-hovercard.ts";
 
 const ELEMENT_NAME = "test-openclaw-link-reader-hovercard-provider-" + crypto.randomUUID();
@@ -97,6 +98,21 @@ describe("openclaw-link-reader-hovercard-provider", () => {
     vi.restoreAllMocks();
   });
 
+  it("drops private previews on a Personal change without a socket reconnect", async () => {
+    const { anchor, provider } = createLink(href);
+    const request = connect(provider);
+    await hover(anchor);
+    expect(card()?.textContent).toContain("Keep previews compact");
+    if (!provider.client) {
+      throw new Error("missing client");
+    }
+    invalidateGitHubReader(provider.client);
+    expect(card()?.textContent ?? "").not.toContain("Keep previews compact");
+    request.mockResolvedValue({ ...preview(), title: "Next account" });
+    await hover(anchor);
+    expect(card()?.textContent).toContain("Next account");
+  });
+
   it("offers the original GitHub link on a masked 404 without suggesting account renewal", async () => {
     const { anchor, provider } = createLink(href);
     const request = connect(
@@ -111,6 +127,11 @@ describe("openclaw-link-reader-hovercard-provider", () => {
     );
     await hover(anchor);
     expect(card()?.textContent).toContain("HTTP 404");
+    expect(
+      card()
+        ?.querySelector(".link-reader-hovercard__error-open")
+        ?.hasAttribute("data-link-reader-external"),
+    ).toBe(true);
     expect(
       card()?.querySelector<HTMLAnchorElement>(".link-reader-hovercard__error-open")?.href,
     ).toBe(href);

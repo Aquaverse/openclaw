@@ -1,13 +1,10 @@
-import type {
-  ControlUiLinkReaderDescriptor,
-  ControlUiLinkReaderPreview,
-} from "../../../src/shared/control-ui-link-reader.js";
-import type { GatewayBrowserClient } from "../api/gateway.ts";
+import type { ControlUiLinkReaderDescriptor } from "../../../src/shared/control-ui-link-reader.js";
 import { registerLinkReaderEnglish } from "../i18n/locales/en-link-reader.ts";
+import { onGitHubReaderChange } from "../lib/github-reader-identity.ts";
 import { clearLinkPreviews, loadLinkPreview } from "../lib/link-preview.ts";
 import { anchorFromNavigationEvent, composedParent } from "../lib/navigation-click.ts";
-import { listen } from "../lib/reactive/listener.ts";
 import "../styles/link-reader-hovercard.css";
+import { listen } from "../lib/reactive/listener.ts";
 import { linkReaderErrorMessage } from "./link-reader-error.ts";
 import { linkPreviewModifiers } from "./link-reader-hovercard-modifiers.ts";
 import type {
@@ -69,7 +66,7 @@ export class HovercardOwner {
 
   propertyChanged(key: keyof HovercardProperties): void {
     if (key === "previewSeeds") {
-      this.seeds = {
+      this.previews.seeds = {
         client: this.host.client,
         agentId: this.host.agentId,
         sessionKey: this.host.sessionKey,
@@ -149,39 +146,13 @@ export class HovercardOwner {
     syncConfig();
   }
 
-  private seeds: {
-    client: GatewayBrowserClient | null;
-    agentId: string | undefined;
-    sessionKey: string | undefined;
-    recoveryScope: string | undefined;
-    previews: readonly ControlUiLinkReaderPreview[];
-  } | null = null;
-
-  private seedPreview(target: LinkReaderTarget): LinkPreview | undefined {
-    const seeds = this.seeds;
-    if (
-      !seeds ||
-      seeds.client !== this.host.client ||
-      seeds.agentId !== this.host.agentId ||
-      seeds.sessionKey !== this.host.sessionKey ||
-      seeds.recoveryScope !== this.host.client?.recoveryScope
-    ) {
-      return undefined;
-    }
-    const seed = seeds.previews.find((preview) => {
-      const seedTarget = resolveLinkReaderTarget(preview.url, [target.reader]);
-      return seedTarget && linkReaderTargetKey(seedTarget) === linkReaderTargetKey(target);
-    });
-    return seed ? { ...seed, ...target } : undefined;
-  }
-
   private readonly previews: LinkReaderPreviewCache;
   private previewContext: PreviewContext | null = null;
   private allowLoading = false;
   private requestStarted = false;
 
   private invalidatePreviewContext(): void {
-    this.seeds = null;
+    this.previews.seeds = null;
     this.previewContext = null;
     this.close();
     this.clearPreviews();
@@ -331,6 +302,15 @@ export class HovercardOwner {
     this.connected = true;
     this.bindMetadata();
     const stopListeners = [
+      onGitHubReaderChange((client) => {
+        if (
+          client === this.host.client &&
+          this.host.readers.some((reader) => reader.pluginId === "github")
+        ) {
+          this.invalidatePreviewContext();
+          this.update();
+        }
+      }),
       linkPreviewModifiers.subscribe(() => {
         const anchor = this.activeAnchor;
         const restore = this.hovercard.card?.contains(this.host.ownerDocument.activeElement);
@@ -405,7 +385,7 @@ export class HovercardOwner {
       return;
     }
     if (request?.state === "pending") {
-      const seed = request.preview ?? this.seedPreview(target);
+      const seed = request.preview ?? this.previews.seedPreview(target);
       if (this.hovercard.held) {
         if (seed) {
           this.show(anchor, seed, true);
@@ -418,7 +398,7 @@ export class HovercardOwner {
         this.show(anchor, request.preview);
       }
     } else if (request?.state === "error" && (this.hovercard.card || this.hovercard.held)) {
-      this.show(anchor, request.preview ?? this.seedPreview(target), true, () =>
+      this.show(anchor, request.preview ?? this.previews.seedPreview(target), true, () =>
         linkReaderErrorMessage(request.error),
       );
     }
@@ -554,7 +534,7 @@ export class HovercardOwner {
           return;
         }
         this.requestStarted = true;
-        const seed = this.seedPreview(target);
+        const seed = this.previews.seedPreview(target);
         if (seed) {
           this.show(anchor, seed, true);
         }

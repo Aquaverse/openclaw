@@ -300,15 +300,7 @@ async function fetchPreview(
       assertSessionRepositoryUrl(url, session);
       return readSessionGitHubRepository(session, fetchImpl, signal);
     }
-    return assertReadableGitHubRepository(
-      url,
-      fetchImpl,
-      token,
-      identity?.personalRepositoryAccess
-        ? { ...identity, personalRepositoryAccess: undefined }
-        : identity,
-      signal,
-    );
+    return assertReadableGitHubRepository(url, fetchImpl, token, identity, signal);
   };
   const repositoryUrl = `${apiBaseUrl}/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`;
   const collection =
@@ -343,7 +335,7 @@ async function fetchPreview(
     });
     return value;
   };
-  // Both item reads use the same public admission and redirect guard. Commits
+  // Both item reads use the same repository admission and redirect guard. Commits
   // are optional decoration; their failure must not discard useful metadata.
   const item = readItem(itemUrl);
   const commits =
@@ -438,6 +430,19 @@ export async function loadControlUiGitHubPreview(
   const startedAt = performance.now();
   // Cache lookup has no external effect. Dispatch and delivery revalidate live credentials.
   identity?.assertSelected();
+  // Private previews must never outlive the viewer or use stale repository access.
+  if (identity?.personalRepositoryAccess) {
+    const preview = await fetchPreview(
+      target,
+      fetchImpl,
+      AbortSignal.timeout(GITHUB_PREVIEW_TIMEOUT_MS),
+      identity.token,
+      identity,
+    );
+    await identity.revalidate();
+    identity.assertSelected();
+    return preview;
+  }
   const { token, cacheScope } = identity ?? { token: undefined, cacheScope: "anonymous" };
   const key = cacheKey(target, `${cacheScope}\0${githubApiCredentialCacheScope(token)}`);
   const previewCache =

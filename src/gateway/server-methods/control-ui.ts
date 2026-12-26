@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { ErrorCodes, errorShape } from "../../../packages/gateway-protocol/src/index.js";
+import { assertAdmittedRunOperatorAuthority } from "../../agents/admitted-run-context.js";
+import { resolveConfiguredGitHubHost } from "../../agents/github-host.js";
 import { GitHubIdentityError } from "../../agents/github-tool-identity.js";
 import {
   getSubagentSessionListReadSnapshotIdentity,
@@ -21,6 +23,7 @@ import {
 } from "../control-ui-session-pr-read.js";
 import { withControlUiSessionPrSource } from "../control-ui-session-pr-source.js";
 import { parseControlUiSessionPullRequestsSubscribeParams } from "../control-ui-session-pr-subscriptions.js";
+import { prepareConnectedGitHubReader } from "../github-personal-reader.js";
 import {
   gitHubPublicApi,
   type ControlUiGitHubPreviewIdentity,
@@ -34,6 +37,11 @@ import { getSessionRowProjection } from "../session-row-projection-access.js";
 import { createSessionListEntryFilter } from "../session-sharing.js";
 import { retainGatewaySessionEntryReadOnly } from "../session-utils-read-lifetime.js";
 import { resolveAgentIdOrRespondError } from "./agent-id-shared.js";
+import {
+  hasCurrentPersonalGatewaySource,
+  isIneligiblePersonalGatewayCaller,
+} from "./gateway-personal-caller.js";
+import { preparePersonalProfileAction } from "./personal-profile-authorization.js";
 import { respondError } from "./response.js";
 import type {
   GatewayClient,
@@ -64,6 +72,46 @@ async function prepareControlUiGitHubIdentity(
       throw new GitHubReadRequestInactiveError();
     }
   };
+  assertActive();
+  const profile = client?.authenticatedUserProfile?.profileId;
+  if (
+    client &&
+    profile &&
+    resolveConfiguredGitHubHost(context.getRuntimeConfig()) === "github.com" &&
+    !isIneligiblePersonalGatewayCaller(client)
+  ) {
+    // Nested plugin dispatch decorates the socket. Only its captured operator grant
+    // can stand in for the exact registered client used by direct UI requests.
+    const grant = client.internal?.operatorRunAuthority;
+    const action =
+      grant && hasCurrentClientAuthority
+        ? {
+            owner: grant.profileId,
+            assertCurrent: () => {
+              assertAdmittedRunOperatorAuthority(grant);
+              grant.assertCurrent();
+              if (
+                profile !== grant.profileId ||
+                client.authenticatedUserProfile?.profileId !== profile
+              ) {
+                throw new GitHubIdentityError("changed");
+              }
+            },
+          }
+        : (client.internal?.authenticatedOperator || client.internal?.remoteIngressPrincipal) &&
+            hasCurrentPersonalGatewaySource(client, context)
+          ? await preparePersonalProfileAction({ client, context, signal })
+          : undefined;
+    if (action) {
+      const personal = await prepareConnectedGitHubReader(action.owner, context, () => {
+        assertActive();
+        action.assertCurrent();
+      });
+      if (personal) {
+        return { identity: personal, assertSelected: personal.assertSelected };
+      }
+    }
+  }
   return prepareGitHubReaderIdentity(context, agentId, assertActive);
 }
 
@@ -136,8 +184,8 @@ function createGitHubReadHandler<
       respond(true, result, undefined);
     } catch (error) {
       const { message, ...details } =
-        error instanceof GitHubReadRequestInactiveError
-          ? { message: error.message, retryable: false }
+        error instanceof GitHubReadRequestInactiveError || options.signal?.aborted
+          ? { message: new GitHubReadRequestInactiveError().message, retryable: false }
           : error instanceof GitHubIdentityError
             ? // Retained reader content requires current authority, even when a
               // later identity-verification attempt could succeed.

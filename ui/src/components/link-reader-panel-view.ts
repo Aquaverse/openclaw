@@ -8,7 +8,7 @@ import { iconData, type IconName } from "./icon-data.ts";
 import type { LinkReaderImages } from "./link-reader-images.ts";
 import type { LinkReaderPanelProps } from "./link-reader-panel-lifecycle.ts";
 import type { LinkReaderMetadataUpdate } from "./link-reader-response.ts";
-import type { LinkReaderTarget } from "./link-reader-target.ts";
+import { resolveLinkReaderTarget, type LinkReaderTarget } from "./link-reader-target.ts";
 import { createIconElement } from "./markdown-icon.ts";
 import type { PanelHostedTab } from "./panel-hosted-tabs.ts";
 import { panelTabStripCss } from "./panel-tab-strip-styles.ts";
@@ -153,4 +153,40 @@ export function readerHostedTabs(tabs: ReaderTab[], ownerDocument: Document): Pa
     icon: readerIcon(tabTarget(tab)?.reader.icon, ownerDocument),
     className: tab.view.status === "loading" ? "is-connecting" : "",
   }));
+}
+
+export function setTabView(tab: ReaderTab, view: ReaderTab["view"]): void {
+  if (tab.view.status === "ready") {
+    tab.view.images?.dispose();
+  }
+  tab.view = view;
+}
+export function reconcileReaderTabs(
+  state: LinkReaderPanelState,
+  readers: LinkReaderPanelProps["readers"],
+) {
+  // Disabled or replaced contributions cannot retain old data or request authority.
+  state.tabs = state.tabs.flatMap((tab) => {
+    const current = tabTarget(tab);
+    if (!current) {
+      return readers.length > 0 ? [tab] : [];
+    }
+    if (!resolveLinkReaderTarget(current.href, readers)) {
+      setTabView(tab, { status: "idle" });
+      return [];
+    }
+    tab.history = tab.history.flatMap((entry) => {
+      const resolved = resolveLinkReaderTarget(entry.href, readers);
+      return resolved ? [resolved] : [];
+    });
+    tab.index = tab.history.findIndex((entry) => entry.href === current.href);
+    if (tabTarget(tab)?.reader !== current.reader) {
+      setTabView(tab, { status: "idle" });
+    }
+    tab.reloadPending = true;
+    return [tab];
+  });
+  if (!state.tabs.some((tab) => tab.id === state.activeId)) {
+    state.activeId = state.tabs[0]?.id ?? null;
+  }
 }

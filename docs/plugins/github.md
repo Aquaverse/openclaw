@@ -1,16 +1,16 @@
 ---
-summary: "Find public GitHub issues and pull requests, and read items beside chat"
+summary: "Find GitHub issues and pull requests, and read items beside chat"
 title: "GitHub"
 doc-schema-version: 1
 read_when:
   - You want GitHub links to open beside your conversation
   - You need to enable or disable GitHub link previews and the reader
-  - You want an agent to search a chosen public GitHub repository
+  - You want an agent to search a chosen GitHub repository
 ---
 
 # GitHub
 
-The bundled GitHub plugin adds public-repository link previews and a read-only
+The bundled GitHub plugin adds GitHub link previews and a read-only
 reader to the [Control UI](/web/control-ui), plus the `github_read` and `github_search` agent tools. It is separate from the
 [GitHub Copilot model provider](/providers/github-copilot).
 
@@ -31,7 +31,7 @@ To intentionally keep it off and silence that notice, set
 
 ## Read an item beside chat
 
-The plugin is enabled by default. Connect to the Gateway, then click a public
+The plugin is enabled by default. Connect to the Gateway, then click a
 GitHub issue, pull request, or commit link in chat. The reader opens beside the
 conversation with a GitHub icon and an **Open on GitHub** link. Hover or focus
 an issue, pull request, or commit link to see its preview. Issue and pull request chips
@@ -88,7 +88,7 @@ or app widgets.
 
 ## Ask the agent to read an item
 
-Give the agent a public GitHub issue, pull request, commit, or Actions workflow-job URL. The
+Give the agent a GitHub issue, pull request, commit, or Actions workflow-job URL. The
 `github_read` tool reads it through the Gateway and returns the title, description,
 applicable discussion and review comments, file changes, and pull request checks.
 It accepts `url` and optional `refresh: true` to fetch current content.
@@ -123,7 +123,7 @@ a bounded result does not establish that the full discussion or diff was read.
 
 ## Ask the agent to find issues or pull requests
 
-Use `github_search` with a chosen public `repository` such as `openclaw/openclaw`.
+Use `github_search` with a chosen `repository` such as `openclaw/openclaw`.
 Choose `kind: "issue"` or `kind: "pull"` for each call. Search each kind separately
 when you need both; GitHub App user tokens require a single kind per query.
 Optional `query` keywords match text, and `state` selects `all`, `open`, or `closed`.
@@ -141,12 +141,12 @@ assuming either result is exhaustive. Results can move between pages as issues
 and pull requests change on GitHub.
 
 Search uses the same Gateway-held identity and current invocation authority as
-reading. The selected repository must be public before the search and before
+reading. The selected repository must be readable before the search and before
 its results are delivered. The tool is included in the coding profile and
 default sandbox allowlist; add `github_search` to a custom allowlist if needed.
 Explicit deny rules and plugin disablement still apply. Rate-limit errors include
 GitHub's retry delay when available. Search does not discover repositories,
-search private content, post, edit, or merge.
+post, edit, or merge.
 
 ## Enable or disable the plugin
 
@@ -169,14 +169,14 @@ hovercard, and GitHub links open externally.
 
 ## Limits and unavailable content
 
-- The reader is public-only and read-only. Use **Open on GitHub** for private
-  repositories, posting comments, or merging pull requests.
-- Previews and reader documents use the selected agent’s managed GitHub identity,
-  or the configured Control UI GitHub token and Gateway environment fallback when
-  no managed identity is selected. Without credentials they use GitHub’s shared
-  anonymous IP quota. Authenticated documents remain public-only: the reader checks
-  repository visibility and identity before returning fresh or cached content.
-  Identity changes abort stale requests. Attachment images remain anonymous.
+- For github.com, previews and the side reader prefer the viewer's **My GitHub**
+  connection. The agent tools use the requesting operator's connection. Private
+  items require access through that account. If a read fails, use **Open on GitHub**
+  to check the link and your signed-in account. Background previews do not post messages.
+- With no personal connection, ordinary reads remain public-only. The Gateway
+  uses the configured agent identity, service credentials, or anonymous access.
+  A failed personal read never switches credentials. Personal previews skip the
+  shared preview cache. Attachment images remain anonymous.
 - Each comment collection is limited to 20 entries; PR discussion and inline
   review comments have separate limits. Up to 30 changed files are shown.
 - PR checks use at most one page each of check runs and commit statuses and show
@@ -186,7 +186,7 @@ hovercard, and GitHub links open externally.
 - Uncached hover previews share a two-second upstream request budget. Slow avatars
   or co-author lookups are omitted; slow required metadata returns a retryable
   unavailable error. The full reader keeps its longer request timeout.
-- Hover previews are shared for one minute across readers using the same GitHub
+- Public-only previews are shared for one minute across readers using the same GitHub
   identity. Concurrent requests share a fetch, but each reader must still have
   access when the result arrives. Expired previews can appear with a stale marker
   while one background refresh runs. The hovercard displays that cached response
@@ -232,5 +232,4 @@ Private previews finish under that request's authority. Their UI cache is scoped
 to the connection, agent, and session; document caches also include the host,
 repository, and prepared reader identity. Access denial stays an error, rather than
 falling back to anonymous page metadata. Repository redirects require reopening
-an updated session target. Public `github.preview`, `github_read`, and
-`github_search` retain their public-repository contracts.
+an updated session target. Session-specific Enterprise reads remain separate from ordinary github.com reads.

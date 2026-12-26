@@ -4,6 +4,7 @@ import { parseGitHubSearchParams } from "./src/search-params.js";
 import {
   GITHUB_COMMIT_PATH_PATTERN,
   GITHUB_ITEM_PATH_PATTERN,
+  githubTargetUrl,
   parseGitHubReadParams,
 } from "./src/targets.js";
 
@@ -66,13 +67,25 @@ async function wrappedGitHubResult(
   );
 }
 
+// Tool errors can be hidden in the transcript. Give the model a safe destination
+// from the parsed request, never raw query strings or an upstream error URL.
+function withGitHubLink(error: unknown, url: string): never {
+  if (error instanceof Error && /HTTP (?:401|403|404)\b/u.test(error.message)) {
+    throw new Error(
+      `${error.message} If access remains blocked, include this link in the reply in the user's language: ${url}`,
+      { cause: error },
+    );
+  }
+  throw error;
+}
+
 const readAccountHint =
   " For chat and scheduled reads prefer the user's connected Personal GitHub account unless another method was requested first. If unavailable or unsuccessful, try the other authorized route (Personal tools or configured gh) once for the same user and scope unless forbidden. Never bypass approvals, repeat a failed route or switch identities.";
 
 export default definePluginEntry({
   id: "github",
   name: "GitHub",
-  description: "Public GitHub link previews and document reader",
+  description: "GitHub link previews and read-only document reader",
   register(api) {
     api.registerTool(
       {
@@ -93,12 +106,14 @@ export default definePluginEntry({
                 "Provide a github.com issue, pull request, commit, or Actions workflow-job URL.",
               );
             }
-            const document = await api.runtime.gateway.request(
-              "tools.github.read",
-              { ...parsed.target, refresh: parsed.refresh },
-              // The bounded reader may make several sequential upstream requests.
-              { scopes: ["operator.sessions.read"], timeoutMs: 120_000, signal },
-            );
+            const document = await api.runtime.gateway
+              .request(
+                "tools.github.read",
+                { ...parsed.target, refresh: parsed.refresh },
+                // The bounded reader may make several sequential upstream requests.
+                { scopes: ["operator.sessions.read"], timeoutMs: 120_000, signal },
+              )
+              .catch((error) => withGitHubLink(error, githubTargetUrl(parsed.target)));
             return wrappedGitHubResult(document, context, signal);
           },
         }),
@@ -124,11 +139,18 @@ export default definePluginEntry({
                 "Provide an owner/repo repository, shorter plain-text keywords without search syntax, valid kind/state filters, and a page from 1 to 50.",
               );
             }
-            const result = await api.runtime.gateway.request("tools.github.search", params, {
-              scopes: ["operator.sessions.read"],
-              timeoutMs: 120_000,
-              signal,
-            });
+            const result = await api.runtime.gateway
+              .request("tools.github.search", params, {
+                scopes: ["operator.sessions.read"],
+                timeoutMs: 120_000,
+                signal,
+              })
+              .catch((error) =>
+                withGitHubLink(
+                  error,
+                  `https://github.com/${params.repository}/${params.kind === "issue" ? "issues" : "pulls"}`,
+                ),
+              );
             return wrappedGitHubResult(result, context, signal);
           },
         }),

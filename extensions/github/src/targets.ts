@@ -198,7 +198,10 @@ export function parseGitHubLinkParams(
   }
 }
 
-export function githubTargetUrl(target: GitHubTarget, host = "github.com"): string {
+export function githubTargetUrl(target: GitHubReadTarget, host = "github.com"): string {
+  if (target.kind === "job") {
+    return `https://${host}/${target.owner}/${target.repo}/actions/runs/${target.runId}/job/${target.jobId}`;
+  }
   const id = target.kind === "commit" ? target.sha : target.number;
   return `https://${host}/${target.owner}/${target.repo}/${target.kind === "issue" ? "issues" : target.kind}/${id}`;
 }

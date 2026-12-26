@@ -1,6 +1,6 @@
 # GitHub
 
-Read public GitHub issues, pull requests, and commits beside your conversation in
+Read GitHub issues, pull requests, and commits beside your conversation in
 OpenClaw. This official plugin is included with OpenClaw and enabled by default.
 
 ## What it adds
@@ -15,7 +15,7 @@ OpenClaw. This official plugin is included with OpenClaw and enabled by default.
 
 ## Get started
 
-Hover or focus a public GitHub issue, pull request, or commit link in chat to preview it. Click the link to read it beside chat. The reader opens
+Hover or focus a GitHub issue, pull request, or commit link in chat to preview it. Click the link to read it beside chat. The reader opens
 beside the conversation. Use **Open on GitHub** for the full page.
 
 Manage the plugin from **Plugins → GitHub**. If you use a plugin allowlist, include
@@ -27,7 +27,7 @@ GitHub links then open externally.
 The `github_read` agent tool accepts a supported `https://github.com/` item URL
 and optional `refresh: true`. It returns the same bounded document as the reader,
 including applicable comments, file changes, checks, and partial-result markers.
-Requests use the invoking agent's Gateway-held identity, so sandboxed agents do
+The Gateway selects the reader identity, so sandboxed agents do
 not need GitHub credentials or network access in their shells.
 
 Actions job URLs use `/OWNER/REPO/actions/runs/RUN_ID/job/JOB_ID`. The tool reads
@@ -61,7 +61,10 @@ when a personal read fails. If the connection is missing or lacks access, the
 agent can use another authorized read tool such as the user's configured `gh`.
 
 Without a personal connection, these tools retain public-only access. Ordinary
-link previews remain public-only. Neither tool changes issues, posts comments,
+github.com previews and the side reader use the viewer's existing **My GitHub**
+connection first, including private repositories the viewer can read. Without
+that connection, they only show public repositories. If access fails, select
+**Open on GitHub** and check the account signed in there. Neither tool changes issues, posts comments,
 or merges pull requests. GitHub rate limits and result size limits still apply.
 
 See the [GitHub plugin documentation](https://docs.openclaw.ai/plugins/github) for

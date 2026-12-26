@@ -1,6 +1,10 @@
 import { expectDefined } from "@openclaw/normalization-core/expect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  resolveManagedGitHubProfileDir,
+  writeManagedGitHubProfileFiles,
+} from "../agents/github-tool-identity.js";
+import {
   clearRuntimeConfigSnapshot,
   setRuntimeConfigSnapshot,
 } from "../config/runtime-snapshot.js";
@@ -10,9 +14,12 @@ import {
 } from "../plugin-sdk/plugin-test-contracts.js";
 import type { OpenClawPluginDefinition } from "../plugins/types.js";
 import { createDeferredCore } from "../shared/deferred.js";
+import { disconnectUserGitHubConnectionSync } from "../state/user-github-connections.js";
+import { updateUserGitHubConnection } from "../state/user-github-connections.test-support.js";
 import { ensureProfileForEmail } from "../state/user-profiles.js";
 import { loadBundledPluginFacade } from "../test-utils/bundled-plugin-public-surface.js";
 import { createOpenClawTestState } from "../test-utils/openclaw-test-state.js";
+import * as lifecycle from "./github-oauth-lifecycle.js";
 import { createGatewayMethodRegistry } from "./methods/registry.js";
 import { controlUiHandlers } from "./server-methods/control-ui.js";
 import type { GatewayRequestHandlerOptions, RespondFn } from "./server-methods/types.js";
@@ -33,13 +40,14 @@ beforeEach(async () => {
   state = await createOpenClawTestState({ scenario: "minimal" });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   resetTestPluginRegistry();
   clearRuntimeConfigSnapshot();
   vi.unstubAllGlobals();
   await state?.cleanup();
 });
 
-function fixture(method: "preview" | "detail") {
+function fixture(method: "preview" | "detail", privateRepo = false) {
   const cfg = {
     agents: { entries: { main: {} } },
     gateway: { controlUi: { github: { token: "synthetic-preview-credential" } } },
@@ -99,8 +107,17 @@ function fixture(method: "preview" | "detail") {
     );
   const entered = createDeferredCore();
   const release = createDeferredCore();
-  const fetchMock = vi.fn<typeof fetch>(async (input) => {
+  const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
+    if (
+      privateRepo &&
+      new Headers(init?.headers).get("Authorization") !== "Bearer synthetic-personal-preview"
+    ) {
+      return Response.json({}, { status: 404 });
+    }
+    if (url.endsWith("/user")) {
+      return Response.json({ id: 42, login: "viewer", avatar_url: null });
+    }
     if (url.includes("/issues/")) {
       entered.resolve();
       await release.promise;
@@ -118,7 +135,7 @@ function fixture(method: "preview" | "detail") {
               updated_at: "2026-09-21T12:00:00Z",
               user: { login: "octocat" },
             }
-          : { id: 123, private: false, visibility: "public" },
+          : { id: 123, private: privateRepo, visibility: privateRepo ? "private" : "public" },
       ),
     );
   });
@@ -137,10 +154,80 @@ function fixture(method: "preview" | "detail") {
       },
       client,
     );
-  return { client, harness, readResponse, entered, release, dispatch };
+  return { fetchMock, client, harness, readResponse, entered, release, dispatch };
 }
 
 describe("registered GitHub readers", () => {
+  async function connectViewer(f: ReturnType<typeof fixture>) {
+    const owner = expectDefined(f.client.authenticatedUserProfile, "viewer").profileId;
+    const profileId = "ghp_33333333333333333333333333333333";
+    await writeManagedGitHubProfileFiles(
+      resolveManagedGitHubProfileDir({ agentId: "", scope: "personal", profileId }),
+      { login: "viewer", token: "synthetic-personal-preview" },
+    );
+    updateUserGitHubConnection(
+      owner,
+      () => ({
+        version: 1,
+        generation: "d1b37521-a10c-482c-a1d9-ce1390ccbf89",
+        selection: {
+          kind: "connected",
+          profileId,
+          accountId: 42,
+          login: "viewer",
+          refreshToken: "synthetic-refresh",
+          accessExpiresAtMs: Date.now() + 3600000,
+          refreshExpiresAtMs: Date.now() + 86400000,
+          scopes: ["repo"],
+        },
+      }),
+      () => {},
+    );
+    const refresh = vi
+      .spyOn(lifecycle, "requestCurrentPersonalGitHubRefresh")
+      .mockResolvedValue(undefined);
+    return { owner, refresh };
+  }
+  it.each(["preview", "detail"] as const)(
+    "uses only the signed-in viewer's existing personal connection for private %s",
+    async (method) => {
+      const f = fixture(method, true);
+      const { owner, refresh } = await connectViewer(f);
+      f.release.resolve();
+      await f.dispatch();
+      const response = await f.harness.awaitResponseFrame("github-read");
+      expect(response.error).toBeUndefined();
+      expect(refresh).toHaveBeenCalledWith(owner);
+      expect(response.ok).toBe(true);
+      expect(
+        f.fetchMock.mock.calls.every(
+          ([, init]) =>
+            new Headers(init?.headers).get("Authorization") === "Bearer synthetic-personal-preview",
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it("discards an in-flight private preview after the Personal connection is removed", async () => {
+    const f = fixture("preview", true);
+    const { owner } = await connectViewer(f);
+    const pending = f.dispatch();
+    try {
+      await Promise.race([
+        f.entered.promise,
+        pending.then(() => {
+          throw new Error("preview did not reach GitHub");
+        }),
+      ]);
+      disconnectUserGitHubConnectionSync(owner, () => {});
+    } finally {
+      f.release.resolve();
+      await pending;
+    }
+    expect((await f.harness.awaitResponseFrame("github-read")).ok).toBe(false);
+    expect(f.readResponse.mock.calls[0]?.[1]).toBeUndefined();
+  });
+
   it("loads a preview through an identified operator's nested request", async () => {
     const f = fixture("preview");
     f.release.resolve();

@@ -1,6 +1,7 @@
 import { pruneMapToMaxSize } from "../../../src/infra/map-size.ts";
 import type { ControlUiLinkReaderPreview } from "../../../src/shared/control-ui-link-reader.js";
 import { GatewayRequestError } from "../api/gateway-connect-errors.ts";
+import type { GatewayBrowserClient } from "../api/gateway.ts";
 import { subscribeToSharedRequest } from "../lib/shared-request-subscription.ts";
 import type { HovercardProperties } from "./link-reader-hovercard.types.ts";
 import {
@@ -9,9 +10,14 @@ import {
   previewContextFor,
   requestReaderPreview,
   type CacheEntry,
+  type LinkPreview,
   type PreviewContext,
 } from "./link-reader-preview.tsx";
-import { linkReaderTargetKey, type LinkReaderTarget } from "./link-reader-target.ts";
+import {
+  resolveLinkReaderTarget,
+  linkReaderTargetKey,
+  type LinkReaderTarget,
+} from "./link-reader-target.ts";
 
 const SUCCESS_CACHE_MS = 5 * 60_000;
 const FAILURE_CACHE_MS = 30_000;
@@ -29,6 +35,32 @@ export class LinkReaderPreviewCache {
     private readonly context: () => PreviewContext | null,
     private readonly onChange: () => void,
   ) {}
+
+  seeds: {
+    client: GatewayBrowserClient | null;
+    agentId: string | undefined;
+    sessionKey: string | undefined;
+    recoveryScope: string | undefined;
+    previews: readonly ControlUiLinkReaderPreview[];
+  } | null = null;
+
+  seedPreview(target: LinkReaderTarget): LinkPreview | undefined {
+    const seeds = this.seeds;
+    if (
+      !seeds ||
+      seeds.client !== this.host.client ||
+      seeds.agentId !== this.host.agentId ||
+      seeds.sessionKey !== this.host.sessionKey ||
+      seeds.recoveryScope !== this.host.client?.recoveryScope
+    ) {
+      return undefined;
+    }
+    const seed = seeds.previews.find((preview) => {
+      const seedTarget = resolveLinkReaderTarget(preview.url, [target.reader]);
+      return seedTarget && linkReaderTargetKey(seedTarget) === linkReaderTargetKey(target);
+    });
+    return seed ? { ...seed, ...target } : undefined;
+  }
 
   clear(): void {
     for (const entry of this.entries.values()) {

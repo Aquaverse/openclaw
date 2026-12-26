@@ -6,6 +6,7 @@ import type {
 import { createDeferred } from "../../../test/helpers/promise.ts";
 import { GatewayRequestError } from "../api/gateway-connect-errors.ts";
 import type { GatewayBrowserClient } from "../api/gateway.ts";
+import { invalidateGitHubReader } from "../lib/github-reader-identity.ts";
 import { restorePropertyDescriptor } from "../test-helpers/property-descriptor.ts";
 import { waitForSolid as waitForFast } from "../test-helpers/solid-settle.ts";
 import {
@@ -24,6 +25,23 @@ import { LINK_READER_PANEL_TOGGLE_EVENT } from "./panel-toggle-contract.ts";
 
 describe("Plugin link reader panel", () => {
   setupLinkReaderPanelTests();
+
+  it("retires the open document when the viewer changes GitHub accounts", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(item())
+      .mockResolvedValue({ ...item(), title: "Other account" });
+    const panel = await mount(request);
+    panel.readers = [{ ...reader, pluginId: "github" }];
+    await panel.updateComplete;
+    open(panel);
+    await expectTitle(panel, "Item 1");
+    if (!panel.client) {
+      throw new Error("missing client");
+    }
+    invalidateGitHubReader(panel.client);
+    await expectTitle(panel, "Other account");
+  });
 
   it("shows the overview while independent sections wait and loads files on selection", async () => {
     const overview = createDeferred<ControlUiLinkReaderDocument>();

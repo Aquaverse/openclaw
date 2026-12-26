@@ -30,7 +30,7 @@ export interface ControlUiGitHubError extends Error {
 }
 type GitHubGraphQLUnavailableError = ControlUiGitHubError;
 export type ControlUiGitHubPreviewIdentity = {
-  /** Only a host-verified, operator-owned chat credential. */
+  /** Only a host-verified, operator-owned Personal credential. */
   personalRepositoryAccess?: true;
   personalLogin?: string;
   token: string | undefined;

@@ -336,7 +336,7 @@ const renderErrorContent = createPreviewRenderer<{
             </Show>
             <span>{sourceLabel()}</span>
           </span>
-          <CardLink class="link-reader-hovercard__error-open" href={target().href}>
+          <CardLink class="link-reader-hovercard__error-open" href={target().href} external>
             {t("linkReader.openExternal", { provider: target().reader.label })}
             <span aria-hidden="true">
               <Icon name="externalLink" />

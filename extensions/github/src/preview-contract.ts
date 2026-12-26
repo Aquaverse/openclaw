@@ -3,7 +3,7 @@ import { parseGitHubTarget, type GitHubTarget } from "./targets.js";
 
 /** Host-prepared read identity; the plugin never discovers or selects managed credentials. */
 export type ControlUiGitHubPreviewIdentity = {
-  /** Only a host-verified, operator-owned chat credential. */
+  /** Only a host-verified, operator-owned Personal credential. */
   personalRepositoryAccess?: true;
   personalLogin?: string;
   token: string | undefined;
