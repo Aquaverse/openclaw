@@ -181,7 +181,7 @@ struct OpenClawApp: App {
                 }
             }
             SidebarCommands()
-            CommandMenu("Navigate") {
+            CommandMenu(AskPepioAccountText.menuTitle("Navigate")) {
                 Button(String(localized: "Reload")) {
                     DashboardManager.shared.reloadDashboard()
                 }
@@ -205,7 +205,7 @@ struct OpenClawApp: App {
                     }
                     .keyboardShortcut("[", modifiers: .command)
 
-                    Button("Forward") {
+                    Button(AskPepioAccountText.menuTitle("Forward")) {
                         DashboardManager.shared.navigateForward()
                     }
                     .keyboardShortcut("]", modifiers: .command)

@@ -3,6 +3,15 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioEnterpriseTests {
+    @Test func localizedDashboardMenus() {
+        for (key, chinese) in [
+            ("Navigate", "导航"), ("Forward", "前进"), ("Gateways", "网关"), ("Manage Gateways…", "管理网关…"),
+        ] {
+            #expect(AskPepioAccountText.string(key, language: "zh-Hans-CN") == chinese)
+            #expect(AskPepioAccountText.string(key, language: "en-US") == key)
+        }
+    }
+
     @Test func localizedOrganizationLogin() {
         for (key, chinese) in [
             ("Organization", "企业"),

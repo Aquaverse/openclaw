@@ -35,6 +35,13 @@ enum AskPepioAccountText {
         return localized
     }
 
+    static func menuTitle(_ key: String) -> String {
+        if self.resolvedLanguage() == "zh-CN" {
+            return self.string(key)
+        }
+        return Bundle.main.localizedString(forKey: key, value: key, table: nil)
+    }
+
     static func string(_ english: String, language: String? = nil) -> String {
         guard self.resolvedLanguage(language) == "zh-CN" else { return english }
         return self.chinese?.localizedString(forKey: english, value: english, table: "AskPepioAccount") ?? english

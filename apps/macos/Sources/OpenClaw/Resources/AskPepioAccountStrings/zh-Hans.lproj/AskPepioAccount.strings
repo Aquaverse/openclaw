@@ -66,3 +66,8 @@
 "Restarting and verifying the Gateway…" = "正在重启并验证 Gateway…";
 "Preparing the bundled Gateway runtime…" = "正在准备内置 Gateway 运行环境…";
 "Repairing the AskPepio Gateway update…" = "正在修复 AskPepio Gateway 更新…";
+
+"Navigate" = "导航";
+"Forward" = "前进";
+"Gateways" = "网关";
+"Manage Gateways…" = "管理网关…";
