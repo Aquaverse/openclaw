@@ -166,7 +166,6 @@ enum GatewayEnvironment {
 
     private static func checkBundledRuntime() async throws -> GatewayEnvironmentStatus {
         let expected = self.appVersionString()
-        let runtime = try BundledRuntime.seeded()
         guard let arguments = GatewayLaunchAgentManager.launchdProgramArguments() else {
             throw GatewayHostingError(message: "The installed Gateway service command could not be inspected.")
         }
@@ -174,6 +173,18 @@ enum GatewayEnvironment {
         guard arguments.isEmpty || serviceCLI != nil else {
             throw GatewayHostingError(message: "The installed Gateway service command could not be inspected.")
         }
+        // PKG services run from their own Node package. An absent or obsolete Bun
+        // seed says nothing about that installation. Verify the active package instead.
+        let packageMatchesBundle: Bool? = await MainActor.run {
+            guard let serviceCLI, serviceCLI.usesGeneratedEnvironment,
+                  serviceCLI.prefix.first?.hasSuffix("/node") == true else { return nil }
+            guard let package = CLIInstaller.bundledCLIPackage(), package.version == expected,
+                  let sha = package.sha256, !sha.isEmpty else { return false }
+            return CLIInstaller.matchesInstalledPackage(
+                state: AppProfile.current.stateDirectoryURL(), prefix: serviceCLI.prefix,
+                version: package.version, sha: sha)
+        }
+        let runtime = packageMatchesBundle != nil ? nil : try BundledRuntime.seeded()
         // Service pins are concrete build paths and can lag behind runtime/current.
         // Probe their owner before considering the terminal shim's selected seed.
         let cli = serviceCLI ?? runtime.map {
@@ -197,7 +208,8 @@ enum GatewayEnvironment {
             expected: expected,
             connectedVersion: connectedVersion,
             seedMatchesBundle: seedMatchesBundle,
-            recoveryPending: pending.map { $0.coreUpdatePending || $0.hasPendingRuntimeMigration } ?? false)
+            recoveryPending: pending.map { $0.coreUpdatePending || $0.hasPendingRuntimeMigration } ?? false,
+            packageMatchesBundle: packageMatchesBundle)
     }
 
     static func bundledEnvironmentStatus(
@@ -205,7 +217,8 @@ enum GatewayEnvironment {
         expected: String?,
         connectedVersion: String?,
         seedMatchesBundle: Bool,
-        recoveryPending: Bool) -> GatewayEnvironmentStatus
+        recoveryPending: Bool,
+        packageMatchesBundle: Bool? = nil) -> GatewayEnvironmentStatus
     {
         let installedVersion: String? = switch installed {
         case let .ready(_, version): version
@@ -231,12 +244,13 @@ enum GatewayEnvironment {
         } else if case .missing = installed {
             kind = .missingGateway
             message = "The bundled Gateway has not been prepared."
-        } else if !installed.isReady || recoveryPending || (!newerGateway && !seedMatchesBundle) {
+        } else if !installed.isReady || recoveryPending || (!newerGateway && !(packageMatchesBundle ?? seedMatchesBundle)) {
             message = "The managed runtime does not match the updated Mac app."
             kind = .error(message)
         } else {
             kind = .ok
-            message = "Bundled Bun runtime; Gateway \(version ?? "unknown")"
+            message = packageMatchesBundle != nil ? "Node.js · Gateway \(version ?? "unknown")" :
+                "Bundled Bun runtime; Gateway \(version ?? "unknown")"
         }
         return GatewayEnvironmentStatus(
             kind: kind,

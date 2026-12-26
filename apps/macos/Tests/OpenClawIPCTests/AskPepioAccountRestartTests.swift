@@ -33,6 +33,19 @@ struct AskPepioAccountRestartTests {
                 version: version, sha: sha)
         }
         #expect(matches("current"))
+        func connectionStatus(_ sha: String, pending: Bool = false, seed: Bool = false) -> GatewayEnvironmentKind {
+            GatewayEnvironment.bundledEnvironmentStatus(
+                installed: .ready(location: entry.path, version: "1.2.3"),
+                expected: "1.2.3",
+                connectedVersion: "1.2.3",
+                seedMatchesBundle: seed,
+                recoveryPending: pending,
+                packageMatchesBundle: matches(sha)).kind
+        }
+        #expect(connectionStatus("current") == .ok)
+        #expect(connectionStatus("previous") != .ok)
+        #expect(connectionStatus("previous", seed: true) != .ok)
+        #expect(connectionStatus("current", pending: true) != .ok)
         let alias = root.appendingPathComponent("tools/node")
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root.appendingPathComponent("tools/node-v24"))
         #expect(CLIInstaller.matchesInstalledPackage(
