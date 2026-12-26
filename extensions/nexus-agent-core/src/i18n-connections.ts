@@ -50,12 +50,12 @@ export const CONNECTION_MESSAGES = {
   ],
   "connections.gmailAddAccess": ["补充授权", "Add access"],
   "connections.googleFirstHint": [
-    "在 Google 页面核对账号和权限。如果有复选框，请勾选需要的权限，再点“继续”。只登录账号可能无法使用该服务。",
-    "Review the account and permissions on Google. If a checkbox appears, select the access you need before choosing Continue. Signing in alone may not grant access.",
+    "在 Google 页面核对账号和权限。如果有复选框，请勾选需要的权限，再点“继续”。若 Google 提示仅限测试用户，请联系应用管理员确认该账号是否在测试名单中。",
+    "Review the account and permissions on Google. If a checkbox appears, select the access you need before choosing Continue. If Google limits access to test users, ask the app administrator to check your account on the test list.",
   ],
   "connections.googleMoreHint": [
-    "请选择原来的 Google 账号。如有复选框，请勾选所需权限。没有复选框时，核对权限后点“继续”。详情里的“完成”只会关闭说明。",
-    "Choose the same Google account. Select the requested access if a checkbox appears, then choose Continue. Without a checkbox, review and choose Continue. Done only closes the details.",
+    "请选择原来的 Google 账号。如有复选框，请勾选所需权限。没有复选框时，核对权限后点“继续”。详情里的“完成”只会关闭说明。若组织策略禁止访问，请联系 Google Workspace 管理员。",
+    "Choose the same Google account. Select the requested access if a checkbox appears, then choose Continue. Without a checkbox, review and choose Continue. Done only closes the details. If your organization blocks access, contact your Google Workspace administrator.",
   ],
   "connections.googleSharedGrant": [
     "下列操作共用一项 Google 授权，只需补充一次。",
@@ -71,8 +71,8 @@ export const CONNECTION_MESSAGES = {
     "Signed in to Google, but some requested access is missing. Check your account and add access.",
   ],
   "connections.googleExpired": [
-    "本次 Google 授权已超时，请重新发起。",
-    "Google authorization timed out. Start again.",
+    "Google 授权已超时。若浏览器提示访问受限，请先核对账号并联系管理员。否则请重新授权。",
+    "Google authorization timed out. If Google blocked access, check the account with your administrator. Otherwise, try again.",
   ],
   "connections.outlookMail": ["Outlook 邮箱", "Outlook Mail"],
   "connections.outlookMailDescription": [

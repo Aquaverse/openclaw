@@ -31,15 +31,16 @@ export const appsConnectionsTestCopy: AppsConnectionsCopy = {
   gmailNeedsAdditionalAccess: "Needs additional Google access",
   gmailAddAccess: "Add access",
   googleFirstHint:
-    "Review the account and permissions on Google. If a checkbox appears, select the access you need before choosing Continue. Signing in alone may not grant access.",
+    "Review the account and permissions on Google. If a checkbox appears, select the access you need before choosing Continue. If Google limits access to test users, ask the app administrator to check your account on the test list.",
   googleMoreHint:
-    "Choose the same Google account. Select the requested access if a checkbox appears, then choose Continue. Without a checkbox, review and choose Continue. Done only closes the details.",
+    "Choose the same Google account. Select the requested access if a checkbox appears, then choose Continue. Without a checkbox, review and choose Continue. Done only closes the details. If your organization blocks access, contact your Google Workspace administrator.",
   googleSharedGrant: "One Google grant covers the actions below.",
   googleWaiting: "Waiting for Google authorization. Finish in your browser.",
   googleCancel: "Cancel authorization",
   googleSkipped:
     "Signed in to Google, but some requested access is missing. Check your account and add access.",
-  googleExpired: "Google authorization timed out. Start again.",
+  googleExpired:
+    "Google authorization timed out. If Google blocked access, check the account with your administrator. Otherwise, try again.",
   outlookMail: "Outlook Mail",
   outlookMailDescription: "Connect Outlook Mail with Microsoft OAuth",
   outlookMailAddAccount: "Add Outlook account",

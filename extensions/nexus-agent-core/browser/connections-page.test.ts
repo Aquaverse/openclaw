@@ -63,15 +63,16 @@ it("mounts the host-owned connections surface and follows locale and presentatio
       gmailNeedsAdditionalAccess: "Needs additional Google access",
       gmailAddAccess: "Add access",
       googleFirstHint:
-        "Review the account and permissions on Google. If a checkbox appears, select the access you need before choosing Continue. Signing in alone may not grant access.",
+        "Review the account and permissions on Google. If a checkbox appears, select the access you need before choosing Continue. If Google limits access to test users, ask the app administrator to check your account on the test list.",
       googleMoreHint:
-        "Choose the same Google account. Select the requested access if a checkbox appears, then choose Continue. Without a checkbox, review and choose Continue. Done only closes the details.",
+        "Choose the same Google account. Select the requested access if a checkbox appears, then choose Continue. Without a checkbox, review and choose Continue. Done only closes the details. If your organization blocks access, contact your Google Workspace administrator.",
       googleSharedGrant: "One Google grant covers the actions below.",
       googleWaiting: "Waiting for Google authorization. Finish in your browser.",
       googleCancel: "Cancel authorization",
       googleSkipped:
         "Signed in to Google, but some requested access is missing. Check your account and add access.",
-      googleExpired: "Google authorization timed out. Start again.",
+      googleExpired:
+        "Google authorization timed out. If Google blocked access, check the account with your administrator. Otherwise, try again.",
       googleDrive: "Google Drive",
       googleDriveDescription:
         "Connect Google Drive to find and manage files. One account is supported.",
@@ -177,14 +178,15 @@ it("mounts the host-owned connections surface and follows locale and presentatio
       gmailNeedsAdditionalAccess: "需要补充 Google 授权",
       gmailAddAccess: "补充授权",
       googleFirstHint:
-        "在 Google 页面核对账号和权限。如果有复选框，请勾选需要的权限，再点“继续”。只登录账号可能无法使用该服务。",
+        "在 Google 页面核对账号和权限。如果有复选框，请勾选需要的权限，再点“继续”。若 Google 提示仅限测试用户，请联系应用管理员确认该账号是否在测试名单中。",
       googleMoreHint:
-        "请选择原来的 Google 账号。如有复选框，请勾选所需权限。没有复选框时，核对权限后点“继续”。详情里的“完成”只会关闭说明。",
+        "请选择原来的 Google 账号。如有复选框，请勾选所需权限。没有复选框时，核对权限后点“继续”。详情里的“完成”只会关闭说明。若组织策略禁止访问，请联系 Google Workspace 管理员。",
       googleSharedGrant: "下列操作共用一项 Google 授权，只需补充一次。",
       googleWaiting: "正在等待 Google 授权，请在浏览器中完成。",
       googleCancel: "取消授权流程",
       googleSkipped: "已登录 Google，但未获得全部所需权限。请核对账号并补充授权。",
-      googleExpired: "本次 Google 授权已超时，请重新发起。",
+      googleExpired:
+        "Google 授权已超时。若浏览器提示访问受限，请先核对账号并联系管理员。否则请重新授权。",
       googleDrive: "Google Drive",
       googleDriveDescription: "连接 Google Drive，查找和管理文件。仅支持一个账户。",
       googleSheets: "Google Sheets",
