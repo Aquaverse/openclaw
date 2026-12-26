@@ -17,7 +17,6 @@ import {
 import {
   createGitHubOAuthRecord,
   deleteGitHubDeviceAuthorizationRecord,
-  deleteGitHubOAuthRecord,
   inspectGitHubOAuthRecord,
   listGitHubDeviceAuthorizationRecords,
   readGitHubDeviceAuthorizationRecord,
@@ -53,6 +52,7 @@ import { settlesWithin } from "../shared/settle-within.js";
 import { assertGitHubCliAvailable } from "./github-cli-preflight.js";
 import { pollGitHubDeviceFlow, startGitHubDeviceFlow } from "./github-oauth-device-flow.js";
 import {
+  queueOAuthCleanup,
   assertInitialOAuthRecordCurrent,
   assertGitHubOAuthIdentitySelected,
   applyPendingGitHubOAuthRefresh,
@@ -71,7 +71,10 @@ import {
   SHUTDOWN_DRAIN_TIMEOUT_MS,
   type ConfiguredOAuthIdentity,
 } from "./github-oauth-lifecycle-helpers.js";
-import { createPersonalGitHubOAuthLifecycle } from "./github-personal-oauth.js";
+import {
+  createPersonalGitHubOAuthLifecycle,
+  type RejectedPersonalCredential,
+} from "./github-personal-oauth.js";
 import { updateGitHubToolIdentityConfig } from "./github-tool-identity-config.js";
 
 type GitHubOAuthLifecycle = ReturnType<typeof createGitHubOAuthLifecycle>;
@@ -91,11 +94,14 @@ export async function requestCurrentGitHubOAuthRefresh(agentId: string): Promise
   await activeLifecycle?.refreshEffectiveIdentity(agentId);
 }
 
-export async function requestCurrentPersonalGitHubRefresh(owner: string): Promise<void> {
+export async function requestCurrentPersonalGitHubRefresh(
+  owner: string,
+  rejected?: RejectedPersonalCredential,
+): Promise<void> {
   if (!activeLifecycle) {
     throw new Error("My GitHub lifecycle is unavailable; retry after Gateway startup.");
   }
-  await activeLifecycle.personal.refresh(owner);
+  await activeLifecycle.personal.refresh(owner, rejected);
 }
 
 export function createGitHubOAuthLifecycle(params: {
@@ -147,15 +153,6 @@ export function createGitHubOAuthLifecycle(params: {
       pendingCleanup.delete(requestId);
     } catch {
       pendingCleanup.add(requestId);
-    }
-  };
-
-  const queueOAuthCleanup = async (profileId: string) => {
-    clearNativeGitHubTokenCache();
-    try {
-      await deleteGitHubOAuthRecord(profileId);
-    } catch {
-      // The failed deletion invalidates inventory for the next retry.
     }
   };
 

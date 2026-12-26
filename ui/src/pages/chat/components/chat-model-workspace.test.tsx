@@ -90,3 +90,28 @@ it.each(["true", "false"])(
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith(true));
   },
 );
+
+it("aborts discovery on picker disposal and ignores a late account response", async () => {
+  document.documentElement.dataset.askpepioAccount = "true";
+  const response = Promise.withResolvers<Response>();
+  let signal: AbortSignal | null | undefined;
+  vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+    signal = init.signal;
+    return response.promise;
+  });
+  const onOpen = vi.fn();
+  const { container, unmount } = mountModelPicker({
+    onOpen,
+    modelOptions: [modelOption("fixture", "current")],
+  });
+  container.querySelector<HTMLElement>("[data-chat-model-select]")!.click();
+  await waitForModelMenu(container);
+  expect(signal?.aborted).toBe(false);
+  unmount();
+  expect(signal?.aborted).toBe(true);
+  response.resolve(
+    new Response(null, { status: 204, headers: { "X-AskPepio-Models-Changed": "true" } }),
+  );
+  await response.promise;
+  expect(onOpen).not.toHaveBeenCalledWith(true);
+});

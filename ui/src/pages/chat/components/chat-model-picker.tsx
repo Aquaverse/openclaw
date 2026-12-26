@@ -1,11 +1,4 @@
-import {
-  createMemo,
-  onCleanup,
-  createSignal,
-  lazy,
-  Show,
-  type Element as SolidElement,
-} from "solid-js";
+import { createMemo, createSignal, lazy, Show, type Element as SolidElement } from "solid-js";
 import { retryControlUiImport } from "../../../app/stale-chunk-reload.ts";
 import { hasProviderBrandIcon } from "../../../components/provider-icon-data.ts";
 import { Icon } from "../../../components/solid/icon.tsx";
@@ -13,6 +6,7 @@ import { ProviderBrandIcon } from "../../../components/solid/provider-icon.tsx";
 import { registerModelControlsEnglish } from "../../../i18n/locales/en-model-controls.ts";
 import type { ChatModelCatalogState as ModelCatalogState } from "../../../lib/model-catalog-store.ts";
 import type { ModelProviderAuthLabel } from "../../../lib/model-provider-auth-label.ts";
+import { elementRef } from "../../../lib/reactive/element-ref.ts";
 import { registerEnglishCatalog, t } from "../../../lib/reactive/i18n.ts";
 import type { ChatContextWindowControlParams } from "./chat-context-window-control.tsx";
 import { ChatLazyBoundary } from "./chat-lazy-boundary.tsx";
@@ -106,7 +100,6 @@ export function ChatModelPicker(params: ChatModelPickerParams) {
 function ModelPickerPopover(params: ChatModelPickerParams) {
   const search = createChatModelSearch();
   let discovery: AbortController | undefined;
-  onCleanup(() => discovery?.abort());
   // Retain the panel after first use so expanded model lists survive dismissal.
   const [choicesMounted, mountChoices] = createSignal(false);
   const pickerOverlay = createChatPickerOverlay((target) => {
@@ -188,10 +181,11 @@ function ModelPickerPopover(params: ChatModelPickerParams) {
   return (
     <ChatModelSearchContext value={search}>
       <details
-        ref={(element) => {
+        ref={elementRef<HTMLDetailsElement>((element) => {
           search.detailsRef(element);
           pickerOverlay.details(element);
-        }}
+          return () => discovery?.abort();
+        })}
         onClick={pickerOverlay.onClick}
         onToggle={pickerOverlay.onToggle}
         class="chat-controls__inline-select chat-controls__model-picker"

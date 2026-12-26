@@ -113,3 +113,28 @@ it("times a connected suspension through readiness without escalating or crossin
   expect(postMessage).not.toHaveBeenCalled();
   expect(reload).not.toHaveBeenCalled();
 });
+
+it("continues socket retries while a plugin dialog, rich draft or pending file is present", () => {
+  const { tick, reload } = setup();
+  tick();
+  tick();
+  const editor = document.body.appendChild(document.createElement("div"));
+  const file = document.body.appendChild(document.createElement("input"));
+  onTestFinished(() => {
+    editor.remove();
+    file.remove();
+  });
+  editor.setAttribute("role", "dialog");
+  expect(tick()).toBe("retry");
+  editor.removeAttribute("role");
+  editor.setAttribute("contenteditable", "true");
+  editor.textContent = "unsent";
+  expect(tick()).toBe("retry");
+  editor.textContent = "";
+  file.type = "file";
+  Object.defineProperty(file, "files", { value: [new File(["test"], "sample.txt")] });
+  expect(tick()).toBe("retry");
+  expect(reload).not.toHaveBeenCalled();
+  file.remove();
+  expect(tick()).toBe("reload");
+});

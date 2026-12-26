@@ -10,6 +10,7 @@ import type { WebProviderRuntimeResolution } from "./web-provider-runtime-shared
 const mocks = vi.hoisted(() => ({
   isPluginRegistryLoadInFlight: vi.fn(() => false),
   loadOpenClawPlugins: vi.fn(),
+  loadOpenClawPluginsAsync: vi.fn(),
   resolveCompatibleRuntimePluginRegistry: vi.fn(),
   getLoadedRuntimePluginRegistry: vi.fn(),
   resolvePluginRegistryLoadCacheKey: vi.fn((options: unknown) => JSON.stringify(options)),
@@ -30,6 +31,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./loader.js", () => ({
   isPluginRegistryLoadInFlight: mocks.isPluginRegistryLoadInFlight,
   loadOpenClawPlugins: mocks.loadOpenClawPlugins,
+  loadOpenClawPluginsAsync: mocks.loadOpenClawPluginsAsync,
   resolveCompatibleRuntimePluginRegistry: mocks.resolveCompatibleRuntimePluginRegistry,
   resolvePluginRegistryLoadCacheKey: mocks.resolvePluginRegistryLoadCacheKey,
   resolveRuntimePluginRegistry: mocks.resolveRuntimePluginRegistry,
@@ -263,6 +265,24 @@ describe("web-provider-runtime-shared", () => {
       onlyPluginIds: ["firecrawl"],
     });
     expect(mocks.loadOpenClawPlugins).not.toHaveBeenCalled();
+  });
+
+  it("keeps cold runtime discovery on the yielding loader without changing provider scope", async () => {
+    mocks.loadOpenClawPluginsAsync.mockResolvedValue(createEmptyPluginRegistry());
+    const providers = await resolvePluginWebProviders(
+      { config: {} },
+      resolution({
+        resolveCandidatePluginIds: () => ["cold-search"],
+        mapRegistryProviders: () => ["provider"],
+        resolveBundledRuntimeArtifactProviders: () => null,
+      }),
+      true,
+    );
+    expect(providers).toEqual(["provider"]);
+    expect(mocks.loadOpenClawPlugins).not.toHaveBeenCalled();
+    expect(mocks.loadOpenClawPluginsAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ onlyPluginIds: ["cold-search"], activate: false }),
+    );
   });
 
   it("falls back to plugin loading when bundled runtime artifacts do not cover the scope", () => {

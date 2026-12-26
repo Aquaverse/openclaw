@@ -1,6 +1,7 @@
 // Starts delayed maintenance, cron, recovery, and pricing refresh work.
 import { channel } from "node:diagnostics_channel";
 import { setTimeout as delay } from "node:timers/promises";
+import { loadBundleMcpRuntimeModules } from "../agents/agent-bundle-mcp-runtime-modules.js";
 import { AskPepioCronLoginPending } from "../askpepio/cron-login-pending.js";
 import { getRuntimeConfig } from "../config/config.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
@@ -142,6 +143,25 @@ export function scheduleGatewayPostReadyMaintenance(params: {
     log: params.log,
   };
   if (process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio") {
+    // Warm only shared code. Credentials, transports and catalogs stay session-owned.
+    if (Object.keys(params.cronConfig.mcp?.servers ?? {}).length > 0) {
+      scheduleGatewayIdleTask({
+        ...idle,
+        id: "startup:askpepio-mcp-modules",
+        delayMs: 20000,
+        errorMessage: "AskPepio MCP module preparation failed",
+        run: async (signal) => {
+          const started = performance.now();
+          if (signal.aborted) {
+            return;
+          }
+          await loadBundleMcpRuntimeModules();
+          params.log.info(
+            `[trace:mcp] idleModuleLoadMs=${Math.round(performance.now() - started)}`,
+          );
+        },
+      });
+    }
     // Give the first dashboard requests a warm window. The moderate signal lets
     // each owner release only idle workers and keep active operations pinned.
     scheduleGatewayIdleTask({

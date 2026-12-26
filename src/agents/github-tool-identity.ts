@@ -81,6 +81,7 @@ export { writeManagedGitHubProfileFiles } from "./github-tool-profile-files.js";
 
 const GITHUB_HOST = "github.com";
 
+export class PersonalGitHubCredentialRejected extends Error {}
 export class GitHubAccountMismatchError extends Error {}
 
 export function createManagedGitHubProfileId(): string {
@@ -322,6 +323,11 @@ async function verifyPersonalGitHubProfile(params: PersonalGitHubIdentityPrepara
   assertSelected();
   if (probe.status !== "available") {
     logWarn(`[github.personal] verification=${probe.status}`);
+    if (probe.status === "unavailable" && !/\s/u.test(token)) {
+      throw new PersonalGitHubCredentialRejected(
+        "My GitHub credential was rejected; reconnect My GitHub.",
+      );
+    }
     throw new Error("My GitHub credential could not be verified; reconnect My GitHub.");
   }
   if (probe.account.accountId !== accountId) {

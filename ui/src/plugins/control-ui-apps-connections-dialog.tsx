@@ -161,3 +161,24 @@ export function PendingGitHubStatus(props: {
     </div>
   );
 }
+
+export function InlineGitHubAuthorization(props: {
+  active: boolean;
+  title: string;
+  github: ReturnType<typeof createGitHubIdentityView>;
+  close: () => void;
+}) {
+  return (
+    <Show when={props.active} fallback={<div role="status">{t("common.loading")}</div>}>
+      <section class="apps-connections__card" aria-label={props.title}>
+        <div class="apps-connections__section-heading">
+          <h2>{props.title}</h2>
+          <button class="btn btn--sm" aria-label={t("common.close")} onClick={() => props.close()}>
+            <Icon name="x" />
+          </button>
+        </div>
+        <GitHubConnectionSetup identity={props.github} />
+      </section>
+    </Show>
+  );
+}

@@ -153,6 +153,7 @@ export function renderMicrophonePickerSolid(props: MicrophonePickerProps) {
 
 // New Session shares the microphone without run controls or a Talk session.
 type ComposerVoiceButtonProps = {
+  getTextarea?: () => HTMLTextAreaElement | null;
   connected: boolean;
   gatewayDictationReady?: boolean;
   gatewayTalkReady?: boolean;
@@ -175,12 +176,6 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
   const [nativeState, setNativeState] = createSignal(readMacDictationState());
   const nativeActive = () => nativeState() !== "idle";
   const nativeStarting = () => nativeState() === "starting";
-  const editor = (button: EventTarget | null) =>
-    button instanceof HTMLElement
-      ? button
-          .closest(".agent-chat__composer-shell")
-          ?.querySelector<HTMLTextAreaElement>("textarea[data-composer-mentions]")
-      : null;
   onSettled(() => {
     return subscribeMacDictation(setNativeState);
   });
@@ -239,7 +234,7 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
               event.preventDefault();
               // Give AppKit time to activate the editor before the click requests audio.
               if (!stopOnClick && event.button === 0) {
-                const input = editor(event.currentTarget);
+                const input = props.getTextarea?.();
                 if (input && !input.disabled && !input.readOnly) {
                   focusComposerInput(input, { preventScroll: true });
                 }
@@ -268,7 +263,7 @@ export function renderComposerVoiceButtonSolid(props: ComposerVoiceButtonProps) 
                 sendDictation({ type: "stop-dictation", id: menuId });
                 return;
               }
-              const input = editor(event.currentTarget);
+              const input = props.getTextarea?.();
               if (input && !input.disabled && !input.readOnly) {
                 if (input.ownerDocument.activeElement !== input) {
                   focusComposerInput(input, { preventScroll: true });
@@ -661,6 +656,7 @@ export function renderChatPrimaryActionsSolid(props: ChatRunControlsProps) {
             <span class="chat-mobile-dictation-action">
               <VoiceButton
                 connected={props.connected}
+                getTextarea={props.getTextarea}
                 readDictation={props.readDictation}
                 gatewayDictationReady={props.microphonePicker?.dictationStatus === "ready"}
                 idleLabel={t("chat.composer.dictationCapability")}

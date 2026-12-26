@@ -72,6 +72,10 @@ import {
   expectReceiptBackedPersonalGitHubAuthority,
   preparePersonalGitHubPoll,
 } from "./users-github.authority.test-support.js";
+import {
+  pendingRefresh,
+  registerPersonalRecoveryTests,
+} from "./users-github.recovery.test-support.js";
 
 type AuthorityChange = Parameters<Parameters<typeof observeUserGitHubConnectionAuthority>[0]>[0];
 
@@ -134,15 +138,6 @@ function blockAlice() {
   setUserProfileRole(owner(), "blocked");
   invalidateOperatorRolePolicy(owner());
 }
-async function pendingRefresh() {
-  expireUserGitHubAccessToken(owner());
-  const refresh = createDeferredCore<{ status: "refreshed"; tokens: typeof tokens }>();
-  network.refresh.mockReturnValueOnce(refresh.promise);
-  const pending = lifecycle.personal.refresh(owner());
-  await vi.waitFor(() => expect(network.refresh).toHaveBeenCalledOnce());
-  return { refresh, pending };
-}
-
 beforeEach(async () => {
   state = await createOpenClawTestState({ scenario: "minimal", applyEnv: true });
   config = { agents: { entries: { main: { workspace: state.workspaceDir } } } };
@@ -177,6 +172,7 @@ afterEach(async () => {
 });
 
 describe("personal GitHub through authenticated Gateway RPC", () => {
+  registerPersonalRecoveryTests(connect, () => rpc(alice, "users.github.status"));
   it("uses committed profile authority at the effect without host reads", async () => {
     await expectReceiptBackedPersonalGitHubAuthority({
       client: alice,
@@ -962,7 +958,7 @@ describe("personal GitHub through authenticated Gateway RPC", () => {
 
   it("preserves rotated tokens across merge and local materialization failure without preserving old action authority", async () => {
     const connection = await connect();
-    const { refresh, pending } = await pendingRefresh();
+    const { refresh, pending } = await pendingRefresh(lifecycle.personal, owner());
     linkEmail("alice@example.test", owner(bob));
     network.verify.mockResolvedValueOnce({ status: "unverified" });
     refresh.resolve({
@@ -986,7 +982,7 @@ describe("personal GitHub through authenticated Gateway RPC", () => {
 
   it("does not resurrect a disconnected selection from a late remote refresh", async () => {
     await connect();
-    const { refresh, pending } = await pendingRefresh();
+    const { refresh, pending } = await pendingRefresh(lifecycle.personal, owner());
     await rpc(alice, "users.github.disconnect");
     const generation = (await readConnection(owner()))?.generation;
     refresh.resolve({ status: "refreshed", tokens });
@@ -1024,7 +1020,7 @@ describe("personal GitHub through authenticated Gateway RPC", () => {
 
   it("drains a remotely rotated refresh during shutdown and reopens the exact durable connection", async () => {
     const connection = await connect();
-    const { refresh, pending } = await pendingRefresh();
+    const { refresh, pending } = await pendingRefresh(lifecycle.personal, owner());
     const stop = lifecycle.stop();
     expect(network.refresh.mock.calls[0]?.[0]).not.toHaveProperty("signal");
     refresh.resolve({

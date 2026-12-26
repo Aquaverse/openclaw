@@ -14,6 +14,7 @@ type PlaceTranscript = ComposerDictationOwner["placeTranscript"];
 export function createDirectDictationTextarea(read: () => HTMLTextAreaElement | null) {
   let capturedSelection: { start: number; end: number; value: string } | null = null;
   return {
+    getTextarea: read,
     /** Keep the pre-preview draft so partial dictation does not compound insertions. */
     captureSelection() {
       const textarea = read();
@@ -76,7 +77,7 @@ export function createDirectDictationTextarea(read: () => HTMLTextAreaElement | 
 type DirectDictationOptions = {
   textarea: Pick<
     DirectDictationTextarea,
-    "captureSelection" | "insertTranscript" | "previewTranscript"
+    "getTextarea" | "captureSelection" | "insertTranscript" | "previewTranscript"
   >;
   getClient: () => GatewayBrowserClient | null;
   prepareSession?: () => Promise<string | undefined>;
@@ -192,6 +193,7 @@ export class DirectDictationControl extends EventTarget {
 
     return {
       voice: {
+        getTextarea: this.options.textarea.getTextarea,
         connected,
         disabled: !enabled,
         readDictation: () => dictation,

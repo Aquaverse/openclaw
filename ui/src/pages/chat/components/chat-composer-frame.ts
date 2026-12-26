@@ -585,6 +585,7 @@ export function createChatComposerContext(
     (goalComposer.mode?.action === "start" ||
       chatGoalCreationObjective(visibleDraft) !== undefined);
   const runControlsProps = {
+    getTextarea: skillMenuHost.getTextarea,
     canAbort: showAbortableUi,
     canSend: canSubmitDraft(visibleDraft),
     submitDisabledReason: props.submitDisabledReason,

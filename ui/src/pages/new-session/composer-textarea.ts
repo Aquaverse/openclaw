@@ -56,7 +56,6 @@ export function createNewSessionComposerTextarea() {
         scheduleTextareaHeightAdjustment(textarea);
       }
     },
-    getTextarea: () => textarea,
     syncSkillCommandOwner(client: GatewayBrowserClient | null, scope: SkillCommandScope) {
       if (control.ownsSkillCommands(client, scope)) {
         return;

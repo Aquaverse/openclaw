@@ -6,6 +6,7 @@ import {
 import { withAgentRosterFactsBatch } from "../agents/agent-scope-config.js";
 import { listAgentIds, resolveAgentConfig } from "../agents/agent-scope.js";
 import {
+  deleteGitHubOAuthRecord,
   inspectGitHubOAuthRecord,
   parseGitHubOAuthRecord,
   writeGitHubOAuthRecord,
@@ -14,7 +15,10 @@ import {
   type GitHubIdentityScope,
   type GitHubOAuthRecord,
 } from "../agents/github-oauth-records.js";
-import { refreshNativeGitHubConfiguration } from "../agents/github-read-identity.js";
+import {
+  clearNativeGitHubTokenCache,
+  refreshNativeGitHubConfiguration,
+} from "../agents/github-read-identity.js";
 import type { GitHubToolAccount } from "../agents/github-tool-account.js";
 import {
   GitHubAccountMismatchError,
@@ -308,4 +312,13 @@ export async function applyPendingGitHubOAuthRefresh(
     },
     record,
   );
+}
+
+export async function queueOAuthCleanup(profileId: string) {
+  clearNativeGitHubTokenCache();
+  try {
+    await deleteGitHubOAuthRecord(profileId);
+  } catch {
+    // The failed deletion invalidates inventory for the next retry.
+  }
 }

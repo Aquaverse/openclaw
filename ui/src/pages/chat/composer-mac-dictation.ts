@@ -1,9 +1,12 @@
+import { listen } from "../../lib/reactive/listener.ts";
+
 type DictationState = "idle" | "starting" | "active";
 type MacDictationListener = (state: DictationState) => void;
 
 let state: DictationState = "idle";
 const listeners = new Set<MacDictationListener>();
 
+let stopListening: (() => void) | undefined;
 let pendingStart: number | undefined;
 
 function setState(value: DictationState): void {
@@ -38,7 +41,8 @@ function onNativeState(event: Event): void {
 function releaseIdleBridge(): void {
   // Keep listening for the system stop button while switching conversations.
   if (state === "idle" && listeners.size === 0) {
-    window.removeEventListener("askpepio-dictation", onNativeState);
+    stopListening?.();
+    stopListening = undefined;
   }
 }
 
@@ -48,7 +52,7 @@ export function readMacDictationState(): DictationState {
 }
 
 export function subscribeMacDictation(listener: MacDictationListener): () => void {
-  window.addEventListener("askpepio-dictation", onNativeState);
+  stopListening ??= listen(window, "askpepio-dictation", onNativeState);
   listeners.add(listener);
   listener(state);
   return () => {

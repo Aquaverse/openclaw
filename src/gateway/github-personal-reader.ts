@@ -2,6 +2,7 @@ import { assertAdmittedRunOperatorAuthority } from "../agents/admitted-run-conte
 import { resolveConfiguredGitHubHost } from "../agents/github-host.js";
 import {
   GitHubIdentityError,
+  PersonalGitHubCredentialRejected,
   preparePersonalGitHubReadToken,
 } from "../agents/github-tool-identity.js";
 import {
@@ -67,7 +68,7 @@ export async function prepareConnectedGitHubReader(
   }
   const { profileId, accountId } = initial.selection;
   await requestCurrentPersonalGitHubRefresh(owner);
-  const prepared = await prepareUserGitHubConnection(owner);
+  let prepared = await prepareUserGitHubConnection(owner);
   const assertSelected = () => {
     assertOwner();
     const current = prepared.read();
@@ -86,10 +87,29 @@ export async function prepareConnectedGitHubReader(
       throw new GitHubIdentityError("unavailable");
     }
   };
-  const token = await preparePersonalGitHubReadToken({
-    profileId,
-    accountId,
-    assertCurrent: assertSelected,
+  const readToken = () =>
+    preparePersonalGitHubReadToken({
+      profileId,
+      accountId,
+      assertCurrent: assertSelected,
+    });
+  const token = await readToken().catch(async (error: unknown) => {
+    if (!(error instanceof PersonalGitHubCredentialRejected)) {
+      throw error;
+    }
+    assertSelected();
+    const selected = prepared.read()?.selection;
+    if (selected?.kind !== "connected" || selected.refreshFailure || selected.refresh) {
+      throw error;
+    }
+    await requestCurrentPersonalGitHubRefresh(owner, {
+      profileId,
+      accessExpiresAtMs: selected.accessExpiresAtMs,
+      assertCurrent: assertSelected,
+    });
+    prepared = await prepareUserGitHubConnection(owner);
+    assertSelected();
+    return readToken();
   });
   return {
     token,

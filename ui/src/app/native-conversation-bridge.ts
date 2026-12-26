@@ -31,7 +31,7 @@ import {
   CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT,
   CHAT_RUN_ACTIVITY_CHANGED_EVENT,
   CHAT_PANE_LIFECYCLE_CHANGED_EVENT,
-  type ChatInlineApprovalPresentationDetail,
+  presentedInlineApproval,
 } from "../pages/chat/chat-history-events.ts";
 import type { ChatRouteData } from "../pages/chat/session-route-data.ts";
 import type { ApplicationContext } from "./context.ts";
@@ -144,7 +144,6 @@ export function createNativeConversationBridge(
   let presentation = { visible: true, active: true };
   let conversation: Conversation | undefined;
   let reportedRoute: Conversation["context"] | undefined;
-  const inlineApprovalsBySession = new Map<string, string>();
   let lastState = "";
   let revision = 0;
   let factsRevision = 0;
@@ -305,13 +304,11 @@ export function createNativeConversationBridge(
       );
       // Native fallback suppression needs the Solid owner's presentation receipt,
       // not a guess from route or overlay state.
+      const receipt = pane && presentedInlineApproval(pane);
       const inlineApprovalId =
-        [...inlineApprovalsBySession].find(([candidate]) =>
-          areUiSessionKeysEquivalent(candidate, sessionKey),
-        )?.[1] ??
-        pane
-          ?.querySelector<HTMLElement>("[data-inline-approval-id]")
-          ?.dataset.inlineApprovalId?.trim();
+        receipt && areUiSessionKeysEquivalent(receipt.sessionKey, sessionKey)
+          ? receipt.approvalId
+          : undefined;
       const activity = pane?.runActivity;
       const paneActive =
         activity?.client === context.gateway.snapshot.client && activity?.agentId === agentId
@@ -564,39 +561,6 @@ export function createNativeConversationBridge(
     }
   };
   const stops = [listen(window, COMMAND_EVENT, onCommand), listen(document, "click", onClick)];
-  const onInlineApprovalPresentation = (event: Event) => {
-    const detail =
-      event instanceof CustomEvent
-        ? (event.detail as Partial<ChatInlineApprovalPresentationDetail> | undefined)
-        : undefined;
-    if (
-      typeof detail?.sessionKey !== "string" ||
-      typeof detail.approvalId !== "string" ||
-      typeof detail.presented !== "boolean"
-    ) {
-      return;
-    }
-    if (detail.presented) {
-      inlineApprovalsBySession.set(detail.sessionKey, detail.approvalId);
-    } else {
-      for (const [candidate, approvalId] of inlineApprovalsBySession) {
-        if (
-          approvalId === detail.approvalId &&
-          areUiSessionKeysEquivalent(candidate, detail.sessionKey)
-        ) {
-          inlineApprovalsBySession.delete(candidate);
-        }
-      }
-      // Solid runs the cleanup before removing the receipt node. Reconcile once
-      // the DOM commit finishes so the native host cannot retain a stale owner.
-      queueMicrotask(() => {
-        if (current()) {
-          refreshConversation();
-        }
-      });
-    }
-    refreshConversation();
-  };
   void send({
     ...binding,
     type: "ready",
@@ -607,7 +571,7 @@ export function createNativeConversationBridge(
   stops.push(
     listen(document, CHAT_RUN_ACTIVITY_CHANGED_EVENT, refreshConversation),
     listen(document, CHAT_PANE_LIFECYCLE_CHANGED_EVENT, refreshConversation),
-    listen(document, CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT, onInlineApprovalPresentation),
+    listen(document, CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT, refreshConversation),
     ...(["gateway", "router", "sessions"] as const).map((key) =>
       context[key].subscribe(refreshConversation),
     ),

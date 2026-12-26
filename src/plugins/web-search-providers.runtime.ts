@@ -65,3 +65,15 @@ export function resolveRuntimeWebSearchProviders(
     resolveBundledRuntimeArtifactProviders: resolveLazyBundledWebSearchProviders,
   });
 }
+
+/** Tool preparation can yield while registering cold providers. */
+export async function prepareRuntimeWebSearchProviders(params: ResolveRuntimeWebProvidersParams) {
+  return resolvePluginWebProviders(
+    params,
+    {
+      ...providerResolution,
+      resolveBundledRuntimeArtifactProviders: resolveLazyBundledWebSearchProviders,
+    },
+    true,
+  );
+}

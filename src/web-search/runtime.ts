@@ -19,6 +19,7 @@ import { sortPluginEntriesForAutoDetect } from "../plugins/plugin-entry-order.js
 import { resolveManifestContractOwnerPluginId } from "../plugins/plugin-registry-contributions.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 import {
+  prepareRuntimeWebSearchProviders,
   resolvePluginWebSearchProviders,
   resolveRuntimeWebSearchProviders,
 } from "../plugins/web-search-providers.runtime.js";
@@ -409,20 +410,34 @@ export function hasConfiguredWebSearchProvider(
   options: WebSearchConfigurationParams = {},
 ): boolean {
   const context = resolveWebSearchRequestContext(options);
-  const { config, search, runtimeWebSearch } = context;
-  if (
+  return (
+    hasWebSearchSelection(context) ||
+    hasCredentialSignal(
+      options,
+      context.config,
+      loadSortedWebSearchProviders({ ...context, preferRuntimeProviders: true }),
+    )
+  );
+}
+
+function hasWebSearchSelection({ search, runtimeWebSearch }: WebSearchRequestContext) {
+  // Keep actionable errors for a pinned or degraded provider.
+  return Boolean(
     search?.provider?.trim() ||
     runtimeWebSearch?.selectedProvider ||
     runtimeWebSearch?.providerConfigured ||
     runtimeWebSearch?.diagnostics.some(
       (diagnostic) => diagnostic.code === "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
-    )
-  ) {
-    // A pinned, missing, or degraded provider must retain its existing actionable
-    // execution error. Do not misdescribe configured-but-unavailable as no setup.
-    return true;
-  }
-  return loadSortedWebSearchProviders({ ...context, preferRuntimeProviders: true }).some(
+    ),
+  );
+}
+
+function hasCredentialSignal(
+  options: WebSearchConfigurationParams,
+  config: WebSearchRequestContext["config"],
+  providers: PluginWebSearchProviderEntry[],
+) {
+  return providers.some(
     (provider) =>
       providerRequiresCredential(provider) &&
       (Boolean(coerceSecretRef(provider.getConfiguredCredentialValue?.(config))) ||
@@ -445,8 +460,20 @@ export async function prepareWebSearchConfiguration(
   ) => Promise<AuthProfileStore> = ensureAuthProfileStoreWithoutExternalProfilesAsync,
 ): Promise<boolean> {
   await prepareBundledDiscoveryMode();
+  const context = resolveWebSearchRequestContext(options);
+  if (hasWebSearchSelection(context)) {
+    return true;
+  }
+  const providers = sortPluginEntriesForAutoDetect(
+    await prepareRuntimeWebSearchProviders({
+      config: context.config,
+      sandboxed: context.sandboxed,
+    }),
+  );
+  const configuredFor = (input: WebSearchConfigurationParams) =>
+    hasCredentialSignal(input, context.config, providers);
   if (options.authStore) {
-    return hasConfiguredWebSearchProvider(options);
+    return configuredFor(options);
   }
   const agentDir = options.agentDir?.trim() || resolveDefaultAgentDir(options.config ?? {});
   // Published agent snapshots include inherited credentials, including authoritative
@@ -455,10 +482,10 @@ export async function prepareWebSearchConfiguration(
     ? undefined
     : getRuntimeAuthProfileStoreSnapshotCore(agentDir);
   if (authStore) {
-    return hasConfiguredWebSearchProvider({ ...options, agentDir, authStore });
+    return configuredFor({ ...options, agentDir, authStore });
   }
   let needsAuthSource = false;
-  const configured = hasConfiguredWebSearchProvider({
+  const configured = configuredFor({
     ...options,
     resolveAuthProfileStoreSource: () => {
       needsAuthSource = true;
@@ -469,7 +496,7 @@ export async function prepareWebSearchConfiguration(
     return configured;
   }
   const preparedAuthStore = await prepareAuthStore(agentDir);
-  return hasConfiguredWebSearchProvider({
+  return configuredFor({
     ...options,
     agentDir,
     authStore: preparedAuthStore,

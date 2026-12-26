@@ -1367,7 +1367,7 @@ extension GatewayProcessManager {
             }
             let ownedChild = instance?.pid != nil && instance?.pid == self.childSupervisor.processIdentifier
             Task { @MainActor in
-                await self.clearCompletedServiceResumeCommand(pid: instance?.pid, generation: context.generation)
+                await self.finishHealthyService(pid: instance?.pid, generation: context.generation)
             }
             self.gatewayOwnership = (
                 context.port,

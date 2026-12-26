@@ -27,6 +27,10 @@ suite.define(() => {
               Object.assign(window, {
                 webkit: {
                   messageHandlers: {
+                    openclawLink: {
+                      postMessage: (message: { target: string; url: string }) =>
+                        window.recordDevicePage(message.target + ":" + message.url),
+                    },
                     openclawBrowser: {
                       postMessage: async (message: {
                         type: string;
@@ -146,9 +150,11 @@ suite.define(() => {
               dialog.getByText(
                 outcome === "ok"
                   ? "GitHub verification succeeded."
-                  : outcome === "error" || outcome === "network"
-                    ? "Could not verify GitHub. Try again."
-                    : "Verification failed. Connect your GitHub account to sign in again.",
+                  : outcome === "network"
+                    ? "Could not verify the connected GitHub account. Check your network or proxy and retry. If access was revoked, reconnect."
+                    : outcome === "error"
+                      ? "Could not verify GitHub. Try again."
+                      : "Verification failed. Connect your GitHub account to sign in again.",
               ),
             ).toBeVisible();
             await expect(verify).toBeEnabled();
@@ -168,20 +174,35 @@ suite.define(() => {
             expiresInMs: 60000,
             pollAfterMs: 1000,
           });
-          await expect(dialog.getByText("ABCD-1234")).toBeVisible();
+          const code = page.getByText("ABCD-1234");
+          await expect(code).toBeVisible();
+          if (host === "mac") {
+            await gateway.waitForRequest("users.github.authorize.poll");
+            if (process.env.OPENCLAW_CAPTURE_UI_PROOF === "1") {
+              const frame = await takeControlUiScreenshotFrame(page, code, [code], {
+                animations: "disabled",
+              });
+              await writeFile(path.join(suite.artifactDir, "github-device.png"), frame.png);
+            }
+            await expect(dialog).not.toBeVisible();
+            await expect.poll(() => opened.toSorted()).toEqual(["external:" + uri, uri]);
+            await page.getByRole("button", { name: "Copy code" }).click({ trial: true });
+            const address = page.getByPlaceholder("Search or enter a URL");
+            await address.click();
+            await expect(address).toBeFocused();
+            return;
+          }
           await expect(
             dialog.getByRole("link", { name: "Open github.com/login/device" }),
           ).toHaveAttribute("href", uri);
           await gateway.waitForRequest("users.github.authorize.poll");
           await expect
             .poll(() =>
-              host === "mac"
-                ? opened
-                : page
-                    .context()
-                    .pages()
-                    .map((tab) => tab.url())
-                    .filter((url) => url === uri),
+              page
+                .context()
+                .pages()
+                .map((tab) => tab.url())
+                .filter((url) => url === uri),
             )
             .toEqual([uri]);
         },

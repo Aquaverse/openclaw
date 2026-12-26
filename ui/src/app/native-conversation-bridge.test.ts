@@ -3,10 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDeferred } from "../../../test/helpers/promise.js";
 import { isSessionRunStateActive } from "../lib/session-run-state.ts";
 import { showToast } from "../lib/toast.ts";
-import {
-  CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT,
-  type ChatInlineApprovalPresentationDetail,
-} from "../pages/chat/chat-history-events.ts";
+import { registerInlineApproval } from "../pages/chat/chat-history-events.ts";
 import { makeBootRoster } from "./bootstrap.test-support.ts";
 import type { ApplicationContext } from "./context.ts";
 import { createNativeConversationBridge } from "./native-conversation-bridge.ts";
@@ -318,26 +315,15 @@ describe("native conversation contract", () => {
     pane.sessionKey = f.data.sessionKey;
     await flush();
 
-    const presentation = (presented: boolean) =>
-      document.dispatchEvent(
-        new CustomEvent<ChatInlineApprovalPresentationDetail>(
-          CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT,
-          {
-            detail: {
-              sessionKey: f.data.sessionKey,
-              approvalId: "plugin:mail-inline",
-              presented,
-            },
-          },
-        ),
-      );
-    presentation(true);
+    const card = pane.appendChild(document.createElement("span"));
+    const retire = registerInlineApproval(card, f.data.sessionKey, "plugin:mail-inline");
+    cleanups.push(retire);
     await flush();
     expect(f.messages.findLast((message) => message.type === "state")).toMatchObject({
       inlineApprovalId: "plugin:mail-inline",
     });
 
-    presentation(false);
+    retire();
     await flush();
     expect(f.messages.findLast((message) => message.type === "state")).not.toHaveProperty(
       "inlineApprovalId",
@@ -349,9 +335,10 @@ describe("native conversation contract", () => {
     const pane = f.mountPane();
     pane.sessionKey = f.data.sessionKey;
     const receipt = document.createElement("div");
-    receipt.dataset.inlineApprovalId = "plugin:mail-mounted";
+    const retire = registerInlineApproval(receipt, f.data.sessionKey, "plugin:mail-mounted");
+    cleanups.push(retire);
+    await flush();
     pane.append(receipt);
-
     f.changed();
     await flush();
     expect(f.messages.findLast((message) => message.type === "state")).toMatchObject({
@@ -359,18 +346,14 @@ describe("native conversation contract", () => {
     });
 
     receipt.remove();
-    document.dispatchEvent(
-      new CustomEvent<ChatInlineApprovalPresentationDetail>(
-        CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT,
-        {
-          detail: {
-            sessionKey: "main",
-            approvalId: "plugin:mail-alias",
-            presented: true,
-          },
-        },
-      ),
+    f.changed();
+    await flush();
+    expect(f.messages.findLast((message) => message.type === "state")).not.toHaveProperty(
+      "inlineApprovalId",
     );
+    retire();
+    pane.append(receipt);
+    cleanups.push(registerInlineApproval(receipt, "main", "plugin:mail-alias"));
     await flush();
     expect(f.messages.findLast((message) => message.type === "state")).toMatchObject({
       inlineApprovalId: "plugin:mail-alias",

@@ -2,12 +2,16 @@ import type {
   PersonalGitHubStatus,
   UsersGitHubAuthorizeStartResult,
 } from "../../packages/gateway-protocol/src/schema/users.js";
-import { preparePersonalGitHubPublicationIdentity } from "../agents/github-tool-identity.js";
+import {
+  PersonalGitHubCredentialRejected,
+  preparePersonalGitHubPublicationIdentity,
+} from "../agents/github-tool-identity.js";
 import {
   prepareUserGitHubConnection,
   type UserGitHubConnection,
   type UserGitHubDevice,
 } from "../state/user-github-connections.js";
+import type { RejectedPersonalCredential } from "./github-personal-oauth.js";
 
 export type PersonalGitHubAction = { owner: string; assertCurrent: () => void };
 
@@ -84,6 +88,8 @@ export function revalidatePersonalGitHubStatus(
 
 export async function resolvePersonalGitHubStatus(
   action: PersonalGitHubAction,
+  recover?: (owner: string, rejected: RejectedPersonalCredential) => Promise<void>,
+  expectedGeneration?: string,
 ): Promise<PersonalGitHubStatus> {
   action.assertCurrent();
   let prepared: Awaited<ReturnType<typeof prepareUserGitHubConnection>>;
@@ -95,6 +101,9 @@ export async function resolvePersonalGitHubStatus(
   }
   action.assertCurrent();
   const record = prepared.read();
+  if (expectedGeneration !== undefined && record?.generation !== expectedGeneration) {
+    throw new Error("My GitHub selection changed.");
+  }
   const status = projectPersonalGitHubStatus(record);
   statusAuthorities.set(status, prepared.read);
   if (record?.selection.kind !== "connected") {
@@ -118,10 +127,23 @@ export async function resolvePersonalGitHubStatus(
     };
     statusAuthorities.set(result, prepared.read);
     return result;
-  } catch {
+  } catch (error) {
+    const rejected = error instanceof PersonalGitHubCredentialRejected;
+    if (rejected && recover && status.refreshState === "available") {
+      assertCurrent();
+      await recover(action.owner, {
+        profileId: record.selection.profileId,
+        accessExpiresAtMs: record.selection.accessExpiresAtMs,
+        assertCurrent,
+      });
+      return resolvePersonalGitHubStatus(action, undefined, record.generation);
+    }
     const result = {
       ...revalidatePersonalGitHubStatus(action, status),
       state: "unavailable" as const,
+      ...(rejected && status.refreshState === "available"
+        ? { refreshState: "failed" as const }
+        : {}),
     };
     statusAuthorities.set(result, prepared.read);
     return result;

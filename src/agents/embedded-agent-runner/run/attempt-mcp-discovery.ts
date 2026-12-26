@@ -82,6 +82,7 @@ export function startAttemptMcpDiscovery(params: {
     if (!lease) {
       return;
     }
+    const acquired = performance.now();
     try {
       // getCatalog coalesces discovery. Materialization still observes invalidations.
       await lease.runtime.getCatalog();
@@ -92,7 +93,9 @@ export function startAttemptMcpDiscovery(params: {
     } finally {
       const elapsed = Math.round(performance.now() - started);
       if (elapsed >= 250) {
-        log.warn(`[trace:mcp] attemptDiscoveryMs=${elapsed}`);
+        log.warn(
+          `[trace:mcp] attemptDiscoveryMs=${elapsed} acquireMs=${Math.round(acquired - started)} catalogMs=${Math.round(performance.now() - acquired)}`,
+        );
       }
     }
   });

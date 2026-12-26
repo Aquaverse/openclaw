@@ -1,10 +1,7 @@
 import { lazy, Show } from "solid-js";
 import type { ExecApprovalCardProps } from "../../../components/exec-approval-card-solid.tsx";
 import { elementRef } from "../../../lib/reactive/element-ref.ts";
-import {
-  CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT,
-  type ChatInlineApprovalPresentationDetail,
-} from "../chat-history-events.ts";
+import { registerInlineApproval } from "../chat-history-events.ts";
 import { ChatLazyBoundary } from "./chat-lazy-boundary.tsx";
 
 const ExecApprovalCard = lazy(() => import("../../../components/exec-approval-card-solid.tsx"), {
@@ -17,24 +14,8 @@ export function ChatInlineApproval(
     presented: boolean;
   },
 ) {
-  const publishPresentation = () => {
-    const detail = {
-      sessionKey: props.sessionKey,
-      approvalId: props.approval.id,
-      presented: true,
-    } satisfies ChatInlineApprovalPresentationDetail;
-    document.dispatchEvent(
-      new CustomEvent(CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT, { detail }),
-    );
-    return () => {
-      document.dispatchEvent(
-        new CustomEvent(CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT, {
-          detail: { ...detail, presented: false },
-        }),
-      );
-    };
-  };
-
+  const publishPresentation = (element: HTMLElement) =>
+    registerInlineApproval(element, props.sessionKey, props.approval.id);
   return (
     <div
       class="chat-inline-approval"

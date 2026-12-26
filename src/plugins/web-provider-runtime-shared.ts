@@ -5,7 +5,11 @@ import {
   registryContainsRuntimePluginIds,
 } from "./active-runtime-registry.js";
 import { normalizePluginId } from "./config-state.js";
-import { isPluginRegistryLoadInFlight, loadOpenClawPlugins } from "./loader.js";
+import {
+  isPluginRegistryLoadInFlight,
+  loadOpenClawPlugins,
+  loadOpenClawPluginsAsync,
+} from "./loader.js";
 import type { PluginLoadOptions } from "./loader.js";
 import type { PluginManifestRecord } from "./manifest-registry.js";
 import { hasCompletedPluginRuntimeRegistration } from "./plugin-runtime-artifact-binding.js";
@@ -88,7 +92,17 @@ function mergeInspectedProviderEntries<T extends { pluginId: string; provider: {
 export function resolvePluginWebProviders<TEntry>(
   params: ResolvePluginWebProvidersParams,
   deps: WebProviderRuntimeResolution<TEntry>,
-): TEntry[] {
+): TEntry[];
+export function resolvePluginWebProviders<TEntry>(
+  params: ResolvePluginWebProvidersParams,
+  deps: WebProviderRuntimeResolution<TEntry>,
+  cooperative: true,
+): TEntry[] | Promise<TEntry[]>;
+export function resolvePluginWebProviders<TEntry>(
+  params: ResolvePluginWebProvidersParams,
+  deps: WebProviderRuntimeResolution<TEntry>,
+  cooperative = false,
+): TEntry[] | Promise<TEntry[]> {
   const env = params.env ?? process.env;
   const workspaceDir = params.workspaceDir ?? getActivePluginRegistryWorkspaceDir();
   if (params.mode === "setup") {
@@ -289,31 +303,41 @@ export function resolvePluginWebProviders<TEntry>(
       ? current.inspection.withSupplementalCache(() =>
           isPluginRegistryLoadInFlight(supplementalOptions)
             ? undefined
-            : loadOpenClawPlugins(supplementalOptions),
+            : cooperative
+              ? loadOpenClawPluginsAsync(supplementalOptions)
+              : loadOpenClawPlugins(supplementalOptions),
         )
       : undefined;
-    current.inspection.assertCurrent();
-    // Registration order, not inspection selection order, decides duplicate provider ids.
-    const registry: PluginRegistry = {
-      ...current.registry,
-      plugins: [
-        ...current.registry.plugins.filter((plugin) => retainedPluginIds.has(plugin.id)),
-        ...(supplemental?.plugins ?? []),
-      ],
-      webSearchProviders: mergeInspectedProviderEntries(
-        inspectedManifests,
-        retainedPluginIds,
-        current.registry.webSearchProviders,
-        supplemental?.webSearchProviders ?? [],
-      ),
-      webFetchProviders: mergeInspectedProviderEntries(
-        inspectedManifests,
-        retainedPluginIds,
-        current.registry.webFetchProviders,
-        supplemental?.webFetchProviders ?? [],
-      ),
+    const merge = (loaded: PluginRegistry | undefined) => {
+      current.inspection.assertCurrent();
+      // Registration order, not inspection selection order, decides duplicate provider ids.
+      const registry: PluginRegistry = {
+        ...current.registry,
+        plugins: [
+          ...current.registry.plugins.filter((plugin) => retainedPluginIds.has(plugin.id)),
+          ...(loaded?.plugins ?? []),
+        ],
+        webSearchProviders: mergeInspectedProviderEntries(
+          inspectedManifests,
+          retainedPluginIds,
+          current.registry.webSearchProviders,
+          loaded?.webSearchProviders ?? [],
+        ),
+        webFetchProviders: mergeInspectedProviderEntries(
+          inspectedManifests,
+          retainedPluginIds,
+          current.registry.webFetchProviders,
+          loaded?.webFetchProviders ?? [],
+        ),
+      };
+      return deps.mapRegistryProviders({ registry, onlyPluginIds });
     };
-    return deps.mapRegistryProviders({ registry, onlyPluginIds });
+    return supplemental instanceof Promise ? supplemental.then(merge) : merge(supplemental);
+  }
+  if (cooperative) {
+    return loadOpenClawPluginsAsync(loadOptions).then((registry) =>
+      deps.mapRegistryProviders({ registry, onlyPluginIds }),
+    );
   }
   const registry = loadOpenClawPlugins(loadOptions);
   return deps.mapRegistryProviders({

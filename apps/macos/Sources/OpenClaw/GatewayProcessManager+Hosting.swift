@@ -33,7 +33,32 @@ extension GatewayProcessManager {
         let source: ActivationSource
     }
 
-    func clearCompletedServiceResumeCommand(pid: Int32?, generation: UInt64) async {
+    private static var collectingRuntime = false
+
+    func finishHealthyService(pid: Int32?, generation: UInt64) async {
+        await self.clearCompletedServiceResumeCommand(pid: pid, generation: generation)
+        // A PKG may have installed and started the service before the app attaches.
+        // Child startup and migration have their own readiness callbacks.
+        guard BundledRuntime.isBundledApp, AppDistribution.current.identityPrefix == "ai.pepio",
+              self.isCurrentGatewayStart(generation), self.gatewayOwnership?.installation == .managed,
+              let pid, pid != self.childSupervisor.processIdentifier, self.retainedServiceCLI == nil,
+              !Self.collectingRuntime, let launch = GatewayLaunchAgentManager.launchdProgramArguments(),
+              let process = ProcessArguments.read(pid: pid)
+        else { return }
+        Self.collectingRuntime = true
+        defer { Self.collectingRuntime = false }
+        let start = ContinuousClock.now
+        do {
+            let result = try await BundledRuntime.garbageCollectAfterHealthy(
+                service: (launch, process))
+            AskPepioLaunchTiming.span("background.runtimeCleanup", from: start, result)
+        } catch {
+            AskPepioLaunchTiming.span("background.runtimeCleanup", from: start, "result=failed")
+            self.appendLog("[gateway] old runtime cleanup deferred: \(error.localizedDescription)\n")
+        }
+    }
+
+    private func clearCompletedServiceResumeCommand(pid: Int32?, generation: UInt64) async {
         guard self.isCurrentGatewayStart(generation),
               self.retainedServiceCLI != nil, self.installation == .managed,
               let pid,

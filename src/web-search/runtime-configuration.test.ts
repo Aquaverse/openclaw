@@ -32,6 +32,7 @@ const { providersMock } = vi.hoisted(() => ({
 vi.mock("../plugins/web-search-providers.runtime.js", () => ({
   resolvePluginWebSearchProviders: providersMock,
   resolveRuntimeWebSearchProviders: providersMock,
+  prepareRuntimeWebSearchProviders: providersMock,
 }));
 
 const provider = createWebSearchTestProvider({

@@ -29,6 +29,7 @@ it("syncs macOS Dictation with both stop controls and keeps the draft", async ()
   vi.stubGlobal("webkit", { messageHandlers: { askPepioDictation: { postMessage } } });
   const shell = document.createElement("div");
   document.body.append(shell);
+  const input = document.createElement("textarea");
   const getUserMedia = vi.fn();
   mediaDevicesDescriptor = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
   Object.defineProperty(navigator, "mediaDevices", {
@@ -37,13 +38,14 @@ it("syncs macOS Dictation with both stop controls and keeps the draft", async ()
   });
   mountSolid(
     () =>
-      createComponent(renderComposerVoiceButtonSolid, { connected: true, onToggleVoice: vi.fn() }),
+      createComponent(renderComposerVoiceButtonSolid, {
+        getTextarea: () => input,
+        connected: true,
+        onToggleVoice: vi.fn(),
+      }),
     { container: shell },
   );
   const target = shell.querySelector("button")!;
-  shell.classList.add("agent-chat__composer-shell");
-  const input = document.createElement("textarea");
-  input.dataset.composerMentions = "[]";
   input.value = "existing draft";
   shell.prepend(input);
   target.click();
@@ -106,7 +108,11 @@ it("keeps native dictation active when the conversation composer is replaced", a
   input.dataset.composerMentions = "[]";
   shell.append(input);
   const first = mountSolid(
-    () => createComponent(renderComposerVoiceButtonSolid, { connected: true }),
+    () =>
+      createComponent(renderComposerVoiceButtonSolid, {
+        getTextarea: () => input,
+        connected: true,
+      }),
     { container: shell },
   );
   const firstButton = shell.querySelector("button")!;

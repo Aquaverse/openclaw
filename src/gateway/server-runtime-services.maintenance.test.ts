@@ -27,6 +27,12 @@ vi.mock("./server-startup-plugins.js", () => ({
   runGatewayPostReadyStartupMaintenance: vi.fn(async () => {}),
 }));
 
+const warmMcp = vi.hoisted(() => vi.fn(async () => undefined));
+// Test module scheduling without importing an MCP client or opening a connection.
+vi.mock("../agents/agent-bundle-mcp-runtime-modules.js", () => ({
+  loadBundleMcpRuntimeModules: warmMcp,
+}));
+
 const { scheduleGatewayPostReadyMaintenance } = await import("./server-runtime-services.js");
 
 beforeEach(() => {
@@ -37,8 +43,10 @@ afterEach(resetGatewayWorkAdmission);
 
 describe("post-ready maintenance scheduling", () => {
   it.each(["ai.pepio", "other"])(
-    "only trims idle desktop startup workers once for %s",
+    "trims workers and warms configured MCP modules once when idle for %s",
     async (label) => {
+      warmMcp.mockClear();
+      const memory = vi.spyOn(hostMemory, "isConstrainedProcessLowOnMemory").mockReturnValue(false);
       vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", label);
       const clock = createGatewaySchedulerClock();
       const scheduler = createTestGatewayScheduler(clock.clock);
@@ -51,26 +59,35 @@ describe("post-ready maintenance scheduling", () => {
         cronState: createTestCronState(cron),
       });
       try {
-        scheduleGatewayPostReadyMaintenance(params);
+        scheduleGatewayPostReadyMaintenance({
+          ...params,
+          cronConfig: { mcp: { servers: { demo: { command: "demo" } } } },
+        });
         await clock.advanceBy(1);
         expect(cron.start).toHaveBeenCalledOnce();
         expect(onTrim).not.toHaveBeenCalled();
         const recovery = createDeferredCore();
         const busy = enqueueCommandInLane("background", () => recovery.promise);
         try {
-          await clock.advanceBy(16000);
+          await clock.advanceBy(30000);
+          expect(warmMcp).not.toHaveBeenCalled();
           expect(onTrim).not.toHaveBeenCalled();
         } finally {
           recovery.resolve();
           await busy;
         }
         await clock.advanceBy(1000);
+        // Each idle task can defer while another holds root admission.
+        await clock.advanceBy(1000);
+        await clock.advanceBy(1000);
         await clock.advanceBy(60000);
+        expect(warmMcp).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
         expect(onTrim.mock.calls.map(([critical]) => critical)).toEqual(
           label === "ai.pepio" ? [false] : [],
         );
         expect(cron.start).toHaveBeenCalledOnce();
       } finally {
+        memory.mockRestore();
         pressure.unsubscribe(onTrim);
         vi.unstubAllEnvs();
         await scheduler.stop();

@@ -75,7 +75,25 @@ const withProfileLease = <T>(
     run,
   );
 
-function needsRefresh(selection: UserGitHubConnected): boolean {
+export type RejectedPersonalCredential = {
+  profileId: string;
+  accessExpiresAtMs: number;
+  assertCurrent: () => void;
+};
+
+function needsRefresh(
+  selection: UserGitHubConnected,
+  rejected?: RejectedPersonalCredential,
+): boolean {
+  if (rejected) {
+    return (
+      selection.profileId === rejected.profileId &&
+      selection.accessExpiresAtMs === rejected.accessExpiresAtMs &&
+      !selection.refresh &&
+      !selection.refreshFailure &&
+      selection.refreshExpiresAtMs > Date.now()
+    );
+  }
   return (
     Boolean(selection.refresh?.tokens) ||
     (selection.refreshFailure !== "expired" &&
@@ -347,7 +365,7 @@ export function createPersonalGitHubOAuthLifecycle() {
     );
   };
 
-  const refresh = async (owner: string): Promise<void> => {
+  const refresh = async (owner: string, rejected?: RejectedPersonalCredential): Promise<void> => {
     assertRunning();
     const initial = (await readUserGitHubConnectionAsync(owner))?.selection;
     assertRunning();
@@ -355,7 +373,7 @@ export function createPersonalGitHubOAuthLifecycle() {
       return;
     }
     const id = initial.profileId;
-    if (!rotated.has(id) && !needsRefresh(initial)) {
+    if ((rejected || !rotated.has(id)) && !needsRefresh(initial, rejected)) {
       return;
     }
     await getOrCreatePromise(
@@ -377,7 +395,7 @@ export function createPersonalGitHubOAuthLifecycle() {
             !record ||
             selection?.kind !== "connected" ||
             selection.profileId !== id ||
-            !needsRefresh(selection)
+            !needsRefresh(selection, rejected)
           ) {
             return;
           }
@@ -389,6 +407,7 @@ export function createPersonalGitHubOAuthLifecycle() {
           if (selection.refresh) {
             return;
           }
+          rejected?.assertCurrent();
           const operationId = randomUUID();
           await lease.assertOwned();
           await mutateUserGitHubConnection(
@@ -548,7 +567,7 @@ export function createPersonalGitHubOAuthLifecycle() {
   };
 
   return {
-    status: resolvePersonalGitHubStatus,
+    status: (action: PersonalGitHubAction) => resolvePersonalGitHubStatus(action, refresh),
     revalidateStatus: revalidatePersonalGitHubStatus,
     async startAuthorization(
       action: PersonalGitHubAction,

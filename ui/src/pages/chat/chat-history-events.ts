@@ -22,3 +22,41 @@ export type ChatInlineApprovalPresentationDetail = {
   approvalId: string;
   presented: boolean;
 };
+
+// A native bridge can attach after the card mounted. Retain receipts only for the
+// lifetime of their Solid refs, scoped to the pane that actually presents them.
+const presentations = new Map<HTMLElement, ChatInlineApprovalPresentationDetail>();
+
+export function registerInlineApproval(
+  element: HTMLElement,
+  sessionKey: string,
+  approvalId: string,
+) {
+  const receipt = { sessionKey, approvalId, presented: true };
+  const publish = (detail: ChatInlineApprovalPresentationDetail) =>
+    element.ownerDocument.dispatchEvent(
+      new CustomEvent(CHAT_INLINE_APPROVAL_PRESENTATION_CHANGED_EVENT, { detail }),
+    );
+  presentations.set(element, receipt);
+  // Solid refs can run before insertion into the pane.
+  queueMicrotask(() => {
+    if (presentations.get(element) === receipt && element.isConnected) {
+      publish(receipt);
+    }
+  });
+  return () => {
+    if (presentations.get(element) === receipt) {
+      presentations.delete(element);
+      publish({ ...receipt, presented: false });
+    }
+  };
+}
+
+export function presentedInlineApproval(pane: HTMLElement) {
+  for (const [element, receipt] of presentations) {
+    if (pane.contains(element)) {
+      return receipt;
+    }
+  }
+  return undefined;
+}

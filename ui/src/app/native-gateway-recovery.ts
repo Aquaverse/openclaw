@@ -1,5 +1,5 @@
 import { isLoopbackHostname } from "../lib/gateway-locality.ts";
-import { canReloadControlUiDocument } from "./document-reload-guard.ts";
+import { canReloadControlUiDocument, hasPendingDocumentInput } from "./document-reload-guard.ts";
 import type { ApplicationGatewaySnapshot } from "./gateway.ts";
 
 type NativeHost = Window & {
@@ -104,10 +104,7 @@ export function nativeGatewayRecovery(host: NativeHost, doc: Document) {
         !bootstrapPending &&
         !state.deferredIntentCount &&
         canReloadControlUiDocument() &&
-        !doc.querySelector('dialog[open],[role="dialog"],[contenteditable="true"]:not(:empty)') &&
-        !Array.from(doc.querySelectorAll("textarea,input[type=file]")).some(
-          (el) => (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && el.value,
-        )
+        !hasPendingDocumentInput(doc)
       ) {
         try {
           const key = "askpepio.gateway.lastRecoveryReload";

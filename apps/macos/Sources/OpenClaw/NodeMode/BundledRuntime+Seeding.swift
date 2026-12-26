@@ -217,18 +217,32 @@ extension BundledRuntime {
     }
 
     /// Call only after readiness confirms the replacement Gateway is healthy.
+    @discardableResult
     @concurrent
     static func garbageCollectAfterHealthy(
         profile: AppProfile = .current,
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) async throws
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        service: (launch: [String], process: ProcessArguments)? = nil) async throws -> String
     {
         let directory = profile.stateDirectoryURL(homeDirectory: homeDirectory).appendingPathComponent("runtime")
         // A recovered missing current link needs one successful update cycle to reestablish retention.
         guard let current = try self.buildLink("current", in: directory),
-              let previous = try self.buildLink("previous", in: directory),
-              let liveExecutables = self.liveExecutablePaths(
-                  serviceBun: directory.appendingPathComponent("service/bun"))
-        else { return }
+              let previous = try self.buildLink("previous", in: directory), current != previous,
+              (try? Self(root: directory.appendingPathComponent(current)).validateSeed(buildID: current)) != nil,
+              (try? Self(root: directory.appendingPathComponent(previous)).validateSeed(buildID: previous)) != nil
+        else { return "result=no-rollback-pair" }
+        let bun = directory.appendingPathComponent("service/bun")
+        if let service {
+            let entry = directory.appendingPathComponent("\(current)/lib/node_modules/openclaw/dist/index.js").path
+            guard service.process.executablePath == bun.path, service.launch.contains(bun.path),
+                  [service.launch, service.process.arguments].allSatisfy({ args in
+                      args.firstIndex(of: "gateway").map { $0 > 0 && args[$0 - 1] == entry } == true
+                  })
+            else { return "result=service-mismatch" }
+        }
+        guard let liveExecutables = self.liveExecutablePaths(serviceBun: bun)
+        else { return "result=process-scan-deferred" }
+        var removed = 0
         let retained = Set([current, previous])
         for entry in try FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])
@@ -243,8 +257,13 @@ extension BundledRuntime {
             else { continue }
             let prefix = entry.resolvingSymlinksInPath().path + "/"
             guard !liveExecutables.contains(where: { $0.hasPrefix(prefix) }) else { continue }
+            guard try self.buildLink("current", in: directory) == current,
+                  try self.buildLink("previous", in: directory) == previous
+            else { return "result=links-changed removed=\(removed)" }
             try FileManager.default.removeItem(at: entry)
+            removed += 1
         }
+        return "result=complete removed=\(removed)"
     }
 
     private static func isBuildDirectoryName(_ name: String) -> Bool {

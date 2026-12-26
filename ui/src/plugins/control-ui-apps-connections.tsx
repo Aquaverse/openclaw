@@ -40,9 +40,15 @@ import {
 } from "./control-ui-apps-connections-copy.ts";
 import {
   AppsConnectionsDialog,
+  InlineGitHubAuthorization,
   PendingGitHubStatus,
 } from "./control-ui-apps-connections-dialog.tsx";
-import { openGitHubDevicePage, syncPersonalGitHub } from "./control-ui-apps-connections-github.ts";
+import {
+  needsGitHubAttention,
+  showGitHubDevicePageInline,
+  openGitHubDevicePage,
+  syncPersonalGitHub,
+} from "./control-ui-apps-connections-github.ts";
 import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
 import { createGmailConnectionsController } from "./control-ui-gmail-connections.tsx";
 import {
@@ -274,20 +280,13 @@ function AppsConnectionsSurface(
       }),
     );
   });
+  const inlineGitHub = () => dialog() === "github" && showGitHubDevicePageInline(github);
   const personalGitHub = () => github.read().personal;
   const hasPersonalGitHub = () => Boolean(personalGitHub()?.account);
   const githubUnknown = () =>
     !personalGitHub() || (personalGitHub()?.state === "unavailable" && !hasPersonalGitHub());
   const githubLogin = () => personalGitHub()?.account?.login;
-  const githubNeedsAttention = () => {
-    const status = personalGitHub();
-    return (
-      github.read().verificationFailed ||
-      status?.state !== "connected" ||
-      status.refreshState === "expired" ||
-      status.refreshState === "failed"
-    );
-  };
+  const githubNeedsAttention = () => needsGitHubAttention(github);
   const firefliesConnected = () => {
     const server = firefliesServer();
     const status = firefliesAuthStatus();
@@ -383,8 +382,15 @@ function AppsConnectionsSurface(
           <SettingsPageHeader title={props.title} subtitle={props.subtitle} stacked />
 
           <Show
-            when={githubInitialized()}
-            fallback={<div role="status">{t("common.loading")}</div>}
+            when={githubInitialized() && !inlineGitHub()}
+            fallback={
+              <InlineGitHubAuthorization
+                active={inlineGitHub()}
+                title={props.copy.github}
+                github={github}
+                close={() => setDialog(null)}
+              />
+            }
           >
             <section class="apps-connections__section" aria-labelledby="apps-connections-mine">
               <div class="apps-connections__section-heading">
@@ -647,7 +653,7 @@ function AppsConnectionsSurface(
         </div>
       </SettingsPage>
 
-      <Show when={dialog()} keyed>
+      <Show when={inlineGitHub() ? null : dialog()} keyed>
         {(currentDialog) => (
           <AppsConnectionsDialog
             current={currentDialog}

@@ -813,6 +813,37 @@ struct BundledRuntimeTests {
         #expect(BundledRuntime(serviceEntrypoint: "/operator/bin/openclaw.mjs") == nil)
     }
 
+    @Test func `service collection waits for an intact rollback pair and matching entrypoint`() async throws {
+        let home = try makeTempDirForTests()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let profile = AppProfile(environment: ["OPENCLAW_PROFILE": "service-retention"])
+        let builds = try await self.seedBuilds(4, home: home, profile: profile)
+        let files = FileManager.default
+        let previous = builds[2].root
+        let moved = home.appendingPathComponent("unavailable")
+        try files.moveItem(at: previous, to: moved)
+        try await BundledRuntime.garbageCollectAfterHealthy(profile: profile, homeDirectory: home)
+        #expect(files.fileExists(atPath: builds[0].root.path))
+        try files.moveItem(at: moved, to: previous)
+        let bun = builds[3].serviceBun.path
+        let launch = [bun, "--no-install", builds[3].packageRoot.appendingPathComponent("dist/index.js").path, "gateway"]
+        let old = [bun, builds[1].packageRoot.appendingPathComponent("dist/index.js").path, "gateway"]
+        for (plist, argv) in [(old, launch), (launch, old)] {
+            let result = try await BundledRuntime.garbageCollectAfterHealthy(
+                profile: profile, homeDirectory: home,
+                service: (plist, ProcessArguments(executablePath: bun, arguments: argv)))
+            #expect(result == "result=service-mismatch")
+            #expect(files.fileExists(atPath: builds[0].root.path))
+        }
+        let result = try await BundledRuntime.garbageCollectAfterHealthy(
+            profile: profile, homeDirectory: home,
+            service: (launch, ProcessArguments(executablePath: bun, arguments: launch)))
+        #expect(result == "result=complete removed=2")
+        for (index, build) in builds.enumerated() {
+            #expect(files.fileExists(atPath: build.root.path) == (index >= 2))
+        }
+    }
+
     @Test func `healthy collection retains a build a stable service Bun still runs`() async throws {
         let home = try makeTempDirForTests()
         defer { try? FileManager.default.removeItem(at: home) }

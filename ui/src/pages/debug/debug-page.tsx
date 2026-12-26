@@ -64,6 +64,7 @@ function CodeBlock(props: { title: string; value: unknown; format?: (value: unkn
 }
 
 function SecurityRow(props: { status: DebugData["status"]; pending: boolean }) {
+  let copyLabel!: HTMLSpanElement;
   const summary = () =>
     // SAFETY: status.get publishes numeric security-audit counters in this field.
     (props.status as { securityAudit?: { summary?: Record<string, number> } } | null)?.securityAudit
@@ -93,20 +94,24 @@ function SecurityRow(props: { status: DebugData["status"]; pending: boolean }) {
             <button
               class="btn btn--sm"
               type="button"
-              onClick={(event) => {
-                const copyLabel = event.currentTarget.querySelector("span");
-                if (copyLabel) {
-                  void handleCopyButton(
-                    event,
-                    "~/.askpepio/bin/openclaw security audit --deep",
-                    t("connection.help.copyCommand"),
-                    { label: copyLabel },
-                  );
-                }
-              }}
+              onClick={(event) =>
+                void handleCopyButton(
+                  event,
+                  "~/.askpepio/bin/openclaw security audit --deep",
+                  t("connection.help.copyCommand"),
+                  { label: copyLabel },
+                )
+              }
             >
               {" "}
-              <code>security audit --deep</code> · <span>{t("connection.help.copyCommand")}</span>
+              <code>security audit --deep</code> ·{" "}
+              <span
+                ref={(element) => {
+                  copyLabel = element;
+                }}
+              >
+                {t("connection.help.copyCommand")}
+              </span>
             </button>
           ) : (
             <span class="mono">openclaw security audit --deep</span>
