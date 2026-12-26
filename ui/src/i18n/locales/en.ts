@@ -842,6 +842,16 @@ const startupEnglish = {
     },
   },
   configForm: {
+    channelDescriptions: {
+      a2a: "Connect external agents through the A2A v1.0 protocol.",
+      buzz: "Connect OpenClaw agents to Buzz team rooms.",
+      discord: "very well supported right now.",
+      googlechat: "Google Workspace Chat app with HTTP webhook.",
+      imessage:
+        "Local iMessage/SMS through the imsg bridge, including private API message actions when enabled.",
+      "qa-channel": "Synthetic Slack-class transport for automated OpenClaw QA scenarios.",
+      "synology-chat": "Connect your Synology NAS Chat to OpenClaw with full agent capabilities.",
+    },
     channelPolicy: {
       contextVisibility: {
         label: "Context visibility",

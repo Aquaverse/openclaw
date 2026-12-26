@@ -3,6 +3,8 @@ import { normalizeLowercaseStringOrEmpty } from "@openclaw/normalization-core/st
 import { normalizeTrimmedStringList } from "@openclaw/normalization-core/string-normalization";
 import { indexFirstByKey } from "../../../src/shared/dedupe-by-key.ts";
 import type { ConfigUiHints } from "../api/types.ts";
+import { i18n } from "../i18n/index.ts";
+import { en } from "../i18n/locales/en.ts";
 import {
   hintForPath,
   localizedHintForPath,
@@ -53,8 +55,20 @@ export function resolveConfigFieldMeta(
   const sourceLabel = hint?.label ?? schema.title ?? humanize(String(fallbackSegment));
   // A translated hint already follows its own language's capitalization.
   const translated = hint?.label !== undefined && hint.label !== hintForPath(path, hints)?.label;
-  const label = translated ? sourceLabel : sentenceCaseConfigLabel(sourceLabel);
-  const description = hint?.help ?? schema.description;
+  const channel = path.length === 2 && path[0] === "channels" ? path[1] : undefined;
+  const label =
+    translated || (channel && (hint?.label || schema.title))
+      ? sourceLabel
+      : sentenceCaseConfigLabel(sourceLabel);
+  let description = hint?.help ?? schema.description;
+  if (
+    description &&
+    channel &&
+    Object.hasOwn(en.configForm.channelDescriptions, channel) &&
+    Reflect.get(en.configForm.channelDescriptions, channel) === description
+  ) {
+    description = i18n.t(`configForm.channelDescriptions.${channel}`);
+  }
   // Omit the built-in runtime example instead of suggesting a nonexistent branded ID.
   const help =
     isBrandedProduct && path.at(-2) === "agentRuntime" && path.at(-1) === "id"

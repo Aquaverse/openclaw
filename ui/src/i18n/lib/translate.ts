@@ -284,6 +284,16 @@ class I18nManager {
 // Canonical translations take precedence as soon as the locale refresh supplies them.
 const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
   "zh-CN": {
+    "configForm.channelDescriptions.a2a": "通过 A2A v1.0 协议连接外部智能体。",
+    "configForm.channelDescriptions.buzz": "将智能体连接到 Buzz 团队聊天室。",
+    "configForm.channelDescriptions.discord": "目前已提供完善的 Discord 支持。",
+    "configForm.channelDescriptions.googlechat":
+      "通过 HTTP Webhook 连接 Google Workspace Chat 应用。",
+    "configForm.channelDescriptions.imessage":
+      "通过 imsg 桥接本机的 iMessage 和短信。启用私有 API 后还可执行相应的消息操作。",
+    "configForm.channelDescriptions.qa-channel": "模拟 Slack 消息传输，用于自动化测试。",
+    "configForm.channelDescriptions.synology-chat":
+      "连接群晖 NAS 上的 Synology Chat，使用完整的智能体功能。",
     "tabs.skills": "技能",
     "tabs.device": "此 Mac",
     "nav.settingsGroupDevice": "此 Mac",
@@ -402,6 +412,16 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
       "将移除此渠道所有账号的本地配置。依赖此渠道的对话操作和定时任务可能失败。外部凭据和令牌可能仍然有效，请在服务商的安全设置中撤销授权。",
   },
   "zh-TW": {
+    "configForm.channelDescriptions.a2a": "透過 A2A v1.0 通訊協定連線至外部智慧體。",
+    "configForm.channelDescriptions.buzz": "將智慧體連線至 Buzz 團隊聊天室。",
+    "configForm.channelDescriptions.discord": "目前已提供完善的 Discord 支援。",
+    "configForm.channelDescriptions.googlechat":
+      "透過 HTTP Webhook 連線至 Google Workspace Chat 應用程式。",
+    "configForm.channelDescriptions.imessage":
+      "透過 imsg 串接本機的 iMessage 和簡訊。啟用私有 API 後還能執行對應的訊息操作。",
+    "configForm.channelDescriptions.qa-channel": "模擬 Slack 訊息傳輸，用於自動化測試。",
+    "configForm.channelDescriptions.synology-chat":
+      "連線至 Synology NAS 上的 Synology Chat，使用完整的智慧體功能。",
     "tabs.skills": "技能",
     "tabs.device": "此 Mac",
     "nav.settingsGroupDevice": "此 Mac",

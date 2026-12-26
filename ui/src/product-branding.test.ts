@@ -30,7 +30,32 @@ it("removes desktop-inapplicable CLI recovery from AskPepio errors and settings"
 
 it("uses one branded suffix for settings and previously formatted page titles", async () => {
   vi.stubEnv("VITE_OPENCLAW_PRODUCT_NAME", "Ask Pepio");
-  const { formatDocumentTitle } = await import("./app-navigation.ts");
+  const {
+    formatDocumentTitle,
+    titleForRoute,
+    visibleSettingsNavigationGroups,
+    SIDEBAR_NAV_ROUTES,
+  } = await import("./app-navigation.ts");
+  const settings = visibleSettingsNavigationGroups(true).flatMap((group) => group.routes);
+  for (const route of [
+    ...SIDEBAR_NAV_ROUTES,
+    ...settings,
+    "chat",
+    "custodian",
+    "templates",
+    "workboard",
+    "skills",
+    "skill-workshop",
+    "worktrees",
+    "memory-import",
+    "ai-agents",
+    "model-setup",
+    "lobsterdex",
+  ] as const) {
+    const title = formatDocumentTitle({ context: titleForRoute(route), brandName: "OpenClaw" });
+    expect(title, route).toMatch(/Ask Pepio$/u);
+    expect(title, route).not.toContain("— OpenClaw");
+  }
   expect(formatDocumentTitle({ context: "Logs — OpenClaw", brandName: " OpenClaw " })).toBe(
     "Logs — Ask Pepio",
   );

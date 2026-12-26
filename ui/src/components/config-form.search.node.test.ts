@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
+import { GENERATED_BUNDLED_CHANNEL_CONFIG_METADATA } from "../../../src/config/bundled-channel-config-metadata.generated.ts";
+import { i18n } from "../i18n/index.ts";
 import {
+  resolveConfigFieldMeta,
   matchesNodeSearch,
   parseConfigSearchQuery as parse,
   resolveConfigMapSearch,
@@ -84,3 +87,36 @@ it.each([
     expect(result.visible).toBe(visible);
   },
 );
+
+it("translates bundled channel help for advanced settings without replacing custom text", async () => {
+  await i18n.setLocale("zh-CN");
+  try {
+    for (const id of [
+      "a2a",
+      "buzz",
+      "discord",
+      "googlechat",
+      "imessage",
+      "qa-channel",
+      "synology-chat",
+    ]) {
+      const entry = GENERATED_BUNDLED_CHANNEL_CONFIG_METADATA.find(
+        (channel) => channel.channelId === id,
+      );
+      const meta = resolveConfigFieldMeta(
+        ["channels", id],
+        { title: entry?.label, description: entry?.description },
+        {},
+      );
+      expect(meta.help, id).toMatch(/[一-龥]/u);
+      if (id === "googlechat") {
+        expect(meta.label).toBe("Google Chat");
+      }
+    }
+    expect(
+      resolveConfigFieldMeta(["channels", "buzz"], { description: "Custom room" }, {}).help,
+    ).toBe("Custom room");
+  } finally {
+    await i18n.setLocale("en");
+  }
+});
