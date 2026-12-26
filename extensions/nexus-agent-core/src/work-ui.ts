@@ -594,6 +594,17 @@ function detailPane(data: WorksPageData, lang: Lang, base: string, withActions: 
     .map((reason) => `<p>${esc(coded(lang, "work.reason.", reason.code))}</p>`)
     .join("");
   // "Needs you" is said by the pill and the ask card; only a blocked Work gets a bar naming its causes.
+  const reviewId =
+    state.nextStep.kind === "review_result"
+      ? state.reasons.find((reason) => reason.objectKind === "commitment")?.objectId
+      : undefined;
+  const canReview = reviewId
+    ? detail.commitments?.some((line) => line.commitment.id === reviewId)
+    : steps.length > 0;
+  const review =
+    withActions && canReview && state.nextStep.kind === "review_result"
+      ? marker("review-result", undefined, "nx-btn", esc(tr(lang, "work.next.review_result")))
+      : "";
   const attention =
     state.primary === "blocked" && reasonLines
       ? callout(
@@ -693,14 +704,23 @@ function detailPane(data: WorksPageData, lang: Lang, base: string, withActions: 
     // The ask card already says what is needed from the person; the hero names the next step only for the other states.
     (state.nextStep.kind === "none" || state.primary === "needs_you"
       ? ""
-      : `<div class="nx-k">${esc(tr(lang, "work.d.next"))}</div><div class="nx-v">${esc(nextStepText(lang, state.nextStep, now))}</div>`) +
+      : `<div class="nx-k">${esc(tr(lang, "work.d.next"))}</div><div class="nx-v">${review || esc(nextStepText(lang, state.nextStep, now))}</div>`) +
     `</div></div>` +
     attention +
     means +
-    askCard(detail, data, lang, withActions) +
+    (review && state.primary === "needs_you" && !pendingFor(detail, data.decisions).length
+      ? review
+      : askCard(detail, data, lang, withActions)) +
     (paused.length > 0 ? section(tr(lang, "work.ctl.activeNoReason"), paused) : "") +
     criteriaSection(detail, lang, withActions) +
-    renderCommitmentSection(detail.commitments, { lang, now, workId: id, withActions, base }) +
+    renderCommitmentSection(detail.commitments, {
+      lang,
+      now,
+      workId: id,
+      withActions,
+      base,
+      reviewId,
+    }) +
     renderFollowSection(detail.followUp, { lang, now, workId: id, withActions }) +
     (links.length > 0 ? section(tr(lang, "work.sec.links"), links) : "") +
     feed +

@@ -539,6 +539,12 @@ export function runAction(
   trigger?: HTMLButtonElement,
 ): void {
   switch (action.kind) {
+    case "review-result":
+      (
+        ctx.parent.querySelector(".nx-dw .nx-cm-review") ??
+        ctx.parent.querySelector(".nx-dw .nx-ck")?.closest(".nx-sec")
+      )?.scrollIntoView({ block: "start" });
+      return;
     case "work-handled":
     case "work-cancel-input":
     case "work-source":

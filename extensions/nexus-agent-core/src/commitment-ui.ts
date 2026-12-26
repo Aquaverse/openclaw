@@ -45,6 +45,7 @@ const acceptText = (lang: Lang, c: CommitmentRecord): string =>
     : tr(lang, `cm.acc.${c.acceptanceState}` as MsgKey);
 
 export type CommitmentBoxOptions = {
+  reviewId?: string;
   /** Placeholder link base the module rewrites into host navigation. */
   base?: string;
   /** Offer "cite in a Work" (the people page, where a commitment is not shown under a Work). */
@@ -158,7 +159,7 @@ export function renderCommitmentBox(
       ].join("")
     : "";
   return (
-    `<div class="nx-cm nx-li${open ? "" : " nx-cm-closed"}">` +
+    `<div class="nx-cm nx-li${options.reviewId === c.id ? " nx-cm-review" : ""}${open ? "" : " nx-cm-closed"}">` +
     `<div class="nx-cm-h"><span class="nx-cm-t">${esc(clip(c.requirementText, 200))}</span>` +
     (line.role
       ? chip(line.role === "required" ? "blue" : "gray", tr(lang, `cm.role.${line.role}` as MsgKey))
@@ -176,13 +177,20 @@ export function renderCommitmentBox(
  */
 export function renderCommitmentSection(
   lines: readonly CommitmentLine[] | undefined,
-  options: { lang: Lang; now: number; workId: string; withActions: boolean; base?: string },
+  options: {
+    lang: Lang;
+    now: number;
+    workId: string;
+    withActions: boolean;
+    base?: string;
+    reviewId?: string;
+  },
 ): string {
   if (lines === undefined) {
     return "";
   }
   const { lang, now, withActions, workId } = options;
-  const boxOptions: CommitmentBoxOptions = options.base ? { base: options.base } : {};
+  const boxOptions: CommitmentBoxOptions = { base: options.base, reviewId: options.reviewId };
   const rank = (line: CommitmentLine) => (line.role === "required" ? 0 : 1);
   const ordered = lines.toSorted((a, b) => rank(a) - rank(b));
   const add = withActions ? marker("cm-new", workId, "nx-btn", esc(tr(lang, "cm.add"))) : "";
