@@ -15,6 +15,7 @@ import {
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { AGENT_GIT_CONFIG_PARAMETERS } from "../infra/git-maintenance-env.js";
 import { runGitWorkerOperation } from "../infra/git-worker.js";
+import { logWarn } from "../logger.js";
 import { registerSecretValueForRedaction } from "../logging/secret-redaction-registry.js";
 import { resolveAgentWorkspaceDir } from "./agent-scope-config.js";
 import {
@@ -310,15 +311,21 @@ async function verifyPersonalGitHubProfile(params: PersonalGitHubIdentityPrepara
   const profileDir = resolveManagedGitHubProfileDir({ agentId: "", scope: "personal", profileId });
   const token = await readManagedGitHubToken(profileDir);
   if (!token) {
+    logWarn(`[github.personal] verification=missing-profile`);
     throw new Error("My GitHub profile is unavailable; reconnect My GitHub.");
   }
   assertSelected();
-  const probe = await verifyGitHubCredential(token, { allowStale: params.forDisplay });
+  const probe = await verifyGitHubCredential(token, {
+    allowStale: params.forDisplay,
+    assertCurrent: assertSelected,
+  });
   assertSelected();
   if (probe.status !== "available") {
+    logWarn(`[github.personal] verification=${probe.status}`);
     throw new Error("My GitHub credential could not be verified; reconnect My GitHub.");
   }
   if (probe.account.accountId !== accountId) {
+    logWarn(`[github.personal] verification=account-mismatch`);
     throw new GitHubAccountMismatchError("My GitHub account changed; reconnect My GitHub.");
   }
   return { token, profileDir, probe };

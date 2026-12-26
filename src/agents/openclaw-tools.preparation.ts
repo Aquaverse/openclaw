@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { selectApplicableRuntimeConfig } from "../config/config.js";
 import { isEmbeddedMode } from "../infra/embedded-mode.js";
 import { getActiveSecretsRuntimeConfigSnapshot } from "../secrets/runtime-state.js";
@@ -32,6 +33,16 @@ export async function prepareOpenClawTools(
   shared: PreparedToolConstruction,
 ) {
   const captured = { ...options, config: shared.config };
+  let sliceStart = performance.now();
+  const checkpoint = async (stage: string) => {
+    captured.recordToolPrepStage?.(`openclaw-tools:${stage}`);
+    if (performance.now() - sliceStart >= 16) {
+      await nextTurn();
+      sliceStart = performance.now();
+    }
+    shared.assertCurrent();
+    captured.assertInvocationCurrent?.();
+  };
   captured.listingClientCaps ??= await withPreparedSessionCapabilityRead(() =>
     resolveSessionToolListingClientCaps(captured),
   );
@@ -48,15 +59,14 @@ export async function prepareOpenClawTools(
     { allowKeychainPrompt: false },
   );
   captured.fsPolicy = resolveCapturedOpenClawToolsFsPolicy(captured, sessionAgentId);
-  const delegated = isEmbeddedMode()
-    ? []
-    : await createOpenClawDelegateToolsForRunAsync({ ...captured, sessionAgentId }, shared);
-  shared.assertCurrent();
-  captured.assertInvocationCurrent?.();
-  const webSearchConfigured =
+  await checkpoint("session-auth");
+  const [delegated, webSearchConfigured] = await Promise.all([
+    isEmbeddedMode()
+      ? []
+      : createOpenClawDelegateToolsForRunAsync({ ...captured, sessionAgentId }, shared),
     captured.webSearchEnabled === false || captured.config?.tools?.web?.search?.enabled === false
       ? undefined
-      : await prepareWebSearchConfiguration({
+      : prepareWebSearchConfiguration({
           config: captured.config,
           agentDir: captured.agentDir ?? resolveAgentDir(captured.config ?? {}, sessionAgentId),
           authStore: captured.authProfileStore,
@@ -64,9 +74,9 @@ export async function prepareOpenClawTools(
             ? { resolveAuthProfileStoreSource: () => captured.authProfileStoreSource === true }
             : {}),
           runtimeWebSearch: getActiveRuntimeWebToolsMetadataFromState()?.search,
-        });
-  shared.assertCurrent();
-  captured.assertInvocationCurrent?.();
+        }),
+  ]);
+  await checkpoint("delegate-web-search");
   const runtimeSnapshot = getActiveSecretsRuntimeConfigSnapshot();
   const availabilityConfig =
     selectApplicableRuntimeConfig({
@@ -87,6 +97,7 @@ export async function prepareOpenClawTools(
     toolDenylist: captured.pluginToolDenylist,
     preparedModelRuntime: captured.preparedModelRuntime,
   });
+  await checkpoint("media-plan");
   const prepareMediaAvailability = async (
     tool: "imageGenerate" | "videoGenerate" | "musicGenerate",
     providerKey:
@@ -111,6 +122,7 @@ export async function prepareOpenClawTools(
     prepareMediaAvailability("musicGenerate", "musicGenerationProviders", "music"),
     prepareProgressCardToolForOpenClawTools({ ...captured, agentId: sessionAgentId }),
   ]);
+  await checkpoint("media-availability");
   let personalInstructionsEnabled = false;
   if (!isEmbeddedMode()) {
     const profileOptions = { env: shared.env };
@@ -123,6 +135,7 @@ export async function prepareOpenClawTools(
       catalog?.release();
     }
   }
+  await checkpoint("user-profile");
   return {
     captured,
     delegated,

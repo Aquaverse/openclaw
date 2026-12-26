@@ -52,6 +52,7 @@ import type {
 import { getGatewayToolCallerIdentity } from "../../tools/gateway-caller-context.js";
 import { captureAgentWorkspaceReadiness } from "../../workspace-readiness.js";
 import { log } from "../logger.js";
+import { startAttemptMcpDiscovery } from "./attempt-mcp-discovery.js";
 import { createAttemptNestedToolActivityState } from "./attempt-nested-tool-activity.js";
 import type { EmbeddedAttemptSetup } from "./attempt-setup.js";
 import { resolveAttemptSpawnWorkspaceDir } from "./attempt-thread-helpers.js";
@@ -445,12 +446,20 @@ export async function prepareEmbeddedAttemptToolBase(params: {
   const baseExecOverrides = {
     ...(attempt.permissionChange?.baseExecOverrides ?? attempt.execOverrides),
   };
+  const mcpDiscovery = startAttemptMcpDiscovery({
+    agentDir: params.agentDir,
+    attempt,
+    setup: params.setup,
+    isRawModelRun,
+    toolsEnabled,
+    runtimeCapabilityProfile,
+  });
   const releaseTools = async (reason: string) => {
     toolAbortController.abort();
     // Retained cancellation signals must not keep this run's lazy stack frames alive.
     materializeErrorStack(toolAbortController.signal.reason);
     retireToolGeneration(reason);
-    await Promise.all(retiringGenerations);
+    await Promise.all([...retiringGenerations, mcpDiscovery.dispose()]);
     if (retiredCleanupFailed) {
       recordAgentCleanupFailure();
     }
@@ -531,6 +540,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
       localModelLeanPreserveToolNames,
       replaySafetyOptions,
       runtimeCapabilityProfile,
+      mcpDiscovery,
       releaseTools,
       toolSearchCatalogRef,
       toolSurfaceRuntime,

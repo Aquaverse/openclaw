@@ -481,6 +481,9 @@ export function GitHubVerification(
     }
     const personal = view().personal;
     const invalid = personal?.refreshState === "expired" || personal?.refreshState === "failed";
+    if (personal?.account && personal.state === "unavailable" && !invalid) {
+      return t("agentTools.githubVerifyAccess");
+    }
     if (
       !personal ||
       personal.stale ||

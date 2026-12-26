@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withinTest } from "../../test/helpers/promise.js";
 import { clearRuntimeConfigSnapshot } from "../config/runtime-snapshot.js";
+import * as proxy from "../infra/net/connector-proxy.js";
+import * as proxyFetch from "../infra/net/proxy-fetch.js";
 import { redactRegisteredSecretValues } from "../logging/secret-redaction-registry.js";
 import { createDeferredCore } from "../shared/deferred.js";
 import { isRecoverableOAuthRefreshFailure } from "../shared/oauth-refresh-outcome.js";
@@ -42,6 +44,46 @@ afterEach(() => {
 });
 
 describe("GitHub OAuth client", () => {
+  it("retries only a failed account read through the configured system route", async () => {
+    const route = vi
+      .spyOn(proxy, "resolveSystemReadProxy")
+      .mockResolvedValue("http://127.0.0.1:7890");
+    const retry = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ id: 123, login: "owner" }));
+    vi.spyOn(proxyFetch, "makeProxyFetch").mockReturnValue(retry);
+    vi.spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new Error("ECONNRESET"))
+      .mockResolvedValueOnce(jsonResponse({}, 401));
+    expect(await verifyGitHubCredential("probe-one")).toMatchObject({
+      status: "available",
+      account: { accountId: 123 },
+    });
+    expect(retry).toHaveBeenCalledWith(
+      "https://api.github.com/user",
+      expect.objectContaining({
+        redirect: "error",
+        headers: expect.objectContaining({ Authorization: "Bearer probe-one" }),
+      }),
+    );
+    expect(await verifyGitHubCredential("probe-two")).toEqual(unavailable);
+    expect(route).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry the previous personal credential after an account switch", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("ECONNRESET"));
+    vi.spyOn(proxy, "resolveSystemReadProxy").mockResolvedValue("http://127.0.0.1:7890");
+    const createProxy = vi.spyOn(proxyFetch, "makeProxyFetch");
+    const assertCurrent = vi.fn(() => {
+      throw new Error("changed");
+    });
+    expect(await verifyGitHubCredential("prior-profile", { assertCurrent })).toEqual({
+      status: "unverified",
+    });
+    expect(assertCurrent).toHaveBeenCalledOnce();
+    expect(createProxy).not.toHaveBeenCalled();
+  });
+
   it("verifies a managed credential at a fixed origin and registers redaction", async () => {
     const login = "managed-user_org";
     const token = `synthetic-bound-credential-${login}`;

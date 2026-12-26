@@ -94,7 +94,9 @@ export function EditorActions(props: EditorProps & { onCancel: () => void }) {
               disabled={props.busy || !props.canSubmit}
               onClick={() => props.onSubmitRunNow()}
             >
-              {t("cron.form.createAndRun")}
+              {props.form.scheduleKind === "at"
+                ? t("cron.form.runOnceNow")
+                : t("cron.form.createAndRun")}
             </button>
           ) : undefined}
           <button

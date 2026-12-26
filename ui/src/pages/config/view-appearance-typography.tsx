@@ -13,6 +13,7 @@ import "../../components/select-picker.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import { liveValue } from "../../lib/reactive/live-value.ts";
 import { themeBrandingProjection } from "../../lib/reactive/theme-branding.ts";
+import { brandProductText } from "../../product-branding.ts";
 import { APPEARANCE_SETTINGS_TARGET_IDS } from "./route-data.ts";
 import { SettingsSectionHeader } from "./settings-section-header.tsx";
 import { LanguageRow, serverUiPrefsScopeHint } from "./view-appearance-preferences.tsx";
@@ -165,7 +166,7 @@ export function TextSection(
           <div class="settings-typography-preview">
             <div class="settings-typography-preview__caption">
               {t("configView.appearance.fonts.brandedPreviewCaption", {
-                brand: branding.read().brandName,
+                brand: brandProductText(branding.read().brandName),
               })}
             </div>
             <p class="settings-typography-preview__prose">

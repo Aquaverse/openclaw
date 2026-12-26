@@ -13,6 +13,12 @@ import type { ChannelsProps } from "./view.types.ts";
 
 registerEnglishCatalog(registerSettingsEnglish);
 
+export function channelErrorText(message: string | undefined | null) {
+  return message && /\btoken_revoked\b/i.test(message)
+    ? t("configForm.channelPolicy.tokenRevoked")
+    : formatUiExternalText(message);
+}
+
 type ChannelStatusKind = "ok" | "warn" | "danger" | "accent" | "muted";
 
 type ChannelStatusRow = {
@@ -200,7 +206,7 @@ export function ChannelAccount(params: { title: JSX.Element; account: ChannelAcc
         <span class="settings-row__title">{params.title}</span>
         <span class="settings-row__desc">{factLine()}</span>
         {account().lastError ? (
-          <span class="settings-row__desc">{formatUiExternalText(account().lastError)}</span>
+          <span class="settings-row__desc">{channelErrorText(account().lastError)}</span>
         ) : undefined}
       </div>
       <div class="settings-row__control">

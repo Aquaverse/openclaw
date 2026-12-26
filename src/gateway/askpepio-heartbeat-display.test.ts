@@ -144,6 +144,8 @@ it("hides only the matching scheduled work, keeping results, errors and ordinary
   const scheduled = { ...input, content: "[cron:job heartbeat-main] My own check" };
   const failed = tool("system", "scratch_set");
   failed.details.isError = true;
+  const recorded = tool("system", "record_result");
+  recorded.details.input = { action: "record_result", outcome: "needs_attention" };
   const blocked = tool("system", "record_result");
   blocked.details.input = { action: "record_result", outcome: "blocked" };
   const approval = tool("system", "exec");
@@ -154,6 +156,7 @@ it("hides only the matching scheduled work, keeping results, errors and ordinary
     scheduled,
     ...rows.slice(1),
     failed,
+    recorded,
     blocked,
     approval,
     unrelated,

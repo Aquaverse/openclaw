@@ -548,12 +548,21 @@ export function* loadRuntimePluginCandidate(params: {
       }
       return params.loadPluginModule(source, moduleOwner);
     };
+    const evaluationStarted = performance.now();
     const mod = withProfile(
       { pluginId: record.id, source: safeSource },
       registrationPlan.mode,
       () => traceRun(() => loadPluginModule(safeSource) as OpenClawPluginModule),
     );
     moduleLoadMs = performance.now() - beforeModuleLoad;
+    if (
+      params.options.toolDiscovery &&
+      params.options.activate === false &&
+      performance.now() - evaluationStarted >= 16
+    ) {
+      // Let pending health checks run between cold module evaluation and registration.
+      yield;
+    }
     const instance = getPluginInstance(record);
     const loadSetupCandidate = () =>
       loadSetupRuntimeChannelCandidate({

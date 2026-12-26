@@ -119,6 +119,61 @@ it.each([
   },
 );
 
+it("prepares independent bundled tool sources together and publishes in order", async () => {
+  const bundled = makePluginLoaderTempDir();
+  const ids = ["first-tool", "second-tool"];
+  for (const id of ids) {
+    const plugin = writePlugin({
+      id,
+      dir: path.join(bundled, id),
+      filename: "index.cjs",
+      registration: "",
+    });
+    fs.writeFileSync(path.join(plugin.dir, "state-operation-api.cjs"), "exports.value = 1;");
+  }
+  process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = bundled;
+  delete process.env.OPENCLAW_DISABLE_BUNDLED_PLUGINS;
+  await using cache = createPluginCache();
+  const prepare = preparation.preparePluginGenerationArtifact;
+  const release = createDeferredCore();
+  const reads = vi
+    .spyOn(preparation, "preparePluginGenerationArtifact")
+    .mockImplementation(async (params) => {
+      await release.promise;
+      return prepare(params);
+    });
+  await withPluginSourceCaptureStorage(
+    { stateDir: makePluginLoaderTempDir(), placement: "state" },
+    () =>
+      withPluginCache(cache, async () => {
+        const loading = loadOpenClawPluginsAsync({
+          activate: false,
+          toolDiscovery: true,
+          onlyPluginIds: ids,
+          config: {
+            plugins: {
+              allow: ids,
+              entries: Object.fromEntries(ids.map((id) => [id, { enabled: true }])),
+              slots: { memory: "none" },
+            },
+          },
+        });
+        try {
+          await vi.waitFor(
+            () => expect(reads).toHaveBeenCalledTimes(Math.min(2, availableParallelism())),
+            { timeout: 5000 },
+          );
+        } finally {
+          release.resolve();
+          const registry = await loading;
+          expect(
+            registry.plugins.filter((item) => item.status === "loaded").map((item) => item.id),
+          ).toEqual(ids);
+        }
+      }),
+  );
+});
+
 function fixture() {
   useNoBundledPlugins();
   const provider = (id: string, label: string) =>

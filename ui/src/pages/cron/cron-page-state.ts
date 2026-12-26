@@ -634,7 +634,7 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
     const pending = presentation.runTask(async (cronState) => {
       const editing = Boolean(cronState.cronEditingJob);
       const editedJobId = cronState.cronEditingJob?.id;
-      const result = await addCronJob(cronState);
+      const result = await addCronJob(cronState, runNow);
       if (!result.saved) {
         // Conflict recovery may replace the route even though saved is false.
         deliveryDirectory.reconcileRoute(cronState, connectionScope, editorGeneration);

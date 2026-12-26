@@ -350,6 +350,7 @@ const enCron = {
       saving: "Saving…",
       saveChanges: "Save changes",
       createTask: "Create automation",
+      runOnceNow: "Create and run once now",
       createAndRun: "Create and run now",
       cancel: "Cancel",
     },

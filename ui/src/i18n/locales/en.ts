@@ -853,6 +853,7 @@ const startupEnglish = {
       "synology-chat": "Connect your Synology NAS Chat to OpenClaw with full agent capabilities.",
     },
     channelPolicy: {
+      tokenRevoked: "Access was revoked. Reconnect this account in Apps & connections.",
       contextVisibility: {
         label: "Context visibility",
         help: "Choose which context the agent sees. All retains everything. Allowlist includes only allowed senders. Allowlist_quote also includes directly quoted messages or replies from any sender.",

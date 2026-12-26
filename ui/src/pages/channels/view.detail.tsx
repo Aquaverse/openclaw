@@ -22,6 +22,7 @@ import {
 } from "./view.config.tsx";
 import { renderChannelPairingDetail } from "./view.pairing.tsx";
 import {
+  channelErrorText,
   booleanChannelFact,
   ChannelAccount,
   ChannelFacts,
@@ -102,7 +103,7 @@ function channelLastError(params: ChannelDetailParams) {
 function failedProbeDetail(params: ChannelDetailParams) {
   const probe = channelProbe(params.channelId, params.props);
   return probe?.ok === false
-    ? formatUiExternalText([probe.status ?? "", probe.error ?? ""].filter(Boolean).join(" "))
+    ? channelErrorText([probe.status ?? "", probe.error ?? ""].filter(Boolean).join(" "))
     : null;
 }
 
@@ -128,7 +129,7 @@ function ChannelProblem(params: ChannelDetailParams) {
     }
     const lastError = channelLastError(params);
     if (lastError) {
-      return { message: formatUiError(lastError) };
+      return { message: formatUiError(channelErrorText(lastError)) };
     }
     const detail = failedProbeDetail(params);
     return detail === null ? null : { title: t("common.probeFailed"), message: detail };
@@ -158,7 +159,7 @@ function ChannelProblem(params: ChannelDetailParams) {
               <Show when={severalAccounts()}>
                 <strong>{formatUiExternalText(issue.accountId)}</strong>
               </Show>
-              <div>{formatUiExternalText(issue.message)}</div>
+              <div>{channelErrorText(issue.message)}</div>
               {issue.fix ? <div>{formatUiExternalText(issue.fix)}</div> : undefined}
             </div>
           )}
@@ -211,10 +212,9 @@ function ChannelAccounts(params: ChannelDetailParams) {
 function ChannelDetailFacts(params: ChannelDetailParams) {
   const display = createMemo(() => resolveChannelDisplayState(params.channelId, params.props));
   const rows = createMemo(() => {
-    const status = display().status;
-    const text = (field: string) => readStringField(status, field);
+    const text = (field: string) => readStringField(display().status, field);
     const time = (field: string) => {
-      const value = status?.[field];
+      const value = display().status?.[field];
       return typeof value === "number" && value > 0 ? formatRelativeTimestamp(value) : undefined;
     };
     const audience = text("audienceType");
@@ -251,7 +251,7 @@ function ChannelDetailFacts(params: ChannelDetailParams) {
       },
       {
         label: t("channels.lastError"),
-        value: hasIssue && lastError ? formatUiError(lastError) : undefined,
+        value: hasIssue && lastError ? formatUiError(channelErrorText(lastError)) : undefined,
       },
     ].filter((row): row is { label: string; value: string } => Boolean(row.value));
   });

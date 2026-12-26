@@ -205,11 +205,20 @@ export function readToolSearchRequest(args: unknown, config: ToolSearchConfig): 
     }
     return { kind: "single", search: readToolSearchArgs(params, query, config) };
   }
-  if (singleQuery === undefined && (params.limit != null || params.options !== undefined)) {
+  if (
+    singleQuery === undefined &&
+    ((query === null && params.limit != null) || params.options !== undefined)
+  ) {
     throw new ToolInputError("set limit on each batch query, not on the batch request.");
   }
+  // Some models supply a default once for the batch. Per-entry limits and
+  // the aggregate result budget still take precedence.
+  const defaults =
+    singleQuery === undefined && params.limit != null
+      ? { ...config, searchDefaultLimit: readToolSearchLimit(params.limit, config) }
+      : config;
   const searches = batchEntries.map((value, index) =>
-    readBatchToolSearchEntry(value, index, config),
+    readBatchToolSearchEntry(value, index, defaults),
   );
   if (singleQuery !== undefined) {
     // Even identical text is an independent search with its own limit and budget.

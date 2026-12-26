@@ -46,7 +46,8 @@ vi.mock("../effective-tool-policy.js", () => ({
   applyFinalEffectiveToolPolicy: mocks.applyFinalEffectiveToolPolicy,
 }));
 
-import { prepareEmbeddedAttemptBundleTools as prepare } from "./attempt-bundle-tools.js";
+import { prepareEmbeddedAttemptBundleTools } from "./attempt-bundle-tools.js";
+import { startAttemptMcpDiscovery } from "./attempt-mcp-discovery.js";
 import { createAttemptSetupFixture } from "./attempt-setup.test-support.js";
 
 describe("prepareEmbeddedAttemptBundleTools", () => {
@@ -87,11 +88,42 @@ describe("prepareEmbeddedAttemptBundleTools", () => {
         toolsEnabled: true,
         toolsRaw,
       },
-    } as unknown as Parameters<typeof prepare>[0];
+    } as unknown as Parameters<typeof prepareEmbeddedAttemptBundleTools>[0];
   }
 
+  function discover(input: ReturnType<typeof createInput>) {
+    const { toolsEnabled, runtimeCapabilityProfile } = input.preparedToolBase;
+    return startAttemptMcpDiscovery({ ...input, toolsEnabled, runtimeCapabilityProfile });
+  }
+  function prepare(input: ReturnType<typeof createInput>) {
+    input.preparedToolBase.mcpDiscovery = discover(input);
+    return prepareEmbeddedAttemptBundleTools(input);
+  }
+  it.each([false, true])(
+    "discovers before binding and releases an abandoned lease once (failure=%s)",
+    async (fail) => {
+      const releaseLease = vi.fn();
+      const getCatalog = vi.fn(async () => {
+        if (fail) {
+          throw new Error("discovery failed");
+        }
+        return {};
+      });
+      mocks.acquireSessionMcpRuntime.mockResolvedValue({ runtime: { getCatalog }, releaseLease });
+      const pending = discover(createInput());
+      await Promise.resolve();
+      expect(getCatalog).toHaveBeenCalledTimes(1);
+      expect(mocks.materializeBundleMcpToolsForRun).not.toHaveBeenCalled();
+      await pending.dispose();
+      await pending.dispose();
+      expect(releaseLease).toHaveBeenCalledTimes(1);
+    },
+  );
   function mockMcp(tools: Array<{ name: string }> = [], dispose?: () => Promise<void>) {
-    mocks.acquireSessionMcpRuntime.mockResolvedValue({ runtime: {}, releaseLease: () => {} });
+    mocks.acquireSessionMcpRuntime.mockResolvedValue({
+      runtime: { getCatalog: async () => ({}) },
+      releaseLease: () => {},
+    });
     mocks.materializeBundleMcpToolsForRun.mockResolvedValue({ tools, dispose });
   }
 

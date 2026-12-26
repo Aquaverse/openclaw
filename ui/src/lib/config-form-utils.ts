@@ -169,6 +169,9 @@ function channelPolicyCopy(path: Array<string | number>): ConfigUiHint | undefin
     return undefined;
   }
   const field = path.at(-1);
+  if (field === "enabled") {
+    return { label: i18n.t("common.enabled") };
+  }
   if (field !== "contextVisibility" && field !== "dmPolicy" && field !== "groupPolicy") {
     return undefined;
   }

@@ -80,7 +80,7 @@ export function AppsConnectionsDialog(props: {
           <button
             type="button"
             class="btn btn--sm oc-dialog__close"
-            aria-label="Close"
+            aria-label={t("common.close")}
             onClick={() => props.close()}
           >
             <Icon name="x" />

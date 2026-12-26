@@ -1,12 +1,7 @@
 import { observeDiagnosticsTimelinePhases } from "../../../infra/diagnostics-timeline.js";
 import { getPluginToolMeta } from "../../../plugins/tool-metadata.js";
 import { createBundleLspToolRuntime } from "../../agent-bundle-lsp-runtime.js";
-import { TOOL_NAME_SEPARATOR } from "../../agent-bundle-mcp-names.js";
-import { loadSessionMcpConfig } from "../../agent-bundle-mcp-runtime-config.js";
-import {
-  acquireSessionMcpRuntime,
-  materializeBundleMcpToolsForRun,
-} from "../../agent-bundle-mcp-tools.js";
+import { materializeBundleMcpToolsForRun } from "../../agent-bundle-mcp-tools.js";
 import { wrapToolWithAbortSignal } from "../../agent-tools.abort.js";
 import { wrapToolWithBeforeToolCallHook } from "../../agent-tools.before-tool-call.wrapper.js";
 import { filterLocalModelLeanTools } from "../../local-model-lean.js";
@@ -26,7 +21,6 @@ import type { EmbeddedAttemptSetup } from "./attempt-setup.js";
 import {
   applyEmbeddedAttemptToolsAllow,
   shouldCreateBundleLspRuntimeForAttempt,
-  shouldCreateBundleMcpRuntimeForAttempt,
 } from "./attempt-tool-construction-plan.js";
 import type { prepareEmbeddedAttemptToolBase } from "./attempt-tool-prepare.js";
 import type { EmbeddedRunAttemptParams } from "./types.js";
@@ -81,13 +75,8 @@ export async function prepareEmbeddedAttemptBundleTools(params: {
     normalizeTools(toolsEnabled ? toolsRaw : [], record),
   );
   phases.mark("attempt.bundle-tools.mcp-config");
-  const auxiliaryToolsEnabled =
-    toolsEnabled &&
-    params.attempt.trigger !== "memory" &&
-    !params.attempt.disableTools &&
-    !params.isRawModelRun &&
-    runtimeCapabilityProfile.policy.globalPolicy?.deny?.some((name) => name.trim() === "*") !==
-      true;
+  const discovery = params.preparedToolBase.mcpDiscovery;
+  const { auxiliaryToolsEnabled, bundleMetadataSnapshot, bundleManifestRegistry } = discovery;
   let clientTools = auxiliaryToolsEnabled ? params.attempt.clientTools : undefined;
   // Client functions share the attempt's authority; filter before their names
   // can reserve bundled tools or enter deferred catalogs and provider requests.
@@ -95,57 +84,8 @@ export async function prepareEmbeddedAttemptBundleTools(params: {
     const matchesRuntime = createRuntimeToolMatcher(effectiveToolsAllow);
     clientTools = clientTools.filter((definition) => matchesRuntime(definition.function.name));
   }
-  const bundleMetadataSnapshot = params.setup.getCurrentAttemptPluginMetadataSnapshot();
-  // Scoped registries are partial views; only complete snapshots can bypass bundle discovery.
-  const bundleManifestRegistry =
-    bundleMetadataSnapshot?.pluginIds === undefined
-      ? bundleMetadataSnapshot?.manifestRegistry
-      : undefined;
-  const mcpConfig = {
-    workspaceDir: params.setup.effectiveWorkspace,
-    cfg: params.attempt.config,
-    manifestRegistry: bundleManifestRegistry,
-    toolOverrides: params.attempt.toolOverrides,
-    toolDenylist: runtimeCapabilityProfile.policy.explicitToolDenylist,
-  };
-  const bundleMcpEnabled = shouldCreateBundleMcpRuntimeForAttempt({
-    toolsEnabled: auxiliaryToolsEnabled,
-    toolsAllow: params.attempt.toolsAllow,
-    resolveConfiguredMcpNamespaces: () => {
-      const configuredNames = Object.keys(params.attempt.config?.mcp?.servers ?? {});
-      if (configuredNames.length === 0) {
-        return [];
-      }
-      const { loaded, safeServerNamesByServer } = loadSessionMcpConfig({
-        ...mcpConfig,
-        logDiagnostics: false,
-      });
-      // Use the complete merged declaration order: bundled peers can own a
-      // collision suffix before a configured server. This does not connect MCP.
-      return configuredNames.flatMap((name) => {
-        const safeName = Object.hasOwn(loaded.mcpServers, name)
-          ? safeServerNamesByServer.get(name)
-          : undefined;
-        return safeName ? [`${safeName}${TOOL_NAME_SEPARATOR}`] : [];
-      });
-    },
-  });
   phases.mark("attempt.bundle-tools.mcp-acquire");
-  const bundleMcpAcquisition = bundleMcpEnabled
-    ? await acquireSessionMcpRuntime({
-        ...mcpConfig,
-        sessionId: params.attempt.sessionId,
-        sessionKey: params.attempt.sessionKey,
-        agentId: params.setup.sessionAgentId,
-        agentDir: params.agentDir,
-        // senderId is only set from the verified inbound sender (sessionCtx.SenderId
-        // or the triggering run's sender on follow-ups). Cron/subagent runs
-        // leave it unset, so requester-scoped MCP stays fail-closed for those paths.
-        requesterSenderId: params.attempt.senderId,
-        agentAccountId: params.attempt.agentAccountId,
-        messageChannel: params.attempt.messageChannel ?? params.attempt.messageProvider,
-      })
-    : undefined;
+  const bundleMcpAcquisition = await discovery.take();
   phases.mark("attempt.bundle-tools.mcp-materialize");
   const bundleMcpRuntime = bundleMcpAcquisition
     ? await materializeBundleMcpToolsForRun({

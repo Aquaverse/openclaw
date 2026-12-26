@@ -74,6 +74,8 @@ const enGitHubConnections = {
     githubCheckingNow: "Verifying GitHub…",
     githubVerifiedNow: "GitHub verification succeeded.",
     githubVerifyLogin: "Verification failed. Connect your GitHub account to sign in again.",
+    githubVerifyAccess:
+      "Could not verify the connected GitHub account. Check your network or proxy and retry. If access was revoked, reconnect.",
     githubVerifyFailed: "Could not verify GitHub. Try again.",
     githubConnection: "Gateway connection",
     githubDisconnected: "Disconnected",

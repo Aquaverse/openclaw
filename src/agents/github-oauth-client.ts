@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import { resolveTimerTimeoutMs } from "@openclaw/normalization-core/number-coercion";
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { readResponseWithLimit } from "../infra/http-body.js";
+import { resolveSystemReadProxy } from "../infra/net/connector-proxy.js";
+import { makeProxyFetch } from "../infra/net/proxy-fetch.js";
 import { createStaleWhileRevalidateCache } from "../infra/stale-while-revalidate-cache.js";
+import { logWarn } from "../logger.js";
 import { registerSecretValueForRedaction } from "../logging/secret-redaction-registry.js";
 import {
   createOAuthRefreshError,
@@ -274,12 +277,38 @@ export async function verifyGitHubCredential(
         1,
       );
       const timeout = AbortSignal.timeout(timeoutMs);
-      const response = await fetch(`${apiBaseUrl}/user`, {
+      const url = `${apiBaseUrl}/user`;
+      const init: RequestInit = {
         method: "GET",
         redirect: "error",
         headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}` },
         signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
-      });
+      };
+      const started = performance.now();
+      let routeUsed = "direct";
+      let response: Response;
+      try {
+        try {
+          response = await fetch(url, init);
+        } catch (error) {
+          const route = await resolveSystemReadProxy(error, url, init);
+          if (!route || init.signal?.aborted) {
+            throw error;
+          }
+          await options.assertCurrent?.();
+          routeUsed = "system-proxy";
+          response = await makeProxyFetch(route)(url, init);
+        }
+      } catch (error) {
+        logWarn(
+          `[github.verify] route=${routeUsed} result=${init.signal?.aborted ? "aborted" : "transport"} elapsedMs=${Math.round(performance.now() - started)}`,
+        );
+        throw error;
+      }
+      const elapsed = Math.round(performance.now() - started);
+      if (response.status !== 200 || routeUsed !== "direct" || elapsed >= 1000) {
+        logWarn(`[github.verify] route=${routeUsed} http=${response.status} elapsedMs=${elapsed}`);
+      }
       if (response.status !== 200) {
         void response.body?.cancel().catch(() => undefined);
         const rateLimited =

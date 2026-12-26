@@ -594,7 +594,10 @@ export function* loadOpenClawPluginsSteps(
     for (const { candidate, manifest: manifestRecord } of orderedCandidates) {
       if (
         retained.has(manifestRecord.id) ||
-        candidate.origin === "bundled" ||
+        // Inactive tool discovery can overlap source reads. Evaluation and
+        // registration still drain in manifest order, including duplicate IDs.
+        (candidate.origin === "bundled" &&
+          !(options.toolDiscovery && options.activate === false)) ||
         options.moduleRecoveries?.has(manifestRecord.id) ||
         state.seenIds.has(manifestRecord.id) ||
         preparing.some(({ id }) => id === manifestRecord.id)

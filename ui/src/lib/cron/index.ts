@@ -155,7 +155,7 @@ function buildFailureAlert(
 
 type CronSaveResult = { saved: false } | { saved: true; jobId: string };
 
-export async function addCronJob(state: CronState): Promise<CronSaveResult> {
+export async function addCronJob(state: CronState, runNow = false): Promise<CronSaveResult> {
   let result: CronSaveResult = { saved: false };
   await withCronBusy(state, undefined, async (client, reportFeedback, isCurrent) => {
     const form = normalizeCronFormState(state.cronForm);
@@ -265,7 +265,9 @@ export async function addCronJob(state: CronState): Promise<CronSaveResult> {
       description: form.description.trim(),
       agentId: agentId === null ? null : agentId || undefined,
       sessionKey,
-      enabled: form.enabled,
+      // A force run does not consume a scheduled occurrence. Never arm a second
+      // execution, even if the acknowledgement is lost or navigation races the save.
+      enabled: !editingJob && runNow && schedule?.kind === "at" ? false : form.enabled,
       ...(form.scheduleKind === "at" || form.scheduleKind === "on-exit"
         ? { deleteAfterRun: form.deleteAfterRun }
         : {}),

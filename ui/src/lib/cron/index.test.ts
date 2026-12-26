@@ -46,6 +46,21 @@ function newJob(jobId: string, form: Partial<CronState["cronForm"]> = {}) {
   return { request, state, submit };
 }
 
+it("only arms a future one-shot when not running immediately", async () => {
+  for (const runNow of [true, false]) {
+    const { request, state } = newJob("once", {
+      scheduleKind: "at",
+      scheduleAt: "2030-01-02T03:05",
+      enabled: true,
+    });
+    expect((await addCronJob(state, runNow)).saved).toBe(true);
+    expect(sent(request)).toMatchObject({ enabled: !runNow });
+  }
+  const { request, state } = newJob("repeat", { scheduleKind: "every", enabled: true });
+  await addCronJob(state, true);
+  expect(sent(request)).toMatchObject({ enabled: true });
+});
+
 it.each(["imperative", "declarative"] as const)(
   "preserves the successful create warning for %s results",
   async (kind) => {

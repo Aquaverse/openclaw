@@ -1,6 +1,7 @@
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { z } from "zod";
 import { unwrapToolCallForDisplay } from "../agents/tool-display-call.js";
+import { isAutomationsToolName } from "../agents/tools/automations-tool-name.js";
 import { boundedJsonUtf8Bytes } from "../infra/json-utf8-bytes.js";
 import {
   readCollectedSubagentCompletions,
@@ -29,7 +30,9 @@ export function hideScheduledNestedActivity(message: unknown, maintenance: boole
     status !== "approval-pending" &&
     status !== "approval-unavailable" &&
     outcome !== "blocked" &&
-    outcome !== "needs_attention"
+    (outcome !== "needs_attention" ||
+      (isAutomationsToolName(String(details.toolName)) &&
+        asOptionalRecord(details.input)?.action === "record_result"))
   );
 }
 
