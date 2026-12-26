@@ -647,7 +647,8 @@ function createServerMcpRuntime(
     if (catalog && !catalogRetryIsDue()) {
       return catalog;
     }
-    if (!catalog) {
+    // Stale-while-revalidate only helps when the first search can use the stale tools.
+    if (!catalog || !catalog.tools.length) {
       const retryExitedProcess = currentSession?.transportType === "stdio";
       const loadedCatalog = await loadCatalog(discoveryContext);
       // Recover a previously healthy process once; HTTP list failures retain their diagnostic.
