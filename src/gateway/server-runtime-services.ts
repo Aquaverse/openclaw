@@ -155,9 +155,15 @@ export function scheduleGatewayPostReadyMaintenance(params: {
           if (signal.aborted) {
             return;
           }
-          await loadBundleMcpRuntimeModules();
+          const oauth = Object.values(params.cronConfig.mcp?.servers ?? {}).some(
+            (server) => server.auth === "oauth",
+          );
+          await Promise.all([
+            loadBundleMcpRuntimeModules(),
+            oauth ? import("../agents/mcp-oauth.js") : undefined,
+          ]);
           params.log.info(
-            `[trace:mcp] idleModuleLoadMs=${Math.round(performance.now() - started)}`,
+            `[trace:mcp] idleModuleLoadMs=${Math.round(performance.now() - started)} oauth=${oauth}`,
           );
         },
       });

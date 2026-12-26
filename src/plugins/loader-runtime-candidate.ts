@@ -490,6 +490,7 @@ export function* loadRuntimePluginCandidate(params: {
     fs.closeSync(opened.fd);
   }
 
+  let evaluationMs = 0;
   let moduleLoadMs = 0;
   let modulePreparationMs = 0;
   let beforeRegister: number | undefined;
@@ -555,11 +556,8 @@ export function* loadRuntimePluginCandidate(params: {
       () => traceRun(() => loadPluginModule(safeSource) as OpenClawPluginModule),
     );
     moduleLoadMs = performance.now() - beforeModuleLoad;
-    if (
-      params.options.toolDiscovery &&
-      params.options.activate === false &&
-      performance.now() - evaluationStarted >= 16
-    ) {
+    evaluationMs = performance.now() - evaluationStarted;
+    if (params.options.toolDiscovery && params.options.activate === false && evaluationMs >= 16) {
       // Let pending health checks run between cold module evaluation and registration.
       yield;
     }
@@ -721,6 +719,7 @@ export function* loadRuntimePluginCandidate(params: {
       artifactPreparationMs,
       moduleLoadMs,
       modulePreparationMs,
+      evaluationMs,
       failed,
     });
   }

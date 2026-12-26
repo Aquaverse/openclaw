@@ -258,6 +258,22 @@ export function resolveSessionResetCommand(
 export async function resolveAuthorizedSessionResetCommand(
   params: SessionResetCommandContext & { commandAuthorized: boolean },
 ): Promise<{ resetAuthorized: boolean; resetCommand: ResolvedSessionResetCommand }> {
+  // A plain direct message cannot match the built-in slash triggers. Avoid
+  // preparing channel allowlists twice (dispatch admission and session init).
+  const commandText = params.ctx.commandText ?? "";
+  if (
+    !params.isGroup &&
+    !params.cfg.session?.resetTriggers?.length &&
+    !commandText.replace(/\\n/g, " ").trimStart().startsWith("/")
+  ) {
+    return {
+      resetAuthorized: false,
+      resetCommand: {
+        triggerBodyNormalized: resolveCommandTextForSession({ ...params, commandText }),
+        softResetMatched: false,
+      },
+    };
+  }
   const resetAuthorized = await isResetAuthorizedForContext(params);
   return {
     resetAuthorized,

@@ -514,6 +514,7 @@ export async function gatherDispatchRequest(
   const workspaceDir =
     preparedReplyDispatchRuntime?.workspaceDir ?? resolveAgentWorkspaceDir(cfg, sessionAgentId);
   const replyOperationCoordinator = createDispatchReplyOperationCoordinator({
+    traceReplyPhase,
     allowActiveQueueResolution,
     agentId: operationSessionStoreEntry.agentId ?? sessionAgentId,
     cfg,

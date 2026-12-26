@@ -113,6 +113,28 @@ describe("MCP HTTP fetch helpers", () => {
     delete testGlobal[TEST_UNDICI_RUNTIME_DEPS_KEY];
   });
 
+  it("shares only the route lookup during one Fireflies discovery burst and refreshes it later", async () => {
+    const route = vi.spyOn(connectorProxy, "resolveSystemHttpsProxy").mockResolvedValue(undefined);
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    const resourceUrl = "https://api.fireflies.ai/mcp";
+    try {
+      const send = buildMcpHttpFetch({ resourceUrl });
+      const post = async (client: typeof send) =>
+        (await client(resourceUrl, { method: "POST", body: "{}" })).text();
+      await Promise.all([post(send), post(send)]);
+      await post(send);
+      expect(route).toHaveBeenCalledOnce();
+      await post(buildMcpHttpFetch({ resourceUrl }));
+      clock.mockReturnValue(6000);
+      await post(send);
+      expect(route).toHaveBeenCalledTimes(3);
+      expect(fetchCalls).toHaveLength(5);
+    } finally {
+      route.mockRestore();
+      clock.mockRestore();
+    }
+  });
+
   it("routes Fireflies tool POSTs once without proxying unrelated MCP servers", async () => {
     const route = vi
       .spyOn(connectorProxy, "resolveSystemHttpsProxy")

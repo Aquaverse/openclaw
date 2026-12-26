@@ -12,7 +12,17 @@ import {
   parseStrictNonNegativeInteger,
   readNonBlankString,
 } from "openclaw/plugin-sdk/string-coerce-runtime";
-
+import {
+  ControlUiGitHubError,
+  ControlUiGitHubTransportError,
+  GitHubGraphQLUnavailableError,
+  GitHubOrganizationRestriction,
+} from "./github-api-errors.js";
+export {
+  ControlUiGitHubError,
+  GitHubGraphQLUnavailableError,
+  formatControlUiGitHubPreviewError,
+} from "./github-api-errors.js";
 export { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 
 const DEFAULT_GITHUB_API_BASE_URL = "https://api.github.com";
@@ -68,103 +78,15 @@ const responseRequestScopes = new WeakMap<
   { credentialScope: string; fetchImpl: typeof fetch; resource: string }
 >();
 
-export class ControlUiGitHubError extends Error {
-  readonly retryAtMs: number | undefined;
-  readonly upstreamStatus: number;
-  readonly retryable: boolean;
-
-  // Messages are authored here or by the metadata parser, never upstream bodies.
-  constructor(
-    readonly statusCode: number,
-    message: string,
-    options: { retryAtMs?: number; upstreamStatus?: number; retryable?: boolean } = {},
+function checkOrganizationRestriction(payload: unknown): void {
+  if (
+    isRecord(payload) &&
+    typeof payload.message === "string" &&
+    /\bOAuth App access restrictions?\b/iu.test(payload.message)
   ) {
-    super(message);
-    this.name = "ControlUiGitHubError";
-    this.upstreamStatus = options.upstreamStatus ?? statusCode;
-    this.retryAtMs = options.retryAtMs;
-    this.retryable =
-      options.retryable ??
-      (statusCode === 429 ||
-        (options.upstreamStatus !== undefined && options.upstreamStatus >= 500));
+    log.info("GitHub read denied", { status: 403, reason: "organization_oauth_restriction" });
+    throw new GitHubOrganizationRestriction();
   }
-
-  get retryAfterMs(): number | undefined {
-    // Cached failures must keep the original reset time when a hovercard reopens.
-    return this.retryAtMs === undefined ? undefined : Math.max(0, this.retryAtMs - Date.now());
-  }
-}
-
-class ControlUiGitHubTransportError extends ControlUiGitHubError {
-  constructor(message: string) {
-    super(502, message, { retryable: true, retryAtMs: Date.now() + 10000 });
-  }
-}
-
-export class GitHubGraphQLUnavailableError extends ControlUiGitHubError {
-  constructor(upstreamStatus: number) {
-    super(403, "GitHub GraphQL access is unavailable for the selected credential", {
-      upstreamStatus,
-      retryable: false,
-    });
-  }
-}
-
-export function formatControlUiGitHubPreviewError(error: unknown): {
-  details?: { code: "GITHUB_ITEM_UNAVAILABLE" };
-  message: string;
-  retryable: boolean;
-  retryAfterMs?: number;
-} {
-  if (error instanceof ControlUiGitHubTransportError) {
-    return { message: `${error.message}. Retry or check GitHub availability.`, retryable: true };
-  }
-  if (error instanceof ControlUiGitHubError) {
-    const status = `HTTP ${error.upstreamStatus}`;
-    switch (error.statusCode) {
-      case 401:
-        return {
-          message: `GitHub authentication failed (${status}). Reconnect the GitHub identity in Settings.`,
-          retryable: false,
-        };
-      case 403:
-        return {
-          message: `GitHub access denied (${status}). Check the configured GitHub identity's repository access.`,
-          retryable: false,
-        };
-      case 404:
-        // The shared server credential must not reveal whether a private repository exists.
-        return {
-          message:
-            "GitHub could not find this item or confirm access (HTTP 404). Open the original on GitHub and check the link and repository access.",
-          details: { code: "GITHUB_ITEM_UNAVAILABLE" },
-          retryable: false,
-        };
-      case 429: {
-        const retryAfterMs = error.retryAfterMs;
-        const wait =
-          retryAfterMs === undefined ? "Wait" : `Wait ${Math.ceil(retryAfterMs / 1_000)} seconds`;
-        return {
-          message: `GitHub API rate limit exceeded (${status}). ${wait} and retry.`,
-          retryable: true,
-          ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
-        };
-      }
-      case 502:
-        return {
-          message: `${error.message.slice(0, 256)}. Retry or check GitHub availability.`,
-          retryable: true,
-        };
-    }
-  }
-  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-    return { message: "GitHub request timed out. Retry shortly.", retryable: true };
-  }
-  // Credential subprocess errors and arbitrary transport diagnostics can contain secrets.
-  return {
-    message: "GitHub preview could not be loaded. Retry or check the server logs.",
-    retryable: false,
-  };
 }
 
 export function githubApiCredentialCacheScope(token: string | undefined): string {
@@ -505,6 +427,9 @@ export async function readGitHubGraphQLResponse(
     response.status === 403 && !isGitHubRateLimitResponse(response)
       ? (await readGitHubJsonBody(response, maxBytes)).value
       : await readGitHubJsonResponse(response, maxBytes);
+  if (response.status === 403) {
+    checkOrganizationRestriction(value);
+  }
   const noData =
     isRecord(value) &&
     (value.data === undefined ||
@@ -570,6 +495,9 @@ export async function withOptionalGitHubAuth<T>(
     return await request(token);
   } catch (error) {
     const status = error instanceof ControlUiGitHubError ? error.statusCode : 0;
+    if (error instanceof GitHubOrganizationRestriction) {
+      throw error;
+    }
     if (token && [401, 403, 429].includes(status)) {
       try {
         return await request(undefined);
@@ -619,6 +547,7 @@ export async function readGitHubJsonResponse(
             )
           : error;
       }
+      checkOrganizationRestriction(payload);
     }
     await discardResponse(response);
     throw githubResponseError(response);

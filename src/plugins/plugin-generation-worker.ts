@@ -1,5 +1,4 @@
 import path from "node:path";
-import { setImmediate as nextTurn } from "node:timers/promises";
 import { MessageChannel, receiveMessageOnPort } from "node:worker_threads";
 import { captureRetainedNativeWorkerSource } from "../infra/worker-native-lifecycle.js";
 import { createDeferredCore } from "../shared/deferred.js";
@@ -23,6 +22,7 @@ import {
   createPreparationPool,
   preparationOwnerFor,
 } from "./plugin-generation-preparation-pool.js";
+import { finishGenerationSlices } from "./plugin-generation-slices.js";
 import type {
   inspectPluginGenerationSources,
   inspectPluginSourceDependencies,
@@ -177,15 +177,10 @@ export async function preparePluginGenerationArtifact(
   const advance = () => withPluginSourceAdmissionPublisher(publisher, () => steps.next());
   try {
     custody.source.native?.retain(getPluginCache());
-    let step = advance();
-    while (!step.done) {
-      await nextTurn();
-      prepared.assertAvailable();
-      step = advance();
-    }
+    const artifact = await finishGenerationSlices(advance, prepared.assertAvailable);
     await settlePluginNativeAdmissionState(admission);
     return {
-      artifact: step.value,
+      artifact,
       attachModuleSource: (mapper) => {
         moduleSource = mapper;
       },

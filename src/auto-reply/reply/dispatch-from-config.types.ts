@@ -65,6 +65,7 @@ export type DispatchFromConfigParams = {
 };
 
 export type DispatchReplyOperationCoordinatorParams = {
+  traceReplyPhase: <T>(name: string, run: () => Promise<T> | T) => Promise<T>;
   allowActiveQueueResolution?: boolean;
   agentId: string;
   cfg: OpenClawConfig;

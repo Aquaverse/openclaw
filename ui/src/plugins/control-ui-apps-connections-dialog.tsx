@@ -170,7 +170,10 @@ export function InlineGitHubAuthorization(props: {
 }) {
   return (
     <Show when={props.active} fallback={<div role="status">{t("common.loading")}</div>}>
-      <section class="apps-connections__card" aria-label={props.title}>
+      <section
+        class="apps-connections__card apps-connections__github-auth"
+        aria-label={props.title}
+      >
         <div class="apps-connections__section-heading">
           <h2>{props.title}</h2>
           <button class="btn btn--sm" aria-label={t("common.close")} onClick={() => props.close()}>

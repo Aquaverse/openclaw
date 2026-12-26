@@ -186,6 +186,32 @@ suite.define(() => {
             }
             await expect(dialog).not.toBeVisible();
             await expect.poll(() => opened.toSorted()).toEqual(["external:" + uri, uri]);
+            await page.setViewportSize({ width: 1055, height: 755 });
+            const panel = surface.locator(".apps-connections__card").filter({ has: code });
+            if (process.env.OPENCLAW_CAPTURE_UI_PROOF === "1") {
+              await panel.screenshot({
+                path: path.join(suite.artifactDir, "github-split.png"),
+                mask: [code],
+                animations: "disabled",
+              });
+            }
+            const rows = panel.locator(".settings-row__text");
+            await expect(rows.first()).toBeVisible();
+            await expect
+              .poll(() =>
+                rows.evaluateAll((labels) =>
+                  labels.every((label) => {
+                    const control = label.nextElementSibling;
+                    return (
+                      control &&
+                      control.getBoundingClientRect().top >= label.getBoundingClientRect().bottom &&
+                      control.scrollWidth <= control.clientWidth + 1
+                    );
+                  }),
+                ),
+              )
+              .toBe(true);
+            await expect(code).toHaveCSS("white-space", "nowrap");
             await page.getByRole("button", { name: "Copy code" }).click({ trial: true });
             const address = page.getByPlaceholder("Search or enter a URL");
             await address.click();

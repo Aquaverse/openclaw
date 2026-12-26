@@ -90,16 +90,29 @@ function buildMcpHttpFetchWithRedirectPolicy(
     return { mode: "direct", connect: customConnect };
   };
 
+  // Initialize, initialized and tools/list share a short route snapshot on this transport.
+  // Never share a caller's signal, credentials, request or response.
+  const discoveryUntil = performance.now() + 5000;
+  let discoveryRoute: ReturnType<typeof resolveSystemHttpsProxy> | undefined;
   return async (url, init) => {
     const request = resolveFetchRequest(url, init);
     // MCP POSTs may invoke tools or exchange one-use credentials. Select a route before dispatch.
     const fireflies = "https://api.fireflies.ai";
-    const proxy =
+    let proxy: string | undefined;
+    if (
       !needsCustomDispatcher &&
       scopedOrigin === fireflies &&
       URL.parse(request.url)?.origin === fireflies
-        ? await resolveSystemHttpsProxy(request.url, request.signal)
-        : undefined;
+    ) {
+      request.signal?.throwIfAborted();
+      if (request.url === params.resourceUrl && performance.now() < discoveryUntil) {
+        discoveryRoute ??= resolveSystemHttpsProxy(request.url);
+        proxy = await discoveryRoute;
+      } else {
+        proxy = await resolveSystemHttpsProxy(request.url, request.signal);
+      }
+      request.signal?.throwIfAborted();
+    }
     const resolveRoute = (hop: URL): PinnedDispatcherPolicy | undefined =>
       proxy && hop.origin === fireflies
         ? { mode: "explicit-proxy", proxyUrl: proxy, allowPrivateProxy: true }

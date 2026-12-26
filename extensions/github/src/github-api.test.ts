@@ -279,3 +279,31 @@ it("backs off repeated failed reads of the same URL for this credential only", a
   await request(publicRepo + "/issues", "a");
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
+
+it("reports organization OAuth restrictions without leaking the upstream message or retrying anonymously", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
+    Response.json(
+      {
+        message:
+          "The private-name organization has enabled OAuth App access restrictions. hidden-marker",
+      },
+      { status: 403 },
+    ),
+  );
+  const result = await fetchGitHubJson(publicRepo, fetcher, "personal").catch(
+    formatControlUiGitHubPreviewError,
+  );
+  expect(result).toMatchObject({ message: expect.stringContaining("OAuth App"), retryable: false });
+  expect(JSON.stringify(result)).not.toMatch(/private-name|hidden-marker/);
+  await expect(
+    readGitHubGraphQLResponse(
+      Response.json(
+        { message: "organization has enabled OAuth App access restrictions" },
+        { status: 403 },
+      ),
+      fetcher,
+      "personal",
+    ),
+  ).rejects.toThrow("organization owner");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

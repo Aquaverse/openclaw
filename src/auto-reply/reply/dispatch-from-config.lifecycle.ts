@@ -36,16 +36,13 @@ import {
   isDispatchReplyOperationAbortedError,
 } from "./dispatch-from-config.abort.js";
 import { deferLifecycleBlockedDispatchClaim } from "./dispatch-from-config.claim-retry.js";
-import {
-  resolveDispatchResetAdmission,
-  shouldLetSlackRoutedThreadBypassBusyReplyOperation,
-} from "./dispatch-from-config.context.js";
+import { shouldLetSlackRoutedThreadBypassBusyReplyOperation } from "./dispatch-from-config.context.js";
+import { prepareDispatchSession } from "./dispatch-from-config.pre-dispatch.js";
 import { createReplyTurnLedger } from "./dispatch-from-config.turn-ledger.js";
 import type {
   DispatchFromConfigParams,
   DispatchReplyOperationCoordinatorParams,
 } from "./dispatch-from-config.types.js";
-import { restoreArchivedDispatchSession } from "./dispatch-session-archive.js";
 import { DispatchSessionRefreshRequiredError } from "./dispatch-session-refresh-error.js";
 import { isExplicitSteerCommandTurn } from "./explicit-steer-routing.js";
 import type { ReplyDispatchDeliveryOutcome } from "./reply-dispatch-outcome.types.js";
@@ -245,23 +242,11 @@ export function createDispatchReplyOperationCoordinator(
     }
     // Archive restoration belongs to pre-dispatch ownership resolution. Later calls only upgrade admission.
     if (phase === "pre_dispatch") {
-      params.operationSessionStoreEntry.entry = await restoreArchivedDispatchSession({
-        assertCurrent: () => getPreDispatchAbortSignal()?.throwIfAborted(),
-        ctx: params.ctx,
-        entry: params.operationSessionStoreEntry.entry,
+      ({ resetTriggered: dispatchResetTriggered } = await prepareDispatchSession(
+        params,
         hasPluginOwnedBinding,
-        placementContext: params.sessionWorkerPlacementContext,
-        sessionKey: params.dispatchOperationSessionKey,
-        storePath: params.operationSessionStoreEntry.storePath,
-      });
-      ({ resetTriggered: dispatchResetTriggered } = await resolveDispatchResetAdmission({
-        agentId: params.agentId,
-        cfg: params.cfg,
-        ctx: params.ctx,
-        entry: params.operationSessionStoreEntry.entry,
-        hasPluginOwnedBinding,
-        sessionKey: params.dispatchOperationSessionKey,
-      }));
+        getPreDispatchAbortSignal,
+      ));
     }
     if (phase !== "pre_dispatch" && preDispatchLifecycleInterrupted) {
       return { status: dispatchReplyOperation ? "aborted" : "busy" };
@@ -428,36 +413,39 @@ export function createDispatchReplyOperationCoordinator(
     }
     let admission: Awaited<ReturnType<typeof admitReplyTurn>>;
     try {
-      admission = await admitReplyTurn({
-        mailboxClaim,
-        runId: params.replyOptions?.runId,
-        onDatabaseRegistration: params.replyOptions?.onDatabaseRegistration,
-        assertRequestCurrent,
-        providerReviewAcknowledgment: params.replyOptions?.providerReviewAcknowledgment,
-        agentId: params.agentId,
-        sessionKey: dispatchOperationSessionKey,
-        resolveGatewayContext:
-          readChannelContextGatewayContextResolver(params.ctx) ??
-          getPluginRuntimeGatewayRequestScope()?.resolveGatewayContext,
-        sessionId: operationSessionId,
-        expectedSessionId:
-          params.replyOptions?.expectedExistingSessionId ??
-          params.resolveOperationExpectedSessionId(),
-        expectedActiveOperations: [
-          params.replyOptions?.expectedActiveReplyOperation,
-          params.initialDispatchReplyOperation,
-        ].filter((operation): operation is ReplyOperation => operation !== undefined),
-        storePath: params.operationSessionStoreEntry.storePath,
-        expectedDatabaseIncarnation: admittedDatabaseIncarnation,
-        kind: replyTurnKind,
-        resetTriggered: dispatchResetTriggered,
-        routeThreadId: params.routeThreadId,
-        originatingLeafEntryId: params.replyOptions?.turnAdoptionLifecycle?.originatingLeafEntryId,
-        upstreamAbortSignal: input?.abortSignal ?? params.replyOptions?.abortSignal,
-        waitForActive: !allowActiveResolution && !allowSlackRoutedThreadBypass,
-        retainLifecycleAdmissionOnActive: allowActiveResolution || allowSlackRoutedThreadBypass,
-        onLifecycleInterrupt,
-      });
+      admission = await params.traceReplyPhase("reply.turn_admission", () =>
+        admitReplyTurn({
+          mailboxClaim,
+          runId: params.replyOptions?.runId,
+          onDatabaseRegistration: params.replyOptions?.onDatabaseRegistration,
+          assertRequestCurrent,
+          providerReviewAcknowledgment: params.replyOptions?.providerReviewAcknowledgment,
+          agentId: params.agentId,
+          sessionKey: dispatchOperationSessionKey,
+          resolveGatewayContext:
+            readChannelContextGatewayContextResolver(params.ctx) ??
+            getPluginRuntimeGatewayRequestScope()?.resolveGatewayContext,
+          sessionId: operationSessionId,
+          expectedSessionId:
+            params.replyOptions?.expectedExistingSessionId ??
+            params.resolveOperationExpectedSessionId(),
+          expectedActiveOperations: [
+            params.replyOptions?.expectedActiveReplyOperation,
+            params.initialDispatchReplyOperation,
+          ].filter((operation): operation is ReplyOperation => operation !== undefined),
+          storePath: params.operationSessionStoreEntry.storePath,
+          expectedDatabaseIncarnation: admittedDatabaseIncarnation,
+          kind: replyTurnKind,
+          resetTriggered: dispatchResetTriggered,
+          routeThreadId: params.routeThreadId,
+          originatingLeafEntryId:
+            params.replyOptions?.turnAdoptionLifecycle?.originatingLeafEntryId,
+          upstreamAbortSignal: input?.abortSignal ?? params.replyOptions?.abortSignal,
+          waitForActive: !allowActiveResolution && !allowSlackRoutedThreadBypass,
+          retainLifecycleAdmissionOnActive: allowActiveResolution || allowSlackRoutedThreadBypass,
+          onLifecycleInterrupt,
+        }),
+      );
       if (mailboxClaim) {
         const claim = mailboxClaim;
         if (admission.status === "owned") {

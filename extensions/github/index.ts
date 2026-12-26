@@ -71,8 +71,11 @@ async function wrappedGitHubResult(
 // from the parsed request, never raw query strings or an upstream error URL.
 function withGitHubLink(error: unknown, url: string): never {
   if (error instanceof Error && /HTTP (?:401|403|404)\b/u.test(error.message)) {
+    const guidance = error.message.includes("organization OAuth App access restricted")
+      ? " Explain the organization approval requirement in the user's language. Only if permitted, try the same read once via the user's configured gh after verifying it is the same account. Never change credentials or treat denial as an empty result."
+      : "";
     throw new Error(
-      `${error.message} If access remains blocked, include this link in the reply in the user's language: ${url}`,
+      `${error.message}${guidance} If access remains blocked, include this link in the reply in the user's language: ${url}`,
       { cause: error },
     );
   }

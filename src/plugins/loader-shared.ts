@@ -81,7 +81,7 @@ export function prepareRuntimePluginConfig(params: {
 export function recordPluginStartupDiagnostics(
   params: {
     logger: PluginLogger;
-    options: Pick<PluginLoadOptions, "startupTrace">;
+    options: Pick<PluginLoadOptions, "startupTrace" | "toolDiscovery">;
     registryBuilder: { registry: PluginRegistry };
   },
   record: PluginRecord,
@@ -92,10 +92,16 @@ export function recordPluginStartupDiagnostics(
     artifactPreparationMs: number;
     moduleLoadMs: number;
     modulePreparationMs: number;
+    evaluationMs?: number;
     failed: boolean;
   },
 ): void {
-  const { beforeRegister, failed } = timing;
+  const { beforeRegister, failed, modulePreparationMs, evaluationMs = 0 } = timing;
+  if (params.options.toolDiscovery && (modulePreparationMs >= 250 || evaluationMs >= 16)) {
+    params.logger.info(
+      `[trace:plugins] toolOwner=${encodeStartupTraceSegment(record.id)} preparationMs=${Math.round(modulePreparationMs)} evaluationMs=${Math.round(evaluationMs)}`,
+    );
+  }
   const elapsed = performance.now() - timing.beforeModuleLoad;
   const registerMs = beforeRegister === undefined ? undefined : performance.now() - beforeRegister;
   if (!failed && registerMs !== undefined && registerMs > 5_000) {
