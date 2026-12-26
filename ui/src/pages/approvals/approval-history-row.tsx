@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import type {
   ApprovalAllowDecision,
   ApprovalKind,
@@ -45,8 +45,29 @@ const APPROVAL_REASON_LABELS = {
   "storage-corrupt": "approvalHistory.reasons.storageCorrupt",
 } satisfies Record<ApprovalTerminalReason, string>;
 
+const pluginActions = new Map([
+  ["Read Gmail message", "readGmail"],
+  ["Save Gmail draft", "draftGmail"],
+  ["Apply or remove existing Gmail labels", "manageLabels"],
+  ["Mark Gmail messages read or unread", "markRead"],
+  ["Import email into Gmail", "importGmail"],
+  ["Move Gmail messages to or from trash", "trashGmail"],
+  ["Send email", "sendEmail"],
+  ["Access Google Docs", "docs"],
+  ["Access Google Sheets", "sheets"],
+  ["Access Google Drive files", "drive"],
+  ["Access Gmail drafts", "drafts"],
+  ["Access Gmail labels", "labels"],
+]);
+
 function requestLabel(item: TerminalApprovalSnapshot): string {
   const presentation = item.presentation;
+  if (presentation.kind === "plugin") {
+    const action = pluginActions.get(presentation.title);
+    if (action) {
+      return t(`approvalHistory.actions.${action}`);
+    }
+  }
   const request =
     presentation.kind === "exec"
       ? presentation.commandText
@@ -75,12 +96,14 @@ function resolverLabel(item: TerminalApprovalSnapshot): string | undefined {
 }
 
 function DetailRow(props: { label: string; value: string | undefined; mono?: boolean }) {
-  return props.value ? (
-    <div>
-      <dt>{t(props.label)}</dt>
-      <dd class={{ mono: props.mono }}>{props.value}</dd>
-    </div>
-  ) : null;
+  return (
+    <Show when={props.value}>
+      <div>
+        <dt>{t(props.label)}</dt>
+        <dd class={{ mono: props.mono }}>{props.value}</dd>
+      </div>
+    </Show>
+  );
 }
 
 export function HistoryRow(props: {

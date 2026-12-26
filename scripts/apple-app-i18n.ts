@@ -946,7 +946,9 @@ export async function compileMacosLocalizations(outputDir: string) {
     const lines = Object.entries(catalog.strings)
       .toSorted(([left], [right]) => compareCodeUnits(left, right))
       .map(([key, entry]) => {
-        const value = entry.localizations?.[locale]?.stringUnit?.value;
+        const copyEntry =
+          productName === "Ask Pepio" && key === "Lobstering" ? catalog.strings?.Working : entry;
+        const value = copyEntry?.localizations?.[locale]?.stringUnit?.value;
         if (!value) {
           throw new Error(
             `Apple catalog ${MACOS_CATALOG_PATH} is missing ${locale} for ${JSON.stringify(key)}`,

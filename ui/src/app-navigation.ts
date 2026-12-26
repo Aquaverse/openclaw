@@ -495,11 +495,13 @@ export function formatDocumentTitle(options: {
   brandName?: string;
 }): string {
   // The Gateway supplies its upstream default even in branded desktop builds.
-  const brandName =
-    !options.brandName || options.brandName === "OpenClaw" ? productDisplayName : options.brandName;
-  const base = options.context.endsWith(brandName)
-    ? options.context
-    : `${options.context} — ${brandName}`;
+  const configured = options.brandName?.trim();
+  const brandName = !configured || configured === "OpenClaw" ? productDisplayName : configured;
+  const context =
+    brandName === productDisplayName && options.context.endsWith(" — OpenClaw")
+      ? options.context.slice(0, -" — OpenClaw".length)
+      : options.context;
+  const base = context.endsWith(brandName) ? context : `${context} — ${brandName}`;
   if (options.attentionCount && options.attentionCount > 0) {
     return `(${options.attentionCount}) ${base}`;
   }

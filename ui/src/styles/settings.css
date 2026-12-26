@@ -2120,7 +2120,6 @@ openclaw-approvals-page .data-table-pagination__info {
   font-size: calc(10.5px * var(--control-ui-text-scale));
   font-weight: 650;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 

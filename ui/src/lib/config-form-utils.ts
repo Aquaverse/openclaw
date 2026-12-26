@@ -129,12 +129,16 @@ export function hintForPath(path: Array<string | number>, hints: ConfigUiHints) 
 }
 
 /** The schema marks some array rows as list[].field rather than list.*.field. */
-function arrayHintKey(path: ReadonlyArray<string | number>): string {
-  return path.reduce<string>(
-    (key, segment) =>
-      typeof segment === "number" ? `${key}[]` : key ? `${key}.${segment}` : segment,
-    "",
-  );
+function arrayHintPath(path: ReadonlyArray<string | number>): string[] {
+  const segments: string[] = [];
+  for (const segment of path) {
+    if (typeof segment === "number" && segments.length > 0) {
+      segments[segments.length - 1] += "[]";
+    } else {
+      segments.push(typeof segment === "number" ? "[]" : segment);
+    }
+  }
+  return segments;
 }
 
 /** The schema's own marking decides; the nearest explicit hint on the path wins. */
@@ -145,7 +149,7 @@ export function isSecretConfigField(
   for (let end = path.length; end > 0; end -= 1) {
     const prefix = path.slice(0, end);
     const sensitive =
-      hintForPath(prefix, hints)?.sensitive ?? hints[arrayHintKey(prefix)]?.sensitive;
+      hintForPath(prefix, hints)?.sensitive ?? hints[arrayHintPath(prefix).join(".")]?.sensitive;
     if (sensitive !== undefined) {
       return sensitive;
     }
@@ -175,7 +179,12 @@ function channelPolicyCopy(path: Array<string | number>): ConfigUiHint | undefin
 }
 
 export function localizedHintForPath(path: Array<string | number>, hints: ConfigUiHints) {
-  const resolved = resolveHintForPath(path, hints);
+  // Array metadata uses models[] while the form renders models.0, models.1, …
+  const resolved =
+    resolveHintForPath(path, hints) ??
+    (path.some((segment) => typeof segment === "number")
+      ? resolveHintForPath(arrayHintPath(path), hints)
+      : undefined);
   const fallback = channelPolicyCopy(path);
   if (!resolved) {
     return fallback;

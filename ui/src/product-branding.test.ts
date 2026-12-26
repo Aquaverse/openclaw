@@ -27,3 +27,31 @@ it("removes desktop-inapplicable CLI recovery from AskPepio errors and settings"
   ).not.toContain("openclaw");
   expect(formatUiError("Check openclaw.json")).toBe("Check openclaw.json");
 });
+
+it("uses one branded suffix for settings and previously formatted page titles", async () => {
+  vi.stubEnv("VITE_OPENCLAW_PRODUCT_NAME", "Ask Pepio");
+  const { formatDocumentTitle } = await import("./app-navigation.ts");
+  expect(formatDocumentTitle({ context: "Logs — OpenClaw", brandName: " OpenClaw " })).toBe(
+    "Logs — Ask Pepio",
+  );
+  expect(formatDocumentTitle({ context: "About OpenClaw plugins", brandName: "Custom" })).toBe(
+    "About OpenClaw plugins — Custom",
+  );
+});
+
+it("brands device copy and progress without rewriting protocol identifiers", async () => {
+  vi.stubEnv("VITE_OPENCLAW_PRODUCT_NAME", "Ask Pepio");
+  const { productSettingsCopy } = await import("./product-branding.ts");
+  expect(
+    productSettingsCopy("openclawId.bindingSuperseded", "此 claw 正在使用更新的密钥", "zh-CN"),
+  ).toBe("此 AskPepio 正在使用更新的密钥");
+  expect(
+    productSettingsCopy(
+      "configHints.gateway%2EopenclawId%2Eenabled.help.demo",
+      "关联 claw 需要 relayUrl",
+      "zh-CN",
+    ),
+  ).toBe("关联 AskPepio 需要 relayUrl");
+  expect(productSettingsCopy("chat.progressLabels.lobstering", "捕龙虾中", "zh-CN")).toBe("处理中");
+  expect(productSettingsCopy("configHints.browser.driver.help", "clawd", "zh-CN")).toBe("clawd");
+});

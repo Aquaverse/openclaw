@@ -475,3 +475,25 @@ it("discloses one entry's fields and omits missing ones", async () => {
   flush();
   expect(full!.querySelector("dl")).toBeNull();
 });
+
+it("translates known plugin actions while preserving commands and custom titles", async () => {
+  await i18n.setLocale("zh-CN");
+  const items = ["Send email", "Access Google Docs", "Custom action"].map((title, index) => {
+    const item = terminal(String(index), 3000 - index);
+    item.presentation = {
+      kind: "plugin",
+      title,
+      description: "Review",
+      severity: "warning",
+      allowedDecisions: ["deny"],
+    };
+    return item;
+  });
+  const page = createPage({
+    history: async () => ({ items: [...items, terminal("Send email", 2000)] }),
+  });
+  await page.waitText(historyTable, "发送邮件");
+  expect(page.text(historyTable)).toContain("访问 Google 文档");
+  expect(page.text(historyTable)).toContain("Custom action");
+  expect(page.text(historyTable)).toContain("echo Send email");
+});

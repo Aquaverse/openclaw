@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { i18n } from "../i18n/index.ts";
 import { configHintTranslationKey } from "../i18n/lib/config-hint-translation.ts";
 import {
@@ -189,4 +189,32 @@ describe("prototype pollution prevention", () => {
     setPathValue(obj, ["a", "b"], 42);
     expect((obj.a as Record<string, unknown>).b).toBe(42);
   });
+});
+
+it("uses the translated array hint for a model inside a provider", async () => {
+  await i18n.setLocale("zh-CN");
+  try {
+    const key = "models.providers.*.models[].mediaInput";
+    const hints = {
+      [key]: {
+        label: "Model Media Input",
+        help: "Optional model media capability metadata used by tools to choose conservative image compression defaults.",
+      },
+    };
+    const path = ["models", "providers", "demo.provider", "models", 0, "mediaInput"];
+    await vi.waitFor(() =>
+      expect(localizedHintForPath(path, hints)).toMatchObject({
+        label: "模型媒体输入",
+        help: expect.stringContaining("压缩"),
+      }),
+    );
+    expect(
+      localizedHintForPath(
+        ["models", "providers", "demo", "models", "default", "mediaInput"],
+        hints,
+      ),
+    ).toBeUndefined();
+  } finally {
+    await i18n.setLocale("en");
+  }
 });

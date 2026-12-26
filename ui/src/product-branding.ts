@@ -123,7 +123,19 @@ export function productSettingsCopy(key: string, value: string, locale = "en"): 
         }
     }
   }
-  if (key.startsWith("labsPage.") || key.startsWith("openClawId.")) {
+  if (key === "chat.progressLabels.lobstering") {
+    return locale === "zh-CN"
+      ? "处理中"
+      : locale === "zh-TW"
+        ? "處理中"
+        : locale.startsWith("en")
+          ? "Working"
+          : value;
+  }
+  if (
+    key.startsWith("labsPage.") ||
+    /^(?:configHints\.gateway%2E)?openclawId(?:\.|%2E)/iu.test(key)
+  ) {
     return value.replace(/\bclaw\b/giu, "AskPepio");
   }
   if (/appearance|theme|lobster|waveHello/i.test(key)) {

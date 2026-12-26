@@ -79,14 +79,21 @@ it("verification and compile-macos reject raw macOS interpolation and retain sha
       "let count: Int = 2",
       'String(AttributedString(localized: "^[\\(count) message](inflect: true)").characters)',
     ].join("\n");
+    vi.stubEnv("OPENCLAW_PRODUCT_DISPLAY_NAME", "Ask Pepio");
     for (const gate of gates) {
       await expect(gate()).resolves.toBeUndefined();
     }
+    const chinese = await readFile(
+      path.join(output, "zh-Hans.lproj", "Localizable.strings"),
+      "utf8",
+    );
+    expect(chinese).toContain('"Lobstering" = "处理中";');
     const english = await readFile(path.join(output, "en.lproj", "Localizable.strings"), "utf8");
     for (const key of ["Expires in %lld minutes", "^[%lld message](inflect: true)"]) {
       expect(english).toContain(`"${key}" = "${key}";`);
     }
   } finally {
+    vi.unstubAllEnvs();
     probe.source = "";
     await rm(root, { recursive: true, force: true });
   }
