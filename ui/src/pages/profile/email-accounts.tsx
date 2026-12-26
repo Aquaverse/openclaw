@@ -145,7 +145,10 @@ function draftAccount(draft: Draft, password: unknown) {
       t("profilePage.email." + (invalid === "email" ? "address" : invalid)) + " — " + t(hint),
     );
   }
-  if (!draft.user.trim() || !draft.imapHost.trim() || !draft.smtpHost.trim()) {
+  if (!draft.user.trim()) {
+    throw new Error(t("profilePage.email.usernameHint"));
+  }
+  if (!draft.imapHost.trim() || !draft.smtpHost.trim()) {
     throw new Error(t("profilePage.email.missingFields"));
   }
   if (!Number.isInteger(imapPort) || imapPort < 1 || imapPort > 65535) {
@@ -241,16 +244,13 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
       return;
     }
     const next = { ...current, ...patch };
-    for (const key of ["user", "from", "imapHost", "smtpHost"] as const) {
+    for (const key of ["from", "imapHost", "smtpHost"] as const) {
       if (patch[key] !== undefined) {
         edited.add(key);
       }
     }
     if (patch.email !== undefined && !current.id) {
-      const [local, domain] = patch.email.split("@");
-      if (!edited.has("user")) {
-        next.user = local ?? "";
-      }
+      const [, domain] = patch.email.split("@");
       if (!edited.has("from")) {
         next.from = patch.email;
       }
@@ -349,10 +349,12 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
             ? "tlsError"
             : /ETIMEDOUT|timeout|timed out/i.test(message)
               ? "timeoutError"
-              : /AUTHENTICATIONFAILED|EAUTH|Invalid username or password/i.test(message)
+              : /AUTHENTICATIONFAILED|EAUTH|Invalid username or password|authentication failed|login failed|\b535\b/i.test(
+                    message,
+                  )
                 ? "authError"
                 : null;
-      setError(hint ? protocol + " · " + t("profilePage.email." + hint) : message);
+      setError(protocol + " · " + t("profilePage.email." + (hint ?? "failed")));
     } finally {
       if (activeTest === controller) {
         activeTest = undefined;
@@ -542,6 +544,8 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                 {t("profilePage.email.username")}
                 <input
                   class="settings-input"
+                  autocomplete="username"
+                  required
                   value={current().user}
                   onInput={(event) => update({ user: event.currentTarget.value })}
                 />

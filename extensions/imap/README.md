@@ -7,6 +7,20 @@ search and read mail on demand, save plain-text drafts over IMAP, and send
 approved plain-text messages over SMTP. It does not process the mailbox's
 existing messages on first startup.
 
+### Login name and connection checks
+
+Enter the full mailbox address in Email and the provider's exact login in Username.
+For `alex@example.test` the login may be `alex` or `alex@example.test`. Check with the
+provider if unsure. Both IMAP and SMTP use this login. Changing the email address
+keeps a manually entered login. If authentication fails, check the login format
+and any app password requirement before testing again.
+
+Run `pnpm test extensions/imap/src/login-format.test.ts ui/src/pages/profile/email-accounts.test.tsx`
+to check both login formats with loopback IMAP servers and verify the form and
+staged connection checks without sending mail.
+
+### Account selection
+
 The `email_accounts` tool lists or searches configured accounts by account id,
 email address, login username, or email prefix without returning passwords. The
 mailbox, search, read, draft, and send tools automatically use the account when exactly one is

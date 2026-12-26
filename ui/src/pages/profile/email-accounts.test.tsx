@@ -101,6 +101,8 @@ it("tests both mail protocols before storing the password and account config", a
       setInput(field, value);
       flush();
     };
+    expect(user!.value).toBe("");
+    expect(view.container.textContent).toContain("alex or alex@example.com");
     fill(user!, "custom");
     fill(email, "qa@example.invalid");
     expect(user!.value).toBe("custom");
@@ -403,15 +405,26 @@ it("isolates retries, localizes connection errors and reports each protocol", as
   );
   setInput(form.querySelector<HTMLInputElement>("input[type=email]")!, "qa@example.invalid");
   flush();
+  setInput(
+    form.querySelector<HTMLInputElement>("input[autocomplete=username]")!,
+    "qa@example.invalid",
+  );
+  flush();
   setInput(form.querySelector<HTMLInputElement>("input[type=password]")!, "fixture");
   flush();
   test!.click();
   flush();
+  expect(request).toHaveBeenCalledWith(
+    "email.testConnection",
+    expect.objectContaining({ account: expect.objectContaining({ user: "qa@example.invalid" }) }),
+    expect.anything(),
+  );
   expect(cancel!.disabled).toBe(false);
   cancel!.click();
   flush();
   expect(test!.disabled).toBe(false);
   for (const [code, hint] of [
+    ["535 authentication failed fixture", "登录用户名格式"],
     ["ENOTFOUND", "主机名"],
     ["ECONNREFUSED", "端口"],
     ["DEPTH_ZERO_SELF_SIGNED_CERT", "证书不受信任"],
@@ -426,7 +439,9 @@ it("isolates retries, localizes connection errors and reports each protocol", as
     );
     expect(view.container.textContent).toContain("IMAP 未通过");
     expect(view.container.textContent).toContain("SMTP 未测试");
-    expect(view.container.textContent).not.toMatch(/ENOTFOUND|ECONNREFUSED|--use-system-ca/);
+    expect(view.container.textContent).not.toMatch(
+      /ENOTFOUND|ECONNREFUSED|--use-system-ca|fixture/,
+    );
     expect(save!.disabled).toBe(true);
   }
   request.mockResolvedValueOnce({ imap: "ok" }).mockReturnValueOnce(smtp.promise);
