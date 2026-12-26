@@ -4,6 +4,7 @@ import {
   isPrivacyBlockError,
   LEGACY_PRIVACY_BLOCK_NOTICE,
   PRIVACY_BLOCK_NOTICE,
+  MODEL_ACCESS_DENIED_NOTICE,
   REQUEST_DENIED_NOTICE,
 } from "../../../src/shared/privacy-block.js";
 import type { RunFailureCause } from "../../../src/shared/run-failure-notice.js";
@@ -104,6 +105,14 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
       detail: zh
         ? "企业策略已阻止本次请求。这条消息不会作为对话历史发送给 AI。"
         : PRIVACY_BLOCK_NOTICE,
+    };
+  }
+  if (matches(MODEL_ACCESS_DENIED_NOTICE)) {
+    return {
+      kind: "denied",
+      detail: zh
+        ? "当前账号无权使用所选模型。请刷新模型列表并选择可用模型，或联系管理员申请权限。"
+        : MODEL_ACCESS_DENIED_NOTICE,
     };
   }
   const legacyLogin = matches(

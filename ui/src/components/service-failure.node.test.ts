@@ -12,3 +12,10 @@ it("distinguishes historical unverified lookups from failures and preserves actu
   expect(formatRunFailure(old, "en")).toBe(old);
   expect(formatRunFailure("连接重置，未更新基线。", "zh")).toBe("连接重置，未更新基线。");
 });
+
+it("explains model access without suggesting privacy changes or new credentials", () => {
+  const notice =
+    "⚠️ This account cannot use the selected model. Refresh the model list and select an available model, or ask your administrator for access.";
+  expect(formatRunFailure(notice, "zh-CN")).toContain("当前账号无权使用所选模型");
+  expect(formatRunFailure(notice, "en")).toContain("Refresh the model list");
+});

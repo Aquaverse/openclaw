@@ -11,7 +11,11 @@ import {
   formatTransportErrorCopy,
   parseApiErrorInfo,
 } from "../../shared/assistant-error-format.js";
-import { privacyBlockNotice, REQUEST_DENIED_NOTICE } from "../../shared/privacy-block.js";
+import {
+  MODEL_ACCESS_DENIED_NOTICE,
+  privacyBlockNotice,
+  REQUEST_DENIED_NOTICE,
+} from "../../shared/privacy-block.js";
 import { productMessage, runtimeProductName } from "../../shared/product-runtime-name.js";
 import { escapeMarkdownText } from "../../shared/text/escape-markdown.js";
 import { MODEL_REQUEST_POLICY_DENIED_TEXT } from "../harness/errors.js";
@@ -144,6 +148,9 @@ export function renderAssistantRequestFailureCopy(
   }
   if (facts.code === API_KEY_EXPIRED_ERROR_CODE) {
     return `⚠️ ${API_KEY_EXPIRED_USER_TEXT}`;
+  }
+  if (facts.errorType === "key_model_access_denied" || facts.code === "key_model_access_denied") {
+    return `⚠️ ${MODEL_ACCESS_DENIED_NOTICE}`;
   }
   if (facts.reason === "auth" && facts.status === 403 && facts.errorType === "permission_error") {
     return `⚠️ ${REQUEST_DENIED_NOTICE}`;
@@ -364,6 +371,7 @@ export function renderRecordedAssistantFailureCopy(
   for (const copy of [
     MODEL_REQUEST_POLICY_DENIED_TEXT,
     API_KEY_EXPIRED_USER_TEXT,
+    MODEL_ACCESS_DENIED_NOTICE,
     REQUEST_DENIED_NOTICE,
     ...Object.values(ASSISTANT_REQUEST_FAILURE_COPY),
   ]) {

@@ -47,6 +47,14 @@ describe("renderAssistantRequestFailureCopy", () => {
       errorCode: "403",
     };
     expectBoth(
+      "⚠️ This account cannot use the selected model. Refresh the model list and select an available model, or ask your administrator for access.",
+      {
+        ...fields,
+        errorType: "key_model_access_denied",
+        errorMessage: "403 PRIVATE_DETAIL",
+      },
+    );
+    expectBoth(
       "⚠️ The AI service denied this request. Check model access and organization policies.",
       {
         ...fields,

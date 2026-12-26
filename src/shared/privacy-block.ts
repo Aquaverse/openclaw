@@ -33,6 +33,8 @@ export const LEGACY_PRIVACY_BLOCK_NOTICE =
 
 export const PRIVACY_BLOCK_NOTICE = `Your organization blocked this request. ${historyNotice}`;
 
+export const MODEL_ACCESS_DENIED_NOTICE =
+  "This account cannot use the selected model. Refresh the model list and select an available model, or ask your administrator for access.";
 export const REQUEST_DENIED_NOTICE =
   "The AI service denied this request. Check model access and organization policies.";
 
