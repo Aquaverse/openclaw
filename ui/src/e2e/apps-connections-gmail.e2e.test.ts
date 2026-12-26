@@ -15,6 +15,56 @@ type GmailNativeLinkWindow = Window & {
 };
 
 suite.define(() => {
+  it("offers recovery for a rejected Drive refresh without disconnecting", async () => {
+    await suite.withPage(
+      { locale: "zh-CN", viewport: { width: 1280, height: 850 } },
+      async ({ page }) => {
+        const gateway = await installNativePluginMockGateway(page, {
+          nativePlugins: [
+            {
+              pluginId: "nexus-agent-core",
+              rootDir: path.resolve("extensions/nexus-agent-core"),
+              source: "./browser/index.ts",
+            },
+          ],
+          operatorScopes: ["operator.admin", "operator.read", "operator.write"],
+          featureMethods: [...defaultControlUiFeatureMethods, "googleWorkspace.services.get"],
+          methodResponses: {
+            "googleWorkspace.services.get": {
+              connections: {
+                drive: {
+                  service: "drive",
+                  email: "demo@example.test",
+                  googleAuthorized: false,
+                  refreshFailed: true,
+                  actionPolicies: { updateSharedFiles: "deny" },
+                },
+              },
+            },
+          },
+        });
+        await page.goto(
+          suite.server.baseUrl + "plugin?plugin=nexus-agent-core&id=nexus-connections",
+        );
+        const card = page
+          .locator(".apps-connections__card")
+          .filter({ hasText: "demo@example.test" });
+        await card.getByRole("button", { name: /管理/ }).click();
+        const dialog = page.getByRole("dialog", { name: "Google Drive" });
+        await expect(dialog.getByText("demo@example.test")).toBeVisible();
+        if (captureUiProof) {
+          await page.screenshot({
+            animations: "disabled",
+            path: path.join(suite.artifactDir, "drive-recovery.png"),
+          });
+        }
+        await expect(card).toContainText("授权刷新失败");
+        await expect(dialog.getByRole("button", { name: "补充授权" })).toBeEnabled();
+        expect(await gateway.getRequests("googleWorkspace.services.disconnect")).toHaveLength(0);
+      },
+    );
+  });
+
   it("shows multiple Gmail accounts and their access in the management dialog", async () => {
     await suite.withPage(
       { locale: "en-US", viewport: { width: 1440, height: 1000 }, colorScheme: "light" },
@@ -112,7 +162,11 @@ suite.define(() => {
           dialog.getByRole("heading", { name: "Write and delete permissions" }),
         ).toBeVisible();
         await expect(dialog.getByText("Access drafts", { exact: true })).toBeVisible();
-        await expect(dialog.getByText("Manage labels", { exact: true })).toBeVisible();
+        await expect(
+          dialog.getByText("Apply or remove existing labels (creation unavailable)", {
+            exact: true,
+          }),
+        ).toBeVisible();
         await expect(dialog.getByText("Mark as read or unread", { exact: true })).toBeVisible();
         await expect(dialog.getByText("Import emails", { exact: true })).toBeVisible();
         await expect(
@@ -304,12 +358,15 @@ suite.define(() => {
 
         const surface = page.locator("openclaw-plugin-apps-connections");
         await expect(surface.getByText("owner@example.test", { exact: true })).toBeVisible();
-        const catalog = surface.locator(".apps-connections__list").first();
-        await expect(catalog.getByText("Google Drive", { exact: true })).toBeVisible();
-        await expect(catalog.getByText("Google Sheets", { exact: true })).toBeVisible();
-        await expect(catalog.getByText("Google Docs", { exact: true })).toBeVisible();
+        const cards = surface.locator(".apps-connections__card");
+        for (const service of ["Google Drive", "Google Sheets", "Google Docs"]) {
+          await expect(cards.getByText(service, { exact: true })).toBeVisible();
+          await expect(
+            surface.locator(".apps-connections__row").getByText(service, { exact: true }),
+          ).toHaveCount(0);
+        }
         if (captureUiProof) {
-          const catalogFrame = await takeControlUiScreenshotFrame(page, surface, [catalog], {
+          const catalogFrame = await takeControlUiScreenshotFrame(page, surface, [cards.first()], {
             animations: "disabled",
             fullPage: true,
           });

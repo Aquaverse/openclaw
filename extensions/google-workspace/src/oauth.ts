@@ -408,15 +408,34 @@ export async function resolveGmailCredential(
   if (!clientId || !clientSecret) {
     throw new Error("Ask Pepio Gmail OAuth is not configured in this build");
   }
-  const refreshed = await refreshGoogleAccessToken(clientId, clientSecret, credential);
-  await credentialStore(api).register(refreshed.accountId, refreshed);
+  const store = credentialStore(api);
+  const { value: current, comparison } = await store.observe(credential.accountId);
+  if (!current || current.email !== credential.email) {
+    throw new Error("Gmail connection changed. Check Apps & connections before retrying.");
+  }
+  if (current.expiresAt > Date.now() + 60_000) {
+    return current;
+  }
+  const refreshed = await refreshGoogleAccessToken(clientId, clientSecret, current);
+  const saved = await store.compareAndApply(credential.accountId, comparison, {
+    operation: "update",
+    action: "set",
+    value: refreshed,
+  });
+  if (saved.status === "conflict") {
+    const latest = saved.current.value;
+    if (latest && latest.email === credential.email && latest.expiresAt > Date.now() + 60_000) {
+      return latest;
+    }
+    throw new Error("Gmail connection changed. Check Apps & connections before retrying.");
+  }
   return refreshed;
 }
 
 export async function gmailApiJson<T>(params: {
   accessToken: string;
   path: string;
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PUT";
   body?: unknown;
   auditContext: string;
 }): Promise<T> {
@@ -482,9 +501,12 @@ export function createGmailOAuthOwner(api: OpenClawPluginApi) {
     const requestedPermissions: readonly GmailPermission[] = params.permissions?.length
       ? params.permissions
       : ["read"];
-    const existing = params.accountId
-      ? await credentialStore(api).lookup(params.accountId)
-      : undefined;
+    const store = credentialStore(api);
+    const selected = params.accountId ? await store.observe(params.accountId) : undefined;
+    const existing = selected?.value;
+    if (params.accountId && !existing) {
+      throw new Error("Gmail connection changed. Check Apps & connections before retrying.");
+    }
     const scopes = new Set<string>([
       ...GOOGLE_IDENTITY_SCOPES,
       ...permissionScopes(requestedPermissions),
@@ -539,7 +561,7 @@ export function createGmailOAuthOwner(api: OpenClawPluginApi) {
             "A different Google account was selected. Return to Ask Pepio and choose the account you are updating.",
           );
         }
-        const prior = await credentialStore(api).lookup(key);
+        const { value: prior, comparison } = selected ?? (await store.observe(key));
         const refreshToken = token.refresh_token?.trim() || prior?.refreshToken;
         if (!refreshToken) {
           throw new Error("Google did not return a refresh token; reconnect the Gmail account");
@@ -558,7 +580,17 @@ export function createGmailOAuthOwner(api: OpenClawPluginApi) {
           connectedAt: prior?.connectedAt ?? now,
           updatedAt: now,
         };
-        await credentialStore(api).register(key, credential);
+        if (flows.get(flowId)?.state !== "pending") {
+          return;
+        }
+        const saved = await store.compareAndApply(key, comparison, {
+          operation: "update",
+          action: "set",
+          value: credential,
+        });
+        if (saved.status === "conflict") {
+          throw new Error("Gmail connection changed. Check Apps & connections before retrying.");
+        }
         const actionPolicies = await ensureGmailActionPolicies(api, key);
         const account = projectGmailAccount(credential, actionPolicies);
         finishFlow({ flowId, state: "connected", account });

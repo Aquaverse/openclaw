@@ -49,7 +49,7 @@ it("mounts the host-owned connections surface and follows locale and presentatio
       gmailSearchAction: "Search emails",
       gmailReadAction: "Read emails",
       gmailDraftAction: "Save drafts",
-      gmailManageLabelsAction: "Manage labels",
+      gmailManageLabelsAction: "Apply or remove existing labels (creation unavailable)",
       gmailMarkReadAction: "Mark as read or unread",
       gmailImportAction: "Import emails",
       gmailSendAction: "Send emails",
@@ -82,6 +82,7 @@ it("mounts the host-owned connections surface and follows locale and presentatio
       googleDocsDescription:
         "Connect Google Docs to read, create, and edit documents. One account is supported.",
       googleSingleAccount: "One account supported",
+      googleRefreshFailed: "Access refresh failed. Retry or add access.",
       googlePermissionsDescription:
         "Manage Ask Pepio's execution policy and Google access for this service. Policy changes do not reauthorize Google; additional authorization is requested only when access is missing.",
       googleReadPermissions: "Read permissions",
@@ -162,7 +163,7 @@ it("mounts the host-owned connections surface and follows locale and presentatio
       gmailSearchAction: "搜索邮件",
       gmailReadAction: "读取邮件",
       gmailDraftAction: "保存草稿",
-      gmailManageLabelsAction: "管理标签",
+      gmailManageLabelsAction: "为邮件添加或移除已有标签（不支持新建）",
       gmailMarkReadAction: "标记为已读或未读",
       gmailImportAction: "导入邮件",
       gmailSendAction: "发送邮件",
@@ -191,6 +192,7 @@ it("mounts the host-owned connections surface and follows locale and presentatio
       googleDocs: "Google Docs",
       googleDocsDescription: "连接 Google Docs，读取、创建和编辑文档。仅支持一个账户。",
       googleSingleAccount: "支持一个账户",
+      googleRefreshFailed: "授权刷新失败，请重试或补充授权",
       googlePermissionsDescription:
         "管理 Ask Pepio 在此 Google 服务中的执行策略和 Google 授权。修改执行策略不会重新授权；仅在缺少权限时补充授权。",
       googleReadPermissions: "读取权限",

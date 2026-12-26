@@ -30,7 +30,10 @@ export const CONNECTION_MESSAGES = {
   "connections.gmailSearchAction": ["搜索邮件", "Search emails"],
   "connections.gmailReadAction": ["读取邮件", "Read emails"],
   "connections.gmailDraftAction": ["保存草稿", "Save drafts"],
-  "connections.gmailManageLabelsAction": ["管理标签", "Manage labels"],
+  "connections.gmailManageLabelsAction": [
+    "为邮件添加或移除已有标签（不支持新建）",
+    "Apply or remove existing labels (creation unavailable)",
+  ],
   "connections.gmailMarkReadAction": ["标记为已读或未读", "Mark as read or unread"],
   "connections.gmailImportAction": ["导入邮件", "Import emails"],
   "connections.gmailSendAction": ["发送邮件", "Send emails"],
@@ -115,6 +118,10 @@ export const CONNECTION_MESSAGES = {
     "Connect Google Docs to read, create, and edit documents. One account is supported.",
   ],
   "connections.googleSingleAccount": ["支持一个账户", "One account supported"],
+  "connections.googleRefreshFailed": [
+    "授权刷新失败，请重试或补充授权",
+    "Access refresh failed. Retry or add access.",
+  ],
   "connections.googlePermissionsDescription": [
     "管理 Ask Pepio 在此 Google 服务中的执行策略和 Google 授权。修改执行策略不会重新授权；仅在缺少权限时补充授权。",
     "Manage Ask Pepio's execution policy and Google access for this service. Policy changes do not reauthorize Google; additional authorization is requested only when access is missing.",

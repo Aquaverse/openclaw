@@ -29,6 +29,7 @@ export type GoogleWorkspaceConnection = {
   connectedAt: number;
   updatedAt: number;
   googleAuthorized: boolean;
+  refreshFailed?: boolean;
   actionPolicies: Record<string, ActionDecision>;
 };
 
@@ -47,6 +48,7 @@ export type GoogleWorkspaceConnectionsCopy = {
   googleDocs: string;
   googleDocsDescription: string;
   googleSingleAccount: string;
+  googleRefreshFailed: string;
   googlePermissionsDescription: string;
   googleReadPermissions: string;
   googleWritePermissions: string;
@@ -80,6 +82,7 @@ export const emptyGoogleWorkspaceConnectionsCopy: GoogleWorkspaceConnectionsCopy
   googleDocs: "",
   googleDocsDescription: "",
   googleSingleAccount: "",
+  googleRefreshFailed: "",
   googlePermissionsDescription: "",
   googleReadPermissions: "",
   googleWritePermissions: "",
@@ -381,7 +384,10 @@ export function GoogleWorkspaceConnectedCards(props: {
                 title={serviceTitle(props.copy, service)}
                 description={email}
                 icon={<Icon name={serviceIcon(service)} />}
-                status={props.copy.connected}
+                status={
+                  connection.refreshFailed ? props.copy.googleRefreshFailed : props.copy.connected
+                }
+                needsAttention={connection.refreshFailed}
                 meta={props.meta}
                 disconnectAction={props.copy.disconnect}
                 manageAction={props.copy.manage}
@@ -528,6 +534,9 @@ export function GoogleWorkspaceConnectionDialog(props: {
   return (
     <div class="apps-connections__gmail">
       <p class="apps-connections__gmail-description">{props.copy.googlePermissionsDescription}</p>
+      <Show when={connection()?.refreshFailed}>
+        <InlineAlert tone="danger">{props.copy.googleRefreshFailed}</InlineAlert>
+      </Show>
       <Show when={!connection()?.googleAuthorized || props.controller.consent()}>
         <GoogleConsent
           copy={props.copy}

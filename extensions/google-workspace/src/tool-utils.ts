@@ -1,5 +1,23 @@
 import { wrapExternalContent } from "openclaw/plugin-sdk/security-runtime";
 import { textResult } from "openclaw/plugin-sdk/tool-results";
+import type { GoogleWorkspaceConnectionView } from "./types.js";
+
+export function workspaceStatusResult(connection?: GoogleWorkspaceConnectionView) {
+  const result = connection
+    ? {
+        connected: !connection.refreshFailed,
+        email: connection.email,
+        googleAuthorized: connection.googleAuthorized,
+        ...(connection.refreshFailed
+          ? {
+              error:
+                "Google access refresh failed. Retry or reauthorize this account in Apps & connections.",
+            }
+          : {}),
+      }
+    : { connected: false };
+  return textResult(JSON.stringify(result), result);
+}
 
 export function toolRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)

@@ -301,7 +301,7 @@ it("maps Drive preflight authorization failures to an actionable block", async (
         toolName: "google_drive_file_create",
         params: { name: "Private folder", parentId: "root" },
       },
-      undefined,
+      { toolName: "google_drive_file_create" },
     ),
   ).resolves.toMatchObject({
     block: true,

@@ -87,3 +87,17 @@ export function projectGmailMessage(value: unknown): Record<string, unknown> {
     attachments,
   };
 }
+
+/** Import and untrash do not guarantee inbox delivery. Only report labels Gmail returned. */
+export function gmailPlacement(message: Record<string, unknown>) {
+  const labels = message.labelIds;
+  if (!Array.isArray(labels) || !labels.every((label) => typeof label === "string")) {
+    return { ...message, location: "unknown" };
+  }
+  for (const label of ["TRASH", "SPAM", "INBOX"]) {
+    if (labels.includes(label)) {
+      return { ...message, location: label.toLowerCase() };
+    }
+  }
+  return { ...message, location: "outside_inbox" };
+}

@@ -177,8 +177,11 @@ it("downloads Gmail attachment content into managed conversation media", async (
 
 it("applies the Gmail read policy to attachment downloads", async () => {
   const on = vi.fn<OpenClawPluginApi["on"]>();
-  registerGmailTools(createTestPluginApi({ id: "google-workspace", on }));
-  const beforeToolCall = on.mock.calls.find(([name]) => name === "before_tool_call")?.[1];
+  const api = createTestPluginApi({ id: "google-workspace", on });
+  registerGmailTools(api);
+  const beforeToolCall = vi
+    .mocked(api.on<"before_tool_call">)
+    .mock.calls.find(([name]) => name === "before_tool_call")?.[1];
   assert(beforeToolCall);
   const event = {
     toolName: "gmail_attachment_download",
@@ -186,7 +189,7 @@ it("applies the Gmail read policy to attachment downloads", async () => {
   };
 
   mocks.gmailDecision = "ask";
-  await expect(beforeToolCall(event, undefined)).resolves.toMatchObject({
+  await expect(beforeToolCall(event, { toolName: event.toolName })).resolves.toMatchObject({
     requireApproval: { title: "Read Gmail message" },
   });
   await expect(
@@ -194,7 +197,9 @@ it("applies the Gmail read policy to attachment downloads", async () => {
   ).resolves.toBeUndefined();
 
   mocks.gmailDecision = "deny";
-  await expect(beforeToolCall(event, undefined)).resolves.toMatchObject({ block: true });
+  await expect(beforeToolCall(event, { toolName: event.toolName })).resolves.toMatchObject({
+    block: true,
+  });
 });
 
 it("updates an existing Gmail draft by id instead of creating a duplicate", async () => {
@@ -228,6 +233,86 @@ it("updates an existing Gmail draft by id instead of creating a duplicate", asyn
       path: "users/me/drafts/draft-1",
       method: "PUT",
       body: { message: { raw: expect.any(String) } },
+    }),
+  );
+});
+
+it.each([
+  ["gmail_import", ["SPAM", "SENT"], "spam"],
+  ["gmail_import", ["INBOX"], "inbox"],
+  ["gmail_trash", ["STARRED", "SENT"], "outside_inbox"],
+  ["gmail_trash", ["INBOX"], "inbox"],
+  ["gmail_trash", undefined, "unknown"],
+] as const)(
+  "reports %s placement from returned labels %j without compensating writes",
+  async (name, labelIds, location) => {
+    const registerTool = vi.fn<OpenClawPluginApi["registerTool"]>();
+    registerGmailTools(createTestPluginApi({ id: "google-workspace", registerTool }));
+    const factory = registerTool.mock.calls.find(([, options]) => options?.name === name)?.[0];
+    assert(factory && typeof factory !== "function" && "create" in factory);
+    const tool = factory.create({ assertInvocationCurrent() {} });
+    assert(tool && !Array.isArray(tool));
+    mocks.resolveGmailCredential.mockResolvedValueOnce({
+      accountId: "gmail-account",
+      email: "owner@example.test",
+      accessToken: "fixture",
+      scopes: [
+        "https://www.googleapis.com/auth/gmail.insert",
+        "https://www.googleapis.com/auth/gmail.modify",
+      ],
+    });
+    const message = { id: "sample", labelIds };
+    mocks.gmailApiJson.mockClear().mockResolvedValueOnce(message);
+    const result = await tool.execute(
+      "sample",
+      name === "gmail_import"
+        ? { rawMessage: "Subject: sample" }
+        : { operation: "untrash", messageIds: ["sample"] },
+    );
+    expect(mocks.gmailApiJson).toHaveBeenCalledTimes(1);
+    expect(mocks.gmailApiJson).toHaveBeenCalledWith(
+      expect.objectContaining(
+        name === "gmail_import"
+          ? {
+              path: "users/me/messages/import",
+              body: { raw: Buffer.from("Subject: sample").toString("base64url") },
+            }
+          : { path: "users/me/messages/sample/untrash" },
+      ),
+    );
+    expect(result.details).toMatchObject(
+      name === "gmail_import" ? { location } : { messages: [{ location }] },
+    );
+  },
+);
+
+it("limits Gmail label changes to existing labels on selected messages", async () => {
+  const registerTool = vi.fn<OpenClawPluginApi["registerTool"]>();
+  registerGmailTools(createTestPluginApi({ id: "google-workspace", registerTool }));
+  const factory = registerTool.mock.calls.find(
+    ([, options]) => options?.name === "gmail_labels_modify",
+  )?.[0];
+  assert(factory && typeof factory !== "function" && "create" in factory);
+  const tool = factory.create({ assertInvocationCurrent() {} });
+  assert(tool && !Array.isArray(tool));
+  expect(tool.description).toContain("Creating new labels is unsupported");
+  mocks.resolveGmailCredential.mockResolvedValueOnce({
+    accountId: "gmail-account",
+    email: "owner@example.test",
+    accessToken: "fixture",
+    scopes: ["https://www.googleapis.com/auth/gmail.modify"],
+  });
+  mocks.gmailApiJson.mockClear();
+  await tool.execute("labels", {
+    messageIds: ["sample"],
+    addLabelIds: ["STARRED"],
+    removeLabelIds: ["INBOX"],
+  });
+  expect(mocks.gmailApiJson).toHaveBeenCalledTimes(1);
+  expect(mocks.gmailApiJson).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: "users/me/messages/batchModify",
+      body: { ids: ["sample"], addLabelIds: ["STARRED"], removeLabelIds: ["INBOX"] },
     }),
   );
 });

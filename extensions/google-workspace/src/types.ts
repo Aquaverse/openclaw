@@ -139,6 +139,7 @@ export const DEFAULT_GOOGLE_WORKSPACE_ACTION_POLICY: Record<
 };
 
 export type GoogleWorkspaceCredential = {
+  refreshFailed?: boolean;
   service: GoogleWorkspaceService;
   email: string;
   accessToken: string;
@@ -154,6 +155,7 @@ export type GoogleWorkspaceConnectionView = Pick<
   "service" | "email" | "scopes" | "connectedAt" | "updatedAt"
 > & {
   googleAuthorized: boolean;
+  refreshFailed?: boolean;
   actionPolicies: Record<string, GoogleWorkspaceActionDecision>;
 };
 

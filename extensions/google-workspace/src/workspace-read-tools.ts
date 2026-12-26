@@ -1,7 +1,11 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
-import { textResult } from "openclaw/plugin-sdk/tool-results";
 import { guardedGoogleJson } from "./oauth.js";
-import { externalJsonResult, requiredToolString, toolRecord } from "./tool-utils.js";
+import {
+  externalJsonResult,
+  requiredToolString,
+  toolRecord,
+  workspaceStatusResult,
+} from "./tool-utils.js";
 import { GOOGLE_WORKSPACE_SERVICE_SCOPES, type GoogleWorkspaceService } from "./types.js";
 import { getWorkspaceConnection, resolveWorkspaceCredential } from "./workspace-oauth.js";
 import { getWorkspaceActionPolicies } from "./workspace-policy.js";
@@ -107,15 +111,8 @@ function registerStatusTool(api: OpenClawPluginApi, service: "sheets" | "docs") 
           context.assertInvocationCurrent();
           signal?.throwIfAborted();
           const connection = await getWorkspaceConnection(api, service);
-          const result = connection
-            ? {
-                connected: true,
-                email: connection.email,
-                googleAuthorized: connection.googleAuthorized,
-              }
-            : { connected: false };
           context.assertInvocationCurrent();
-          return textResult(JSON.stringify(result), result);
+          return workspaceStatusResult(connection);
         },
       }),
     },

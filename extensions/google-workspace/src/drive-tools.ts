@@ -7,6 +7,7 @@ import {
   requiredToolString,
   searchApproval,
   toolRecord,
+  workspaceStatusResult,
 } from "./tool-utils.js";
 import { driveApiJson } from "./workspace-api.js";
 import {
@@ -96,15 +97,8 @@ export function registerGoogleDriveTools(api: OpenClawPluginApi) {
           context.assertInvocationCurrent();
           signal?.throwIfAborted();
           const connection = await getWorkspaceConnection(api, "drive");
-          const result = connection
-            ? {
-                connected: true,
-                email: connection.email,
-                googleAuthorized: connection.googleAuthorized,
-              }
-            : { connected: false };
           context.assertInvocationCurrent();
-          return textResult(JSON.stringify(result), result);
+          return workspaceStatusResult(connection);
         },
       }),
     },

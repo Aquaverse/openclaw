@@ -1,18 +1,16 @@
-import type { PluginStateKeyedStore } from "openclaw/plugin-sdk/plugin-state-runtime";
-import { createTestPluginApi } from "openclaw/plugin-sdk/plugin-test-api";
-import { createPluginRuntimeMock } from "openclaw/plugin-sdk/plugin-test-runtime";
 import { expect, it } from "vitest";
 import { getWorkspaceActionPolicies } from "./workspace-policy.js";
+import { workspaceStoreFixture } from "./workspace-store.test-support.js";
 
 function fixture(decisions: Record<string, "allow" | "ask" | "deny">) {
-  const runtime = createPluginRuntimeMock();
-  runtime.state.openKeyedStoreV2 = (<T>() =>
-    ({
-      async lookup() {
-        return { version: 1, decisions, updatedAt: 1 } as T;
-      },
-    }) as PluginStateKeyedStore<T, 2>) as typeof runtime.state.openKeyedStoreV2;
-  return createTestPluginApi({ id: "google-workspace", runtime });
+  const { api, namespaces } = workspaceStoreFixture();
+  for (const service of ["drive", "docs", "sheets"]) {
+    namespaces.set(
+      `google-workspace-${service}-action-policy-v1`,
+      new Map([["primary", { version: 1, decisions, updatedAt: 1 }]]),
+    );
+  }
+  return api;
 }
 
 it("projects Muse-aligned defaults for Drive, Sheets, and Docs", async () => {

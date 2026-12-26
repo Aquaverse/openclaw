@@ -643,7 +643,9 @@ it("updates Gmail policy without OAuth and adds missing Google access only on re
     expect(view.container.textContent).toContain("Read permissions");
     expect(view.container.textContent).toContain("Write and delete permissions");
     expect(view.container.textContent).toContain("Access drafts");
-    expect(view.container.textContent).toContain("Manage labels");
+    expect(view.container.textContent).toContain(
+      "Apply or remove existing labels (creation unavailable)",
+    );
     expect(view.container.textContent).toContain("Mark as read or unread");
     expect(view.container.textContent).toContain("Import emails");
     expect(view.container.textContent).toContain("Move emails to or from trash");

@@ -55,6 +55,7 @@ export function createConnectionsPage(): ControlUiView {
           googleDocs: tr(lang, "connections.googleDocs"),
           googleDocsDescription: tr(lang, "connections.googleDocsDescription"),
           googleSingleAccount: tr(lang, "connections.googleSingleAccount"),
+          googleRefreshFailed: tr(lang, "connections.googleRefreshFailed"),
           googlePermissionsDescription: tr(lang, "connections.googlePermissionsDescription"),
           googleReadPermissions: tr(lang, "connections.googleReadPermissions"),
           googleWritePermissions: tr(lang, "connections.googleWritePermissions"),

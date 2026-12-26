@@ -1,7 +1,7 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { wrapExternalContent } from "openclaw/plugin-sdk/security-runtime";
 import { textResult } from "openclaw/plugin-sdk/tool-results";
-import { projectGmailMessage } from "./gmail-message.js";
+import { gmailPlacement, projectGmailMessage } from "./gmail-message.js";
 import { downloadGmailAttachment } from "./google-file-transfer.js";
 import {
   GmailSelectionError,
@@ -109,7 +109,7 @@ function approvalForAction(
     accessLabels: "Access Gmail labels",
     read: "Read Gmail message",
     draft: "Save Gmail draft",
-    manageLabels: "Manage Gmail labels",
+    manageLabels: "Apply or remove existing Gmail labels",
     markRead: "Mark Gmail messages read or unread",
     import: "Import email into Gmail",
     trash: "Move Gmail messages to or from trash",
@@ -451,8 +451,9 @@ export function registerGmailTools(api: OpenClawPluginApi) {
       contextVersion: 2,
       create: (context) => ({
         name: "gmail_labels_modify",
-        label: "Manage Gmail labels",
-        description: "Apply or remove Gmail labels on one or more messages.",
+        label: "Apply or remove existing Gmail labels",
+        description:
+          "Apply or remove existing Gmail labels on messages. Creating new labels is unsupported. Do not claim a new label was created.",
         parameters: {
           type: "object",
           properties: {
@@ -547,7 +548,8 @@ export function registerGmailTools(api: OpenClawPluginApi) {
       create: (context) => ({
         name: "gmail_import",
         label: "Import email into Gmail",
-        description: "Import one complete RFC 822 email into a connected Gmail mailbox.",
+        description:
+          "Import one complete RFC 822 email. Gmail classifies it. Report the returned location, never assume inbox delivery or remove SPAM.",
         parameters: {
           type: "object",
           properties: {
@@ -563,13 +565,14 @@ export function registerGmailTools(api: OpenClawPluginApi) {
           const params = record(input);
           const credential = await resolveGmailCredential(api, params.account);
           requirePermission(credential, "import");
-          const result = await gmailApiJson<Record<string, unknown>>({
+          const imported = await gmailApiJson<Record<string, unknown>>({
             accessToken: credential.accessToken,
             path: "users/me/messages/import",
             method: "POST",
             body: { raw: Buffer.from(String(params.rawMessage), "utf8").toString("base64url") },
             auditContext: "google-workspace.gmail.import",
           });
+          const result = gmailPlacement(imported);
           context.assertInvocationCurrent();
           return textResult(JSON.stringify(result), result);
         },
@@ -584,7 +587,8 @@ export function registerGmailTools(api: OpenClawPluginApi) {
       create: (context) => ({
         name: "gmail_trash",
         label: "Move Gmail messages to or from trash",
-        description: "Move one or more Gmail messages to trash, or restore them from trash.",
+        description:
+          "Trash or untrash messages. Report the returned location. Untrash does not guarantee INBOX. If inbox restoration was requested, verify INBOX before reporting success and flag any missing or unknown placement.",
         parameters: {
           type: "object",
           properties: {
@@ -614,7 +618,7 @@ export function registerGmailTools(api: OpenClawPluginApi) {
               }),
             );
           }
-          const result = { operation, messages: results };
+          const result = { operation, messages: results.map(gmailPlacement) };
           context.assertInvocationCurrent();
           return textResult(JSON.stringify(result), result);
         },
