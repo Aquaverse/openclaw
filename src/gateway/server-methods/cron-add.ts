@@ -37,6 +37,7 @@ import {
   assertCronDoesNotTargetAgentHarness,
 } from "./cron-input-validation.js";
 import { respondInvalidCronParams, respondRefusedCronAgent } from "./cron-job-access.js";
+import { assertCronModelAvailable } from "./cron-model-preflight.js";
 import { withCronStreamExecApproval } from "./cron-stream-approval.js";
 import type { GatewayRequestHandler } from "./types.js";
 import { assertValidParams } from "./validation.js";
@@ -164,6 +165,7 @@ export const cronAddHandler: GatewayRequestHandler = async ({
     // Consume once, then retain the result and its current-authority guard through commit.
     const runtimeAuthority = capture?.captureRuntimeAuthority();
     capture &&= { ...capture, captureRuntimeAuthority: () => runtimeAuthority };
+    await assertCronModelAvailable(context, cfg, jobCreate);
     creatorOptions = await captureCronCreatorSession(
       jobCreate,
       callerScope,
@@ -190,6 +192,7 @@ export const cronAddHandler: GatewayRequestHandler = async ({
   try {
     deliveryPreview = await resolveCronDeliveryPreview({
       ...previewContext,
+      requireRoute: jobCreate.enabled !== false,
       job: {
         ...jobCreate,
         sourceConversation: creatorOptions.sourceConversation,

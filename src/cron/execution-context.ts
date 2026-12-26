@@ -23,7 +23,10 @@ import {
   normalizeCronScheduledToolCallerOrigin,
   resolveCronScheduledToolPolicy,
 } from "./scheduled-tool-policy.js";
-import { resolveCronSessionTargetSessionKey } from "./session-target.js";
+import {
+  continuesAfterSourceArchive,
+  resolveCronSessionTargetSessionKey,
+} from "./session-target.js";
 import type { CronStoredJob } from "./types.js";
 
 type ScheduledIngress = "webhook" | "plugin-hook" | "channel-join";
@@ -189,7 +192,8 @@ type BuilderJob = Pick<
   | "inferenceBinding"
   | "runtimeAuthority"
   | "runtimeAuthorityRecoveryRequired"
->;
+> &
+  Partial<Pick<CronStoredJob, "schedule" | "sessionKey">>;
 
 /** Which requester an occurrence must recheck; the caller runs that owner's check. */
 export function resolveScheduledRequester(
@@ -267,16 +271,16 @@ export function resolveScheduledPrincipal(
 
 /**
  * A parent link names its conversation by key, so edits, branch switches and resets keep
- * it current; its stored session id and lifecycle revision are ignored. Archive or
- * deletion pauses the automation.
+ * it current; its stored session id and lifecycle revision are ignored. Deletion pauses all linked jobs. Archived chats may still own independent schedules.
  */
 export function classifyScheduledParent(
   row: ScheduledParentRowFacts,
+  job?: BuilderJob,
 ): "removed" | "archived" | LiveScheduledParentRow {
   if (row.missing) {
     return "removed";
   }
-  return row.archived ? "archived" : row;
+  return row.archived && !(job && continuesAfterSourceArchive(job)) ? "archived" : row;
 }
 
 function resolveAuthority(
@@ -370,6 +374,7 @@ function resolveInference(job: BuilderJob): ScheduledInferenceAccount {
 /** Binds a stored parent link to the parent's current transcript and incarnation. */
 function bindScheduledParent(
   resolved: StoredScheduledPrincipal,
+  job: BuilderJob,
   row: ScheduledParentRowFacts | undefined,
 ):
   | { principal: ScheduledPrincipal; liveRow?: LiveScheduledParentRow }
@@ -380,7 +385,7 @@ function bindScheduledParent(
   if (!row) {
     return { status: "fail", error: "parent session facts are required for a parent-linked job" };
   }
-  const live = classifyScheduledParent(row);
+  const live = classifyScheduledParent(row, job);
   if (typeof live === "string") {
     return { status: "pause", reason: live, parentSessionKey: resolved.parent.sessionKey };
   }
@@ -401,7 +406,7 @@ export function buildScheduledExecutionContext(
   if ("error" in resolved) {
     return { status: "fail", error: resolved.error };
   }
-  const bound = bindScheduledParent(resolved, facts.parentRow);
+  const bound = bindScheduledParent(resolved, job, facts.parentRow);
   if ("status" in bound) {
     return bound;
   }

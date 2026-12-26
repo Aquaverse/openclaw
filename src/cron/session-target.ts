@@ -1,3 +1,32 @@
+import type { CronStoredJob } from "./types.js";
+
+// A detached account-owned schedule retains its creator for authorization and sandbox
+// checks, but archiving the chat alone does not revoke a recurring assignment.
+export function continuesAfterSourceArchive(
+  job: Pick<
+    CronStoredJob,
+    | "owner"
+    | "scheduledToolPolicy"
+    | "sessionTarget"
+    | "sourceConversation"
+    | "payload"
+    | "sessionKey"
+  > &
+    Partial<Pick<CronStoredJob, "schedule">>,
+) {
+  const policy = job.scheduledToolPolicy;
+  return (
+    job.sessionTarget === "isolated" &&
+    !job.sessionKey &&
+    job.payload?.kind === "agentTurn" &&
+    (job.schedule?.kind === "every" || job.schedule?.kind === "cron") &&
+    policy?.mode === "account" &&
+    policy.ownerAccountId === job.owner?.accountId &&
+    policy.ownerSessionKey === job.owner?.sessionKey &&
+    policy.ownerSessionKey === job.sourceConversation?.sessionKey
+  );
+}
+
 /** Resolves and validates session-target keys used by cron jobs and delivery. */
 
 const INVALID_CRON_SESSION_TARGET_ID_ERROR = "invalid cron sessionTarget session id";

@@ -4,7 +4,10 @@ import { parseAgentSessionKey } from "../routing/session-key.js";
 import { tryResolveCronJobEffectiveAgentId } from "./agent-id.js";
 import { resolveCronAgentSessionKey } from "./isolated-agent/session-key.js";
 import type { CronServiceContract } from "./service-contract.js";
-import { resolveCronSessionTargetSessionKey } from "./session-target.js";
+import {
+  continuesAfterSourceArchive,
+  resolveCronSessionTargetSessionKey,
+} from "./session-target.js";
 import type { CronJob, CronStoredJob } from "./types.js";
 
 type CronJobSessionBinding = Pick<
@@ -136,7 +139,7 @@ export async function disableCronJobsBoundToSessions(params: {
   const targetKeys = new Set(sessionKeys);
   const jobs = await params.cron.list();
   const defaultAgentId = params.cron.getDefaultAgentId();
-  const matchingSessionKeys = (job: CronJobSessionBinding & Pick<CronJob, "enabled">) => {
+  const matchingSessionKeys = (job: CronJobSessionBinding & CronJob) => {
     if (!job.enabled) {
       return [];
     }
@@ -144,7 +147,11 @@ export async function disableCronJobsBoundToSessions(params: {
       cfg: params.cfg,
       defaultAgentId,
     });
-    return [...boundKeys.keys()].filter((sessionKey) => targetKeys.has(sessionKey));
+    return [...boundKeys.keys()].filter(
+      (sessionKey) =>
+        targetKeys.has(sessionKey) &&
+        !(sessionKey === job.sourceConversation?.sessionKey && continuesAfterSourceArchive(job)),
+    );
   };
   const failures: unknown[] = [];
   for (const job of jobs) {

@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { setRuntimeConfigSnapshot } from "../../config/runtime-snapshot.js";
 import {
+  createTestCronTool,
   callGatewayMock,
   executeCron,
   installCronToolTestFixture,
@@ -127,4 +128,42 @@ it("does not grant a configured default outside the creator's executable surface
     ),
   ).rejects.toThrow('Requested automation tool "read" cannot be carried');
   expect(callGatewayMock).not.toHaveBeenCalled();
+});
+
+it("detaches recurring conversation checks and keeps the active model without copying credentials", async () => {
+  const { sessionTarget: _, ...routine } = job();
+  await executeCron(
+    { action: "add", job: routine },
+    { ...creator, modelProvider: "local", modelId: "team/model" },
+  );
+  expect(readGatewayCall().params).toMatchObject({
+    sessionTarget: "isolated",
+    payload: { model: "local/team/model" },
+  });
+});
+
+it("preserves explicit targets and model choices for recurring checks", async () => {
+  await executeCron(
+    {
+      action: "add",
+      job: {
+        ...job(),
+        sessionTarget: "current",
+        payload: { ...job().payload, model: "local/other" },
+      },
+    },
+    { ...creator, modelProvider: "local", modelId: "team/model" },
+  );
+  expect(readGatewayCall().params).toMatchObject({
+    sessionTarget: "current",
+    payload: { model: "local/other" },
+  });
+});
+
+it("surfaces mailbox scope and duplicate checks before a scheduling call", () => {
+  const text = createTestCronTool(creator).description;
+  expect(text).toContain("gmail_accounts and email_accounts");
+  expect(text).toContain("ask which accounts");
+  expect(text).toContain("reuse, update or create separately");
+  expect(text).toContain("last successful run");
 });

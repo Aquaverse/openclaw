@@ -45,6 +45,7 @@ type CronDeliveryPreviewResolution = CronDeliveryPreview & { failed?: true };
 
 type CronDeliveryPreviewParams = {
   cfg: OpenClawConfig;
+  requireRoute?: boolean;
   defaultAgentId?: string;
   job: CronDeliveryPreviewJob;
 };
@@ -191,14 +192,28 @@ async function resolvePreparedCronDeliveryPreview(
   };
 }
 
+async function previewForMutation(params: CronDeliveryPreviewParams) {
+  const result = await resolvePreparedCronDeliveryPreview(
+    params.cfg,
+    prepareCronDeliveryPreview(params),
+  );
+  const delivery = params.job.delivery;
+  if (
+    params.requireRoute &&
+    result.failed &&
+    delivery?.mode === "announce" &&
+    (delivery.target === "owner" || (delivery.channel && delivery.channel !== "last"))
+  ) {
+    throw new TypeError(result.detail);
+  }
+  return result;
+}
+
 /** Builds the user-visible cron delivery preview for one job without sending anything. */
 export async function resolveCronDeliveryPreview(
   params: CronDeliveryPreviewParams,
 ): Promise<CronDeliveryPreview> {
-  const { failed: _failed, ...preview } = await resolvePreparedCronDeliveryPreview(
-    params.cfg,
-    prepareCronDeliveryPreview(params),
-  );
+  const { failed: _failed, ...preview } = await previewForMutation(params);
   return preview;
 }
 
@@ -206,10 +221,7 @@ export async function resolveCronDeliveryPreview(
 export async function resolveCronDeliveryFailurePreview(
   params: CronDeliveryPreviewParams,
 ): Promise<CronDeliveryPreview | undefined> {
-  const { failed, ...preview } = await resolvePreparedCronDeliveryPreview(
-    params.cfg,
-    prepareCronDeliveryPreview(params),
-  );
+  const { failed, ...preview } = await previewForMutation(params);
   return failed ? preview : undefined;
 }
 

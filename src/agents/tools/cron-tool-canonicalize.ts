@@ -3,6 +3,8 @@ import { timestampMsToIsoString } from "@openclaw/normalization-core/number-coer
 import { hasNonEmptyString as isNonEmptyString } from "@openclaw/normalization-core/string-coerce";
 import { isRecord } from "../../utils.js";
 import { isStringOption } from "../../utils/string-readers.js";
+import { modelKey } from "../model-ref-shared.js";
+import type { CronToolOptions } from "./cron-tool.types.js";
 
 // Limits for model-authored input only. Existing and system jobs use the scheduler's contract.
 export const MIN_AUTOMATION_INTERVAL_MS = 60_000;
@@ -506,7 +508,11 @@ export function readCronToolJob(params: Record<string, unknown>, action: "add" |
       `job.name must be non-blank and at most ${MAX_AUTOMATION_NAME_LENGTH} characters`,
     );
   }
-  if (isRecord(job.schedule) && job.schedule.everyMs !== undefined) {
+  if (
+    isRecord(job.schedule) &&
+    job.schedule.kind === "every" &&
+    job.schedule.everyMs !== undefined
+  ) {
     const interval = Number(job.schedule.everyMs);
     if (!Number.isSafeInteger(interval) || interval < MIN_AUTOMATION_INTERVAL_MS) {
       throw new Error(
@@ -515,4 +521,31 @@ export function readCronToolJob(params: Record<string, unknown>, action: "add" |
     }
   }
   return { job, recovered };
+}
+
+export function applyConversationCronDefaults(
+  canonicalJob: Record<string, unknown>,
+  opts: CronToolOptions | undefined,
+  callerAgentId?: string,
+) {
+  const { schedule, payload } = canonicalJob;
+  if (isRecord(payload) && payload.kind === "agentTurn" && opts?.agentSessionKey) {
+    if (
+      isRecord(schedule) &&
+      (schedule.kind === "every" || schedule.kind === "cron") &&
+      !canonicalJob.sessionTarget &&
+      !canonicalJob.sessionKey
+    ) {
+      canonicalJob.sessionTarget = "isolated";
+    }
+    if (
+      !payload.model &&
+      opts.modelProvider &&
+      opts.modelId &&
+      (!canonicalJob.agentId || canonicalJob.agentId === callerAgentId) &&
+      !String(canonicalJob.sessionTarget).startsWith("session:")
+    ) {
+      payload.model = modelKey(opts.modelProvider, opts.modelId);
+    }
+  }
 }

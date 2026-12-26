@@ -39,6 +39,7 @@ import {
 } from "./common.js";
 import { createCronAutomationActions } from "./cron-tool-automation.js";
 import {
+  applyConversationCronDefaults,
   isEmptyRecoveredCronPatch,
   prepareCronToolArguments,
   readCronToolJob,
@@ -424,6 +425,7 @@ export function createCronTool(opts?: CronToolOptions): AnyAgentTool {
               ) {
                 throw new Error("displayName must be a non-empty string");
               }
+              applyConversationCronDefaults(canonicalJob, opts, callerAgentId);
               const enabledExplicit = typeof canonicalJob.enabled === "boolean";
               const job =
                 normalizeCronJobCreate(canonicalJob, {

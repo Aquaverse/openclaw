@@ -341,6 +341,22 @@ describe("occurrence pause", () => {
     expect(prepareSessionGenerationFacts).not.toHaveBeenCalled();
   });
 
+  it("admits isolated account schedules after archive with the parent sandbox intact", async () => {
+    readSessionEntryInWorker.mockResolvedValue({
+      sessionId: "parent-session",
+      lifecycleRevision: "rev-1",
+      archivedAt: 1,
+      sandbox: "required",
+    });
+    const occurrence = await admit(job(LINKED_JOB));
+    expect(occurrence.pause).toBeUndefined();
+    expect(occurrence.mint(RUN).result).toMatchObject({
+      status: "ready",
+      facts: { resources: { sandbox: { required: true } } },
+    });
+    occurrence.release();
+  });
+
   it("pauses when the parent's bound worktree is gone", async () => {
     readSessionEntryInWorker.mockResolvedValue({
       sessionId: "parent-session",

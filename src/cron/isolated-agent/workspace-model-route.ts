@@ -38,6 +38,12 @@ export function workspaceCronModels(
         (!m.input || m.input.includes("text")),
     )
     .map((m) => id + "/" + m.id);
-  const first = primary && refs.includes(primary) ? primary : refs[0];
+  const pinned = job.payload.model?.trim();
+  const first =
+    pinned && refs.includes(pinned)
+      ? pinned
+      : primary && refs.includes(primary)
+        ? primary
+        : refs[0];
   return first ? [first, ...refs.filter((ref) => ref !== first)] : [];
 }

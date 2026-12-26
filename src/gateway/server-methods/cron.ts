@@ -74,6 +74,7 @@ import {
   scopedCronJobHandler,
 } from "./cron-job-access.js";
 import { cronListHandler } from "./cron-list.js";
+import { assertCronModelAvailable } from "./cron-model-preflight.js";
 import { respondCronJobConfigRevisionConflict } from "./cron-revision-error.js";
 import { cronRunHandler } from "./cron-run.js";
 import { cronRunsHandler } from "./cron-runs.js";
@@ -282,6 +283,9 @@ export const cronHandlers: GatewayRequestHandlers = {
       const runtimeAuthority = capture?.captureRuntimeAuthority();
       capture &&= { ...capture, captureRuntimeAuthority: () => runtimeAuthority };
       const nextJob = await validateUpdate(currentJob);
+      if (patch.payload && "model" in patch.payload) {
+        await assertCronModelAvailable(context, cfg, nextJob);
+      }
       const nextSourceRevision = resolveCronOperatorExecutionRevision(nextJob);
       const sealed = currentJob.operatorSource;
       const sourceBound = Boolean(
@@ -470,6 +474,8 @@ export const cronHandlers: GatewayRequestHandlers = {
                 cfg,
                 defaultAgentId: context.cron.getDefaultAgentId(),
                 job: nextJob,
+                requireRoute:
+                  nextJob.enabled && (patch.enabled === true || patch.delivery !== undefined),
               });
               if (updateOptions) {
                 updateOptions.execPolicy = execPolicy;

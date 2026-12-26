@@ -461,7 +461,8 @@ function buildCronToolSchema(options?: CronToolSchemaOptions): TSchema {
         ...(triggersEnabled ? { trigger: createCronTriggerSchema() } : {}),
         sessionTarget: Type.Optional(
           Type.String({
-            description: "main | isolated | current (agentTurn default) | session:<id>",
+            description:
+              "main | isolated (recurring default) | current (one-shot default) | session:<id>",
           }),
         ),
         wakeMode: optionalStringEnum(CRON_WAKE_MODES, { description: "Wake timing" }),

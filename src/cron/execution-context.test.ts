@@ -279,11 +279,22 @@ describe("buildScheduledExecutionContext parent lifecycle", () => {
     ["removed", { missing: true } as const],
     ["archived", { ...live, archived: true }],
   ] as const)("pauses when the parent is %s", (reason, parentRow) => {
-    expect(buildScheduledExecutionContext(parentLinked(), facts({ parentRow }))).toEqual({
+    expect(
+      buildScheduledExecutionContext(
+        parentLinked({ sessionTarget: "current" }),
+        facts({ parentRow }),
+      ),
+    ).toEqual({
       status: "pause",
       reason,
       parentSessionKey: PARENT_KEY,
     });
+  });
+
+  it("still pauses an independent schedule when the parent is deleted", () => {
+    expect(
+      buildScheduledExecutionContext(parentLinked(), facts({ parentRow: { missing: true } })),
+    ).toMatchObject({ status: "pause", reason: "removed" });
   });
 
   // An edit or branch switch rotates the session id; a daily or manual reset rotates the

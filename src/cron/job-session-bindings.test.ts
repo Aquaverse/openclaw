@@ -194,3 +194,30 @@ test.each([
     ]),
   );
 });
+
+test("archive keeps only independent recurring jobs with matching account ownership", async () => {
+  const key = "agent:main:cron:bound";
+  const routine = job({
+    id: "independent",
+    owner: { agentId: "main", sessionKey: key, accountId: "default" },
+    sourceConversation: { sessionKey: key, sessionId: "creator" },
+    schedule: { kind: "every", everyMs: 60000 },
+    payload: { kind: "agentTurn", message: "check", toolsAllow: ["read"] },
+    scheduledToolPolicy: {
+      version: 1,
+      mode: "account",
+      ownerSessionKey: key,
+      ownerAccountId: "default",
+    },
+  });
+  const jobs = [
+    routine,
+    { ...routine, id: "other", owner: { agentId: "main", sessionKey: key, accountId: "other" } },
+  ];
+  expect(
+    await disable(
+      jobs,
+      fakeUpdateWithPrecondition(() => jobs),
+    ),
+  ).toEqual(["other"]);
+});

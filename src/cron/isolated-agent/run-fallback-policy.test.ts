@@ -305,6 +305,16 @@ it("uses the current workspace default and just one same-key alternative even af
     model: "current",
     workspaceFallbacks: ["vllm/second"],
   });
+  if (job.payload.kind !== "agentTurn") {
+    throw new Error("expected agent turn");
+  }
+  job.payload.model = "vllm/third";
+  expect(await select()).toMatchObject({
+    ok: true,
+    model: "third",
+    workspaceFallbacks: ["vllm/current"],
+  });
+  job.payload.model = "vllm/removed";
   const refs = workspaceCronModels(cfg, job, endpoint);
   expect(refs).toEqual(["vllm/current", "vllm/second", "vllm/third"]);
   const options = {

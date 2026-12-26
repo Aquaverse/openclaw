@@ -294,7 +294,7 @@ export async function admitScheduledOccurrence(
       if (!requesterOwner && principal.requester.kind !== "operator-source") {
         requesterOwner = await checkRequesterOwner(params.cfg, principal.requester);
       }
-      const live = classifyScheduledParent(parentRow);
+      const live = classifyScheduledParent(parentRow, job);
       const parentSessionKey = principal.parent.sessionKey;
       // A failed read never pauses.
       if (typeof live === "string") {
