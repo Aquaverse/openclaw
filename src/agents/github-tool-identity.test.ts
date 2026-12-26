@@ -7,6 +7,8 @@ import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { SecretInput } from "../config/types.secrets.js";
 import type { GitHubToolIdentityConfig } from "../config/types.tools.js";
+import * as proxy from "../infra/net/connector-proxy.js";
+import * as proxyFetch from "../infra/net/proxy-fetch.js";
 import { resolveRuntimeWorkerUrl } from "../infra/runtime-worker-url.js";
 import { resolveCommandEnv } from "../process/exec-spawn.js";
 import { commandResult } from "./github-identity.test-support.js";
@@ -24,6 +26,7 @@ import {
   matchesPreparedGitHubPublicationIdentity,
   prepareGitHubPublicationIdentity,
   prepareGitHubPublicationOptionsIdentity,
+  prepareGitHubReadIdentity,
   prepareGitHubToolEnvironment,
   refreshManagedGitHubProfile,
   resolveGitHubToolIdentityStatus,
@@ -107,6 +110,49 @@ describe("GitHub tool identity", () => {
     });
     oauthMocks.inspect.mockReset().mockReturnValue({ state: "missing" });
   });
+
+  it.each(["read", "install", "refresh"])(
+    "drops the old credential before a proxy retry during %s",
+    async (operation) => {
+      let active = true;
+      const assertCurrent = () => {
+        if (!active) {
+          throw new Error("changed");
+        }
+      };
+      const profileDir = profilePath();
+      if (operation !== "install") {
+        await writeProfile(profileDir, "synthetic-existing");
+      }
+      vi.mocked(globalThis.fetch).mockRejectedValueOnce(new Error("ECONNRESET"));
+      const route = vi.spyOn(proxy, "resolveSystemReadProxy").mockImplementation(async () => {
+        active = false;
+        return "http://127.0.0.1:7890";
+      });
+      const retry = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json({ id: 202, login: "managed-user" }));
+      vi.spyOn(proxyFetch, "makeProxyFetch").mockReturnValue(retry);
+      const config = { tools: { github: { profileId } } };
+      const params = { profileDir, token: "synthetic-new", assertCurrent };
+      const verification =
+        operation === "read"
+          ? prepareGitHubReadIdentity({
+              config,
+              agentId: "main",
+              env,
+              getCurrentConfig: () => config,
+              assertActive: assertCurrent,
+              refresh: async () => {},
+            })
+          : operation === "install"
+            ? installManagedGitHubProfile({ ...params, commitConfig: async () => {} })
+            : refreshManagedGitHubProfile({ ...params, expectedAccountId: 202 });
+      await expect(verification).rejects.toThrow();
+      expect(route).toHaveBeenCalledOnce();
+      expect(retry).not.toHaveBeenCalled();
+    },
+  );
 
   it("gives a managed agent override complete precedence", async () => {
     const override = {

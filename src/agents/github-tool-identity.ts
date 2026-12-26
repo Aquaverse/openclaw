@@ -416,7 +416,13 @@ async function prepareSharedGitHubIdentity(
     }, params);
   }
   const probe = await startGitHubIdentityOperation(
-    () => verifyGitHubCredential(token, { apiBaseUrl, allowStale: params.allowStale }),
+    () =>
+      verifyGitHubCredential(token, {
+        apiBaseUrl,
+        allowStale: params.allowStale,
+        assertCurrent: params.assertCurrent,
+        startCurrent: params.startCurrent,
+      }),
     params,
   );
   return startGitHubIdentityOperation(() => {
@@ -586,9 +592,9 @@ export async function removeManagedGitHubProfile(profileDir: string): Promise<vo
   notifyManagedGitHubProfileChanged({ profileDir, kind: "removed" });
 }
 
-async function verifyManagedGitHubCredential(token: string) {
+async function verifyManagedGitHubCredential(token: string, assertCurrent?: () => void) {
   const credential = normalizeManagedGitHubToken(token);
-  const verified = await verifyGitHubCredential(credential);
+  const verified = await verifyGitHubCredential(credential, { assertCurrent });
   if (verified.status !== "available") {
     throw new Error("GitHub could not verify the managed credential.");
   }
@@ -615,7 +621,10 @@ export async function refreshManagedGitHubProfile(params: {
   if (!(await isPrivateManagedGitHubProfile(params.profileDir))) {
     throw new Error("The configured GitHub identity profile is unavailable.");
   }
-  const { account, credential } = await verifyManagedGitHubCredential(params.token);
+  const { account, credential } = await verifyManagedGitHubCredential(
+    params.token,
+    params.assertCurrent,
+  );
   params.assertCurrent?.();
   if (account.accountId !== params.expectedAccountId) {
     throw new GitHubAccountMismatchError("GitHub OAuth refresh returned a different account.");
@@ -655,7 +664,10 @@ export async function installManagedGitHubProfile(params: {
   let published = false;
   let committed = false;
   try {
-    const { account, credential } = await verifyManagedGitHubCredential(params.token);
+    const { account, credential } = await verifyManagedGitHubCredential(
+      params.token,
+      params.assertCurrent,
+    );
     await runGitWorkerOperation({
       type: "github.profile-stage",
       input: {

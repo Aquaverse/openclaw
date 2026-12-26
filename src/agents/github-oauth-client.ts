@@ -12,7 +12,10 @@ import {
   createOAuthRefreshResponseError,
 } from "../shared/oauth-refresh-outcome.js";
 import { resolveConfiguredGitHubApiBaseUrl } from "./github-host.js";
-import { clearNativeGitHubTokenCache } from "./github-read-identity.js";
+import {
+  clearNativeGitHubTokenCache,
+  startGitHubIdentityOperation,
+} from "./github-read-identity.js";
 import type { GitHubToolAccount } from "./github-tool-account.js";
 
 const GITHUB_OAUTH_CLIENT_ID = "Ov23lil58g6bOhFPNsl4";
@@ -260,7 +263,8 @@ async function readGitHubResponse(response: Response, surface: string, timeoutMs
 /** Public credentials use their fixed issuer; other issuers require an explicit endpoint. */
 export async function verifyGitHubCredential(
   token: string,
-  options: GitHubOAuthRequestOptions & { allowStale?: boolean } = {},
+  options: Omit<GitHubOAuthRequestOptions, "assertCurrent"> &
+    Parameters<typeof startGitHubIdentityOperation>[1] & { allowStale?: boolean } = {},
 ): Promise<GitHubCredentialVerificationResult> {
   registerSecretValueForRedaction(token);
   try {
@@ -295,9 +299,11 @@ export async function verifyGitHubCredential(
           if (!route || init.signal?.aborted) {
             throw error;
           }
-          await options.assertCurrent?.();
-          routeUsed = "system-proxy";
-          response = await makeProxyFetch(route)(url, init);
+          // A route lookup can outlive the selected account. Admit the retry as a new read.
+          response = await startGitHubIdentityOperation(() => {
+            routeUsed = "system-proxy";
+            return makeProxyFetch(route)(url, init);
+          }, options);
         }
       } catch (error) {
         logWarn(
