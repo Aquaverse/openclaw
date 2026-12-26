@@ -31,7 +31,7 @@ export function ProjectChip(props: ProjectChipProps) {
     <SessionPicker
       lazy
       kind="project"
-      label={`${t("newSession.what")}: ${label()}`}
+      label={`${t("newSession.workspaceOrProject")}: ${label()}`}
       value={label()}
       icon={
         <Icon

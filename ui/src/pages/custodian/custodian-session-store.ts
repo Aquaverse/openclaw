@@ -30,6 +30,7 @@ import {
   hasCustodianUserInput,
   type CustodianSessionVariant,
 } from "./session-lifecycle.ts";
+import { displayCustodianQuestion } from "./structured-question.ts";
 import {
   createCustodianMessage,
   createCustodianReplyMessage,
@@ -363,12 +364,13 @@ export class CustodianSessionStore {
   }
 
   answerQuestion(message: CustodianMessage, label: string): Promise<CustodianSendOutcome> {
-    const question = message.question;
-    if (!question) {
+    const option = displayCustodianQuestion(message.question, t)?.options.find(
+      (candidate) => candidate.value === label,
+    );
+    if (!option) {
       return Promise.resolve("rejected");
     }
-    const option = question.options.find((candidate) => candidate.label === label);
-    return this.send(option?.reply ?? label, label, true);
+    return this.send(option.reply ?? label, option.label, true);
   }
 
   answerWizardStep(message: CustodianMessage, value: unknown): Promise<CustodianSendOutcome> {

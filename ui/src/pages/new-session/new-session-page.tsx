@@ -200,7 +200,6 @@ function DraftBlock(props: {
       control={props.page().dictation}
       ownerKey={props.page().routeOwnerKey()}
       inputDeviceId={props.page().context?.theme.settings.realtimeTalkInputDeviceId}
-      idleLabel={t("newSession.dictate")}
       renderRevision={props.revision()}
     />
   );

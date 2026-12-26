@@ -1503,7 +1503,8 @@
     transform: rotate(-45deg);
   }
 
-  .agent-chat__input.agent-chat__input--mobile-toolbar .chat-controls__permission-trigger,
+  .agent-chat__input.agent-chat__input--mobile-toolbar
+    .chat-controls__permission-trigger:not(.chat-controls__permission-trigger--full),
   .agent-chat__input--mobile-toolbar .chat-send-btn--voice {
     width: var(--chat-composer-control-size);
     min-width: var(--chat-composer-control-size);

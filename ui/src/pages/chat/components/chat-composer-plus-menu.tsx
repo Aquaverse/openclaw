@@ -89,6 +89,10 @@ function PlusMenuSurface(props: { menu: ChatComposerPlusMenuProps }) {
       releaseAnchor();
     };
   });
+  const menuHint = () =>
+    props.menu.capabilityMenu
+      ? t("chat.composer.attachmentsAndTools")
+      : t("chat.composer.addAttachment");
   const view = createMemo(() => (props.menu.capabilityMenu ? props.menu.view : "root"));
   // Native opening validates a row before the controlled open prop settles.
   const loadingItems = (): MenuEntry[] => [
@@ -162,7 +166,7 @@ function PlusMenuSurface(props: { menu: ChatComposerPlusMenuProps }) {
               countSessionToolOverrides(props.menu.toolOverrides) > 0,
           },
         ]}
-        triggerAttributes={{ title: t("chat.composer.addAttachment") }}
+        triggerAttributes={{ title: menuHint(), "aria-description": menuHint() }}
         trigger={<Icon name="plus" />}
         items={items}
         controls={controls}

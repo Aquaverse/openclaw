@@ -6,6 +6,49 @@ export type CustodianStructuredQuestion = SchemaContract<
   Omit<SystemAgentChatQuestion, "isOther"> & { isOther: boolean }
 >;
 
+const shortcuts = new Map([
+  ["gateway status", "custodian.quick.gatewayStatus"],
+  ["talk to agent", "custodian.quick.talk"],
+  ["audit", "custodian.quick.changes"],
+  ["health", "custodian.quick.health"],
+  ["setup", "custodian.quick.setup"],
+  ["model setup", "custodian.quick.model"],
+  ["doctor", "custodian.quick.config"],
+  ["status", "custodian.quick.update"],
+]);
+
+export function displayCustodianQuestion(
+  question: CustodianStructuredQuestion | null,
+  translate: (key: string) => string,
+) {
+  if (question?.id !== "system-agent-quick-actions") {
+    return question
+      ? {
+          ...question,
+          options: question.options.map((option) => ({ ...option, value: option.label })),
+        }
+      : null;
+  }
+  // Operational restarts belong in settings. Preserve the original label as the action ID.
+  const options = question.options
+    .filter((option) => option.reply !== "restart gateway")
+    .map((option) => {
+      const key = shortcuts.get(option.reply ?? "");
+      return Object.assign({}, option, {
+        value: option.label,
+        label: key ? translate(key) : option.label,
+      });
+    });
+  return options.length
+    ? {
+        ...question,
+        header: translate("custodian.quick.header"),
+        question: translate("custodian.quick.prompt"),
+        options,
+      }
+    : null;
+}
+
 /** Normalize display text; the Gateway owns the question and option contract. */
 export function parseCustodianQuestion(
   value: SystemAgentChatQuestion | undefined,

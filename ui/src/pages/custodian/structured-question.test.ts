@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { SystemAgentChatQuestion } from "@openclaw/gateway-protocol";
 import { describe, expect, it } from "vitest";
-import { parseCustodianQuestion } from "./structured-question.ts";
+import { displayCustodianQuestion, parseCustodianQuestion } from "./structured-question.ts";
 
 describe("custodian typed question", () => {
   it("accepts a valid typed question and keeps replies and recommendations", () => {
@@ -51,4 +51,19 @@ describe("custodian typed question", () => {
       }),
     ).toBeNull();
   });
+});
+
+it("localizes greeting actions without changing the reply and hides restart", () => {
+  const parsed = parseCustodianQuestion({
+    id: "system-agent-quick-actions",
+    header: "Quick actions",
+    question: "Ready?",
+    options: [
+      { label: "Restart gateway", reply: "restart gateway" },
+      { label: "Show recent changes", reply: "audit" },
+    ],
+  });
+  expect(displayCustodianQuestion(parsed, (key) => key)?.options).toEqual([
+    { value: "Show recent changes", label: "custodian.quick.changes", reply: "audit" },
+  ]);
 });

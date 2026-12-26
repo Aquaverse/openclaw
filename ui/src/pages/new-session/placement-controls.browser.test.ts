@@ -127,7 +127,7 @@ it.each([
       .element(button(`Where: ${profileId}, Windows (WSL2) · Large`))
       .toHaveAccessibleDescription("Cloud provider: AWS");
     // Exercise the real workspace popover after reflow, not a static label facsimile.
-    await button(`What: ${workspaceLabel}`).click();
+    await button(`Workspace or project: ${workspaceLabel}`).click();
     await expect.element(button(workspaceLabel)).toBeVisible();
     const panel = query("#new-session-project-popover");
     await expect.poll(() => panel.dataset.phase).toBe("open");
@@ -137,8 +137,8 @@ it.each([
     expect(bounds(panel).bottom).toBeLessThanOrEqual(900);
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => panel.hasAttribute("open")).toBe(false);
-    await expect.element(button(`What: ${workspaceLabel}`)).toHaveFocus();
-    await button(`What: ${workspaceLabel}`).click();
+    await expect.element(button(`Workspace or project: ${workspaceLabel}`)).toHaveFocus();
+    await button(`Workspace or project: ${workspaceLabel}`).click();
     await button(workspaceLabel).click();
     expect(onApplyFolder).toHaveBeenCalledExactlyOnceWith(workspace);
   },

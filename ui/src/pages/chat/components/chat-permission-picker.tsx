@@ -37,6 +37,9 @@ function modeLabel(
   mode: SessionPermissionMode | null | undefined,
   defaultMode?: SessionPermissionMode,
 ): string {
+  if (!mode && defaultMode === "full") {
+    return t("chat.permissionControls.inheritedFull");
+  }
   return mode
     ? t(`chat.permissionControls.modes.${mode}.label`)
     : defaultMode

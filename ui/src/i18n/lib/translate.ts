@@ -284,6 +284,20 @@ class I18nManager {
 // Canonical translations take precedence as soon as the locale refresh supplies them.
 const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
   "zh-CN": {
+    "chat.composer.capabilitiesHeading": "能力与工具",
+    "newSession.workspaceOrProject": "工作区或项目",
+    "chat.composer.attachmentsAndTools": "添加附件或管理能力与工具（技能、插件、网页搜索）",
+    "custodian.quick.gatewayStatus": "检查网关状态",
+    "custodian.quick.talk": "与我的智能体对话",
+    "custodian.quick.changes": "查看最近变更",
+    "custodian.quick.health": "检查渠道状态",
+    "custodian.quick.setup": "开始设置",
+    "custodian.quick.model": "选择智能体模型",
+    "custodian.quick.config": "检查配置",
+    "custodian.quick.update": "查看更新",
+    "custodian.quick.header": "快捷操作",
+    "custodian.quick.prompt": "需要我做什么？",
+
     "configForm.channelPolicy.contextVisibility.label": "上下文可见性",
     "configForm.channelPolicy.contextVisibility.help":
       "设置智能体能看到的引用内容。全部（all）保留所有上下文，白名单（allowlist）只保留名单内发送者的内容。允许直接引用（allowlist_quote）还会保留被直接引用或回复的消息，无论发送者是否在名单内。",
@@ -363,7 +377,8 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
     "chat.modelControls.privacy.ruleSeparator": "」、「",
     "chat.modelControls.privacy.blocked":
       "企业策略已阻止本次请求。这条消息不会作为对话历史发送给 AI。",
-    "chat.modelControls.privacy.effortOff": "思考关",
+    "chat.modelControls.privacy.effortOff": "推理关闭",
+    "chat.permissionControls.inheritedFull": "完全访问（无需确认）",
     "cron.form.localTime": "本地时间",
     "cron.form.dateTimeHelp": "请按本地时区输入日期和时间。",
     "common.disconnectImpact":
@@ -372,6 +387,22 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
       "将移除此渠道所有账号的本地配置。依赖此渠道的对话操作和定时任务可能失败。外部凭据和令牌可能仍然有效，请在服务商的安全设置中撤销授权。",
   },
   "zh-TW": {
+    "chat.composer.capabilitiesHeading": "能力與工具",
+    "newSession.workspaceOrProject": "工作區或專案",
+    "chat.composer.attachmentsAndTools": "新增附件或管理能力與工具（技能、外掛、網頁搜尋）",
+    "custodian.quick.gatewayStatus": "檢查閘道狀態",
+    "custodian.quick.talk": "與我的智慧體對話",
+    "custodian.quick.changes": "查看最近變更",
+    "custodian.quick.health": "檢查頻道狀態",
+    "custodian.quick.setup": "開始設定",
+    "custodian.quick.model": "選擇智慧體模型",
+    "custodian.quick.config": "檢查設定",
+    "custodian.quick.update": "查看更新",
+    "custodian.quick.header": "快速操作",
+    "custodian.quick.prompt": "需要我做什麼？",
+
+    "chat.modelControls.privacy.effortOff": "推理關閉",
+    "chat.permissionControls.inheritedFull": "完全存取（無需確認）",
     "chat.permissions.desktopControlHint":
       "此請求用於查看和操作 Mac 桌面。透過已連接的信箱或聊天服務讀取內容無需授予這些權限。",
     "cron.form.localTime": "本機時間",

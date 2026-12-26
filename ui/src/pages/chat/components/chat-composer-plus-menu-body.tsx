@@ -72,6 +72,11 @@ function rootItems(menu: ChatComposerPlusMenuContentProps): MenuEntry[] {
   if (!menu.showCapabilities) {
     return finish();
   }
+  entries.push({
+    kind: "content",
+    id: "capabilities-heading",
+    content: <div class="oc-menu-heading">{t("chat.composer.capabilitiesHeading")}</div>,
+  });
   for (const view of ["skills", "connectors"] as const) {
     entries.push({
       id: `open-${view}`,

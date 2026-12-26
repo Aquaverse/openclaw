@@ -223,6 +223,15 @@ it("reveals newly added children while preserving a manual collapse through ordi
   expect(projection.children.isFullyShown(parent.key)).toBe(true);
 });
 
+it("does not expand a long child list on background updates", () => {
+  const keys = Array.from({ length: 84 }, (_, i) => "child-" + i);
+  project([parentRow(...keys)]);
+  project([parentRow(...keys, "added")]);
+  expect(projection.children.isExpanded("parent")).toBe(false);
+  projection.children.toggle("parent");
+  expect(projection.children.isExpanded("parent")).toBe(true);
+});
+
 it.each(["route placeholder", "restored collapse"])(
   "baselines children from a %s before revealing additions",
   (origin) => {

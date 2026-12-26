@@ -49,6 +49,8 @@ const catalog = {
       removeNamedAttachment: "Remove {name}",
       removeBrowserAnnotation: "Remove browser annotation: {name}",
       addAttachment: "Add attachment",
+      capabilitiesHeading: "Capabilities and tools",
+      attachmentsAndTools: "Add attachments or manage skills, plugins and web search",
       attach: "Add attachment…",
       attachPhoto: "Photo",
       attachMedia: "Media",

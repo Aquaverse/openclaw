@@ -217,6 +217,7 @@ const enModelControls = {
       label: "Permissions",
       help: "Choose what the agent can read, edit, and run in this session.",
       default: "Default",
+      inheritedFull: "Full access (no review)",
       agentDefault: "Agent default",
       agentDefaultWithMode: "Agent default ({mode})",
       defaultDescription: "Uses this agent’s settings.",

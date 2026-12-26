@@ -203,7 +203,7 @@ const enNewSessionSetup = {
       "No GitHub account is configured for the web app or Gateway. Only public GitHub results are shown.",
     cloneProject: "Clone",
     recentFolders: "Recent",
-    what: "What",
+    workspaceOrProject: "Workspace or project",
     newWorkspace: "New workspace",
     newWorkspaceDescription: "Start without existing files. The agent uses its default workspace.",
     remoteSourceUnavailable:

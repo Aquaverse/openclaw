@@ -41,7 +41,9 @@ export function formatEffortLabel(label: string): string {
 export function ChatEffortPicker(props: ChatEffortPickerParams) {
   const gradientId = `chat-effort-gradient-${createUniqueId()}`;
   const view = createMemo(() => {
-    const sliderStops = props.thinking.options;
+    const sliderStops = props.thinking.options.map((stop) =>
+      stop.value === "off" ? { ...stop, label: t("chat.modelControls.privacy.effortOff") } : stop,
+    );
     const showReasoning = sliderStops.length > 0;
     const selection = props.thinking.selection;
     const effortIsOff = selection.value === "off";
@@ -54,8 +56,13 @@ export function ChatEffortPicker(props: ChatEffortPickerParams) {
     const hasThinkingOverride = selection.source === "override";
     const sliderIndex = selection.kind === "anchored" ? selection.index : 0;
     const sliderUnanchored = selection.kind === "unanchored";
-    const defaultLevelLabel = formatEffortLabel(props.thinking.inherited.displayLabel);
-    const reasoningValueText = formatEffortLabel(selection.displayLabel);
+    const defaultLevelLabel =
+      props.thinking.inherited.value === "off"
+        ? t("chat.modelControls.privacy.effortOff")
+        : formatEffortLabel(props.thinking.inherited.displayLabel);
+    const reasoningValueText = effortIsOff
+      ? t("chat.modelControls.privacy.effortOff")
+      : formatEffortLabel(selection.displayLabel);
     const reasoningValueLabel = hasThinkingOverride
       ? reasoningValueText
       : t("chat.modelControls.defaultWithLevel", { level: defaultLevelLabel });
@@ -65,11 +72,7 @@ export function ChatEffortPicker(props: ChatEffortPickerParams) {
       : props.fastMode.currentOverride === "auto"
         ? props.fastMode.label
         : t("chat.modelControls.fast");
-    const triggerLabel = !showReasoning
-      ? t("chat.modelControls.speed")
-      : effortIsOff && document.documentElement.dataset.askpepioAccount === "true"
-        ? t("chat.modelControls.privacy.effortOff")
-        : reasoningValueText;
+    const triggerLabel = !showReasoning ? t("chat.modelControls.speed") : reasoningValueText;
     const describeTrigger = (label: string) =>
       [
         showReasoning

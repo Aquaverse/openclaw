@@ -1,4 +1,7 @@
-import type { SidebarRecentSession } from "./app-sidebar-session-types.ts";
+import {
+  SIDEBAR_VISIBLE_CHILD_SESSION_LIMIT,
+  type SidebarRecentSession,
+} from "./app-sidebar-session-types.ts";
 
 export type SidebarExpansionMode = "collapsed-by-user" | "expanded" | "expanded-fully";
 
@@ -76,7 +79,9 @@ export class SidebarChildExpansion {
       session.childSessionKeys.some((key) => !previousChildren.includes(key));
     if (
       (mode === undefined && session.containsActiveDescendant) ||
-      (hasNewChild && mode !== "expanded-fully")
+      (hasNewChild &&
+        session.childSessionKeys.length <= SIDEBAR_VISIBLE_CHILD_SESSION_LIMIT &&
+        mode !== "expanded-fully")
     ) {
       this.modes.set(session.key, "expanded");
     }

@@ -59,6 +59,18 @@ const enPluginManagement = {
     },
   },
   custodian: {
+    quick: {
+      gatewayStatus: "Check gateway status",
+      talk: "Talk to my agent",
+      changes: "Show recent changes",
+      health: "Check channel health",
+      setup: "Start setup",
+      model: "Choose agent model",
+      config: "Inspect config",
+      update: "Show update",
+      header: "Quick actions",
+      prompt: "What would you like me to do?",
+    },
     pluginPlaceholder: "Ask OpenClaw about {plugin}",
     pluginIntroTitle: "Ask about {plugin}",
     pluginStarterPurpose: "What does it do?",

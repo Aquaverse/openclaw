@@ -265,7 +265,7 @@ export function rowDemandsVisibility(
         row.attention.kind !== "none";
 }
 
-const SIDEBAR_VISIBLE_CHILD_SESSION_LIMIT = 4;
+export const SIDEBAR_VISIBLE_CHILD_SESSION_LIMIT = 4;
 export function visibleSessionChildren(params: {
   session: SidebarRecentSession;
   fullyShown: boolean;

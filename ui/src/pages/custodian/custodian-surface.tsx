@@ -57,6 +57,7 @@ import {
   pluginHelpFocusRequest,
 } from "./plugin-help.ts";
 import { sessionVariant } from "./session-lifecycle.ts";
+import { displayCustodianQuestion } from "./structured-question.ts";
 import type { CustodianMessage } from "./transcript.ts";
 
 registerPluginManagementEnglish();
@@ -94,7 +95,7 @@ function TranscriptEntry(props: {
   message: CustodianMessage;
   activeWizardMessage: CustodianMessage | undefined;
 }) {
-  const question = () => props.message.question;
+  const question = createMemo(() => displayCustodianQuestion(props.message.question, t));
   const questionKey = () => `${props.message.id}:${question()?.id}`;
   return (
     <>
@@ -126,7 +127,7 @@ function TranscriptEntry(props: {
               header: question()!.header,
               question: question()!.question,
               options: question()!.options.map((option) => ({
-                value: option.label,
+                value: option.value,
                 label: option.label,
                 description: option.description,
                 recommended: option.recommended,
