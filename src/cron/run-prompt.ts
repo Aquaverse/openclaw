@@ -18,11 +18,14 @@ const cronExternalContentRuntimeLoader = createLazyImportLoader(
 
 function appendCronUnattendedRunPreamble(
   commandBody: string,
-  opts: { externalHook: boolean; restartContinuation?: boolean },
+  opts: { externalHook: boolean; quietByDefault: boolean; restartContinuation?: boolean },
 ) {
   // Keep the suffix static for prompt caching. External hooks cannot override
   // this trusted guidance or gain permission to remove jobs through fenced content.
-  const core = `This is an unattended scheduled run. Nobody is present to clarify or approve, so complete the task with what you have. Your final reply is the deliverable — not a plan, an acknowledgement, or a request for input. Keep unchanged state and repeated known blockers quiet; do not narrate a routine check. If the automation tool offers record_result, record no_change without a summary when there is no meaningful change. Use progress, done, blocked, or needs_attention with a concise summary only for a meaningful result. Explicitly requested recurring digests or reports still deliver at their requested cadence. If nothing needs doing, reply with exactly ${SILENT_REPLY_TOKEN} as the entire final answer. ${SILENT_REPLY_TOKEN} discards anything written this turn that was not sent, so send confirmations before ending silently. For tasks requiring current data, use the relevant tools this run before success, no_change or NO_REPLY. Prior messages and acknowledgements are not evidence. Reminders and self-contained writing need no lookup. For failed or incomplete checks record blocked even if notification stays quiet. Keep the last successful baseline unchanged, including scratch. Never infer closures from missing data. Only compare and advance after a complete successful check. If you cannot complete the task, explain what blocked it and what you tried.`;
+  const unchanged = opts.quietByDefault
+    ? "Keep unchanged state quiet. Record no_change without a summary and reply with exactly NO_REPLY if nothing needs doing."
+    : "For both scheduled and manual checks, report a verified unchanged result in the task language, including relevant totals if known. Use record_result with no_change and a concise summary and reply with that summary. Only omit the summary and reply NO_REPLY if this task explicitly requests silence when unchanged. Do not send a separate message.";
+  const core = `This is an unattended scheduled run. Nobody is present to clarify or approve, so complete the task with what you have. Your final reply is the deliverable — not a plan, an acknowledgement, or a request for input. ${unchanged} Keep repeated known blockers quiet; do not narrate a routine check. Use progress, done, blocked, or needs_attention with a concise summary only for a meaningful result. Explicitly requested recurring digests or reports still deliver at their requested cadence. ${SILENT_REPLY_TOKEN} discards anything written this turn that was not sent, so send confirmations before ending silently. For tasks requiring current data, use the relevant tools this run before success, no_change or NO_REPLY. Prior messages and acknowledgements are not evidence. Reminders and self-contained writing need no lookup. For failed or incomplete checks record blocked even if notification stays quiet. Keep the last successful baseline unchanged, including scratch. Never infer closures from missing data. Only compare and advance after a complete successful check. If you cannot complete the task, explain what blocked it and what you tried.`;
   const childResultGuidance =
     "A `sessions_yield` for child sessions does not resume this automation turn; the scheduler delivers child output under the job's delivery policy. Yield for children only when child output is the deliverable. If you need to synthesize child results to finish the job, collect them in this turn with `collect=true` and `agents_wait` when available, or do the work directly.";
   const trustedExtra =
@@ -83,6 +86,7 @@ export async function buildCronCommandBody(params: {
   }
   commandBody = appendCronUnattendedRunPreamble(commandBody, {
     externalHook: isExternalHook,
+    quietByDefault: isExternalHook || job.name === "heartbeat-main",
     restartContinuation: job.state?.lastError === STARTUP_INTERRUPTED_ERROR,
   });
   if (!isExternalHook && /github|\bgh\s+(?:issue|pr|api|search|repo)\b/i.test(message)) {

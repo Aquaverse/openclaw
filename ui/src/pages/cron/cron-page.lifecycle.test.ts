@@ -245,9 +245,11 @@ it.each([false, true])(
     };
     emitEvent(gateway, "chat.metadata.changed");
     await expectModels(page, hasRows ? ["fixture/current"] : []);
-    expect(page.textContent).toContain(
-      hasRows ? "Couldn’t refresh some models. Open Models to try again." : "Models unavailable",
-    );
+    if (hasRows) {
+      expect(page.textContent).not.toContain("Couldn’t refresh some models");
+    } else {
+      expect(page.textContent).toContain("Models unavailable");
+    }
     result = { models: [], refreshFailed: false };
     emitEvent(gateway, "chat.metadata.changed");
     await waitForCronPage(() =>

@@ -7,6 +7,9 @@ import { formatCronSchedule } from "../../lib/presenter.ts";
 import { getLocale, t } from "../../lib/reactive/i18n.ts";
 export function checkOutcomeLabel(status: string): string | undefined {
   const lang = getLocale();
+  if (status === "no_change") {
+    return lang.startsWith("zh") ? "无变化" : lang === "de" ? "Keine Änderungen" : "No changes";
+  }
   if (status === "blocked") {
     return lang.startsWith("zh")
       ? "检查受阻"

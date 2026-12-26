@@ -380,7 +380,9 @@ export async function runCronSessionTurn(
         : undefined,
       deliveryError: result.deliveryError ?? deliveryError,
       deliveryAttempted: result.deliveryAttempted || conversationDelivered,
-      deliverySuppressionReason: result.deliverySuppressionReason ?? deliverySuppressionReason,
+      deliverySuppressionReason: conversationDelivered
+        ? undefined
+        : (result.deliverySuppressionReason ?? deliverySuppressionReason),
       ...(delivery
         ? {
             delivery: buildCronDeliveryTrace({

@@ -536,6 +536,11 @@ function Run(props: {
     const text = formatRunFailure(props.entry.deliveryError, getLocale());
     return text === error() || text === summary() ? "" : text;
   };
+  const quiet = () =>
+    outcome() === "ok" &&
+    !props.entry.deliveryError &&
+    props.entry.deliverySuppressionReason === "silent" &&
+    props.entry.deliveryStatus !== "delivered";
   const suppressionReason = () =>
     props.entry.deliverySuppressionReason === "silent"
       ? t("cron.runEntry.silent")
@@ -543,8 +548,11 @@ function Run(props: {
   const facts = createMemo(() =>
     [
       duration(),
-      delivery(),
-      suppressionReason()
+      props.entry.result?.outcome === "no_change" && outcome() === "ok"
+        ? checkOutcomeLabel("no_change")
+        : null,
+      quiet() ? t("cron.runEntry.silent") : delivery(),
+      !quiet() && suppressionReason()
         ? t("cron.runEntry.deliverySuppression", { reason: suppressionReason() })
         : null,
       props.entry.model,

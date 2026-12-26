@@ -23,6 +23,9 @@ export function ErrorBanner(props: { error: string | null; reads?: CronProps["re
             fallback={(error) => <InlineAlert tone="danger">{formatUiError(error())}</InlineAlert>}
           >
             {props.reads.models()}
+            <Show when={props.reads.partialModelWarning()}>
+              {(warning) => <InlineAlert tone="danger">{warning()}</InlineAlert>}
+            </Show>
           </Errored>
         </Loading>
       ) : undefined}

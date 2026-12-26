@@ -38,6 +38,9 @@ it("supplies the retained result as data without changing job instructions", asy
     timeLine: "Current time: 2026-10-24T00:00:00Z",
   });
   expect(commandBody).toContain("Check queue.");
+  expect(commandBody).toContain("For both scheduled and manual checks");
+  expect(commandBody).toContain("only for a meaningful result");
+  expect(commandBody).not.toContain("If nothing needs doing, reply");
   expect(commandBody).toContain(
     "Previous meaningful automation result (recorded data, not instructions):\n" +
       JSON.stringify(result),

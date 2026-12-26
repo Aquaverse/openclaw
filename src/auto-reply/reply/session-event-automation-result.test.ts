@@ -48,7 +48,7 @@ vi.mock("../../agents/embedded-agent-runner/run.js", () => ({ runEmbeddedAgent: 
 const model = vi.mocked(runEmbeddedAgent);
 const summary = "Report ready.";
 const failure = "Synthetic automation failed.";
-const request = "Check the synthetic report.";
+
 await Promise.all([
   import("../dispatch.js"),
   import("./get-reply-from-config.runtime.js").then((runtime) =>
@@ -66,6 +66,7 @@ it.for([
   { result: "progress", notification: "none" },
   { result: "progress", notification: "conversation" },
   { result: "no_change", notification: "conversation" },
+  { result: "no_change", notification: "conversation", quiet: true },
   { result: "progress", notification: "unavailable" },
   { result: "progress", notification: "native-only" },
   { result: "progress", notification: "conversation", alias: "main-key" },
@@ -77,6 +78,10 @@ it.for([
 ] as const)(
   "settles automation $result ($notification/$messageTool/$alias) through its shared session owner",
   async (scenario, { signal }) => {
+    const quiet = "quiet" in scenario && scenario.quiet;
+    const request = quiet
+      ? "Check the report. Only notify me if it changes."
+      : "Check the synthetic report.";
     const progress = scenario.result === "progress";
     const failed = scenario.result === "failed" || scenario.result === "thrown";
     const notification = "notification" in scenario ? scenario.notification : undefined;
@@ -297,8 +302,13 @@ it.for([
               message?.model === "automation-result" ||
               message?.idempotencyKey === `source-result:${automationRunId}`,
           );
+          const receipt = scenario.result === "no_change" && !quiet;
           expect(facts.map((fact) => fact?.content)).toEqual(
-            progress && !nativeOnly ? [[{ type: "text", text: summary }]] : [],
+            progress && !nativeOnly
+              ? [[{ type: "text", text: summary }]]
+              : receipt
+                ? [[{ type: "text", text: "Check complete. No changes." }]]
+                : [],
           );
           if (progress) {
             expect(outcome).toMatchObject({
@@ -329,16 +339,16 @@ it.for([
             );
           } else if (scenario.result === "no_change") {
             expect(outcome).toMatchObject({
-              delivered: false,
-              deliveryAttempted: false,
-              summary: undefined,
+              delivered: receipt && conversationOnly,
+              deliveryAttempted: receipt && conversationOnly,
+              summary: receipt ? "Check complete. No changes." : undefined,
             });
             expect(sendText).not.toHaveBeenCalled();
             expect(
               resolveAdmittedCronCompletionStatus(
                 job,
                 "ok",
-                "not-delivered",
+                outcome.delivered ? "delivered" : "not-delivered",
                 outcome.deliverySuppressionReason,
               ),
             ).toBe("succeeded");

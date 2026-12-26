@@ -66,7 +66,10 @@ it("refreshes catalog warnings when the shell invalidates after the page receive
   let refreshFailed = false;
   const client = createTestGatewayClient(
     cronRpc({
-      "models.list": () => ({ models: [{ provider: "fixture", id: "current" }], refreshFailed }),
+      "models.list": () => ({
+        models: [{ provider: "fixture", id: refreshFailed ? "other" : "current" }],
+        refreshFailed,
+      }),
     }),
   );
   const gateway = createGateway(client, true);
@@ -79,6 +82,11 @@ it("refreshes catalog warnings when the shell invalidates after the page receive
   click(page, '[data-test-id="cron-new-task"]');
   await waitForCronPage(() => expect(page.cronModelSuggestions).toEqual(["fixture/current"]));
 
+  click(page, "#cron-payload-model-picker");
+  await waitForCronPage(() =>
+    expect(page.querySelector('[data-value="fixture/current"]')).not.toBeNull(),
+  );
+  click(page, '[data-value="fixture/current"]');
   refreshFailed = true;
   for (const listener of listeners) {
     listener({ type: "event", event: "chat.metadata.changed", payload: {} });
@@ -86,6 +94,14 @@ it("refreshes catalog warnings when the shell invalidates after the page receive
   invalidateChatMetadataStore(client);
   await waitForCronPage(() =>
     expect(page.textContent).toContain("Couldn’t refresh some models. Open Models to try again."),
+  );
+  click(page, "#cron-payload-model-picker");
+  await waitForCronPage(() =>
+    expect(page.querySelector('[data-value="fixture/other"]')).not.toBeNull(),
+  );
+  click(page, '[data-value="fixture/other"]');
+  await waitForCronPage(() =>
+    expect(page.textContent).not.toContain("Couldn’t refresh some models"),
   );
 });
 

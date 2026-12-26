@@ -213,6 +213,21 @@ describe("cron view run history", () => {
     );
   });
 
+  it("shows an intentionally quiet check without a failed delivery label", async () => {
+    const container = await renderView({
+      runs: [
+        createRun({
+          status: "ok",
+          result: { outcome: "no_change" },
+          deliveryStatus: "not-delivered",
+          deliverySuppressionReason: "silent",
+        }),
+      ],
+    });
+    const facts = getElement(container, ".cron-run-entry__facts", HTMLElement);
+    expect(facts.textContent).toContain("No changes");
+    expect(facts.textContent).not.toContain("Not delivered");
+  });
   it("explains silent runs without leaking internal reply markers", async () => {
     onTestFinished(() => i18n.setLocale("en"));
     await i18n.setLocale("zh-CN");

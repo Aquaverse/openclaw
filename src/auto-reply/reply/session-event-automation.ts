@@ -1,5 +1,6 @@
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { hasPendingAutomationContinuation } from "../../cron/automation-result.js";
+import { cronNoChangeNotice } from "../../cron/no-change-notice.js";
 import {
   createCronRunDiagnosticsFromAgentResult,
   mergeCronRunDiagnostics,
@@ -183,8 +184,16 @@ export async function settleSessionEventTurn(params: {
   const result = hasPendingAutomationContinuation(deliveryEvidence?.meta)
     ? undefined
     : invocation?.result;
+  const notice =
+    params.outcome === "completed" && !deliveryEvidence?.didSendViaMessagingTool
+      ? cronNoChangeNotice(invocation?.scheduledCheck, automation.job.name, result)
+      : undefined;
   const summary =
-    params.outcome === "completed" && result?.outcome !== "no_change" ? result?.summary : undefined;
+    params.outcome !== "completed"
+      ? undefined
+      : result?.outcome === "no_change"
+        ? notice
+        : result?.summary;
   const settled = {
     summary,
     nextCheckMs:
@@ -206,18 +215,20 @@ export async function settleSessionEventTurn(params: {
 
   // Execution prose is audit-only. Publish the settled answer once,
   // independently of whether this occurrence requests a notification.
-  const payloads = selectAutomationReplyPayloads(
-    deliveryEvidence?.payloads ?? [],
-    settled.automationResult.result?.outcome === "no_change",
-    deliveryEvidence?.meta?.terminalReply?.disposition === "silent",
-  ).filter(
-    (payload) =>
-      !shouldSuppressReasoningPayload(payload) &&
-      isRenderablePayload(payload) &&
-      // Source-reply mirrors retain their existing transcript writer.
-      getReplyPayloadMetadata(payload)?.sourceReplyTranscriptMirror?.sessionKey !==
-        params.sessionKey,
-  );
+  const payloads = notice
+    ? [{ text: notice }]
+    : selectAutomationReplyPayloads(
+        deliveryEvidence?.payloads ?? [],
+        settled.automationResult.result?.outcome === "no_change",
+        deliveryEvidence?.meta?.terminalReply?.disposition === "silent",
+      ).filter(
+        (payload) =>
+          !shouldSuppressReasoningPayload(payload) &&
+          isRenderablePayload(payload) &&
+          // Source-reply mirrors retain their existing transcript writer.
+          getReplyPayloadMetadata(payload)?.sourceReplyTranscriptMirror?.sessionKey !==
+            params.sessionKey,
+      );
   if (
     params.outcome === "completed" &&
     !hasPendingAutomationContinuation(deliveryEvidence?.meta) &&

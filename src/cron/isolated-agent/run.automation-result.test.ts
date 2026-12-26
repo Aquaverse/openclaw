@@ -38,6 +38,12 @@ describe("isolated automation result settlement", () => {
     );
     expect(result.error).toBeUndefined();
     expect(result.status).toBe("ok");
+    expect(h.dispatchCronDeliveryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skipDelivery: undefined,
+        deliveryPayloads: [{ text: "Check complete. No changes." }],
+      }),
+    );
     expect(h.buildWorkspaceSkillSnapshotMock).toHaveBeenCalled();
     expect(session.sessionEntry.skillsSnapshot).toBeDefined();
     expect(preparedUpdatedAt).toBe(previous.updatedAt);

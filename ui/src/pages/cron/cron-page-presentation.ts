@@ -29,18 +29,22 @@ export function createCronPresentation(deps: CronPresentationDeps) {
   type ModelReceipt = { state: CronState; agentId: string; result: Promise<void> };
   const [modelReceipt, setModelReceipt] = createSignal<ModelReceipt | null>(null);
   const modelRead = createMemo(() => modelReceipt()?.result.then(() => null) ?? null);
-  const cronModelSuggestions = createMemo(
+  const editorCatalog = createMemo(
     () => {
       const state = deps.readState();
       const agentId = deps.context().agentSelection.state.selectedId;
       const receipt = modelReceipt();
-      if (receipt?.state !== state || receipt.agentId !== agentId) {
-        return [];
-      }
-      return readAgentModelCatalog(state.client, agentId)
-        .models.filter((entry) => entry.manualSelectionAllowed !== false)
-        .map((entry) => buildQualifiedChatModelValue(entry.id, entry.provider));
+      return receipt?.state === state && receipt.agentId === agentId
+        ? readAgentModelCatalog(state.client, agentId)
+        : undefined;
     },
+    { lazy: true },
+  );
+  const cronModelSuggestions = createMemo(
+    () =>
+      (editorCatalog()?.models ?? [])
+        .filter((entry) => entry.manualSelectionAllowed !== false)
+        .map((entry) => buildQualifiedChatModelValue(entry.id, entry.provider)),
     { lazy: true },
   );
   let modelSuggestionsRequest: { state: CronState; agentId: string } | null = null;
@@ -168,7 +172,7 @@ export function createCronPresentation(deps: CronPresentationDeps) {
       .then((catalog) => {
         if (isCurrent()) {
           const error = modelCatalogRefreshError(catalog);
-          if (error) {
+          if (error && !catalog.models.some((entry) => entry.manualSelectionAllowed !== false)) {
             throw new Error(error);
           }
         }
@@ -274,6 +278,20 @@ export function createCronPresentation(deps: CronPresentationDeps) {
       const intent = toggle();
       return intent?.view === presentation() ? intent.jobId : null;
     },
-    reads: { models: modelRead, modelRequest: modelReceipt },
+    reads: {
+      models: modelRead,
+      modelRequest: modelReceipt,
+      partialModelWarning: () => {
+        // A provider refresh can fail while the selected model remains available.
+        const model = deps.readState().cronForm.payloadModel.trim();
+        const catalog = editorCatalog();
+        return model &&
+          catalog?.refreshFailed &&
+          cronModelSuggestions().length &&
+          !cronModelSuggestions().includes(model)
+          ? modelCatalogRefreshError(catalog)
+          : null;
+      },
+    },
   };
 }

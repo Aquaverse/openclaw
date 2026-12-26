@@ -19,6 +19,7 @@ import type { ReplyOperation } from "../../sessions/session-controller.contracts
 import { readSessionWatchdogFailure } from "../../sessions/session-controller.watchdog-error.js";
 import { createLazyImportLoader } from "../../shared/lazy-promise.js";
 import { hasPendingAutomationContinuation } from "../automation-result.js";
+import { cronNoChangeNotice } from "../no-change-notice.js";
 import {
   createCronRunDiagnosticsFromAgentResult,
   createCronRunDiagnosticsFromError,
@@ -395,7 +396,7 @@ export async function finalizeCronRun(params: {
         ? {
             summary:
               params.automationResult.outcome === "no_change"
-                ? undefined
+                ? notice
                 : params.automationResult.summary,
           }
         : {}),
@@ -443,6 +444,17 @@ export async function finalizeCronRun(params: {
     !hasFatalErrorPayload &&
     !pendingContinuation &&
     !spawnOnlyHandoff;
+  const notice =
+    noChange &&
+    !finalRunResult.didSendViaMessagingTool &&
+    ((!prepared.resolvedDelivery.ok && prepared.sourceSessionKey) ||
+      (!prepared.deliveryRequested && prepared.input.job.sessionTarget.startsWith("session:")))
+      ? cronNoChangeNotice(params.scheduledCheck, prepared.input.job.name, params.automationResult)
+      : undefined;
+  if (notice) {
+    deliveryPayloads = [{ text: notice }];
+    synthesizedText = summary = outputText = notice;
+  }
   const policySuppression = !prepared.resolvedDelivery.ok
     ? prepared.resolvedDelivery.deliverySuppressionReason
     : undefined;
@@ -493,13 +505,15 @@ export async function finalizeCronRun(params: {
     undeliveredRunStatus: hasFatalErrorPayload || pendingPresentationWarningError ? "error" : "ok",
     skipDelivery:
       policySuppression ??
-      (noChange
-        ? "silent"
-        : skipQuietDelivery
-          ? hasIntentionalSilentReply
-            ? "silent"
-            : deliveryDisposition.kind
-          : undefined),
+      (notice
+        ? undefined
+        : noChange
+          ? "silent"
+          : skipQuietDelivery
+            ? hasIntentionalSilentReply
+              ? "silent"
+              : deliveryDisposition.kind
+            : undefined),
     spawnOnlyHandoff,
     sourceDeliveryOutcome,
     deliveryBestEffort: prepared.input.job.delivery?.bestEffort === true,
