@@ -203,6 +203,7 @@ export async function searchEmail(
     flagged?: boolean;
     since?: string;
     before?: string;
+    beforeUid?: number;
     limit: number;
   },
 ) {
@@ -241,22 +242,40 @@ export async function searchEmail(
     if (input.before) {
       terms.before = input.before;
     }
+    if (input.beforeUid !== undefined) {
+      if (
+        !Number.isSafeInteger(input.beforeUid) ||
+        input.beforeUid < 2 ||
+        input.beforeUid > 4294967295
+      ) {
+        throw new Error("Invalid email_search beforeUid");
+      }
+      terms.uid = `1:${input.beforeUid - 1}`;
+    }
     if (Object.keys(terms).length === 0) {
       terms.all = true;
     }
     const found = await client.search(terms, { uid: true });
-    const uids = Array.isArray(found) ? found.slice(-input.limit).toReversed() : [];
+    const matches = Array.isArray(found) ? found : [];
+    const uids = matches.slice(-input.limit).toReversed();
     const messages = [];
     for (const uid of uids) {
       const message = await client.fetchOne(
         uid.toString(),
-        { uid: true, envelope: true },
+        { uid: true, envelope: true, internalDate: true },
         { uid: true },
       );
       if (!message) {
         continue;
       }
+      // The sender's Date may precede delivery by hours. Keep it separate from IMAP INTERNALDATE.
+      const received = message.internalDate;
+      const receivedAt = typeof received === "string" ? new Date(received) : received;
       messages.push({
+        receivedAt:
+          receivedAt instanceof Date && Number.isFinite(receivedAt.getTime())
+            ? receivedAt.toISOString()
+            : null,
         uid: message.uid,
         mailbox,
         subject: message.envelope?.subject ?? "",
@@ -267,6 +286,15 @@ export async function searchEmail(
             ? message.envelope.date.toISOString()
             : (message.envelope?.date ?? null),
       });
+    }
+    if (matches.length > uids.length) {
+      const last = messages.at(-1);
+      if (!last) {
+        throw new Error(
+          "Search results changed. Retry email_search before reporting an empty mailbox.",
+        );
+      }
+      return [...messages.slice(0, -1), { ...last, nextBeforeUid: uids.at(-1) }];
     }
     return messages;
   } finally {

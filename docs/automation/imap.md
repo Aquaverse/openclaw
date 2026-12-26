@@ -34,7 +34,7 @@ The plugin exposes these agent tools:
 
 When several accounts are configured, a unique username, email address, email prefix, or account id selects the account. Ambiguous matches return candidate ids and addresses so the agent can ask the user to choose. Scheduled tasks can search and read normally, but a send pauses for approval.
 
-IMAP UIDs are only meaningful inside a folder. Use the `mailbox` value returned by `email_mailboxes` in both `email_search` and `email_read` when working outside the default Inbox. The `since` date is inclusive and `before` is exclusive.
+IMAP UIDs are only meaningful inside a folder. Use the `mailbox` value returned by `email_mailboxes` in both `email_search` and `email_read` when working outside the default Inbox. The `since` date is inclusive and `before` is exclusive. Both filter whole dates. For hourly summaries use `receivedAt` (IMAP internal date in UTC) instead of the sender’s `date`. A null value means the arrival time is unknown. If the last result includes `nextBeforeUid`, pass it as `beforeUid` with the same account, mailbox, and filters to fetch older matches.
 
 Draft recipients and subject are optional, but the text body is required. OpenClaw discovers the folder carrying the standard `\\Drafts` special-use role and stores the Bcc header in the saved draft. If the server exposes no recognizable Drafts folder, the tool reports that explicitly and does not fall back to SMTP.
 

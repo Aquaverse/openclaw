@@ -166,4 +166,6 @@ it("surfaces mailbox scope and duplicate checks before a scheduling call", () =>
   expect(text).toContain("ask which accounts");
   expect(text).toContain("reuse, update or create separately");
   expect(text).toContain("last successful run");
+  expect(text).toContain("IMAP receivedAt");
+  expect(text).toContain("gmail_read internalDate");
 });

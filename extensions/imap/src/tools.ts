@@ -156,7 +156,7 @@ export function registerEmailTools(api: OpenClawPluginApi, currentConfig: () => 
         name: "email_search",
         label: "Search email",
         description:
-          "Run a server-side search in a configured mailbox without changing message flags. Supports mailbox, sender, recipient, subject, unread, starred, and date filters. Omit account when only one is configured; use email_accounts to disambiguate multiple accounts.",
+          "Run a server-side search in a configured mailbox without changing message flags. Supports mailbox, sender, recipient, subject, unread, starred, and date filters. For older matches pass the last result’s nextBeforeUid as beforeUid with the same mailbox and filters. Omit account when only one is configured; use email_accounts to disambiguate multiple accounts.",
         parameters: {
           type: "object",
           properties: {
@@ -170,6 +170,7 @@ export function registerEmailTools(api: OpenClawPluginApi, currentConfig: () => 
             flagged: { type: "boolean" },
             since: DATE,
             before: DATE,
+            beforeUid: { type: "integer", minimum: 2, maximum: 4294967295 },
             limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
           },
           additionalProperties: false,
@@ -188,6 +189,7 @@ export function registerEmailTools(api: OpenClawPluginApi, currentConfig: () => 
             ...(record.flagged === true ? { flagged: true } : {}),
             ...(typeof record.since === "string" ? { since: record.since } : {}),
             ...(typeof record.before === "string" ? { before: record.before } : {}),
+            ...(typeof record.beforeUid === "number" ? { beforeUid: record.beforeUid } : {}),
             limit: typeof record.limit === "number" ? record.limit : 20,
           });
           context.assertInvocationCurrent();

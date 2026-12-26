@@ -264,6 +264,7 @@ it("searches the selected mailbox with structured server-side filters", async ()
   imap.search.mockResolvedValueOnce([17]);
   imap.fetchOne.mockResolvedValueOnce({
     uid: 17,
+    internalDate: new Date("2026-11-20T11:03:00Z"),
     envelope: {
       subject: "Quarterly report",
       from: [{ address: "sender@example.com" }],
@@ -297,8 +298,19 @@ it("searches the selected mailbox with structured server-side filters", async ()
     },
     { uid: true },
   );
+  expect(imap.fetchOne).toHaveBeenCalledWith(
+    "17",
+    { uid: true, envelope: true, internalDate: true },
+    { uid: true },
+  );
   expect(result).toEqual([
-    expect.objectContaining({ uid: 17, mailbox: "Archive", subject: "Quarterly report" }),
+    expect.objectContaining({
+      uid: 17,
+      mailbox: "Archive",
+      subject: "Quarterly report",
+      date: "2026-11-20T10:00:00.000Z",
+      receivedAt: "2026-11-20T11:03:00.000Z",
+    }),
   ]);
 });
 
@@ -372,4 +384,18 @@ it.each([
   ).rejects.toThrow(hint);
   expect(smtp.sendMail).toHaveBeenCalledOnce();
   expect(imap.append).not.toHaveBeenCalled();
+});
+
+it("continues past the newest page without repeating UIDs when newer mail arrives", async () => {
+  imap.search.mockResolvedValueOnce([2, 8, 11]).mockResolvedValueOnce([2]);
+  for (const uid of [11, 8, 2]) {
+    imap.fetchOne.mockResolvedValueOnce({ uid });
+  }
+  const first = await searchEmail(account(), { limit: 2 });
+  expect(first.map((m) => m.uid)).toEqual([11, 8]);
+  expect(first.at(-1)).toMatchObject({ nextBeforeUid: 8, receivedAt: null });
+  const second = await searchEmail(account(), { limit: 2, beforeUid: 8 });
+  expect(imap.search).toHaveBeenLastCalledWith({ uid: "1:7" }, { uid: true });
+  expect(second.map((m) => m.uid)).toEqual([2]);
+  expect(second.at(-1)).not.toHaveProperty("nextBeforeUid");
 });

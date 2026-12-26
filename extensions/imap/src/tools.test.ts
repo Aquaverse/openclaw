@@ -151,6 +151,7 @@ it("lists mailboxes and forwards structured search filters", async () => {
     flagged: true,
     since: "2026-11-01",
     before: "2026-11-21",
+    beforeUid: 8,
   });
 
   expect(mail.listMailboxes).toHaveBeenCalledWith(only);
@@ -161,6 +162,7 @@ it("lists mailboxes and forwards structured search filters", async () => {
     flagged: true,
     since: "2026-11-01",
     before: "2026-11-21",
+    beforeUid: 8,
     limit: 20,
   });
 });
