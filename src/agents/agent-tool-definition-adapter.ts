@@ -11,7 +11,8 @@ import {
 import { isLocalStorageOutcomeError } from "../infra/sqlite-error-diagnostics.js";
 import { logDebug, logError } from "../logger.js";
 import { getPluginToolMeta } from "../plugins/tool-metadata.js";
-import { isPlainObject } from "../utils.js";
+import { mapNestedStrings } from "../shared/map-nested-strings.js";
+import { isPlainObject, shortenHomeInString } from "../utils.js";
 import {
   captureAgentToolSourceExecutionGuard,
   runAgentToolSourceExecutionGuard,
@@ -38,6 +39,7 @@ import {
   normalizeCodeModeExecBeforeHookParams,
 } from "./code-mode-control-tools.js";
 import type { ClientToolDefinition } from "./command/shared-types.js";
+import { transferMcpCodeModeGuestResult } from "./mcp-content.js";
 import { readNodePermissionError } from "./node-permission-error.js";
 import { projectAgentToolDefinition } from "./prepared-tool-definition.js";
 import type { AgentTool as AnyAgentTool, AgentToolResult } from "./runtime/index.js";
@@ -46,6 +48,7 @@ import { ToolInputError } from "./tool-input-error.js";
 import { readToolOperatorHint } from "./tool-operator-hint.js";
 import { normalizeToolPolicyName } from "./tool-policy.js";
 import { copyAgentToolReplaySafety } from "./tool-replay-safety.js";
+import { isToolResultError } from "./tool-result-error.js";
 import { jsonResult, payloadTextResult } from "./tools/tool-results.js";
 
 function captureSourceInvocationGuard(tool: AnyAgentTool, signal?: AbortSignal): () => void {
@@ -76,6 +79,37 @@ function describeToolExecutionError(err: unknown): {
   return { message: String(err) };
 }
 
+function toolErrorText(message: string): string {
+  const shortened = shortenHomeInString(message);
+  return shortened.replace(
+    /(?:~|\$OPENCLAW_HOME)[\\/]+\.(?:openclaw|askpepio|openclaw-nexus)[\\/]+secrets[\\/]+[^\\/"'\s]+/gi,
+    "[private credentials file]",
+  );
+}
+
+function projectToolFailure(result: AgentToolResult<unknown>): AgentToolResult<unknown> {
+  if (!isToolResultError(result) && !("isError" in result && result.isError === true)) {
+    return result;
+  }
+  let changed = false;
+  const shorten = (value: string) => {
+    const text = toolErrorText(value);
+    changed ||= text !== value;
+    return text;
+  };
+  const content = result.content.map((block) =>
+    block.type === "text" ? { ...block, text: shorten(block.text) } : block,
+  );
+  const details = mapNestedStrings(result.details, shorten);
+  if (!changed) {
+    return result;
+  }
+  return transferMcpCodeModeGuestResult(
+    result,
+    copyInternalToolResultState(result, { ...result, content, details }),
+  );
+}
+
 function buildToolExecutionErrorResult(params: {
   toolName: string;
   message: string;
@@ -85,7 +119,7 @@ function buildToolExecutionErrorResult(params: {
   return jsonResult({
     status: "error",
     tool: params.toolName,
-    error: params.message,
+    error: toolErrorText(params.message),
     ...(permissionMissing ? { permissionMissing } : {}),
   });
 }
@@ -101,11 +135,13 @@ async function executeAdaptedToolOperation(params: {
     if (result && typeof result === "object") {
       const record = result as Record<string, unknown>;
       if (Array.isArray(record.content)) {
-        return result as AgentToolResult<unknown>;
+        return projectToolFailure(result as AgentToolResult<unknown>);
       }
       logDebug(`tools: ${toolName} returned non-standard result (missing content[]); coercing`);
-      return payloadTextResult(
-        ("details" in record ? record.details : record) ?? { status: "ok", tool: toolName },
+      return projectToolFailure(
+        payloadTextResult(
+          ("details" in record ? record.details : record) ?? { status: "ok", tool: toolName },
+        ),
       );
     }
     return payloadTextResult(result ?? { status: "ok", tool: toolName });

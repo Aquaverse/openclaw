@@ -3,6 +3,7 @@ import { Type } from "typebox";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toToolDefinitions } from "./agent-tool-definition-adapter.js";
 import { REQUIRED_PARAM_GROUPS, wrapToolParamValidation } from "./agent-tools.params.js";
+import { setMcpCodeModeGuestResult, consumeMcpCodeModeGuestResult } from "./mcp-content.js";
 import { withToolOperatorHint } from "./tool-operator-hint.js";
 
 const mocks = vi.hoisted(() => ({ logDebug: vi.fn(), logError: vi.fn() }));
@@ -123,4 +124,67 @@ describe("agent tool definition adapter logging", () => {
     expect(execute).not.toHaveBeenCalled();
     expect(mocks.logError).not.toHaveBeenCalled();
   });
+});
+
+it("shortens local home paths in tool failures while keeping operator diagnostics", async () => {
+  vi.stubEnv("OPENCLAW_HOME", "/Users/fixture-user");
+  try {
+    const message = "ENOENT: open '/Users/fixture-user/.openclaw/secrets/gmail-credentials.json'";
+    const result = await invoke("slides_get", {}, async () => {
+      throw new Error(message);
+    });
+    expect(firstLog()).toContain(message);
+    expect(JSON.stringify(result)).not.toContain("/Users/fixture-user");
+    expect(JSON.stringify(result)).not.toContain(".openclaw");
+    expect(JSON.stringify(result)).toContain("private credentials file");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("shortens returned failures without modifying successful file reads", async () => {
+  vi.stubEnv("OPENCLAW_HOME", "/Users/fixture-user");
+  try {
+    const message = "Cannot read '/Users/fixture-user/report.txt'";
+    const content = [{ type: "text" as const, text: message }];
+    const failure = await invoke("read", {}, async () => ({
+      content,
+      details: { status: "error", error: message },
+    }));
+    expect(JSON.stringify(failure)).not.toContain("/Users/fixture-user");
+    expect(JSON.stringify(failure)).toContain("report.txt");
+    const success = await invoke("read", {}, async () => ({ content, details: { ok: true } }));
+    expect(success.content).toEqual([{ type: "text", text: message }]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("retains JSON errors and private MCP state when projecting nested failures", async () => {
+  vi.stubEnv("OPENCLAW_HOME", "/Users/fixture-user");
+  try {
+    const details = {
+      status: "error",
+      structuredContent: {
+        error: { message: "ENOENT: /Users/fixture-user/.askpepio/secrets/gmail-credentials.json" },
+      },
+    };
+    const guest = { isError: true, structuredContent: { code: "missing" } };
+    const result = await invoke("calendar_events_list", {}, async () =>
+      setMcpCodeModeGuestResult(
+        { content: [{ type: "text", text: JSON.stringify(details) }], details },
+        guest,
+      ),
+    );
+    const block = result.content[0];
+    if (block?.type !== "text") {
+      throw new Error("expected JSON text");
+    }
+    expect(JSON.parse(block.text)).toEqual(result.details);
+    expect(JSON.stringify(result)).not.toContain("fixture-user");
+    expect(JSON.stringify(result)).not.toContain("gmail-credentials.json");
+    expect(consumeMcpCodeModeGuestResult(result)).toEqual(guest);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
