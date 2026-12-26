@@ -5,7 +5,7 @@ import {
   normalizeInputProvenance,
   type InputProvenance,
 } from "../../sessions/input-provenance.js";
-import { NESTED_TOOL_ACTIVITY_CUSTOM_TYPE } from "../../sessions/nested-tool-activity.js";
+import { hideScheduledNestedActivity } from "../../sessions/nested-tool-activity.js";
 import type { AgentMessage } from "../runtime/index.js";
 
 /**
@@ -35,9 +35,8 @@ export function projectAgentHarnessTranscriptMessageForDisplay<T extends AgentMe
   const executionOnly =
     scheduled &&
     (params.message.role === "user" ||
-      (inputProvenance?.maintenance &&
-        params.message.role === "custom" &&
-        params.message.customType === NESTED_TOOL_ACTIVITY_CUSTOM_TYPE) ||
+      (params.message.role === "custom" &&
+        hideScheduledNestedActivity(params.message, inputProvenance?.maintenance === true)) ||
       toolCall ||
       (params.message.role === "toolResult" && !params.message.isError) ||
       scheduledAssistant);

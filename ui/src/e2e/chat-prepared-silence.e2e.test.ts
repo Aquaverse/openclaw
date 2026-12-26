@@ -13,6 +13,34 @@ import { createControlUiE2eContextOptions } from "./control-ui-e2e-suite.test-su
 const suite = createChatFlowE2eSuite();
 
 suite.define(() => {
+  it("links a scheduled result to its run without labelling ordinary replies", async () => {
+    await suite.withPage(createControlUiE2eContextOptions(), async ({ page }) => {
+      await installMockGateway(page, {
+        historyMessages: [
+          { role: "user", content: "Check the queue.", timestamp: 1 },
+          { role: "assistant", content: "The daily check is ready.", timestamp: 2 },
+          {
+            role: "assistant",
+            content: "Two new tickets need review.",
+            timestamp: 3,
+            openclawAutomation: { kind: "cron", jobId: "queue", runId: "cron:queue:123" },
+          },
+        ],
+      });
+      await page.goto(`${suite.server.baseUrl}chat`);
+      const thread = page.locator(".chat-thread-inner");
+      await thread.getByText("Two new tickets need review.", { exact: true }).waitFor();
+      if (captureUiProofEnabled) {
+        await thread.screenshot({
+          path: path.join(createControlUiE2eArtifactDir("scheduled-result"), "result.png"),
+          animations: "disabled",
+        });
+      }
+      const link = thread.locator("[data-cron-run-link]");
+      expect(await link.count()).toBe(1);
+      expect(await link.getAttribute("href")).toContain("job=queue&run=cron%3Aqueue%3A123");
+    });
+  });
   it("renders prepared literal markers while an absent final creates no reply", async () => {
     await suite.withPage(
       { ...createControlUiE2eContextOptions(), viewport: { width: 1280, height: 960 } },

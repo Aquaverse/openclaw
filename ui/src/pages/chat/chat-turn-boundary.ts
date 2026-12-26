@@ -46,23 +46,23 @@ function assistantGroupIsForwardedBoundary(group: MessageGroup): boolean {
 }
 
 // Background result publication owns this identity independently of the foreground run.
-export function assistantMessageIsAutomationResult(message: unknown): boolean {
+export function readAutomationResult(message: unknown) {
   const record = asRecord(message);
   const automation = asRecord(record?.openclawAutomation);
-  return (
-    record?.role === "assistant" &&
+  return record?.role === "assistant" &&
     automation?.kind === "cron" &&
     typeof automation.jobId === "string" &&
     Boolean(automation.jobId.trim()) &&
     typeof automation.runId === "string" &&
     Boolean(automation.runId.trim())
-  );
+    ? { jobId: automation.jobId, runId: automation.runId }
+    : undefined;
 }
 
 export function assistantGroupIsIndependentBoundary(group: MessageGroup): boolean {
   return (
     assistantGroupIsForwardedBoundary(group) ||
-    group.messages.some(({ message }) => assistantMessageIsAutomationResult(message))
+    group.messages.some(({ message }) => readAutomationResult(message))
   );
 }
 
@@ -118,8 +118,7 @@ export function chatItemStartsUserTurn(item: ChatItem | MessageGroup): boolean {
       role === "user" ||
       messageStartsProjectedTurnBoundary(item.message) ||
       (role === "assistant" &&
-        (messageIsForwardedBoundary(item.message) ||
-          assistantMessageIsAutomationResult(item.message)))
+        (messageIsForwardedBoundary(item.message) || Boolean(readAutomationResult(item.message))))
     );
   }
   if (item.kind !== "group") {

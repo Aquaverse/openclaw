@@ -15,7 +15,7 @@ import { persistedMessageEntryId } from "../chat-thread-items.ts";
 import { hasForwardedSource, isSessionActivityGroup } from "../chat-turn-boundary.ts";
 import { isActivityMessageGroup } from "../chat-turn-presentation.ts";
 import { ChatAuthorAvatar } from "./chat-author-avatar.ts";
-import { ForwardedAttribution } from "./chat-forwarded-attribution.tsx";
+import { MessageAttribution } from "./chat-forwarded-attribution.tsx";
 import { ChatHandoffResume } from "./chat-handoff-sessions.tsx";
 import { ChatLazyBoundary } from "./chat-lazy-boundary.tsx";
 import { ActivityGroupContent } from "./chat-message-activity-view.tsx";
@@ -526,9 +526,11 @@ function FramedMessageGroup(props: {
         <GroupAvatar frame={frame()} elementRef={(element) => (replyElements.avatar = element)} />
       </Show>
       <div ref={(element) => (replyElements.messages = element)} class="chat-group-messages">
-        <Show when={frame().forwardedSource}>
-          <ForwardedAttribution group={props.group} options={options()} />
-        </Show>
+        <MessageAttribution
+          forwarded={frame().forwardedSource}
+          group={props.group}
+          options={options()}
+        />
         <ReplyLineView line={frame().replyLine} actions={options()} elements={replyElements} />
         <Show
           when={options().frameContent !== undefined}

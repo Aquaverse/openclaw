@@ -19,7 +19,7 @@ import { persistedMessageEntryId } from "./chat-thread-item-identity.ts";
 import { transcriptRunId } from "./chat-thread-run-identity.ts";
 import {
   assistantGroupIsIndependentBoundary,
-  assistantMessageIsAutomationResult,
+  readAutomationResult,
   chatItemStartsDisplayTurn,
   chatItemStartsUserTurn,
   hasForwardedSource,
@@ -464,8 +464,8 @@ function groupChatItemSegment(
       Boolean(
         readAutomationRun(item.message) ||
         readAutomationRun(currentGroup.messages[0]?.message) ||
-        assistantMessageIsAutomationResult(item.message) ||
-        assistantMessageIsAutomationResult(currentGroup.messages[0]?.message),
+        readAutomationResult(item.message) ||
+        readAutomationResult(currentGroup.messages[0]?.message),
       ) ||
       (isInterSessionMessage(item.message) && !normalized.senderSession?.sessionKey) ||
       currentGroup.role !== role ||

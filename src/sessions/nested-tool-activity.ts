@@ -9,6 +9,30 @@ import {
 
 export const NESTED_TOOL_ACTIVITY_CUSTOM_TYPE = "openclaw.nested-tool.v1";
 
+// Match the live channel policy. Keep errors and requests for operator attention
+// visible even if the scheduled run never publishes a final answer.
+export function hideScheduledNestedActivity(message: unknown, maintenance: boolean) {
+  const row = asOptionalRecord(message);
+  if (row?.customType !== NESTED_TOOL_ACTIVITY_CUSTOM_TYPE) {
+    return false;
+  }
+  if (maintenance) {
+    return true;
+  }
+  const details = asOptionalRecord(row.details);
+  if (details?.isError !== false) {
+    return false;
+  }
+  const status = asOptionalRecord(asOptionalRecord(details.result)?.details)?.status;
+  const outcome = asOptionalRecord(details.input)?.outcome;
+  return (
+    status !== "approval-pending" &&
+    status !== "approval-unavailable" &&
+    outcome !== "blocked" &&
+    outcome !== "needs_attention"
+  );
+}
+
 const omittedResultText = "[Nested tool output omitted: exceeds display limit]";
 
 const correlationId = z.string().min(1).max(1024);

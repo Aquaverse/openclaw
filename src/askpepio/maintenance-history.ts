@@ -1,16 +1,22 @@
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
+import { isAutomationsToolName } from "../agents/tools/automations-tool-name.js";
 import { DEFAULT_PROACTIVE_PROMPT } from "../cron/default-proactive-prompt.js";
 import {
   isCronExecutionInputProvenance,
   normalizeInputProvenance,
 } from "../sessions/input-provenance.js";
-import { NESTED_TOOL_ACTIVITY_CUSTOM_TYPE } from "../sessions/nested-tool-activity.js";
+import {
+  hideScheduledNestedActivity,
+  NESTED_TOOL_ACTIVITY_CUSTOM_TYPE,
+} from "../sessions/nested-tool-activity.js";
 import { readSessionTranscriptRunId } from "../sessions/transcript-events.js";
 
 // Older builds hid cron inputs and parent calls, but persisted their nested tools as visible.
 // Only associate a legacy run with the built-in prompt, never with a tool or job name alone.
-function isMaintenanceInput(row: Record<string, unknown>) {
-  const source = normalizeInputProvenance(row.provenance);
+function isMaintenanceInput(
+  row: Record<string, unknown>,
+  source: ReturnType<typeof normalizeInputProvenance>,
+) {
   if (!isCronExecutionInputProvenance(source)) {
     return false;
   }
@@ -33,16 +39,19 @@ function isMaintenanceInput(row: Record<string, unknown>) {
 }
 
 export function filterMaintenanceHistory(rows: unknown[]) {
+  let scheduled = false;
   let maintenance = false;
   let runId: string | undefined;
   let filtered: unknown[] | undefined;
   for (const [index, message] of rows.entries()) {
     const row = asOptionalRecord(message);
     if (row?.role === "user") {
-      maintenance = isMaintenanceInput(row);
+      const source = normalizeInputProvenance(row.provenance);
+      maintenance = isMaintenanceInput(row, source);
+      scheduled = maintenance || (row.display === false && isCronExecutionInputProvenance(source));
       runId = undefined;
     }
-    if (maintenance && row?.role === "assistant" && row.display === false) {
+    if (scheduled && row?.role === "assistant" && row.display === false) {
       runId ??= readSessionTranscriptRunId(row);
     }
     const hiddenParent =
@@ -51,8 +60,8 @@ export function filterMaintenanceHistory(rows: unknown[]) {
     if (
       runId &&
       ((hiddenParent && readSessionTranscriptRunId(row) === runId) ||
-        (row?.customType === NESTED_TOOL_ACTIVITY_CUSTOM_TYPE &&
-          asOptionalRecord(row.details)?.runId === runId))
+        (asOptionalRecord(row?.details)?.runId === runId &&
+          hideScheduledNestedActivity(row, maintenance)))
     ) {
       filtered ??= rows.slice(0, index);
       continue;
@@ -73,7 +82,7 @@ export function startsInsideAutomation(rows: unknown[]) {
     if (
       row?.customType === NESTED_TOOL_ACTIVITY_CUSTOM_TYPE &&
       row.display === true &&
-      asOptionalRecord(row.details)?.toolName === "automations"
+      isAutomationsToolName(String(asOptionalRecord(row.details)?.toolName))
     ) {
       return true;
     }

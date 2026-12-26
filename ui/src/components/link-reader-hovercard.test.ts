@@ -97,6 +97,26 @@ describe("openclaw-link-reader-hovercard-provider", () => {
     vi.restoreAllMocks();
   });
 
+  it("offers the original GitHub link on a masked 404 without suggesting account renewal", async () => {
+    const { anchor, provider } = createLink(href);
+    const request = connect(
+      provider,
+      vi.fn().mockRejectedValue(
+        new GatewayRequestError({
+          code: "UNAVAILABLE",
+          message: "GitHub could not confirm access.",
+          details: { code: "GITHUB_ITEM_UNAVAILABLE" },
+        }),
+      ),
+    );
+    await hover(anchor);
+    expect(card()?.textContent).toContain("HTTP 404");
+    expect(
+      card()?.querySelector<HTMLAnchorElement>(".link-reader-hovercard__error-open")?.href,
+    ).toBe(href);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("renders and caches plugin-projected details without changing the source link", async () => {
     const url = href + "#comment-1";
     const { anchor, provider } = createLink(url);

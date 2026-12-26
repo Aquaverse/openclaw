@@ -111,6 +111,7 @@ export class GitHubGraphQLUnavailableError extends ControlUiGitHubError {
 }
 
 export function formatControlUiGitHubPreviewError(error: unknown): {
+  details?: { code: "GITHUB_ITEM_UNAVAILABLE" };
   message: string;
   retryable: boolean;
   retryAfterMs?: number;
@@ -135,7 +136,8 @@ export function formatControlUiGitHubPreviewError(error: unknown): {
         // The shared server credential must not reveal whether a private repository exists.
         return {
           message:
-            "GitHub could not find this item or confirm access (HTTP 404). Check the link and organization access. Without a personal connection only public repositories are available. If signed out, reconnect My GitHub and verify repository access.",
+            "GitHub could not find this item or confirm access (HTTP 404). Open the original on GitHub and check the link and repository access.",
+          details: { code: "GITHUB_ITEM_UNAVAILABLE" },
           retryable: false,
         };
       case 429: {

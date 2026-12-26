@@ -11,7 +11,7 @@ import { t } from "../../../lib/reactive/i18n.ts";
 import { isSubagentSessionKey, parseAgentSessionKey } from "../../../lib/sessions/session-key.ts";
 import { ForwardedAvatar, type ForwardedAvatarOptions } from "../chat-avatar-view.tsx";
 import { persistedMessageEntryId } from "../chat-thread-items.ts";
-import { readAutomationRun } from "../chat-turn-boundary.ts";
+import { readAutomationResult, readAutomationRun } from "../chat-turn-boundary.ts";
 
 registerChatMessageMetadataEnglish();
 
@@ -113,6 +113,51 @@ function ForwardedSourceLabel(props: { source: ForwardedSource; label: string })
   );
 }
 
+function AutomationLink(props: { jobId: string; runId: string; label: string; basePath?: string }) {
+  return (
+    <a
+      class="markdown-session-link markdown-session-link--titled markdown-session-link--automation"
+      role="link"
+      tabindex="0"
+      href={`${pathForRoute("cron", props.basePath)}?${new URLSearchParams({ job: props.jobId, run: props.runId })}`}
+      data-cron-run-link=""
+    >
+      <span class="session-link-icon" aria-hidden="true">
+        <Icon name="clock" />
+      </span>
+      <span class="session-label" textContent={props.label} />
+    </a>
+  );
+}
+
+export function MessageAttribution(props: {
+  forwarded: boolean;
+  group: MessageGroup;
+  options: ForwardedAttributionOptions;
+}) {
+  return (
+    <Show
+      when={!props.forwarded}
+      fallback={<ForwardedAttribution group={props.group} options={props.options} />}
+    >
+      <Show when={readAutomationResult(props.group.messages[0]?.message)}>
+        {(result) => (
+          <span class="chat-reply-attribution">
+            <AutomationLink
+              jobId={result().jobId}
+              runId={result().runId}
+              basePath={props.options.basePath}
+              label={t("chat.toolCards.ranCommand", {
+                command: t("chat.messages.forwardedAutomation"),
+              })}
+            />
+          </span>
+        )}
+      </Show>
+    </Show>
+  );
+}
+
 function ForwardedLink(props: { source: ForwardedSource; basePath?: string }) {
   // The titler owns later label/href writes. Equal initial labels must not erase them.
   const initialLabel = createMemo(
@@ -135,18 +180,12 @@ function ForwardedLink(props: { source: ForwardedSource; basePath?: string }) {
         </Show>
       }
     >
-      <a
-        class="markdown-session-link markdown-session-link--titled markdown-session-link--automation"
-        role="link"
-        tabindex="0"
-        href={`${pathForRoute("cron", props.basePath)}?${new URLSearchParams({ job: props.source.cronJobId!, run: props.source.cronRunSessionId! })}`}
-        data-cron-run-link=""
-      >
-        <span class="session-link-icon" aria-hidden="true">
-          <Icon name="clock" />
-        </span>
-        <span class="session-label" textContent={initialLabel()} />
-      </a>
+      <AutomationLink
+        jobId={props.source.cronJobId!}
+        runId={props.source.cronRunSessionId!}
+        label={initialLabel()}
+        basePath={props.basePath}
+      />
     </Show>
   );
 }

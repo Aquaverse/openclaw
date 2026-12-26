@@ -264,9 +264,11 @@ it("updates supplied 304 pagination metadata while retaining omitted metadata", 
   expect(third.link).toBe(second.link);
 });
 it("gives safe access guidance for a hidden or missing repository", () => {
-  expect(
-    formatControlUiGitHubPreviewError(new ControlUiGitHubError(404, "missing")).message,
-  ).toMatch(/reconnect.*repository access/i);
+  expect(formatControlUiGitHubPreviewError(new ControlUiGitHubError(404, "missing"))).toEqual({
+    message: expect.stringMatching(/HTTP 404.*original.*repository access/i),
+    retryable: false,
+    details: { code: "GITHUB_ITEM_UNAVAILABLE" },
+  });
 });
 it("backs off repeated failed reads of the same URL for this credential only", async () => {
   const { fetcher, request } = setup();

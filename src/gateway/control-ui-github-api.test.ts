@@ -60,9 +60,21 @@ it("joins caller cancellation to the existing HTTP deadline", async () => {
   const signal = await started.promise;
   expect(signal).not.toBe(controller.signal);
   controller.abort();
-  await expect(pending).rejects.toMatchObject({ statusCode: 502 });
+  await expect(pending).rejects.toBe(controller.signal.reason);
   expect(signal.aborted).toBe(true);
   expect(fetchImpl).toHaveBeenCalledOnce();
+  // Dismissing a hovercard must not put the next preview into network cooldown.
+  const response = new Response("{}");
+  fetchImpl.mockResolvedValueOnce(response);
+  await expect(request(fetchImpl)).resolves.toBe(response);
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the 502 transport failure for an upstream timeout", async () => {
+  const fetchImpl = vi
+    .fn<typeof fetch>()
+    .mockRejectedValue(new DOMException("Timeout", "TimeoutError"));
+  await expect(request(fetchImpl)).rejects.toMatchObject({ statusCode: 502, retryable: true });
 });
 
 it.each([

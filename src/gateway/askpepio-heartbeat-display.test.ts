@@ -74,7 +74,7 @@ it("filters historical heartbeat tools by run while preserving notifications and
   expect(visible.messages).toMatchObject([{ content: notification.content }, { runId: "user" }]);
   expect(visible.activity.map((a) => a.messageId)).toEqual(["user-call"]);
   for (const other of [
-    { ...input, content: "[cron:job heartbeat-main] My own check" },
+    { ...input, content: "[cron:job heartbeat-main] My own check", display: true },
     { ...input, provenance: undefined },
   ]) {
     expect(projectChatDisplayMessagesWithState([other, ...rows.slice(1)]).messages).toHaveLength(2);
@@ -113,7 +113,7 @@ it.each([true, false])(
       message: tool("run", "scratch_get"),
     });
     expect(readOwnNestedToolActivity(row)?.details.runId).toBe("run");
-    expect(projectChatDisplayMessagesWithState([row]).messages).toHaveLength(maintenance ? 0 : 1);
+    expect(projectChatDisplayMessagesWithState([row]).messages).toHaveLength(0);
   },
 );
 
@@ -137,5 +137,41 @@ it("reads through a page starting inside a silent heartbeat to the last real not
       maxBytes: 1024 * 1024,
     });
     expectMessageIds(tail.projected, ["notice"]);
+  });
+});
+
+it("hides only the matching scheduled work, keeping results, errors and ordinary chat intact", () => {
+  const scheduled = { ...input, content: "[cron:job heartbeat-main] My own check" };
+  const failed = tool("system", "scratch_set");
+  failed.details.isError = true;
+  const blocked = tool("system", "record_result");
+  blocked.details.input = { action: "record_result", outcome: "blocked" };
+  const approval = tool("system", "exec");
+  approval.details.toolName = "exec";
+  approval.details.result.details = { status: "approval-pending" };
+  const unrelated = tool("other", "record_result");
+  const messages = [
+    scheduled,
+    ...rows.slice(1),
+    failed,
+    blocked,
+    approval,
+    unrelated,
+    notification,
+  ];
+  const original = structuredClone(messages);
+  const display = projectChatDisplayMessagesWithState(messages);
+  expect(display.messages).toMatchObject([
+    { runId: "system" },
+    { runId: "system" },
+    { runId: "system" },
+    { runId: "other" },
+    { content: notification.content },
+  ]);
+  expect(display.activity).toEqual([]);
+  expect(messages).toEqual(original);
+  expect(projectChatDisplayMessagesWithState([scheduled, ...rows.slice(1)])).toMatchObject({
+    messages: [],
+    activity: [],
   });
 });
