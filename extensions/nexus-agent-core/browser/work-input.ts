@@ -11,7 +11,9 @@ export function handleWorkInput(
 ) {
   const sourceOnly = action === "work-source";
   const work = ctx.model().work;
-  const input = work?.inputs.find((entry) => entry.taskId === taskId);
+  const input = (sourceOnly ? (work?.sources ?? work?.inputs) : work?.inputs)?.find(
+    (entry) => entry.taskId === taskId,
+  );
   const { sessions, lang } = ctx;
   const changed = tr(lang, "work.input.changed");
   const missing = tr(lang, "work.input.missing");
@@ -21,7 +23,9 @@ export function handleWorkInput(
   }
   const current = () => {
     const selected = ctx.model().work;
-    const active = selected?.inputs.find((entry) => entry.taskId === taskId);
+    const active = (sourceOnly ? (selected?.sources ?? selected?.inputs) : selected?.inputs)?.find(
+      (entry) => entry.taskId === taskId,
+    );
     return (
       !ctx.signal.aborted &&
       selected?.id === work.id &&

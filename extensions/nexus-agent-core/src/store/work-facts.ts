@@ -13,13 +13,15 @@ import {
   type UnknownEffectFact,
   type WorkFacts,
 } from "../work/derive.js";
+import { taskDeadline } from "../work/task-progress.js";
 import type { ResultAtClose, WorkRecord, WorkState } from "../work/types.js";
 import { toWork, type Row, type WorkCommon } from "./work-ledger-common.js";
-
 const CHUNK = 400;
 const TERMINAL_PHASES = new Set(["completed", "partial", "failed", "cancelled"]);
 
 export type WorkTaskLine = {
+  deadlineAt?: number | null;
+  blockedReason?: string | null;
   id: string;
   title: string;
   status: string;
@@ -97,7 +99,7 @@ export function createWorkFacts(c: WorkCommon) {
         owner,
         ids,
         (m) =>
-          "SELECT o.work_id, t.id, t.title, t.status, t.summary, t.updated_at FROM task_work_owner o JOIN nexus_tasks t " +
+          "SELECT o.work_id, t.id, t.title, t.status, t.summary, t.updated_at, json_extract(t.goal_json, '$.deadline') AS deadline FROM task_work_owner o JOIN nexus_tasks t " +
           `ON t.owner_id = o.owner_id AND t.id = o.task_id WHERE o.owner_id = ? AND o.work_id IN (${m}) AND t.deleted_at IS NULL ` +
           // A check Task is bookkeeping for one follow-up check; the schedule itself already says "following up" (W4b).
           "AND t.kind <> 'schedule_check'",
@@ -260,6 +262,11 @@ export function createWorkFacts(c: WorkCommon) {
           title: String(row.title),
           status: String(row.status),
           phase: phase.phase,
+          deadlineAt: taskDeadline(row.deadline),
+          blockedReason:
+            phase.phase === "blocked" && typeof x?.blocked_reason === "string"
+              ? x.blocked_reason
+              : null,
           ...(phase.phase === "partial" && x?.end_reason === "user_handled"
             ? { handled: true }
             : {}),

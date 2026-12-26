@@ -132,6 +132,7 @@ export type CreateOutcome =
   | { outcome: "work_unusable"; reason: "work_not_found" | "work_not_live" };
 
 export type UpdatePatch = {
+  blockedReason?: string | null;
   title?: string;
   goal?: unknown;
   entities?: unknown;
@@ -172,7 +173,13 @@ export type TaskKernelHooks = {
     now: number,
   ) => { workId: string; createdWork: boolean };
   /** Touch the Work on progress and evaluate only on success. */
-  afterTaskUpdateInTx?: (owner: string, taskId: string, now: number, succeeded: boolean) => void;
+  afterTaskUpdateInTx?: (
+    owner: string,
+    taskId: string,
+    now: number,
+    succeeded: boolean,
+    blockedReason?: string | null,
+  ) => void;
 };
 
 export function createTaskKernel(
@@ -534,7 +541,7 @@ export function createTaskKernel(
             params.push(input.now);
           }
         }
-        if (sets.length === 0) {
+        if (sets.length === 0 && patch.blockedReason === undefined) {
           bindSession(owner, task.id, input.sessionKey, input.now);
           return { outcome: "unchanged", task, revisionBumped: false };
         }
@@ -551,7 +558,15 @@ export function createTaskKernel(
           task.id,
         );
         bindSession(owner, task.id, input.sessionKey, input.now);
-        hooks.afterTaskUpdateInTx?.(owner, task.id, input.now, patch.status === "succeeded");
+        hooks.afterTaskUpdateInTx?.(
+          owner,
+          task.id,
+          input.now,
+          patch.status === "succeeded",
+          patch.status === "clarifying" || patch.status === "succeeded"
+            ? null
+            : patch.blockedReason,
+        );
         return {
           outcome: "updated",
           previousStatus: task.status,

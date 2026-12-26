@@ -53,6 +53,7 @@ export type WorkControlLine = {
 };
 /** What `nexus.work.get` returns: the Work view plus its links, history and the controls still in force. */
 export type WorkDetail = WorkView & {
+  notes?: readonly { taskId: string; text: string }[];
   /** The title of the Goal this Work serves, when there is one. */
   goalTitle?: string | null;
   links: WorkLinkLine[];
@@ -67,6 +68,7 @@ export type WorkDetail = WorkView & {
 /** The facts the action dialogs are built from (never from the clicked markup). */
 export type WorkActionModel = {
   inputs: WorkInput[];
+  sources?: WorkInput[];
   ownerId: string;
   id: string;
   title: string;
@@ -80,6 +82,15 @@ export type WorkActionModel = {
 export function workActionModel(detail: WorkDetail): WorkActionModel {
   return {
     inputs: workInputs(detail),
+    sources: detail.tasks
+      .filter((t) => !t.superseded)
+      .map((t) => ({
+        taskId: t.id,
+        ownerId: detail.work.ownerId,
+        updatedAt: t.updatedAt,
+        question: "",
+        title: t.title,
+      })),
     ownerId: detail.work.ownerId,
     id: detail.work.id,
     title: detail.work.title,
@@ -294,9 +305,19 @@ export function deadlineOf(
   view: WorkView,
   decisions: readonly WorkDecisionLine[] | undefined,
 ): number | null {
+  const deadlines = view.tasks.flatMap((t) =>
+    !t.superseded &&
+    t.deadlineAt != null &&
+    !["completed", "partial", "cancelled", "failed"].includes(t.phase)
+      ? [t.deadlineAt]
+      : [],
+  );
   const decisionDeadline = pendingFor(view, decisions)[0]?.deadlineAt;
-  if (decisionDeadline !== null && decisionDeadline !== undefined) {
-    return decisionDeadline;
+  if (decisionDeadline != null) {
+    deadlines.push(decisionDeadline);
+  }
+  if (deadlines.length) {
+    return Math.min(...deadlines);
   }
   return view.state.nextStep.kind === "wait_until" ? view.state.nextStep.at : null;
 }
@@ -461,22 +482,30 @@ function criterionOf(phase: string): "ok" | "wait" | "todo" | "miss" {
 
 const CRITERION_MARK = { ok: "✓", miss: "✕", wait: "", todo: "" } as const;
 
-function criteriaSection(detail: WorkDetail, lang: Lang): string {
+function criteriaSection(detail: WorkDetail, lang: Lang, withActions: boolean): string {
   const steps = detail.tasks.filter((task) => !task.superseded);
   const rows =
     steps.length > 0
       ? steps.map((task) => {
+          const notes = (detail.notes ?? [])
+            .filter((n) => n.taskId === task.id)
+            .map((n) => `<div class="nx-v">${esc(n.text)}</div>`)
+            .join("");
+          const source =
+            withActions && !workInputs(detail).some((i) => i.taskId === task.id)
+              ? marker("work-source", task.id, "nx-btn", esc(tr(lang, "work.input.source")))
+              : "";
           const kind = task.handled ? "ok" : criterionOf(task.phase);
           return row(
             `<span class="nx-ck nx-ck-${kind}">${CRITERION_MARK[kind]}</span>` +
-              `<span class="nx-grow"><span class="nx-step-t">${esc(task.title)}</span></span>` +
+              `<div class="nx-grow"><span class="nx-step-t">${esc(task.title)}</span>${task.blockedReason ? `<div>${esc(task.blockedReason)}</div>` : ""}${notes}${source}</div>` +
               `<span class="nx-meta">${esc(task.handled ? tr(lang, "work.input.manual") : coded(lang, "work.phase.", task.phase))}</span>`,
           );
         })
       : [row(`<span class="nx-meta">${esc(tr(lang, "work.progress.none"))}</span>`)];
   return section(
     tr(lang, "work.sec.criteria"),
-    rows,
+    detail.terminal ? rows : [...rows, row(esc(tr(lang, "work.criteria.evidence")))],
     `<span class="nx-hint">${esc(tr(lang, "work.criteria.hint"))}</span>`,
   );
 }
@@ -669,7 +698,7 @@ function detailPane(data: WorksPageData, lang: Lang, base: string, withActions: 
     means +
     askCard(detail, data, lang, withActions) +
     (paused.length > 0 ? section(tr(lang, "work.ctl.activeNoReason"), paused) : "") +
-    criteriaSection(detail, lang) +
+    criteriaSection(detail, lang, withActions) +
     renderCommitmentSection(detail.commitments, { lang, now, workId: id, withActions, base }) +
     renderFollowSection(detail.followUp, { lang, now, workId: id, withActions }) +
     (links.length > 0 ? section(tr(lang, "work.sec.links"), links) : "") +

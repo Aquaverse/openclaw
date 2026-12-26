@@ -101,6 +101,42 @@ describe("work input", () => {
     assert.ok(!f.calls.some((c) => c.method === "chat.send"));
     assert.ok(dialogButton(f.container, "不再需要"));
   });
+  it.each([false, true])(
+    "shows saved results and opens only the matching source (ended=%s)",
+    async (ended) => {
+      const f = waitingWork({
+        "nexus.work.get": work("w1", {
+          terminal: ended
+            ? { id: "r", reason: "partial", resultAtClose: "partial", recordedAt: 123 }
+            : null,
+          tasks: [
+            {
+              ...waitingTask,
+              title: "Review",
+              status: "planning",
+              phase: ended ? "partial" : "queued",
+              summary: "Budget",
+              superseded: false,
+            },
+          ],
+          notes: [
+            { taskId: "t1", text: "Total 126.50" },
+            { taskId: "other", text: "unrelated" },
+          ],
+          links: [],
+          events: [],
+          controls: [],
+        }),
+      });
+      await flush();
+      assert.match(f.container.textContent ?? "", /Total 126.50/);
+      assert.doesNotMatch(f.container.textContent ?? "", /unrelated/);
+      click(f.container, '[data-nx-act="work-source"]');
+      await flush();
+      assert.deepEqual(f.opened, [{ id: origin }]);
+      assert.ok(!f.calls.some((c) => c.method === "chat.send"));
+    },
+  );
   it("opens the source without sending and submits a clarification only to that conversation", async () => {
     const f = waitingWork();
     await flush();

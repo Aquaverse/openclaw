@@ -106,6 +106,10 @@ export const WORK_MESSAGES = {
   "work.ctx.personal": ["个人", "Personal"],
   "work.ctx.executive": ["代办", "On your behalf"],
   "work.sec.criteria": ["完成标准", "Done when"],
+  "work.criteria.evidence": [
+    "若验收未通过，请在原对话中让助手核对缺失条件并关联已有执行凭证。材料需由审核人确认。此处不能手动验收，停止或部分结束不代表验收通过。",
+    "If acceptance fails, ask the assistant in the original chat to check missing conditions and link existing receipts. A reviewer must confirm uploaded material. There is no manual approval here. Stopping or ending partially does not certify completion.",
+  ],
   "work.criteria.hint": ["暂定：所有步骤都成功", "For now: every step succeeds"],
   "work.sec.feed": ["动态", "Activity"],
   "work.ring.steps": ["步", "steps"],

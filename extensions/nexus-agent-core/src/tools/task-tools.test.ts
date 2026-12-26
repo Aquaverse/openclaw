@@ -8,6 +8,7 @@ import { applyMigrations } from "../store/kernel.js";
 import { createNexusKernel } from "../store/nexus-kernel.js";
 import type { Principal } from "../store/types.js";
 import { createTokenLedger } from "../tokens.js";
+import { deadlineOf } from "../work-ui.js";
 import { createTaskTools, normalizeTaskId } from "./task-tools.js";
 
 type Result = Record<string, unknown> & { ok: boolean; code?: string };
@@ -335,6 +336,42 @@ describe("task tools", () => {
       (await nobody("nexus_task_reserve", { kind: "flight_booking" })).code,
       "no_principal",
     );
+  });
+  it("projects dated tasks, explicit blockers and result notes without executing goal.steps", async () => {
+    const call = make("agent:main:work", owner, true);
+    const kind = "review_plan";
+    const { operationToken } = await call("nexus_task_reserve", { kind });
+    const { taskId, workId } = await call("nexus_task_create", {
+      kind,
+      title: "Review",
+      goal: { text: "Review" },
+      operationToken,
+    });
+    assert.ok(typeof workId === "string");
+    const view = () => kernel.workGet({ principal: owner, workId, now: clock, eventLimit: 10 })!;
+    const blocked = () =>
+      kernel.workList({ principal: owner, states: ["blocked"], now: clock, limit: 100, offset: 0 })
+        .total;
+    assert.equal(deadlineOf(view(), []), null);
+    const dated = { deadline: "2026-12-21T15:00:00+08:00", steps: [{ status: "blocked" }] };
+    const receipt = await call("nexus_task_update", { taskId, status: "planning", goal: dated });
+    assert.match(String(receipt.notice), /descriptive/);
+    assert.equal(deadlineOf(view(), []), Date.UTC(2026, 11, 21, 7));
+    assert.equal(blocked(), 0);
+    await call("nexus_task_update", {
+      taskId,
+      status: "planning",
+      blockedReason: "Missing invoice",
+    });
+    assert.equal(view().tasks[0]?.blockedReason, "Missing invoice");
+    assert.equal(blocked(), 1);
+    await call("nexus_task_update", { taskId, status: "planning", blockedReason: null });
+    assert.equal(blocked(), 0);
+    await call("nexus_task_note", { taskId, text: "Total 126.50" });
+    assert.equal(view().notes[0]?.text, "Total 126.50");
+    const invalid = await call("nexus_task_update", { taskId, goal: { deadline: "tomorrow" } });
+    assert.match(String(invalid.notice), /not applied/);
+    assert.equal(deadlineOf(view(), []), null);
   });
   it("requires a question when requesting clarification and resumes the same work after a reply", async () => {
     const call = make("agent:main:clarify", owner, true);

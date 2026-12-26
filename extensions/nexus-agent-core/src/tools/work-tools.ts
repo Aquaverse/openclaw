@@ -55,7 +55,13 @@ function summary(view: WorkView) {
     archived: view.work.lifecycle === "archived",
     tasks: view.tasks
       .filter((task) => !task.superseded)
-      .map((task) => ({ taskId: task.id, title: task.title, phase: task.phase })),
+      .map((task) => ({
+        taskId: task.id,
+        title: task.title,
+        phase: task.phase,
+        deadlineAt: task.deadlineAt,
+        blockedReason: task.blockedReason,
+      })),
     updatedAt: view.work.updatedAt,
   };
 }

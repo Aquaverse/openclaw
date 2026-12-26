@@ -6,9 +6,10 @@ import type { AnyAgentTool } from "../../api.js";
 import { requestFingerprint, sha256Hex } from "../canonical.js";
 import type { EventBridge } from "../events.js";
 import type { TaskStore } from "../store/host.js";
-import type { Principal, TaskDetail, TaskRecord } from "../store/types.js";
+import type { Principal, TaskDetail } from "../store/types.js";
 import { MODEL_SETTABLE_STATUSES } from "../store/types.js";
 import type { TokenLedger } from "../tokens.js";
+import { taskView } from "../work/task-progress.js";
 
 export const TASK_TOOL_NAMES = [
   "nexus_task_reserve",
@@ -109,22 +110,6 @@ function workRequestText(goal: Record<string, unknown>, title: string): string {
   return title;
 }
 
-function taskView(task: TaskRecord) {
-  return {
-    taskId: task.id,
-    kind: task.kind,
-    title: task.title,
-    status: task.status,
-    goal: task.goal,
-    entities: task.entities,
-    summary: task.summary,
-    revision: task.revision,
-    riskCeiling: task.riskCeiling,
-    createdAt: task.createdAt,
-    updatedAt: task.updatedAt,
-  };
-}
-
 type DetailExtras = {
   pendingDecisions: unknown[];
   readyExecutions: unknown[];
@@ -213,7 +198,7 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
         kind: Type.String({ description: "Task kind, lower_snake_case." }),
         title: Type.String({ description: "Short title shown in the user's Task list." }),
         goal: objectSchema(
-          "What the user wants achieved, using only what the user stated. Do not add assumptions.",
+          "What the user wants achieved, using only what the user stated. Do not add assumptions. Set goal.deadline to an ISO timestamp with time zone for a deadline. goal.steps is descriptive only.",
         ),
         entities: Type.Optional(
           objectSchema(
@@ -462,7 +447,21 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
       parameters: Type.Object({
         taskId: Type.String(),
         title: Type.Optional(Type.String()),
-        goal: Type.Optional(objectSchema("Replaces the goal.")),
+        goal: Type.Optional(
+          objectSchema(
+            "Replaces the goal. Set goal.deadline to an ISO timestamp with time zone. Preserve other fields.",
+          ),
+        ),
+        ...(deps.worksEnabled
+          ? {
+              blockedReason: Type.Optional(
+                Type.Union([Type.String({ minLength: 1, maxLength: 500 }), Type.Null()], {
+                  description:
+                    "With planning, set a real blocker for this task, or null to clear it after recovery.",
+                }),
+              ),
+            }
+          : {}),
         entities: Type.Optional(objectSchema("Replaces the entities.")),
         summary: Type.Optional(
           Type.String({
@@ -528,6 +527,22 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
           if (patch.status === "clarifying" && !patch.summary?.trim()) {
             return fail("invalid_summary", "Set summary to the exact question when clarifying.");
           }
+          if (params.blockedReason !== undefined) {
+            const reason = params.blockedReason;
+            if (
+              !deps.worksEnabled ||
+              patch.status !== "planning" ||
+              (reason !== null &&
+                (typeof reason !== "string" || !reason.trim() || reason.length > 500)) ||
+              !(await store.workOfTask({ principal, taskId }))
+            ) {
+              return fail(
+                "invalid_blocker",
+                "Use planning with a linked work and a nonempty reason (up to 500 characters), or null to clear.",
+              );
+            }
+            patch.blockedReason = reason;
+          }
           const result = await store.update({
             principal,
             taskId,
@@ -555,13 +570,25 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
                 "completion_unmet",
                 result.check.reason === "no_completion_claims"
                   ? "This Task has no completion condition yet: first register what must be proven with nexus_claim_add (completion SUPPORTED or VERIFIED), then attach evidence with nexus_evidence_add."
-                  : "Not every completion condition has reached its required state. The Task was not marked complete; do not tell the user it is complete.",
+                  : `Task remains open. Missing: ${result.check.items
+                      .filter((item) => !item.met)
+                      .map(
+                        (item) =>
+                          `${item.subject} ${item.predicate}: ${item.state} → ${item.requiredState}`,
+                      )
+                      .join(
+                        ", ",
+                      )}. Attach existing receipts via nexus_evidence_add and verify via nexus_claim_verify. Never replay an action for evidence. If unavailable, ask the responsible reviewer for evidence. Stopping or partially ending does not certify completion.`,
                 { items: result.check.items },
               );
             case "status_not_allowed":
-              return fail("status_not_allowed", "The model cannot set this status.", {
-                allowed: result.allowed,
-              });
+              return fail(
+                "status_not_allowed",
+                "The model cannot set this status. Ask the responsible reviewer to verify completion evidence. Stopping or partially ending does not certify completion.",
+                {
+                  allowed: result.allowed,
+                },
+              );
             case "revision_conflict":
               return fail(
                 "revision_conflict",
@@ -588,7 +615,7 @@ export function createTaskTools(deps: TaskToolDeps, ctx: ToolContext): AnyAgentT
       name: "nexus_task_note",
       label: "Nexus: add a progress note",
       description:
-        "Append a progress note to a Task (what was found, what is still unknown). Notes never change the goal.",
+        "Append a progress note to a Task (what was found, what is still unknown). Record delivered results before partial closure. Notes do not change status or create execution steps.",
       parameters: Type.Object({
         taskId: Type.String(),
         text: Type.String({ description: "The note, at most 4000 characters." }),

@@ -356,9 +356,28 @@ export function createWorkLedger(
     taskId: string,
     now: number,
     succeeded: boolean,
+    blockedReason?: string | null,
   ): void => {
     const workId = c.workOfTask(owner, taskId);
     if (workId) {
+      if (blockedReason === null) {
+        run(
+          "UPDATE task_ext SET blocked_reason=NULL,blocked_since=NULL,revision=revision+1,updated_at=? WHERE owner_id=? AND task_id=? AND blocked_since IS NOT NULL",
+          now,
+          owner,
+          taskId,
+        );
+      } else if (blockedReason !== undefined) {
+        run(
+          "INSERT INTO task_ext(owner_id,task_id,blocked_reason,blocked_since,revision,updated_at) VALUES(?,?,?,?,1,?) " +
+            "ON CONFLICT(owner_id,task_id) DO UPDATE SET blocked_reason=excluded.blocked_reason, blocked_since=COALESCE(task_ext.blocked_since,excluded.blocked_since),revision=revision+1,updated_at=excluded.updated_at",
+          owner,
+          taskId,
+          blockedReason,
+          now,
+          now,
+        );
+      }
       c.touch(owner, workId, now);
       if (succeeded) {
         evaluateOutcomeInTx(owner, workId, now);
@@ -448,7 +467,16 @@ export function createWorkLedger(
       createdAt: Number(p.created_at),
     }));
     const detail = { ...view, goalTitle: goalTitle(owner, view.goalId) };
-    return { ...detail, links, events: events.toReversed(), controls, prerequisites };
+    const notes = all(
+      "SELECT task_id,json_extract(detail_json,'$.text') AS text FROM (SELECT s.task_id,s.detail_json, " +
+        "row_number() OVER(PARTITION BY s.task_id ORDER BY s.seq DESC) AS position FROM task_work_owner o " +
+        "JOIN nexus_task_steps s ON s.owner_id=o.owner_id AND s.task_id=o.task_id " +
+        "JOIN nexus_tasks t ON t.owner_id=o.owner_id AND t.id=o.task_id " +
+        "WHERE o.owner_id=? AND o.work_id=? AND t.deleted_at IS NULL AND s.kind='note') WHERE position<=3 ORDER BY task_id,position",
+      owner,
+      input.workId,
+    ).map((note) => ({ taskId: String(note.task_id), text: String(note.text) }));
+    return { ...detail, notes, links, events: events.toReversed(), controls, prerequisites };
   };
 
   const workList = (input: WorkListInput) => {

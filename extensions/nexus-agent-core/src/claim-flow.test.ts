@@ -67,6 +67,8 @@ describe("completion gate and evidence (section 9)", () => {
     assert.equal(claim.requiredForCompletion, "SUPPORTED");
     const stillUnmet = await taskUpdate(w, { taskId: t, status: "succeeded" });
     assert.equal(stillUnmet.code, "completion_unmet");
+    assert.match(String(stillUnmet.message), /ASSERTED.*SUPPORTED/);
+    assert.match(String(stillUnmet.message), /nexus_evidence_add/);
     assert.equal((stillUnmet.items as { met: boolean }[])[0]?.met, false);
 
     const { actionId, executionId, commit } = await bookAndCommit(w, t);
