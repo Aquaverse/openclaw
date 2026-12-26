@@ -240,6 +240,9 @@ it("updates an existing Gmail draft by id instead of creating a duplicate", asyn
 it.each([
   ["gmail_import", ["SPAM", "SENT"], "spam"],
   ["gmail_import", ["INBOX"], "inbox"],
+  ["gmail_import", undefined, "unknown"],
+  ["gmail_trash", ["TRASH", "INBOX"], "trash"],
+  ["gmail_trash", [], "outside_inbox"],
   ["gmail_trash", ["STARRED", "SENT"], "outside_inbox"],
   ["gmail_trash", ["INBOX"], "inbox"],
   ["gmail_trash", undefined, "unknown"],
@@ -280,9 +283,12 @@ it.each([
           : { path: "users/me/messages/sample/untrash" },
       ),
     );
-    expect(result.details).toMatchObject(
-      name === "gmail_import" ? { location } : { messages: [{ location }] },
-    );
+    const placement = { location, inboxConfirmed: location === "inbox" };
+    const expected = name === "gmail_import" ? placement : { messages: [placement] };
+    expect(result.details).toMatchObject(expected);
+    const block = result.content[0];
+    assert(block?.type === "text");
+    expect(JSON.parse(block.text)).toMatchObject(expected);
   },
 );
 
@@ -316,3 +322,62 @@ it("limits Gmail label changes to existing labels on selected messages", async (
     }),
   );
 });
+
+it.each([
+  ["gmail_import", "allow", "SPAM", "spam"],
+  ["gmail_trash", "allow", "SENT", "outside_inbox"],
+  ["gmail_trash", "allow", "INBOX", "inbox"],
+  ["gmail_import", "allow", null, "unknown"],
+  ["gmail_import", "ask", null, "unknown"],
+  ["gmail_trash", "deny", null, "unknown"],
+] as const)(
+  "checks missing labels for %s with read policy %s and label %s",
+  async (name, policy, label, location) => {
+    const registerTool = vi.fn<OpenClawPluginApi["registerTool"]>();
+    registerGmailTools(createTestPluginApi({ id: "google-workspace", registerTool }));
+    const factory = registerTool.mock.calls.find(([, options]) => options?.name === name)?.[0];
+    assert(factory && typeof factory !== "function" && "create" in factory);
+    const tool = factory.create({ assertInvocationCurrent() {} });
+    assert(tool && !Array.isArray(tool));
+    mocks.gmailDecision = policy;
+    mocks.resolveGmailCredential.mockResolvedValueOnce({
+      accountId: "gmail-account",
+      email: "owner@example.test",
+      accessToken: "fixture",
+      scopes: ["gmail.insert", "gmail.modify", "gmail.readonly"].map(
+        (s) => "https://www.googleapis.com/auth/" + s,
+      ),
+    });
+    mocks.gmailApiJson.mockReset().mockResolvedValueOnce({ id: "sample" });
+    if (label) {
+      const response = { id: "sample", labelIds: [label] };
+      mocks.gmailApiJson.mockResolvedValueOnce(response);
+    } else if (policy === "allow") {
+      mocks.gmailApiJson.mockRejectedValueOnce(new Error("read failed"));
+    }
+    const result = await tool.execute(
+      "sample",
+      name === "gmail_import"
+        ? { rawMessage: "Subject: sample" }
+        : { operation: "untrash", messageIds: ["sample"] },
+    );
+    expect(mocks.gmailApiJson).toHaveBeenCalledTimes(policy === "allow" ? 2 : 1);
+    if (policy === "allow") {
+      expect(mocks.gmailApiJson).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          method: "GET",
+          path: "users/me/messages/sample?format=minimal&fields=id,labelIds",
+        }),
+      );
+    }
+    const expected = {
+      id: "sample",
+      location,
+      inboxConfirmed: location === "inbox",
+      ...(label ? { labelIds: [label] } : {}),
+    };
+    expect(result.details).toMatchObject(
+      name === "gmail_import" ? expected : { messages: [expected] },
+    );
+  },
+);

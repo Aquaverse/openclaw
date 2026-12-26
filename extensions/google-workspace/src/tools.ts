@@ -1,7 +1,8 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { wrapExternalContent } from "openclaw/plugin-sdk/security-runtime";
 import { textResult } from "openclaw/plugin-sdk/tool-results";
-import { gmailPlacement, projectGmailMessage } from "./gmail-message.js";
+import { projectGmailMessage } from "./gmail-message.js";
+import { gmailPlacement, verifyGmailPlacement } from "./gmail-placement.js";
 import { downloadGmailAttachment } from "./google-file-transfer.js";
 import {
   GmailSelectionError,
@@ -572,7 +573,8 @@ export function registerGmailTools(api: OpenClawPluginApi) {
             body: { raw: Buffer.from(String(params.rawMessage), "utf8").toString("base64url") },
             auditContext: "google-workspace.gmail.import",
           });
-          const result = gmailPlacement(imported);
+          context.assertInvocationCurrent();
+          const result = await verifyGmailPlacement(api, credential, imported);
           context.assertInvocationCurrent();
           return textResult(JSON.stringify(result), result);
         },
@@ -606,19 +608,23 @@ export function registerGmailTools(api: OpenClawPluginApi) {
           const operation = params.operation === "untrash" ? "untrash" : "trash";
           const credential = await resolveGmailCredential(api, params.account);
           requirePermission(credential, "manage");
-          const results: Record<string, unknown>[] = [];
+          const messages = [];
           for (const messageId of strings(params.messageIds, "messageIds")) {
             signal?.throwIfAborted();
-            results.push(
-              await gmailApiJson<Record<string, unknown>>({
-                accessToken: credential.accessToken,
-                path: `users/me/messages/${encodeURIComponent(messageId)}/${operation}`,
-                method: "POST",
-                auditContext: `google-workspace.gmail.${operation}`,
-              }),
+            const message = await gmailApiJson<Record<string, unknown>>({
+              accessToken: credential.accessToken,
+              path: `users/me/messages/${encodeURIComponent(messageId)}/${operation}`,
+              method: "POST",
+              auditContext: `google-workspace.gmail.${operation}`,
+            });
+            context.assertInvocationCurrent();
+            messages.push(
+              operation === "untrash"
+                ? await verifyGmailPlacement(api, credential, message)
+                : gmailPlacement(message),
             );
           }
-          const result = { operation, messages: results.map(gmailPlacement) };
+          const result = { operation, messages };
           context.assertInvocationCurrent();
           return textResult(JSON.stringify(result), result);
         },
