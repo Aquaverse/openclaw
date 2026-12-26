@@ -41,6 +41,7 @@ describe("work page", () => {
     await flush();
     assert.ok(f.container.querySelector(".nexus-page")?.classList.contains("nx-split"));
     assert.equal(f.container.querySelectorAll("a.nx-wrow").length, 2);
+    assert.equal(f.container.querySelectorAll('.nx-seg a.on[aria-current="page"]').length, 1);
     assert.equal(q(f.container, ".nx-wtitle")?.textContent, "工作 w1");
     assert.ok(q(f.container, ".nx-works")?.classList.contains("nx-auto"));
     const get = f.calls.find((c) => c.method === "nexus.work.get");

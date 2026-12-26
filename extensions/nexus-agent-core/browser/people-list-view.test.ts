@@ -1,10 +1,17 @@
 // The People list pane: a name search that applies in place, pages of 50 rows that load as the reader scrolls (or on the button),
 // and counts on the segments that follow the search (while the greeting keeps speaking for everyone).
 import assert from "node:assert/strict";
-import { afterEach, describe, it } from "vitest";
+import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { click, flush, listReply, mount, q, summary } from "./people-test-kit.ts";
 
+// The UI harness reports every sentinel as visible. Keep the manual paging button
+// available until the test explicitly asks for the next page.
+beforeEach(() => {
+  vi.stubGlobal("IntersectionObserver", undefined);
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 

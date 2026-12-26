@@ -246,6 +246,10 @@ function clean(source: Node, target: Node, doc: Document, hrefOf: (route: NexusR
       const route = routeFromHref(element.getAttribute("href") ?? "");
       if (route) {
         copy.setAttribute("href", hrefOf(route));
+        // These filters are navigable links, including in fragments replaced after a search.
+        if (classes.includes("on") && element.parentElement?.classList.contains("nx-seg")) {
+          copy.setAttribute("aria-current", "page");
+        }
         copy.dataset.nexusRoute = JSON.stringify(route);
       }
     }

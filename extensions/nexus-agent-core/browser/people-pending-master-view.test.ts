@@ -2,10 +2,17 @@
 // by 50 and searches in place, as the people list does) and everything to do with a name — its commitments, assign, "not a person",
 // "decide who answers" — is in the detail pane on the right.
 import assert from "node:assert/strict";
-import { afterEach, describe, it } from "vitest";
+import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { click, commitment, flush, mount, q } from "./people-test-kit.ts";
 
+// The UI harness reports every sentinel as visible. Keep the manual paging button
+// available until the test explicitly asks for the next page.
+beforeEach(() => {
+  vi.stubGlobal("IntersectionObserver", undefined);
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 

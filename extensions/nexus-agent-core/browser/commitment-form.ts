@@ -291,6 +291,9 @@ export const dueOf = (form: Form) =>
 /** A labelled row made of a div (not a label), so buttons inside it do not click through to the first input. */
 export function block(label: string, node: HTMLElement): HTMLElement {
   const line = el("div", "nx-row");
+  if (node.classList.contains("nx-pick")) {
+    node.querySelector("input")?.setAttribute("aria-label", label);
+  }
   line.append(el("span", "nx-label", label), node);
   return line;
 }

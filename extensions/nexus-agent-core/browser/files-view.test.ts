@@ -31,6 +31,7 @@ describe("files tab", () => {
     const list = f.calls.find((call) => call.method === "nexus.vault.list");
     expect(list?.params).toEqual({ limit: 20, offset: 0, pinnedFirst: true, state: "trashed" });
     expect(f.container.querySelector("main b, table b")).toBeNull();
+    expect(f.container.querySelectorAll('.nx-seg a.on[aria-current="page"]')).toHaveLength(1);
     expect(f.container.textContent).toContain("<b>notes</b>.txt");
   });
 

@@ -240,6 +240,16 @@ describe("people page", () => {
     await flush();
     const dialog = q(f.container, ".nx-dialog");
     typeInto(q(f.container, ".nx-dialog textarea"), "周五前交样稿");
+    assert.equal(
+      f.container.querySelectorAll('.nx-wlist .nx-seg a.on[aria-current="page"]').length,
+      1,
+    );
+    assert.deepEqual(
+      Array.from(f.container.querySelectorAll(".nx-dialog .nx-pick input"), (el) =>
+        el.getAttribute("aria-label"),
+      ),
+      ["负责人", "协助的人（可选）"],
+    );
     const selects = [...(dialog?.querySelectorAll<HTMLSelectElement>("select") ?? [])];
     // who: someone else, and the person is already chosen as a chip; the Work picker is the one that lists the Works.
     assert.equal(selects[0]?.value, "other");
