@@ -15,6 +15,7 @@ export type PluginToolIcons = Pick<ReadonlyMap<string, PluginToolIcon>, "get">;
 
 type ToolIconSource = {
   context: Pick<ApplicationContext, "resourceBasePath"> & {
+    plugins: Pick<ApplicationContext["plugins"], "registryStatus" | "subscribe">;
     gateway: Pick<ApplicationContext["gateway"], "snapshot" | "connection" | "connectionRevision">;
   };
   session: { sessionKey: string; agentId?: string } | undefined;
@@ -48,6 +49,7 @@ export function createChatToolIcons(readSource: () => ToolIconSource): PluginToo
       loading?: boolean;
     } = { ...current, controller: new AbortController() };
     let disposed = false;
+    let stopWaiting: (() => void) | undefined;
     const [toolKeys, setToolKeys] = createSignal(new Map<string, string[]>());
     const [urls, setUrls] = createSignal<Record<string, string>>({});
     const artwork = new Map<string, { pluginId: string; tool?: string; branding: boolean }>();
@@ -91,6 +93,7 @@ export function createChatToolIcons(readSource: () => ToolIconSource): PluginToo
     // Computation cleanup retires requests without publishing presentation state.
     onCleanup(() => {
       disposed = true;
+      stopWaiting?.();
       owner.controller.abort();
       loader.reset();
     });
@@ -98,6 +101,23 @@ export function createChatToolIcons(readSource: () => ToolIconSource): PluginToo
     function refresh() {
       const active = owner;
       if (!isCurrent() || active.loading || pending.size === 0) {
+        return;
+      }
+      // History artwork is optional. Let the navigation plugins activate before
+      // asking the Gateway to construct a model-specific tool inventory.
+      const { plugins: navigation, gateway } = readSource().context;
+      if (
+        navigation.registryStatus === "pending" &&
+        canCallGatewayMethod(gateway.snapshot, "plugins.controlUi.list", "operator.read")
+      ) {
+        stopWaiting ??= navigation.subscribe(() => {
+          if (navigation.registryStatus === "pending") {
+            return;
+          }
+          stopWaiting?.();
+          stopWaiting = undefined;
+          queueMicrotask(refresh);
+        });
         return;
       }
       // Remember misses and core/iconless tools. Newly displayed names refresh inventory.

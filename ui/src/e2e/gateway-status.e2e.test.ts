@@ -11,6 +11,7 @@ import {
 import { closeChatDetails, openChatDetails } from "./chat-details.test-support.ts";
 import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
 import { installNativeWebChrome } from "./native-nav.test-support.ts";
+import { catalog, pluginModule } from "./native-plugin-ui.test-support.ts";
 import { waitForGatewayRecoveryScope } from "./new-session-page.test-support.ts";
 
 const suite = createControlUiE2eSuite({ name: "Gateway status with native account identity" });
@@ -364,30 +365,43 @@ suite.define(() => {
     );
   });
 
-  it("keeps the reconnect message visible after wake replaces the disconnected chat client", async () => {
+  it("shows reconnect feedback after wake replaces a plugin page client", async () => {
     await withPage(1056, async ({ page }) => {
       await installNativeWebChrome(page);
-      const gateway = await installMockGateway(page);
-      await page.goto(`${suite.server.baseUrl}chat`);
-      await waitForControlUiGatewayReady(page);
-      await gateway.emitGatewayEvent("ui.command", {
-        command: { kind: "sidebar", visible: false },
+      const gateway = await installMockGateway(page, {
+        featureMethods: [
+          ...defaultControlUiFeatureMethods,
+          "plugins.controlUi.list",
+          "plugins.controlUi.report",
+        ],
+        methodResponses: {
+          "plugins.controlUi.list": catalog("one"),
+          "plugins.controlUi.report": { ok: true },
+        },
       });
-      await page.locator(".shell--nav-collapsed").waitFor({ state: "visible" });
+      await page.route("**/__openclaw__/plugins/control-ui/ui-fixture/*/index.js", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          body: pluginModule("one", false),
+        }),
+      );
+      await page.goto(`${suite.server.baseUrl}plugin?plugin=ui-fixture&id=proof`);
+      const heading = page.getByRole("heading", { name: "Fixture revision one" });
+      await heading.waitFor();
       await page.clock.install();
       await pauseVirtualClock(page);
       await gateway.setOnline(false);
+      await page.clock.runFor(100);
       await page.evaluate(() => window.dispatchEvent(new Event("askpepio:gateway-activate")));
       await page.clock.runFor(10_000);
-      const flag = page.locator(".sidebar-connection-flag .gateway-status");
-      await page.screenshot({ path: "/tmp/ap-wake-proof.png" });
-      expect(await flag.isVisible()).toBe(true);
-      expect(await flag.textContent()).toContain("Reconnecting");
+      const retry = page.locator("main").getByRole("button", { name: "Retry", exact: true });
+      await page.screenshot({ path: path.join(suite.artifactDir, "plugin-reconnect.png") });
+      expect(await retry.isVisible()).toBe(true);
       await gateway.setOnline(true);
-      await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await page.clock.resume();
-      await waitForControlUiGatewayReady(page);
-      await page.locator(".agent-chat__composer-combobox textarea").waitFor({ state: "visible" });
+      await heading.waitFor();
+      expect(await retry.isVisible()).toBe(false);
     });
   });
 

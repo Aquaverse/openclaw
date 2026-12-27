@@ -32,6 +32,8 @@ final class ControlUIDocumentHost {
     var hasLiveContent = false
     var isShowingFailurePage = false
     private(set) var pendingLoad: Task<Void, Never>?
+    private var desktopSession: AskPepioDesktopSession?
+    private var lastDesktopProof: ContinuousClock.Instant?
     private var desktopRenewal: Task<Void, Never>?
     var isAvailable: () -> Bool = { true }
     // A retained document may outlive its presentation while WebKit stops it.
@@ -146,21 +148,9 @@ final class ControlUIDocumentHost {
                 return
             }
             self.webView.load(session.documentRequest)
-            self.desktopRenewal = Task { @MainActor [weak self] in
-                // The eight-hour grant ages during sleep. ContinuousClock also
-                // counts sleep, so an overdue renewal runs as soon as we resume.
-                let interval = Duration.seconds(7 * 3600)
-                var delay = interval
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: delay, clock: .continuous) } catch { return }
-                    guard let self, self.isAvailable(), !self.isShowingFailurePage,
-                          Self.isTrustedLinkSource(self.webView.url, dashboardURL: self.currentURL)
-                    else { return }
-                    let status = await session.renew(in: self.webView)
-                    if status == 403 { return }
-                    delay = status == 204 ? interval : .seconds(30)
-                }
-            }
+            self.desktopSession = session
+            self.lastDesktopProof = .now
+            self.scheduleDesktopRenewal(after: .seconds(7 * 3600))
             return
         }
         let controller = self.webView.configuration.userContentController
@@ -180,7 +170,46 @@ final class ControlUIDocumentHost {
         }
     }
 
+    func recordGatewayRecovery(stage: String, code: Int, attempts: Int, elapsed: Int) {
+        traceLog("[dashboard] recovery=\(stage) closeCode=\(code) attempts=\(attempts) elapsedMs=\(elapsed)")
+        // An overnight WebView can lose its cookie before its periodic renewal runs.
+        // Only use the grant pinned at document load, never the current account's key.
+        guard stage == "transport-lost", self.hasLiveContent, let lastDesktopProof,
+              lastDesktopProof.duration(to: .now) >= .seconds(60) else { return }
+        self.scheduleDesktopRenewal(after: .zero)
+    }
+
+    private func scheduleDesktopRenewal(after delay: Duration) {
+        guard let session = self.desktopSession else { return }
+        self.desktopRenewal?.cancel()
+        self.desktopRenewal = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay, clock: .continuous) } catch { return }
+            guard !Task.isCancelled, let self, self.isAvailable(), !self.isShowingFailurePage,
+                  Self.isTrustedLinkSource(self.webView.url, dashboardURL: self.currentURL)
+            else { return }
+            let start = ContinuousClock.now
+            self.lastDesktopProof = start
+            let status = await session.renew(in: self.webView)
+            guard !Task.isCancelled else { return }
+            let elapsed = start.duration(to: .now) / .milliseconds(1)
+            traceLog("[dashboard] desktopRenewal status=\(status ?? 0) elapsedMs=\(Int(elapsed))")
+            // The Gateway rejects proofs aged 30 seconds. Sleep can age a queued
+            // WebKit request past that window. Retry once with the same pinned key.
+            if status == 403, elapsed >= 30000, delay != .zero {
+                self.scheduleDesktopRenewal(after: .zero)
+                return
+            }
+            if status == 403 {
+                self.desktopSession = nil
+                return
+            }
+            self.scheduleDesktopRenewal(after: status == 204 ? .seconds(7 * 3600) : .seconds(30))
+        }
+    }
+
     func retirePendingLoad() {
+        self.desktopSession = nil
+        self.lastDesktopProof = nil
         self.desktopRenewal?.cancel()
         self.desktopRenewal = nil
         self.cancelDownloads()

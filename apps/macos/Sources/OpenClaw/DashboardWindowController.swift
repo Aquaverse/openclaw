@@ -622,7 +622,7 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
                       let code = payload["closeCode"] as? Int,
                       let attempts = payload["attempts"] as? Int, let elapsed = payload["elapsedMs"] as? Int
                 else { return }
-                traceLog("[dashboard] recovery=\(stage) closeCode=\(code) attempts=\(attempts) elapsedMs=\(elapsed)")
+                self.documentHost.recordGatewayRecovery(stage: stage, code: code, attempts: attempts, elapsed: elapsed)
                 return
             }
             self.refreshNativeCommandReadiness()

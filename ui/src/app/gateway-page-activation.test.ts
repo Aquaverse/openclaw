@@ -129,6 +129,7 @@ function setupRecovery() {
         notify();
       },
       onClose: (info) => {
+        snapshot.lastCloseCode = info.code;
         snapshot.lastErrorCode = info.busy ? "GATEWAY_BUSY" : null;
         notify();
       },
@@ -137,6 +138,7 @@ function setupRecovery() {
     client: GatewayBrowserClient;
     phase: ApplicationGatewayPhase;
     lastErrorCode: string | null;
+    lastCloseCode?: number;
     reconnectAt?: number;
     restartPending?: boolean;
     suspensionPhase?: "draining" | "accepting";
@@ -550,4 +552,31 @@ it("does not escalate a desktop reconnect while the local service is unavailable
   expect(fetchProbe).toHaveBeenCalled();
   expect(connect).not.toHaveBeenCalled();
   expect(postMessage.mock.calls.flat().map((entry) => entry.stage)).not.toContain("reload");
+});
+
+it("recovers a desktop opening even if WebKit never settles an aborted health probe", async () => {
+  const postMessage = vi.fn();
+  vi.stubGlobal("webkit", { messageHandlers: { openclawCommands: { postMessage } } });
+  const { fetchProbe, connect } = setupRecovery();
+  const stale = Promise.withResolvers<Response>();
+  fetchProbe.mockReturnValueOnce(stale.promise);
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(fetchProbe.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+  expect(connect).toHaveBeenCalledOnce();
+  stale.resolve(Response.json({ ok: true, status: "live" }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(connect).toHaveBeenCalledOnce();
+});
+
+it("keeps desktop recovery alive after a rejected upgrade inferred busy from live HTTP", async () => {
+  const postMessage = vi.fn();
+  vi.stubGlobal("webkit", { messageHandlers: { openclawCommands: { postMessage } } });
+  const { snapshot, connect } = setupRecovery();
+  wsInstances[0]!.emitClose(1006, "");
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(snapshot.lastErrorCode).toBe("GATEWAY_BUSY");
+  expect(connect).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(connect).toHaveBeenCalledOnce();
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ stage: "retry" }));
 });

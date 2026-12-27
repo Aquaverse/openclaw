@@ -65,9 +65,19 @@ function setup() {
     phase: "connected",
     assistantAgentId: "main",
     sessionKey: "agent:main:main",
-    hello: gatewayHelloForMethods(["plugins.list", "tools.effective"]),
+    hello: gatewayHelloForMethods(["plugins.list", "tools.effective", "plugins.controlUi.list"]),
   });
+  const listeners = new Set<() => void>();
   const context = {
+    plugins: {
+      registryStatus: "complete" as "complete" | "pending" | "failed",
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    },
     resourceBasePath: "",
     gateway: {
       snapshot,
@@ -108,6 +118,7 @@ function setup() {
   return {
     icon: (name: string) => untrack(() => icons.get(name)),
     update,
+    listeners,
     dispose,
     context,
     request,
@@ -125,6 +136,31 @@ afterEach(() => {
 });
 
 describe("chat tool icon ownership", () => {
+  it.each(["complete", "failed"] as const)(
+    "gives navigation priority and resumes artwork on %s without querying a retired session",
+    async (status) => {
+      const { icon, context, request, listeners, setSession, update } = setup();
+      context.plugins.registryStatus = "pending";
+      icon("meeting_status");
+      await Promise.resolve();
+      expect(request).not.toHaveBeenCalled();
+      setSession("agent:main:other");
+      update();
+      icon("meeting_list");
+      await Promise.resolve();
+      expect(listeners.size).toBe(1);
+      context.plugins.registryStatus = status;
+      for (const listener of listeners) {
+        listener();
+      }
+      await vi.waitFor(() => expect(icon("meeting_list")?.url).toBe("blob:plugin-icon"));
+      expect(listeners.size).toBe(0);
+      expect(request.mock.calls.filter(([method]) => method === "tools.effective")).toEqual([
+        ["tools.effective", { agentId: "main", sessionKey: "agent:main:other" }, expect.anything()],
+      ]);
+    },
+  );
+
   it("renders filesystem and shell history without loading either inventory", async () => {
     const { icon, request } = setup();
     for (const name of ["read", "write", "edit", "exec", "process", "apply_patch"]) {

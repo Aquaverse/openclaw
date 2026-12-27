@@ -495,7 +495,10 @@ export class ShellOwner
         Object.assign(this.navigationSidebar, state.sidebarProperties, {
           gatewayStatus: state.gatewayStatus,
           connectionRecovery: this.connectionRecovery,
-          connectionFlagVisible: this.connectionFlagVisible,
+          // After client replacement there is no retained chat to show feedback.
+          connectionFlagVisible:
+            this.connectionFlagVisible ||
+            (state.gatewayStatus.kind === "reconnecting" && !state.gatewaySnapshot.hello),
           // The floating refresh notice speaks for the collapsed sidebar.
           connectionFlagAllowed:
             state.navCollapsed &&

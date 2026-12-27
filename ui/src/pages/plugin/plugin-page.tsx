@@ -20,6 +20,10 @@ import { LazyViewError } from "../../components/solid/lazy-view-error.tsx";
 import { LoadingState } from "../../components/solid/loading-state.tsx";
 import { registerLoginEnglish } from "../../i18n/locales/en-login.ts";
 import { resolveEmbedSandbox } from "../../lib/chat/canvas-embed-policy.ts";
+import {
+  isGatewayConnectionAttemptPending,
+  resolveGatewayStatus,
+} from "../../lib/gateway-status.ts";
 import { projectCallbackOwner } from "../../lib/reactive/callback-owner.ts";
 import { useApplication } from "../../lib/reactive/context.ts";
 import { t } from "../../lib/reactive/i18n.ts";
@@ -75,12 +79,16 @@ function PluginPageContent(props: PluginPageProps, host: HTMLElement) {
       context.gateway.snapshot.phase !== "connected" ||
       plugins?.().isLoading(props.pluginId ?? "")
     ) {
-      mode = "loading";
+      mode =
+        resolveGatewayStatus(context.gateway.snapshot) === "reconnecting"
+          ? "reconnecting"
+          : "loading";
     }
     return {
       info,
       key,
       mode,
+      retryPending: isGatewayConnectionAttemptPending(context.gateway.snapshot),
       generation: lifecycle.pluginFrameGeneration,
       bundledHost: lifecycle.bundledViewHost,
     };
@@ -197,6 +205,34 @@ function PluginPageContent(props: PluginPageProps, host: HTMLElement) {
             </Show>
           </section>
         </ShellLayoutBoundary>
+      </Match>
+      <Match when={view().mode === "reconnecting"}>
+        <section class="gateway-connection-view">
+          <div class="gateway-connection-view__body">
+            <h1>{t("connection.workspace.reconnecting.title")}</h1>
+            <p class="gateway-connection-view__description" role="status">
+              {t("connection.workspace.reconnecting.description")}
+            </p>
+            <div class="gateway-connection-view__actions">
+              <button
+                class="btn primary"
+                type="button"
+                disabled={view().retryPending}
+                onClick={() => {
+                  const { gateway } = context;
+                  if (
+                    gateway.snapshot.phase === "reconnecting" &&
+                    !isGatewayConnectionAttemptPending(gateway.snapshot)
+                  ) {
+                    gateway.connect();
+                  }
+                }}
+              >
+                {t("common.retry")}
+              </button>
+            </div>
+          </div>
+        </section>
       </Match>
       <Match when={view().mode === "loading"}>
         <LoadingState />

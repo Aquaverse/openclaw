@@ -2,7 +2,7 @@ import { probeGatewayReachability } from "../api/gateway-browser-socket.ts";
 import type { GatewayBrowserClient } from "../api/gateway.ts";
 import { listen } from "../lib/reactive/listener.ts";
 import type { ApplicationGatewaySnapshot } from "./gateway.ts";
-import { nativeGatewayRecovery } from "./native-gateway-recovery.ts";
+import { isAmbiguousUpgrade, nativeGatewayRecovery } from "./native-gateway-recovery.ts";
 import { refreshControlUiServiceWorker } from "./sw-refresh.ts";
 
 /** Revalidates suspended tabs and lost transports through the application owner. */
@@ -12,7 +12,12 @@ export function startGatewayPageActivation(
     readonly connection?: { bootstrapToken: string };
     readonly snapshot: Pick<
       ApplicationGatewaySnapshot,
-      "phase" | "restartPending" | "suspensionPhase" | "lastErrorCode" | "reconnectAt"
+      | "phase"
+      | "restartPending"
+      | "suspensionPhase"
+      | "lastErrorCode"
+      | "lastCloseCode"
+      | "reconnectAt"
     > & {
       readonly client: Pick<
         GatewayBrowserClient,
@@ -50,7 +55,9 @@ export function startGatewayPageActivation(
     ["connecting", "reconnecting"].includes(gateway.snapshot.phase) &&
     // A failed upgrade's health probe can straddle link restoration and infer
     // busy from the now-live endpoint. Prior unreachable evidence allows one retry.
-    (gateway.snapshot.lastErrorCode !== "GATEWAY_BUSY" || failedProbes > 0) &&
+    (gateway.snapshot.lastErrorCode !== "GATEWAY_BUSY" ||
+      failedProbes > 0 ||
+      (desktop && isAmbiguousUpgrade(gateway.snapshot))) &&
     gateway.snapshot.client !== null;
   const clearProbe = () => {
     clearTimeout(probeTimer);
@@ -89,7 +96,17 @@ export function startGatewayPageActivation(
       probe = controller;
       const timeout = setTimeout(() => controller.abort(), 1_500);
       try {
-        const reachable = await probeGatewayReachability(client.gatewayUrl, controller.signal);
+        // WebKit can leave a pre-sleep fetch pending even after abort. Release
+        // its slot at the deadline, without accepting a late result.
+        const health = probeGatewayReachability(client.gatewayUrl, controller.signal);
+        const reachable = await (desktop
+          ? Promise.race([
+              health,
+              new Promise<false>((resolve) => {
+                listen(controller.signal, "abort", () => resolve(false), { once: true });
+              }),
+            ])
+          : health);
         if (!reachable && probe === controller) {
           failedProbes = Math.min(9, failedProbes + 1);
         }
@@ -112,7 +129,8 @@ export function startGatewayPageActivation(
           if (
             action === "retry" ||
             failedProbes > 0 ||
-            gateway.snapshot.reconnectAt === undefined
+            (gateway.snapshot.lastErrorCode !== "GATEWAY_BUSY" &&
+              gateway.snapshot.reconnectAt === undefined)
           ) {
             failedProbes = 0;
             gateway.connect();
