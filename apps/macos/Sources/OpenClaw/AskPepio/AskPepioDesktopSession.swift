@@ -56,43 +56,63 @@ struct AskPepioDesktopSession {
         return request
     }
 
+    enum Renewal: Equatable {
+        case retired
+        case response(Int)
+
+        func nextDelay(retried: Bool) -> Duration? {
+            switch self {
+            case .retired: nil
+            case .response(204): .seconds(7 * 3600)
+            case .response(401), .response(403): retried ? nil : .seconds(2)
+            default: .seconds(30)
+            }
+        }
+    }
+
+    // The document uses no-referrer. WebKit otherwise sends Origin: null for
+    // this POST. Keep the exception local to this same-origin, no-redirect fetch.
+    static let renewalScript =
+        """
+        if (location.origin !== originURL) return -1;
+        const response = await fetch(originURL + '/__askpepio/desktop-session', {
+            method: 'POST', mode: 'same-origin', referrerPolicy: 'same-origin', credentials: 'same-origin',
+            cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+            headers: signedHeaders
+        });
+        if (response.status === 204) window.dispatchEvent(new Event('askpepio:gateway-activate'));
+        return response.status;
+        """
+
     /// WebKit applies the HttpOnly cookie to the same store as the document.
     /// Keep the proof out of the page's JS world and never follow a redirect.
-    @MainActor func renew(in webView: WKWebView) async -> Int? {
+    @MainActor func renew(in webView: WKWebView) async -> Renewal {
         let grant: Self
         do {
             guard let current = try DesktopAccount.desktopSession(for: self.url),
-                  self.matches(current) else { return 403 }
+                  self.matches(current) else { return .retired }
             if let expiry = current.expiresAt, expiry <= Date().timeIntervalSince1970 {
                 // The account owner coalesces a concurrent foreground refresh.
                 _ = try await DesktopAccount.authorizedSession(client: AskPepioAccounts())
                 guard !Task.isCancelled, let next = try DesktopAccount.desktopSession(for: self.url),
                       self.matches(next), (next.expiresAt ?? .infinity) > Date().timeIntervalSince1970
-                else { return 403 }
+                else { return .retired }
                 grant = next
             } else {
                 grant = current
             }
         } catch AskPepioAccounts.Failure.rejected(let code) where code == 401 || code == 403 {
-            return 403
+            return .retired
         } catch {
             // Keychain can be temporarily unavailable while unlocking after sleep.
-            return nil
+            return .response(0)
         }
         let status = try? await webView.callAsyncJavaScript(
-            """
-            if (location.origin !== originURL) return 403;
-            const response = await fetch(originURL + '/__askpepio/desktop-session', {
-                method: 'POST', mode: 'same-origin', credentials: 'same-origin',
-                cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
-                headers: signedHeaders
-            });
-            if (response.status === 204) window.dispatchEvent(new Event('askpepio:gateway-activate'));
-            return response.status;
-            """,
+            Self.renewalScript,
             arguments: ["originURL": self.origin, "signedHeaders": grant.headers("desktop-renew")],
             in: nil,
             contentWorld: .defaultClient)
-        return status as? Int
+        guard let code = status as? Int else { return .response(0) }
+        return code == -1 ? .retired : .response(code)
     }
 }
