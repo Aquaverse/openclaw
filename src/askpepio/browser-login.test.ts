@@ -572,19 +572,55 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       }),
     );
     // The WebView stays open through the workday and can sleep past the next renewal.
-    const renewDesktop = (previous: string, from = origin) => {
+    const renewDesktop = (previous: string, from = origin, access?: string) => {
       const timestamp = String(Math.floor(Date.now() / 1000));
       const proof = createHmac("sha256", desktopSecret)
         .update(origin + "\ndesktop-renew:" + timestamp)
         .digest("hex");
       return request(origin + "/__askpepio/desktop-session", {
         method: "POST",
-        headers: { origin: from, cookie: previous, "x-askpepio-desktop": timestamp + "." + proof },
+        headers: {
+          origin: from,
+          cookie: previous,
+          "x-askpepio-desktop": timestamp + "." + proof,
+          ...(access ? { "x-askpepio-desktop-access": access } : {}),
+        },
       });
     };
     const started = Date.now();
+    // Current native clients attest the account deadline independently of
+    // older clients' eight-hour grants. Exercise both on the same Gateway.
+    const desktopAccess = (expires: string) =>
+      expires +
+      "." +
+      createHmac("sha256", desktopSecret)
+        .update(origin + "\ndesktop:" + instant + ":" + expires)
+        .digest("hex");
+    const openDesktop = (access: string) =>
+      request(origin + "/", {
+        headers: {
+          accept: "text/html",
+          "x-askpepio-desktop": instant + "." + mac,
+          "x-askpepio-desktop-access": access,
+        },
+      });
+    const deadline = String(started + 24 * 3600_000);
+    const longCookie = responseCookie(await openDesktop(desktopAccess(deadline)));
+    const shortCookie = responseCookie(await openDesktop(desktopAccess(String(started + 60000))));
+    const sessionCookieOnly = responseCookie(await openDesktop(desktopAccess("session")));
+    const upgrade = async (token: string) =>
+      (await request(origin + "/check-upgrade", { headers: { origin, cookie: token } })).status;
+    for (const access of [
+      desktopAccess(deadline).replace(deadline, "session"),
+      desktopAccess("invalid"),
+      desktopAccess("1"),
+    ]) {
+      expect((await openDesktop(access)).headers.has("set-cookie")).toBe(false);
+    }
     const desktopClock = vi.spyOn(Date, "now");
     try {
+      desktopClock.mockReturnValue(started + 60000);
+      expect(await upgrade(shortCookie)).toBe(401);
       desktopClock.mockReturnValue(started + 7 * 3600_000);
       const unsigned = await request(origin + "/__askpepio/desktop-session", {
         method: "POST",
@@ -601,6 +637,24 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       expect((await models(desktopCookie)).status).toBe(403);
       expect((await models(renewed)).status).toBe(204);
       desktopClock.mockReturnValue(started + 20 * 3600_000);
+      expect(await upgrade(longCookie)).toBe(200);
+      expect(await upgrade(sessionCookieOnly)).toBe(200);
+      desktopClock.mockReturnValue(Number(deadline));
+      expect(await upgrade(longCookie)).toBe(401);
+      const nextDeadline = String(Number(deadline) + 48 * 3600_000);
+      const renewalTime = Math.floor(Date.now() / 1000);
+      const renewalAccess =
+        nextDeadline +
+        "." +
+        createHmac("sha256", desktopSecret)
+          .update(origin + "\ndesktop-renew:" + renewalTime + ":" + nextDeadline)
+          .digest("hex");
+      expect((await renewDesktop(longCookie, origin, desktopAccess(nextDeadline))).status).toBe(
+        403,
+      );
+      const updatedCookie = responseCookie(await renewDesktop(longCookie, origin, renewalAccess));
+      desktopClock.mockReturnValue(Number(deadline) + 12 * 3600_000);
+      expect(await upgrade(updatedCookie)).toBe(200);
       expect((await request(privacy, { headers: { cookie: renewed } })).status).toBe(403);
       expect((await renewDesktop(renewed, "https://other.invalid")).status).toBe(403);
       const awake = await renewDesktop(renewed);
@@ -619,6 +673,8 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       await unlink(marker);
       await writeFile(file, randomUUID() + "\n" + randomBytes(32).toString("hex"));
       expect((await renewDesktop(resumed)).status).toBe(403);
+      expect(await upgrade(updatedCookie)).toBe(401);
+      expect(await upgrade(sessionCookieOnly)).toBe(401);
       await bind("https://accounts.example.test", desktopProof);
     } finally {
       desktopClock.mockRestore();

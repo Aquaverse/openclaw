@@ -241,7 +241,7 @@ function browserGrant(req: IncomingMessage): BrowserSession | boolean {
   const [expiry, mac] = value?.split(".") ?? [];
   return (
     typeof expiry === "string" &&
-    Number(expiry) > Date.now() &&
+    (expiry === "session" || Number(expiry) > Date.now()) &&
     matchesBrowserSignature(mac ?? "", browserSignature(active.secret, origin, expiry))
   );
 }

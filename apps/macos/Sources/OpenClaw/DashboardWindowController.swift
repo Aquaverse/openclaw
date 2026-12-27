@@ -461,6 +461,7 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
         guard self.window?.isVisible == true, !self.webView.isLoading,
               self.documentHost.hasLiveContent, self.pendingGatewaySwitch == nil,
               !self.isShowingFailurePage, self.isTrustedDashboardDocument else { return }
+        self.documentHost.refreshDesktopSessionIfDue()
         self.webView.evaluateJavaScript(ControlUIDocumentHost.scopedDashboardScript(
             "window.dispatchEvent(new Event('askpepio:gateway-activate'))",
             url: self.currentURL))

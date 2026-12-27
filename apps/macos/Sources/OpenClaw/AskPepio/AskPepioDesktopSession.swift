@@ -8,46 +8,89 @@ struct AskPepioDesktopSession {
     private let url: URL
     private let origin: String
     private let key: SymmetricKey
+    private let user: UUID
+    private let expiresAt: TimeInterval?
+    private let legacy: Bool
 
-    init?(url: URL, gatewayPort: Int, owner: String) {
+    init?(url: URL, gatewayPort: Int, owner: String, account: DesktopAccount.Session) {
+        let fields = owner.components(separatedBy: "\n")
         guard let scheme = url.scheme, ["http", "https"].contains(scheme),
               let host = url.host, ["127.0.0.1", "localhost", "[::1]"].contains(host),
               let port = url.port, port == gatewayPort,
-              let secret = owner.split(separator: "\n").dropFirst().first, secret.utf8.count == 64
+              fields.count >= 2, fields[0] == account.user.uuidString.lowercased(),
+              fields[1].utf8.count == 64, !account.token.isEmpty
         else { return nil }
         self.url = url
         self.origin = "\(scheme)://\(host):\(port)"
-        self.key = SymmetricKey(data: Data(secret.utf8))
+        self.key = SymmetricKey(data: Data(fields[1].utf8))
+        self.user = account.user
+        self.expiresAt = account.accessExpiresAt
+        self.legacy = account.accessExpiresAt == nil && account.accessRefreshLeftDays == nil
     }
 
-    private func proof(_ purpose: String) -> String {
+    func matches(_ current: Self) -> Bool {
+        self.user == current.user && self.key == current.key && self.origin == current.origin
+    }
+
+    // Keep the original proof for a previous Gateway during an overwrite install.
+    // The additional signature binds the deadline to the same load or renewal.
+    private func headers(_ purpose: String) -> [String: String] {
         let instant = String(Int(Date().timeIntervalSince1970))
-        let data = Data("\(self.origin)\n\(purpose):\(instant)".utf8)
-        let mac = HMAC<SHA256>.authenticationCode(for: data, using: self.key)
-        return instant + "." + mac.map { String(format: "%02x", $0) }.joined()
+        func sign(_ value: String) -> String {
+            let data = Data("\(self.origin)\n\(purpose):\(value)".utf8)
+            let mac = HMAC<SHA256>.authenticationCode(for: data, using: self.key)
+            return mac.map { String(format: "%02x", $0) }.joined()
+        }
+        var result = ["X-AskPepio-Desktop": instant + "." + sign(instant)]
+        // Pre-expiry Keychain records do not establish a no-expiry policy.
+        if !self.legacy {
+            let expiry = self.expiresAt.map { String(Int($0 * 1000)) } ?? "session"
+            result["X-AskPepio-Desktop-Access"] = expiry + "." + sign(instant + ":" + expiry)
+        }
+        return result
     }
 
     var documentRequest: URLRequest {
         var request = URLRequest(url: self.url)
-        request.setValue(self.proof("desktop"), forHTTPHeaderField: "X-AskPepio-Desktop")
+        request.allHTTPHeaderFields = self.headers("desktop")
         return request
     }
 
     /// WebKit applies the HttpOnly cookie to the same store as the document.
     /// Keep the proof out of the page's JS world and never follow a redirect.
     @MainActor func renew(in webView: WKWebView) async -> Int? {
+        let grant: Self
+        do {
+            guard let current = try DesktopAccount.desktopSession(for: self.url),
+                  self.matches(current) else { return 403 }
+            if let expiry = current.expiresAt, expiry <= Date().timeIntervalSince1970 {
+                // The account owner coalesces a concurrent foreground refresh.
+                _ = try await DesktopAccount.authorizedSession(client: AskPepioAccounts())
+                guard !Task.isCancelled, let next = try DesktopAccount.desktopSession(for: self.url),
+                      self.matches(next), (next.expiresAt ?? .infinity) > Date().timeIntervalSince1970
+                else { return 403 }
+                grant = next
+            } else {
+                grant = current
+            }
+        } catch AskPepioAccounts.Failure.rejected(let code) where code == 401 || code == 403 {
+            return 403
+        } catch {
+            // Keychain can be temporarily unavailable while unlocking after sleep.
+            return nil
+        }
         let status = try? await webView.callAsyncJavaScript(
             """
             if (location.origin !== originURL) return 403;
             const response = await fetch(originURL + '/__askpepio/desktop-session', {
                 method: 'POST', mode: 'same-origin', credentials: 'same-origin',
                 cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
-                headers: { 'X-AskPepio-Desktop': proof }
+                headers: signedHeaders
             });
             if (response.status === 204) window.dispatchEvent(new Event('askpepio:gateway-activate'));
             return response.status;
             """,
-            arguments: ["originURL": self.origin, "proof": self.proof("desktop-renew")],
+            arguments: ["originURL": self.origin, "signedHeaders": grant.headers("desktop-renew")],
             in: nil,
             contentWorld: .defaultClient)
         return status as? Int

@@ -106,7 +106,29 @@ export function issueDesktopBridgeCookie(
   ) {
     return false;
   }
-  const expiry = String(Date.now() + 8 * 3600_000);
+  // Older Mac builds sign only the timestamp. Keep their bounded grant
+  // during upgrades, but never downgrade a malformed account attestation.
+  const access = req.headers["x-askpepio-desktop-access"];
+  let expiry: string;
+  if (access === undefined) {
+    expiry = String(Date.now() + 8 * 3600_000);
+  } else {
+    if (typeof access !== "string") {
+      return false;
+    }
+    const separator = access.indexOf(".");
+    expiry = access.slice(0, separator);
+    if (
+      separator < 1 ||
+      (expiry !== "session" && (!/^\d{1,15}$/.test(expiry) || Number(expiry) <= Date.now())) ||
+      !matchesBrowserSignature(
+        access.slice(separator + 1),
+        browserSignature(secret, origin, purpose + ":" + proof.slice(0, 10) + ":" + expiry),
+      )
+    ) {
+      return false;
+    }
+  }
   res.setHeader(
     "Set-Cookie",
     cookieName(req) +

@@ -143,7 +143,7 @@ final class ControlUIDocumentHost {
         self.hasLiveContent = false
         self.isShowingFailurePage = false
         guard let browserSessionLease else {
-            guard let session = DesktopAccount.desktopSession(for: url) else {
+            guard let session = try? DesktopAccount.desktopSession(for: url) else {
                 self.webView.load(URLRequest(url: url))
                 return
             }
@@ -172,10 +172,15 @@ final class ControlUIDocumentHost {
 
     func recordGatewayRecovery(stage: String, code: Int, attempts: Int, elapsed: Int) {
         traceLog("[dashboard] recovery=\(stage) closeCode=\(code) attempts=\(attempts) elapsedMs=\(elapsed)")
-        // An overnight WebView can lose its cookie before its periodic renewal runs.
+        if stage == "transport-lost" { self.refreshDesktopSessionIfDue() }
+    }
+
+    func refreshDesktopSessionIfDue() {
+        // Activation, wake and transport loss often arrive together.
         // Only use the grant pinned at document load, never the current account's key.
-        guard stage == "transport-lost", self.hasLiveContent, let lastDesktopProof,
+        guard self.hasLiveContent, let lastDesktopProof,
               lastDesktopProof.duration(to: .now) >= .seconds(60) else { return }
+        self.lastDesktopProof = .now
         self.scheduleDesktopRenewal(after: .zero)
     }
 
