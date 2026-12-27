@@ -84,7 +84,7 @@ import type {
   StartChannelOptions,
   StopChannelOptions,
 } from "./server-channel-runtime.types.js";
-import { pauseChannelStarts } from "./server-channel-start-fence.js";
+import { pauseChannelStarts, projectFencedChannelAccounts } from "./server-channel-start-fence.js";
 import {
   runChannelAccountMonitor,
   runChannelAccountStartup,
@@ -1411,7 +1411,15 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
       if (channelId !== undefined && plugin.id !== channelId) {
         continue;
       }
-      const fence = getStore(plugin.id).startFence;
+      const store = getStore(plugin.id);
+      const fence = store.startFence;
+      if (
+        options.runningChannelsOnly &&
+        !fence &&
+        !Array.from(store.runtimes.values()).some((account) => account.running)
+      ) {
+        continue;
+      }
       const snapshot =
         fence && fence.state !== "published"
           ? fence.snapshot
@@ -1422,21 +1430,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
       if (snapshot) {
         const accounts =
           snapshot === fence?.snapshot
-            ? Object.fromEntries(
-                Object.entries(snapshot.accounts).map(
-                  ([id, captured]): [string, ChannelAccountSnapshot] => {
-                    const runtime = { ...captured, ...getStore(plugin.id).runtimes.get(id) };
-                    return [
-                      id,
-                      buildChannelAccountSnapshotFromInspection({
-                        account: runtime,
-                        accountId: id,
-                        runtime,
-                      }),
-                    ];
-                  },
-                ),
-              )
+            ? projectFencedChannelAccounts(snapshot, store.runtimes)
             : snapshot.accounts;
         channels[plugin.id] = accounts[snapshot.defaultAccountId] ?? snapshot.defaultAccount;
         channelAccounts[plugin.id] = accounts;

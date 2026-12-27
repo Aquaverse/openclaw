@@ -43,7 +43,8 @@ struct AskPepioDesktopSessionTests {
         #expect(Renewal.retired.nextDelay(retried: false) == nil)
         #expect(Renewal.response(403).nextDelay(retried: false) == .seconds(2))
         #expect(Renewal.response(403).nextDelay(retried: true) == nil)
-        #expect(Renewal.response(0).nextDelay(retried: false) == .seconds(30))
+        #expect(Renewal.response(0).nextDelay(retried: false) == .seconds(2))
+        #expect(Renewal.response(0).nextDelay(retried: true) == .seconds(30))
         #expect(Renewal.response(204).nextDelay(retried: true) == .seconds(7 * 3600))
         #expect(AskPepioDesktopSession.renewalScript.contains("referrerPolicy: 'same-origin'"))
     }

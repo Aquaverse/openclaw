@@ -371,6 +371,7 @@ function AppsConnectionsSurface(
             fallback={
               <InlineGitHubAuthorization
                 active={inlineGitHub()}
+                pendingTitle={props.copy.myConnections}
                 title={props.copy.github}
                 github={github}
                 close={() => setDialog(null)}

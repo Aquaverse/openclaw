@@ -610,7 +610,12 @@ commit_runtime_upgrade() {
   if [[ ! -e "$retired" && ! -L "$retired" ]] && /bin/mv "$RUNTIME_ROLLBACK_DIR" "$retired"; then
     (
       start=$SECONDS
-      /bin/rm -rf "$retired" || log "WARN: retired CLI cleanup incomplete"
+      # Yield disk bandwidth to the new app and launchd during handoff.
+      if [[ ! -x /usr/sbin/taskpolicy ]] || ! /usr/sbin/taskpolicy -b /bin/rm -rf "$retired"; then
+        # Some installer contexts disallow changing priority. Finish the same retired tree.
+        log "[install] runtime.cleanup priority=default"
+        /bin/rm -rf "$retired" || log "WARN: retired CLI cleanup incomplete"
+      fi
       log "[install] phase=runtime.cleanup durationSec=$((SECONDS - start))"
     ) &
     RUNTIME_CLEANUP_PID=$!

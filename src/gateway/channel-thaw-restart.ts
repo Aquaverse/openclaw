@@ -20,7 +20,8 @@ export function captureThawRestartTargets(
   pending: readonly ThawRestartTarget[] = [],
 ): ThawRestartTarget[] {
   const current = Object.entries(
-    manager.getRuntimeSnapshot({ inspectAccounts: false }).channelAccounts,
+    manager.getRuntimeSnapshot({ inspectAccounts: false, runningChannelsOnly: true })
+      .channelAccounts,
   ).flatMap(([channelId, accounts]) =>
     Object.entries(accounts ?? {}).flatMap(([accountId, status]) => {
       if (status?.running !== true || !manager.isAccountListed(channelId, accountId)) {

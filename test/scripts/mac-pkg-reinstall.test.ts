@@ -82,11 +82,13 @@ fake_launchctl(){
   fi
   echo "Could not find service \\"\${2##*/}\\""; return 113
 }
+fixture_defaults(){
+  if [[ "${kind}" == fresh || ( "${kind}" == prefs && "$3" == gatewayNodeResumeCommand ) ]]; then return 1; fi
+  case "$3" in openclaw.connectionMode) echo ${mode};; *) echo 1;; esac
+}
+export -f fixture_defaults
 run_as_console_user(){
-  if [[ "$1" == /usr/bin/defaults ]]; then
-    if [[ "${kind}" == fresh || ( "${kind}" == prefs && "$4" == gatewayNodeResumeCommand ) ]]; then return 1; fi
-    case "$4" in openclaw.connectionMode) echo ${mode};; *) echo 1;; esac
-  else "$@"; fi
+  if [[ "$1" == /usr/bin/defaults ]]; then shift; fixture_defaults "$@"; else "$@"; fi
 }
 SCRIPT_DIR="$CONSOLE_HOME/scripts" APP_PATH="$CONSOLE_HOME" APP_PROFILE=nexus PRODUCT_IDENTITY_PREFIX=ai.pepio
 PREFIX="$CONSOLE_HOME/.askpepio" APP_DEFAULTS_DOMAIN=fixture GATEWAY_SERVICE_LABEL=ai.pepio LEGACY_GATEWAY_SERVICE_LABEL=ai.pepio.nexus CONSOLE_UID=123
@@ -94,7 +96,7 @@ ${script.slice(script.indexOf("# Classify before migration"), script.indexOf("pr
 echo skipImport=\${SKIP_LEGACY_IMPORT:-0}
 mkdir -p "$PREFIX"
 APPLY_DEFAULT_PROVIDER=0 AI_BASE_URL=https://models.invalid AI_MODEL=""
-${script.slice(script.indexOf("ONBOARD_ARGS=("), script.indexOf("default_provider_auth_binding_ready()"))}
+${script.slice(script.indexOf("ONBOARD_ARGS=("), script.indexOf("default_provider_auth_binding_ready()")).replaceAll("/usr/bin/defaults", "fixture_defaults")}
 echo seen=$ONBOARDING_ALREADY_COMPLETED
 `,
       ],

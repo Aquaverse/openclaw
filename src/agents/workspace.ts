@@ -22,6 +22,7 @@ import {
   DEFAULT_USER_FILENAME,
   GENERATED_WORKSPACE_BOOTSTRAP_FILENAMES,
   WORKSPACE_BOOTSTRAP_FILENAMES,
+  WORKSPACE_ONBOARDING_PROFILE_FILENAMES,
   createBootstrapPatternMatcher,
   hasGlobPattern,
   normalizeWorkspacePatternPath,
@@ -98,11 +99,6 @@ export {
 const GENERATED_WORKSPACE_BOOTSTRAP_FILENAME_SET: ReadonlySet<string> = new Set(
   GENERATED_WORKSPACE_BOOTSTRAP_FILENAMES,
 );
-const WORKSPACE_ONBOARDING_PROFILE_FILENAMES = [
-  DEFAULT_SOUL_FILENAME,
-  DEFAULT_IDENTITY_FILENAME,
-  DEFAULT_USER_FILENAME,
-] as const;
 
 export type ExtraBootstrapLoadDiagnosticCode =
   | "invalid-bootstrap-filename"
@@ -581,9 +577,10 @@ async function ensureAgentWorkspaceOwned(
 
   if (!expiryEvidence.root[1]?.isDirectory) {
     await runWorkspaceFilesystemOperation({ kind: "mkdir", dir }, guard);
+    assertHost?.();
+    expiryEvidence = await captureWorkspaceFilesystemEvidence(dir, !recentAttestation);
   }
   assertHost?.();
-  expiryEvidence = await captureWorkspaceFilesystemEvidence(dir, !recentAttestation);
 
   const bootstrapPath = path.join(dir, DEFAULT_BOOTSTRAP_FILENAME);
   if (!params?.ensureBootstrapFiles || initialState.setup.bootstrapDeferred) {

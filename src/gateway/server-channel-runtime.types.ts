@@ -37,6 +37,8 @@ export type ChannelRuntimeSnapshotOptions = {
   channelId?: ChannelId;
   /** Controls read recorded state without invoking fallible diagnostic inspectors. */
   inspectAccounts?: boolean;
+  /** Skip channels without a running lifetime during host thaw. */
+  runningChannelsOnly?: boolean;
 };
 
 export type ChannelRuntimeSnapshot = {

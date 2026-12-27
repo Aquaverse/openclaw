@@ -88,7 +88,17 @@ describe("managed credential isolation", () => {
     };
     // Cold reads start the existing worker, which inherits the process environment.
     // Display results never carry a child-command environment, cold or warm.
-    expect(await preparePersonalGitHubPublicationIdentity(params)).not.toHaveProperty("env");
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    try {
+      expect(await preparePersonalGitHubPublicationIdentity(params)).not.toHaveProperty("env");
+      const calls = vi.mocked(fetch).mock.calls.length;
+      now.mockReturnValue(61001);
+      const verified = await preparePersonalGitHubPublicationIdentity(params);
+      expect(verified.stale).not.toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(calls + 1);
+    } finally {
+      now.mockRestore();
+    }
     const ambient = process.env;
     let enumerations = 0;
     process.env = new Proxy(ambient, {

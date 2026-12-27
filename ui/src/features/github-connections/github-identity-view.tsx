@@ -473,7 +473,7 @@ export function GitHubVerification(
     if (!current || current.completion !== view().statusCompletion || view().authorizationActive) {
       return "";
     }
-    if (current.failed) {
+    if (current.failed || (!view().loading && view().verificationFailed)) {
       return t("agentTools.githubVerifyFailed");
     }
     if (view().loading) {

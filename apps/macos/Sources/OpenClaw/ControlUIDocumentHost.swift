@@ -29,8 +29,53 @@ final class ControlUIDocumentHost {
     let browserSessionLease: DashboardBrowserSessionStore.Lease?
     private(set) var generation: UInt64 = 0
     var sourceID = UUID().uuidString
-    var hasLiveContent = false
-    var isShowingFailurePage = false
+    var hasLiveContent = false {
+        didSet { if self.hasLiveContent { self.endDesktopLoad() } }
+    }
+
+    var isShowingFailurePage = false {
+        didSet { if self.isShowingFailurePage { self.endDesktopLoad() } }
+    }
+
+    private var loadDelay: Task<Void, Never>?
+    private var loadIndicator: NSProgressIndicator?
+    private var loadStarted: ContinuousClock.Instant?
+
+    private func endDesktopLoad() {
+        self.loadDelay?.cancel()
+        self.loadDelay = nil
+        self.loadIndicator?.stopAnimation(nil)
+        self.loadIndicator?.removeFromSuperview()
+        self.loadIndicator = nil
+        if let start = self.loadStarted {
+            let elapsed = start.duration(to: .now) / .milliseconds(1)
+            traceLog("[dashboard] desktopLoad elapsedMs=\(Int(elapsed)) ready=\(self.hasLiveContent)")
+            self.loadStarted = nil
+        }
+    }
+
+    // A signed navigation can wait for Gateway admission after wake. Never
+    // display a snapshot from a previous account or replay pending commands.
+    private func monitorDesktopLoad() {
+        self.loadStarted = .now
+        self.loadDelay = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
+            guard let self, !Task.isCancelled, self.isAvailable(), !self.hasLiveContent,
+                  !self.isShowingFailurePage else { return }
+            let indicator = NSProgressIndicator()
+            indicator.style = .spinning
+            indicator.controlSize = .regular
+            indicator.translatesAutoresizingMaskIntoConstraints = false
+            self.webView.addSubview(indicator)
+            NSLayoutConstraint.activate([
+                indicator.centerXAnchor.constraint(equalTo: self.webView.centerXAnchor),
+                indicator.centerYAnchor.constraint(equalTo: self.webView.centerYAnchor),
+            ])
+            self.loadIndicator = indicator
+            indicator.startAnimation(nil)
+        }
+    }
+
     private(set) var pendingLoad: Task<Void, Never>?
     private var desktopSession: AskPepioDesktopSession?
     private var lastDesktopProof: ContinuousClock.Instant?
@@ -147,6 +192,7 @@ final class ControlUIDocumentHost {
                 self.webView.load(URLRequest(url: url))
                 return
             }
+            self.monitorDesktopLoad()
             self.webView.load(session.documentRequest)
             self.desktopSession = session
             self.lastDesktopProof = .now
@@ -206,13 +252,15 @@ final class ControlUIDocumentHost {
             if result == .retired {
                 self.desktopSession = nil
             } else if let nextDelay {
-                self.scheduleDesktopRenewal(after: nextDelay, retried: result == .response(403) || result == .response(401))
+                let retry = result == .response(0) || result == .response(403) || result == .response(401)
+                self.scheduleDesktopRenewal(after: nextDelay, retried: retry)
             }
             // After two denials wait for activation. Each attempt rechecks the pinned owner.
         }
     }
 
     func retirePendingLoad() {
+        self.endDesktopLoad()
         self.desktopSession = nil
         self.lastDesktopProof = nil
         self.desktopRenewal?.cancel()

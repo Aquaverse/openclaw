@@ -303,9 +303,13 @@ export function startGatewayMaintenanceTimers(params: {
         pendingFrozenMs = Math.max(pendingFrozenMs ?? 0, gapMs - TICK_INTERVAL_MS);
         // Capture before admission checks or any awaited recovery step: another
         // owner may replace these accounts while this thaw waits for idle work.
+        const captureStarted = performance.now();
         const targets = captureThawRestartTargets(
           params.channelManager,
           pendingChannelRestart?.targets,
+        );
+        params.logHealth.info(
+          `host thaw captureMs=${Math.round(performance.now() - captureStarted)} targets=${targets.length}`,
         );
         pendingChannelRestart = {
           deadlineAtMs: nowMs + HOST_THAW_RESTART_WINDOW_MS,

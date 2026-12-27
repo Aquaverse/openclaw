@@ -317,7 +317,8 @@ async function verifyPersonalGitHubProfile(params: PersonalGitHubIdentityPrepara
   }
   assertSelected();
   const probe = await verifyGitHubCredential(token, {
-    allowStale: params.forDisplay,
+    // A verification result must await the current probe. Display still omits the child environment.
+    allowStale: false,
     assertCurrent: assertSelected,
   });
   assertSelected();

@@ -1,3 +1,4 @@
+import { buildChannelAccountSnapshotFromInspection } from "../channels/account-summary.js";
 import type { ChannelAccountSnapshot, ChannelId } from "../channels/plugins/types.public.js";
 
 export type ChannelStartFence = {
@@ -42,4 +43,24 @@ export function pauseChannelStarts(
       }
     }
   };
+}
+
+/** Combine recorded diagnostics with live status without calling a paused plugin. */
+export function projectFencedChannelAccounts(
+  snapshot: NonNullable<ChannelStartFence["snapshot"]>,
+  runtimes: ReadonlyMap<string, ChannelAccountSnapshot>,
+) {
+  return Object.fromEntries(
+    Object.entries(snapshot.accounts).map(([id, captured]): [string, ChannelAccountSnapshot] => {
+      const runtime = { ...captured, ...runtimes.get(id) };
+      return [
+        id,
+        buildChannelAccountSnapshotFromInspection({
+          account: runtime,
+          accountId: id,
+          runtime,
+        }),
+      ];
+    }),
+  );
 }

@@ -46,9 +46,16 @@ beforeEach(() => {
 afterEach(resetGatewayWorkAdmission);
 
 describe("post-ready maintenance scheduling", () => {
-  it.each(["ai.pepio", "other"])(
-    "trims workers and warms navigation and configured MCP modules once when idle for %s",
-    async (label) => {
+  it.each([
+    ["ai.pepio", 1],
+    ["ai.pepio", 4],
+    ["other", 1],
+  ] as const)(
+    "warms desktop navigation before maintenance and trims only under pressure for %s with %i GiB",
+    async (label, freeGiB) => {
+      const available = vi
+        .spyOn(hostMemory, "readHostFreeMemoryBytes")
+        .mockReturnValue(freeGiB * 1024 ** 3);
       warmMcp.mockClear();
       warmNavigation.mockClear();
       const memory = vi.spyOn(hostMemory, "isConstrainedProcessLowOnMemory").mockReturnValue(false);
@@ -58,6 +65,7 @@ describe("post-ready maintenance scheduling", () => {
       const pressure = channel("openclaw.memory.critical");
       const onTrim = vi.fn();
       pressure.subscribe(onTrim);
+      const attached = createDeferredCore();
       const cron = { start: vi.fn(async () => undefined) };
       const params = createPostReadyMaintenanceScheduleParams({
         scheduler,
@@ -66,9 +74,18 @@ describe("post-ready maintenance scheduling", () => {
       try {
         scheduleGatewayPostReadyMaintenance({
           ...params,
+          waitForPostReadyWork: () => attached.promise,
           cronConfig: { mcp: { servers: { demo: { command: "demo" } } } },
         });
-        await clock.advanceBy(1);
+        const starting = clock.advanceBy(1);
+        try {
+          if (label === "ai.pepio") {
+            await vi.waitFor(() => expect(warmNavigation).toHaveBeenCalledOnce());
+          }
+        } finally {
+          attached.resolve();
+          await starting;
+        }
         expect(warmNavigation).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
         expect(cron.start).toHaveBeenCalledOnce();
         expect(onTrim).not.toHaveBeenCalled();
@@ -91,11 +108,12 @@ describe("post-ready maintenance scheduling", () => {
         expect(warmNavigation).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
         expect(warmMcp).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
         expect(onTrim.mock.calls.map(([critical]) => critical)).toEqual(
-          label === "ai.pepio" ? [false] : [],
+          label === "ai.pepio" && freeGiB < 2 ? [false] : [],
         );
         expect(cron.start).toHaveBeenCalledOnce();
       } finally {
         memory.mockRestore();
+        available.mockRestore();
         pressure.unsubscribe(onTrim);
         vi.unstubAllEnvs();
         await scheduler.stop();

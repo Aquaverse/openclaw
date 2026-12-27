@@ -64,6 +64,7 @@ struct AskPepioDesktopSession {
             switch self {
             case .retired: nil
             case .response(204): .seconds(7 * 3600)
+            case .response(0): retried ? .seconds(30) : .seconds(2)
             case .response(401), .response(403): retried ? nil : .seconds(2)
             default: .seconds(30)
             }

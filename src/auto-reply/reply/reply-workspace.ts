@@ -39,16 +39,24 @@ export async function prepareReplyWorkspace(params: {
     assertCurrent();
     return { dir: options.dir };
   }
+  const started = performance.now();
   const { resolveAcpAgentWorkspaceProvisioningForTurn } =
     await import("../../agents/acp-workspace-provisioning.js");
   const provisioning = await resolveAcpAgentWorkspaceProvisioningForTurn(params.provisioningInput);
   assertCurrent();
+  const provisioned = performance.now();
   const workspace = await ensureAgentWorkspace({
     ...options,
     provisioning,
     guard: { assertHost: assertCurrent },
   });
   assertCurrent();
+  const elapsed = performance.now() - started;
+  if (elapsed >= 250) {
+    console.warn(
+      `[trace:reply-workspace] provisioningMs=${Math.round(provisioned - started)} ensureMs=${Math.round(started + elapsed - provisioned)} totalMs=${Math.round(elapsed)}`,
+    );
+  }
   return workspace;
 }
 

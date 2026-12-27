@@ -164,12 +164,26 @@ export function PendingGitHubStatus(props: {
 
 export function InlineGitHubAuthorization(props: {
   active: boolean;
+  pendingTitle: string;
   title: string;
   github: ReturnType<typeof createGitHubIdentityView>;
   close: () => void;
 }) {
   return (
-    <Show when={props.active} fallback={<div role="status">{t("common.loading")}</div>}>
+    <Show
+      when={props.active}
+      fallback={
+        <section
+          class="apps-connections__section"
+          aria-busy="true"
+          aria-labelledby="apps-connections-pending"
+        >
+          <div class="apps-connections__section-heading">
+            <h2 id="apps-connections-pending">{props.pendingTitle}</h2>
+          </div>
+        </section>
+      }
+    >
       <section
         class="apps-connections__card apps-connections__github-auth"
         aria-label={props.title}

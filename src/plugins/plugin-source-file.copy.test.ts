@@ -46,6 +46,22 @@ it("copies small files through owned descriptors with the same bytes, identity a
   expect(fs.readFileSync(target)).toEqual(bytes);
 });
 
+it.skipIf(process.platform !== "darwin")(
+  "hashes non-executable medium JS during its bounded transfer",
+  () => {
+    const { source, target, bytes, copy } = fixture(Buffer.alloc(128 * 1024, "x"));
+    fs.chmodSync(source, 0o644);
+    const transfer = vi.spyOn(fsSafe, "copyFileDescriptorSync");
+    expect(copy()).toMatchObject({
+      contentHash: createHash("sha256").update(bytes).digest("hex"),
+      sizeBytes: bytes.length,
+    });
+    expect(transfer).toHaveBeenCalledOnce();
+    expect(fs.readFileSync(target)).toEqual(bytes);
+    expect(fs.statSync(target).mode & 0o777).toBe(0o600);
+  },
+);
+
 it("refuses source growth during the bounded transfer", () => {
   const { source, copy } = fixture();
   const write = fs.writeSync;

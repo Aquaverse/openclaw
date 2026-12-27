@@ -104,7 +104,9 @@ export function createPluginSourceDirectoryCapture(
 
 // Capture and native module hooks are synchronous; no read retains this scratch buffer.
 const scratch = Buffer.allocUnsafe(64 * 1024);
-const SMALL_SOURCE_COPY_BYTES = 64 * 1024;
+// On macOS, copying medium JS bundles through the admitted descriptor avoids
+// reopening both paths for a clone and rereading the clone to calculate its digest.
+const SMALL_SOURCE_COPY_BYTES = 64n * 1024n;
 
 export const pluginSourceStatIdentity = (
   stat: fs.BigIntStats,
@@ -217,7 +219,11 @@ export function copyPluginSourceFile(
         // Windows needs this path most: fs-safe skips native copies and path-admission
         // caching on win32, so guarded clones of every small file stall Gateway startup.
         if (
-          admitted.size <= BigInt(SMALL_SOURCE_COPY_BYTES) &&
+          (admitted.size <= SMALL_SOURCE_COPY_BYTES ||
+            (process.platform === "darwin" &&
+              (admitted.mode & 0o111n) === 0n &&
+              admitted.size <= 1024n * 1024n &&
+              /\.[cm]?js$/iu.test(source))) &&
           !/\.(?:node|so|dylib|dll)$/iu.test(source) &&
           !isPluginNativeDescriptor(fd) &&
           fs.realpathSync.native(path.dirname(target)) === path.dirname(target)

@@ -34,6 +34,18 @@ describe("channel account scheduling lifetime", () => {
     resetGatewayWorkAdmission();
   });
 
+  it("does not enumerate idle channels just to recover running accounts after sleep", () => {
+    const listAccountIds = vi.fn(() => ["first"]);
+    const registry = createTestChannelRegistry(
+      createTestPlugin({ listAccountIds, startAccount: async () => {} }),
+    );
+    const manager = createTestChannelManager({ getPluginRegistry: () => registry });
+    listAccountIds.mockClear();
+    expect(captureThawRestartTargets(manager)).toEqual([]);
+    expect(listAccountIds).not.toHaveBeenCalled();
+    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.first).toBeDefined();
+  });
+
   it("stops thaw restarts once admission closes mid-pass", async () => {
     const starts: string[] = [];
     const stops: string[] = [];

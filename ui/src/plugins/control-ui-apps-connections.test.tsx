@@ -234,6 +234,7 @@ it("publishes the initial cards together and joins overlapping presentation read
   ) as HTMLElement & { presented: boolean };
   await vi.waitFor(() => expect(gatewayRequest).toHaveBeenCalled());
   element.presented = true;
+  expect(view.container.querySelector("#apps-connections-pending")).not.toBeNull();
   expect(view.container.querySelector(".apps-connections__count")).toBeNull();
   pending.resolve({ accounts: [] });
   await vi.waitFor(() => expect(view.container.textContent).toContain("Slack"));

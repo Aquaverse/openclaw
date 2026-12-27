@@ -14,7 +14,7 @@ import {
 } from "../infra/delivery-queue-sqlite.js";
 import { computeBackoffMs } from "../infra/delivery-recovery.shared.js";
 import type { GatewayScheduler } from "../infra/gateway-scheduler.js";
-import { isConstrainedProcessLowOnMemory } from "../infra/host-memory.js";
+import { isConstrainedProcessLowOnMemory, readHostFreeMemoryBytes } from "../infra/host-memory.js";
 import type { DeliverOutboundPayloadsParams } from "../infra/outbound/deliver.js";
 import {
   schedulePendingSessionDeliveries,
@@ -146,8 +146,10 @@ export function scheduleGatewayPostReadyMaintenance(params: {
     // Build only the current registry's browser assets. Scope checks and
     // activation still belong to each authenticated dashboard connection.
     if (params.cronConfig.gateway?.controlUi?.enabled !== false) {
+      const queuedAt = performance.now();
       scheduleGatewayIdleTask({
         ...idle,
+        waitForReady: undefined,
         id: "startup:askpepio-navigation",
         // First-paint assets must not wait for an empty RPC queue. Keep the
         // restart, memory, shutdown and suspension gates of the scheduler.
@@ -162,7 +164,7 @@ export function scheduleGatewayPostReadyMaintenance(params: {
           signal.throwIfAborted();
           const catalog = await listControlUiPluginCatalog();
           params.log.info(
-            `[trace:plugins] navigationCatalogMs=${Math.round(performance.now() - started)} plugins=${catalog.plugins.length} diagnostics=${catalog.diagnostics.length}`,
+            `[trace:plugins] navigationCatalogMs=${Math.round(performance.now() - started)} navigationQueueMs=${Math.round(started - queuedAt)} plugins=${catalog.plugins.length} diagnostics=${catalog.diagnostics.length}`,
           );
         },
       });
@@ -201,6 +203,12 @@ export function scheduleGatewayPostReadyMaintenance(params: {
       isBusy: isRecovering,
       errorMessage: "AskPepio idle worker cleanup failed",
       run: async () => {
+        // Don't discard freshly warmed history and plugin workers on a healthy desktop.
+        // Real pressure notifications and per-worker idle deadlines still apply.
+        if (!isConstrainedProcessLowOnMemory() && readHostFreeMemoryBytes() >= 2 * 1024 ** 3) {
+          params.log.info("[trace:plugins] startupWorkerTrim=skipped reason=memory-available");
+          return;
+        }
         channel("openclaw.memory.critical").publish(false);
         // Worker retirement is asynchronous. Sample later without holding admission.
         params.scheduler.schedule({
