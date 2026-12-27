@@ -314,11 +314,14 @@ enum DesktopAccount {
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
     }
 
-    @MainActor static func desktopSession(for url: URL) -> AskPepioDesktopSession? {
+    @MainActor static func desktopSession(for url: URL) throws -> AskPepioDesktopSession? {
         guard self.enabled else { return nil }
-        let owner = self.loginDirectory(.current).appendingPathComponent("browser-owner")
-        guard let record = try? String(contentsOf: owner, encoding: .utf8) else { return nil }
-        return AskPepioDesktopSession(url: url, gatewayPort: GatewayEnvironment.gatewayPort(), owner: record)
+        let directory = self.loginDirectory(.current)
+        let owner = directory.appendingPathComponent("browser-owner")
+        guard !self.requiresSignIn(in: directory), let account = try self.session(),
+              let record = try? String(contentsOf: owner, encoding: .utf8) else { return nil }
+        return AskPepioDesktopSession(
+            url: url, gatewayPort: GatewayEnvironment.gatewayPort(), owner: record, account: account)
     }
 
     static func profile(for user: UUID) throws -> AppProfile {
