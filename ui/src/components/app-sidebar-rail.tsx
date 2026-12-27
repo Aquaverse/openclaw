@@ -17,6 +17,7 @@ import {
   type SidebarZoneEntry,
 } from "../app-navigation.ts";
 import { isMobileNavLayout } from "../app/mobile-nav-layout.ts";
+import { observeDesktopRail } from "../app/native-gateway-recovery.ts";
 import { beginNativeWindowDragFromTopInset } from "../app/native-window-drag.ts";
 import { handleContextMenuEvent } from "../lib/keyboard-shortcuts.ts";
 import { handleNavigationClick } from "../lib/navigation-click.ts";
@@ -173,6 +174,10 @@ function attachRailPeek(host: AppSidebarRenderHost, rail: HTMLElement): () => vo
     }
   }
   removeListeners.push(listen(rail, "pointerover", over));
+  const stopTiming = observeDesktopRail(window, rail);
+  if (stopTiming) {
+    removeListeners.push(stopTiming);
+  }
   return () => {
     clearTimeout(timer);
     for (const remove of removeListeners) {

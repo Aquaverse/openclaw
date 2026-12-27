@@ -3,8 +3,9 @@
 import type { ControlUiComponentHandle } from "openclaw/plugin-sdk/control-ui";
 import { expect, it, vi } from "vitest";
 import { createConnectionsPage } from "./connections-page.ts";
+import { lazyRailView } from "./rail-view.ts";
 
-it("mounts the host-owned connections surface and follows locale and presentation updates", () => {
+it.each(["direct", "deferred"])("connections updates (%s)", async (mode) => {
   const update = vi.fn();
   const dispose = vi.fn();
   const mountAppsConnections = vi.fn(
@@ -25,7 +26,17 @@ it("mounts the host-owned connections surface and follows locale and presentatio
       mountDefault: () => () => undefined,
     }) as never;
 
-  const mounted = createConnectionsPage()(container, context(true));
+  const view =
+    mode === "direct" ? createConnectionsPage() : lazyRailView(async () => createConnectionsPage());
+  if (mode === "deferred") {
+    const stale = view(container, context(true));
+    stale?.dispose?.();
+  }
+  const mounted = view(container, context(mode === "direct"));
+  if (mode === "deferred") {
+    mounted?.update?.(context(true));
+    await vi.waitFor(() => expect(mountAppsConnections).toHaveBeenCalledOnce());
+  }
   expect(mountAppsConnections).toHaveBeenCalledWith(container, {
     title: "Apps & connections",
     subtitle:

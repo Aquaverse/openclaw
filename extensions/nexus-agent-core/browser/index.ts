@@ -3,10 +3,8 @@
 // registered: it duplicated these destinations as an obsolete "Nexus" item in the overflow menu.
 import { defineControlUiPlugin } from "openclaw/plugin-sdk/control-ui";
 import { resolveLang, tr, type Lang } from "../src/i18n.js";
-import { createConnectionsPage, NEXUS_CONNECTIONS_PAGE_ID } from "./connections-page.ts";
-import { createNexusPage, NEXUS_RAIL_PAGE_ID } from "./page.ts";
+import { lazyRailView, NEXUS_CONNECTIONS_PAGE_ID, NEXUS_RAIL_PAGE_ID } from "./rail-view.ts";
 import { mountChatShares, SHARES_PAGE } from "./share-status.ts";
-import { mountShares } from "./shares-page.ts";
 
 type RailDestination = {
   id: string;
@@ -100,17 +98,19 @@ export default defineControlUiPlugin({
       host.ui.registerPage({
         id: SHARES_PAGE,
         label: tr(lang, "nav.rail.shares"),
-        mount: mountShares,
+        mount: lazyRailView(async () => (await import("./shares-page.ts")).mountShares),
       }),
       host.ui.registerPage({
         id: NEXUS_RAIL_PAGE_ID,
         label: "Ask Pepio",
-        mount: createNexusPage(NEXUS_RAIL_PAGE_ID),
+        mount: lazyRailView(async () => (await import("./page.ts")).createNexusPage()),
       }),
       host.ui.registerPage({
         id: NEXUS_CONNECTIONS_PAGE_ID,
         label: tr(lang, "nav.rail.connections"),
-        mount: createConnectionsPage(),
+        mount: lazyRailView(async () =>
+          (await import("./connections-page.ts")).createConnectionsPage(),
+        ),
       }),
     ];
     const unsubscribe = host.subscribe(() => {

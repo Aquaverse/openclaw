@@ -37,4 +37,14 @@ struct AskPepioDesktopSessionTests {
         let legacy = try #require(grant(user, secret))
         #expect(legacy.documentRequest.value(forHTTPHeaderField: "X-AskPepio-Desktop-Access") == nil)
     }
+
+    @Test func retriesOnlyTransientDenialsAndPreservesOrigin() {
+        typealias Renewal = AskPepioDesktopSession.Renewal
+        #expect(Renewal.retired.nextDelay(retried: false) == nil)
+        #expect(Renewal.response(403).nextDelay(retried: false) == .seconds(2))
+        #expect(Renewal.response(403).nextDelay(retried: true) == nil)
+        #expect(Renewal.response(0).nextDelay(retried: false) == .seconds(30))
+        #expect(Renewal.response(204).nextDelay(retried: true) == .seconds(7 * 3600))
+        #expect(AskPepioDesktopSession.renewalScript.contains("referrerPolicy: 'same-origin'"))
+    }
 }

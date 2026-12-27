@@ -617,6 +617,12 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
             }
             updater.checkForUpdates(nil)
         case Self.commandsMessageHandlerName:
+            if let payload = message.body as? [String: Any], payload["type"] as? String == "rail-ready" {
+                guard let clock = payload["clockMs"] as? Int, let tools = payload["toolsMs"] as? Int,
+                      let count = payload["count"] as? Int, clock >= 0, tools >= 0, count > 0 else { return }
+                traceLog("[dashboard] railReady clockMs=\(clock) toolsMs=\(tools) gapMs=\(tools - clock) count=\(count)")
+                return
+            }
             if let payload = message.body as? [String: Any], payload["type"] as? String == "gateway-recovery" {
                 guard let stage = payload["stage"] as? String,
                       ["transport-lost", "retry", "reload", "connected", "paused"].contains(stage),

@@ -299,6 +299,8 @@ export const PluginsListParamsSchema = closedObject({});
 
 /** Installed and curated plugin catalog visible to the current gateway client. */
 export const PluginsListResultSchema = closedObject({
+  /** Display hints only. Never use these declarations to authorize or execute a tool. */
+  activityToolOwners: Type.Optional(Type.Record(NonEmptyString, NonEmptyString)),
   generation: Type.Optional(Type.Integer({ minimum: 0 })),
   plugins: Type.Array(PluginCatalogEntrySchema),
   diagnostics: Type.Array(Type.Unknown()),

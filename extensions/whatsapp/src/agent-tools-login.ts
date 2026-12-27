@@ -7,7 +7,6 @@ import type { OpenClawPluginApi, OpenClawPluginToolContext } from "openclaw/plug
 import { readNonBlankString } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { textResult } from "openclaw/plugin-sdk/tool-results";
 import { Type } from "typebox";
-import { startWebLoginWithQr, waitForWebLogin } from "../login-qr-api.js";
 
 const QR_DATA_URL_MAX_LENGTH = 16_384;
 
@@ -82,6 +81,7 @@ export function createWhatsAppLoginTool(
       }
       const accountId = readNonBlankString((args as { accountId?: unknown }).accountId);
       const timeoutMs = readPositiveIntegerParam(args as Record<string, unknown>, "timeoutMs");
+      const { startWebLoginWithQr, waitForWebLogin } = await import("../login-qr-api.js");
       if (action === "wait") {
         const result = await waitForWebLogin({
           accountId,

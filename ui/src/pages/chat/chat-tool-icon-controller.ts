@@ -1,8 +1,10 @@
 import { createMemo, createSignal, onCleanup } from "solid-js";
 import {
   isKnownCoreToolId,
-  resolveCoreToolFactoryFamily,
+  isCoreCodingSurfaceToolName,
+  isPluginBuiltCoreToolId,
 } from "../../../../src/agents/core-tool-facts.ts";
+import { AUTOMATIONS_TOOL_NAME } from "../../../../src/agents/tools/automations-tool-name.ts";
 import type { ToolsEffectiveResult } from "../../api/types.ts";
 import type { ApplicationContext } from "../../app/context.ts";
 import { canCallGatewayMethod } from "../../lib/gateway-methods.ts";
@@ -127,17 +129,29 @@ export function createChatToolIcons(readSource: () => ToolIconSource): PluginToo
       pending.clear();
       active.loading = true;
       const options = { signal: active.controller.signal };
-      void Promise.all([
-        active.client.request<ToolsEffectiveResult>("tools.effective", active.session, options),
-        (active.plugins ??= active.client
-          .request<PluginListResult>("plugins.list", {}, options)
-          .catch((error: unknown) => {
-            // A later newly displayed tool can recover metadata after a failed read.
-            active.plugins = undefined;
-            throw error;
-          })),
-      ])
-        .then(([tools, plugins]) => {
+      const catalog = (active.plugins ??= active.client
+        .request<PluginListResult>("plugins.list", {}, options)
+        .catch((error: unknown) => {
+          active.plugins = undefined;
+          throw error;
+        }));
+      void catalog
+        .then(async (plugins) => {
+          if (!isCurrent()) {
+            return;
+          }
+          // A previous Gateway has no display projection. Only it needs the old lookup.
+          const tools = plugins.activityToolOwners
+            ? Object.entries(plugins.activityToolOwners)
+                .filter(([id]) => !isKnownCoreToolId(id) || isPluginBuiltCoreToolId(id))
+                .map(([id, pluginId]) => ({ id, pluginId, source: "plugin" }))
+            : (
+                await active.client.request<ToolsEffectiveResult>(
+                  "tools.effective",
+                  active.session,
+                  options,
+                )
+              ).groups.flatMap((group) => group.tools);
           if (!isCurrent()) {
             return;
           }
@@ -153,30 +167,27 @@ export function createChatToolIcons(readSource: () => ToolIconSource): PluginToo
           );
           const keys = new Map<string, string[]>();
           artwork.clear();
-          // Effective inventory retains plugin ownership for built-ins such as Browser and Canvas.
-          for (const group of tools.groups) {
-            for (const tool of group.tools) {
-              const pluginId = tool.pluginId;
-              const available = pluginId ? availableIcons.get(pluginId) : undefined;
-              const override = available?.tools.has(tool.id) ? tool.id : undefined;
-              const candidates: string[] = [];
-              // Shared capabilities keep their semantic glyph, independent of provider artwork.
-              if (pluginId && tool.source !== "core") {
-                if (available?.branding && !isKnownCoreToolId(tool.id)) {
-                  const key = JSON.stringify([pluginId, "brand"]);
-                  artwork.set(key, { pluginId, branding: true });
-                  candidates.push(key);
-                }
-                if (override || available?.default) {
-                  const key = JSON.stringify([pluginId, "activity", override ?? null]);
-                  artwork.set(key, { pluginId, tool: override, branding: false });
-                  candidates.push(key);
-                }
+          for (const tool of tools) {
+            const pluginId = tool.pluginId;
+            const available = pluginId ? availableIcons.get(pluginId) : undefined;
+            const override = available?.tools.has(tool.id) ? tool.id : undefined;
+            const candidates: string[] = [];
+            // Shared capabilities keep their semantic glyph, independent of provider artwork.
+            if (pluginId && tool.source !== "core") {
+              if (available?.branding && !isKnownCoreToolId(tool.id)) {
+                const key = JSON.stringify([pluginId, "brand"]);
+                artwork.set(key, { pluginId, branding: true });
+                candidates.push(key);
               }
-              keys.set(tool.id, candidates);
-              known.add(tool.id);
-              pending.delete(tool.id);
+              if (override || available?.default) {
+                const key = JSON.stringify([pluginId, "activity", override ?? null]);
+                artwork.set(key, { pluginId, tool: override, branding: false });
+                candidates.push(key);
+              }
             }
+            keys.set(tool.id, candidates);
+            known.add(tool.id);
+            pending.delete(tool.id);
           }
           setToolKeys((previous) => new Map([...previous, ...keys]));
           loader.reconcileKeys(new Set(artwork.keys()));
@@ -203,8 +214,7 @@ export function createChatToolIcons(readSource: () => ToolIconSource): PluginToo
       get(name: string) {
         // Filesystem and shell tools always render the local glyph. Replaying their
         // history must not instantiate an agent tool inventory just to find no artwork.
-        const family = resolveCoreToolFactoryFamily(name);
-        if (family === "base-coding" || family === "shell") {
+        if (isCoreCodingSurfaceToolName(name) || name === AUTOMATIONS_TOOL_NAME) {
           return undefined;
         }
         const keys = toolKeys();

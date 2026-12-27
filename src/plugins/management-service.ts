@@ -517,11 +517,24 @@ export const listManagedPlugins = withManagedPluginCache(
         message: `Official plugin catalog fallback: ${officialCatalog.error}`,
       });
     }
+    const visible = (
+      params.view === "inventory" ? plugins : plugins.filter(idFeatureVisible(params.config))
+    ).toSorted(compareCatalogEntries);
+    // Historical activity needs artwork, not an executable model-specific inventory.
+    // Ambiguous declarations and undeclared dynamic tools keep their neutral glyph.
+    const owners = new Map<string, string>();
+    for (const plugin of visible) {
+      if (!plugin.installed || !plugin.enabled || plugin.state === "error") {
+        continue;
+      }
+      const manifest = metadata.byPluginId.get(plugin.id);
+      for (const id of manifest?.contracts?.tools ?? []) {
+        owners.set(id, owners.has(id) && owners.get(id) !== plugin.id ? "" : plugin.id);
+      }
+    }
     return {
-      plugins: (params.view === "inventory"
-        ? plugins
-        : plugins.filter(idFeatureVisible(params.config))
-      ).toSorted(compareCatalogEntries),
+      plugins: visible,
+      activityToolOwners: Object.fromEntries([...owners].filter(([, owner]) => owner)),
       diagnostics,
       mutationAllowed: !resolveIsConfigReadOnly(env),
     };

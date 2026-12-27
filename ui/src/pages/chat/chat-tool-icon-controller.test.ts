@@ -161,9 +161,20 @@ describe("chat tool icon ownership", () => {
     },
   );
 
+  it("projects history artwork without constructing agent tools on current gateways", async () => {
+    const { icon, request, fetch } = setup();
+    request.mockResolvedValue({ ...plugins, activityToolOwners: { meeting_status: "meetings" } });
+    icon("meeting_status");
+    icon("missing");
+    await vi.waitFor(() => expect(icon("meeting_status")?.url).toBe("blob:plugin-icon"));
+    expect(icon("missing")).toBeUndefined();
+    expect(request.mock.calls.map(([method]) => method)).toEqual(["plugins.list"]);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("renders filesystem and shell history without loading either inventory", async () => {
     const { icon, request } = setup();
-    for (const name of ["read", "write", "edit", "exec", "process", "apply_patch"]) {
+    for (const name of ["read", "write", "edit", "exec", "process", "apply_patch", "automations"]) {
       expect(icon(name)).toBeUndefined();
     }
     await Promise.resolve();

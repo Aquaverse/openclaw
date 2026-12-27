@@ -138,3 +138,43 @@ export function nativeGatewayRecovery(host: NativeHost, doc: Document) {
     },
   };
 }
+
+// Measure link availability, not RPC completion. Recovery placeholders are disabled buttons.
+export function observeDesktopRail(host: NativeHost, rail: HTMLElement) {
+  const bridge = host.webkit?.messageHandlers?.openclawCommands;
+  if (!bridge || !isLoopbackHostname(host.location.hostname)) {
+    return;
+  }
+  let clock: number | undefined;
+  let tools: number | undefined;
+  const observer = new MutationObserver(sample);
+  const stop = () => {
+    observer.disconnect();
+    clearTimeout(deadline);
+  };
+  const deadline = setTimeout(stop, 30000);
+  function sample() {
+    const now = Math.round(performance.now());
+    if (clock === undefined && rail.querySelector('[data-sidebar-entry="route:cron"] a')) {
+      clock = now;
+    }
+    const count = rail.querySelectorAll('[data-rail-navigation^="nexus-agent-core/"] a').length;
+    if (count && tools === undefined) {
+      tools = now;
+    }
+    if (tools !== undefined && clock !== undefined) {
+      stop();
+      try {
+        const payload = { type: "rail-ready", clockMs: clock, toolsMs: tools, count };
+        // WKScriptMessageHandler takes one argument.
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        bridge?.postMessage(payload);
+      } catch {
+        // The native window may already have closed.
+      }
+    }
+  }
+  observer.observe(rail, { childList: true, subtree: true });
+  sample();
+  return stop;
+}

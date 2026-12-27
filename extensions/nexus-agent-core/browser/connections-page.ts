@@ -1,8 +1,6 @@
 import type { ControlUiView } from "openclaw/plugin-sdk/control-ui";
 import { resolveLang, tr } from "../src/i18n.js";
 
-export const NEXUS_CONNECTIONS_PAGE_ID = "nexus-connections";
-
 export function createConnectionsPage(): ControlUiView {
   return (container, initial) => {
     let context = initial;

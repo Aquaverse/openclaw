@@ -560,6 +560,7 @@ describe("managed plugin catalog", () => {
       const taskPath = "/tmp/workboard/assets/activity/task.svg";
       mockMetadata({
         enabled: hasDefault,
+        contracts: { tools: ["task"] },
         activityIconPath: hasDefault ? activityIconPath : undefined,
         toolActivityIconPaths: hasDefault
           ? Object.fromEntries([
@@ -568,11 +569,15 @@ describe("managed plugin catalog", () => {
             ])
           : { task: taskPath },
       });
-      const catalog = await listLocalPlugins();
+      const catalog = await listLocalPlugins({
+        plugins: { entries: { workboard: { enabled: hasDefault } } },
+      });
       expect(catalog.plugins[0]).toMatchObject({
         id: "workboard",
+        enabled: hasDefault,
         activityIconTools: hasDefault ? ["Task.Search", "__proto__"] : ["task"],
       });
+      expect(catalog.activityToolOwners).toEqual(hasDefault ? { task: "workboard" } : {});
       if (hasDefault) {
         expect(catalog.plugins[0]).toHaveProperty("hasActivityIcon", true);
       } else {

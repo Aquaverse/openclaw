@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 import { expect, it, vi, onTestFinished } from "vitest";
 import { registerControlUiReloadGuard } from "./document-reload-guard.ts";
-import { nativeGatewayRecovery } from "./native-gateway-recovery.ts";
+import { nativeGatewayRecovery, observeDesktopRail } from "./native-gateway-recovery.ts";
 
 function setup() {
   vi.useFakeTimers();
@@ -137,4 +137,21 @@ it("continues socket retries while a plugin dialog, rich draft or pending file i
   expect(reload).not.toHaveBeenCalled();
   file.remove();
   expect(tick()).toBe("reload");
+});
+
+it("reports the rail gap once for live links and ignores recovery placeholders", async () => {
+  const { host, postMessage } = setup();
+  postMessage.mockClear();
+  const rail = document.createElement("nav");
+  rail.innerHTML =
+    '<div data-sidebar-entry="route:cron"><a></a></div><div data-rail-navigation="nexus-agent-core/work"><button disabled></button></div>';
+  const stop = observeDesktopRail(host, rail);
+  expect(postMessage).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(171);
+  rail.lastElementChild?.append(document.createElement("a"));
+  await Promise.resolve();
+  expect(postMessage).toHaveBeenCalledOnce();
+  const [event] = postMessage.mock.calls[0]!;
+  expect(event.toolsMs - event.clockMs).toBe(171);
+  stop?.();
 });

@@ -6,8 +6,6 @@ import { normalizeE164 } from "openclaw/plugin-sdk/account-resolution";
 import { createActionGate, stringEnum } from "openclaw/plugin-sdk/channel-actions";
 import type { AnyAgentTool, OpenClawPluginApi } from "openclaw/plugin-sdk/core";
 import { safeStat } from "openclaw/plugin-sdk/path-existence-runtime";
-import { mulawToPcm } from "openclaw/plugin-sdk/realtime-voice";
-import { detectBinary } from "openclaw/plugin-sdk/setup-tools";
 import { resolveOAuthDir } from "openclaw/plugin-sdk/state-paths";
 import { shellEscape } from "openclaw/plugin-sdk/string-normalization-runtime";
 import { resolvePreferredOpenClawTmpDir } from "openclaw/plugin-sdk/temp-path";
@@ -15,7 +13,6 @@ import { jsonResult } from "openclaw/plugin-sdk/tool-results";
 import { Type, type Static } from "typebox";
 import { resolveWhatsAppAccount } from "./accounts.js";
 import { getWhatsAppConnectionController } from "./connection-controller-runtime-context.js";
-import { resolveJidToE164 } from "./targets-runtime.js";
 
 const MEOWCALLER_COMMAND = "meowcaller";
 const SESSION_DATABASE = "wa-voip.db";
@@ -77,6 +74,7 @@ export function registerWhatsAppCallTool(api: OpenClawPluginApi): void {
           return normalizeE164(senderId.replace(/^whatsapp:/i, ""));
         }
 
+        const { resolveJidToE164 } = await import("./targets-runtime.js");
         const account = resolveWhatsAppAccount({ cfg, accountId });
         const lidLookup =
           getWhatsAppConnectionController(accountId)?.getCurrentSock()?.signalRepository.lidMapping;
@@ -94,6 +92,7 @@ export function registerWhatsAppCallTool(api: OpenClawPluginApi): void {
         if (identity.e164) {
           return identity.e164;
         }
+        const { resolveJidToE164 } = await import("./targets-runtime.js");
         const account = resolveWhatsAppAccount({ cfg, accountId });
         const lidLookup = controller.getCurrentSock()?.signalRepository.lidMapping;
         return await resolveJidToE164(identity.jid ?? identity.lid, {
@@ -110,6 +109,7 @@ export function registerWhatsAppCallTool(api: OpenClawPluginApi): void {
         parameters: WhatsAppCallToolSchema,
         async execute(_toolCallId, rawParams, signal) {
           const params = rawParams as WhatsAppCallToolParams;
+          const { detectBinary } = await import("openclaw/plugin-sdk/setup-tools");
           const binaryFound = await detectBinary(MEOWCALLER_COMMAND);
           const sessionStoreFound = (await safeStat(sessionStorePath))?.isFile() === true;
           if (params.action === "status") {
@@ -178,6 +178,7 @@ export function registerWhatsAppCallTool(api: OpenClawPluginApi): void {
                 normalizedFormat === "ulaw_8000" ||
                 normalizedFormat === "raw-8khz-8bit-mono-mulaw"
               ) {
+                const { mulawToPcm } = await import("openclaw/plugin-sdk/realtime-voice");
                 pcm = mulawToPcm(pcm);
               } else {
                 throw new Error(

@@ -19,6 +19,7 @@ import { readGoalPrefs, writeGoalPrefs } from "./goal-prefs.ts";
 import { refreshOpenGoalDetail } from "./goals-view.ts";
 import { PEOPLE_PAGE_SIZE } from "./people-data.ts";
 import { attachPeopleList, type PeopleList } from "./people-list.ts";
+import { NEXUS_RAIL_PAGE_ID } from "./rail-view.ts";
 import {
   CLEANUP_HOME,
   FILES_HOME,
@@ -34,8 +35,7 @@ import { NEXUS_CSS } from "./style.ts";
 import { createWorkBar } from "./work-bar.ts";
 import { WORK_PAGE_SIZE } from "./work-data.ts";
 import { attachWorkList, type WorkList } from "./work-list.ts";
-
-export const NEXUS_RAIL_PAGE_ID = "nexus-rail";
+export { NEXUS_RAIL_PAGE_ID };
 const EVENT_PREFIX = "plugin.nexus-agent-core.";
 const CHANGE_EVENTS = [
   "task_changed",

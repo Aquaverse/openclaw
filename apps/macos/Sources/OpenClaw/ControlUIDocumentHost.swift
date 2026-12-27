@@ -184,7 +184,7 @@ final class ControlUIDocumentHost {
         self.scheduleDesktopRenewal(after: .zero)
     }
 
-    private func scheduleDesktopRenewal(after delay: Duration) {
+    private func scheduleDesktopRenewal(after delay: Duration, retried: Bool = false) {
         guard let session = self.desktopSession else { return }
         self.desktopRenewal?.cancel()
         self.desktopRenewal = Task { @MainActor [weak self] in
@@ -194,21 +194,21 @@ final class ControlUIDocumentHost {
             else { return }
             let start = ContinuousClock.now
             self.lastDesktopProof = start
-            let status = await session.renew(in: self.webView)
+            let result = await session.renew(in: self.webView)
             guard !Task.isCancelled else { return }
             let elapsed = start.duration(to: .now) / .milliseconds(1)
-            traceLog("[dashboard] desktopRenewal status=\(status ?? 0) elapsedMs=\(Int(elapsed))")
-            // The Gateway rejects proofs aged 30 seconds. Sleep can age a queued
-            // WebKit request past that window. Retry once with the same pinned key.
-            if status == 403, elapsed >= 30000, delay != .zero {
-                self.scheduleDesktopRenewal(after: .zero)
-                return
+            let nextDelay = result.nextDelay(retried: retried)
+            let status = switch result {
+            case .retired: "retired"
+            case let .response(code): String(code)
             }
-            if status == 403 {
+            traceLog("[dashboard] desktopRenewal status=\(status) elapsedMs=\(Int(elapsed)) retry=\(retried)")
+            if result == .retired {
                 self.desktopSession = nil
-                return
+            } else if let nextDelay {
+                self.scheduleDesktopRenewal(after: nextDelay, retried: result == .response(403) || result == .response(401))
             }
-            self.scheduleDesktopRenewal(after: status == 204 ? .seconds(7 * 3600) : .seconds(30))
+            // After two denials wait for activation. Each attempt rechecks the pinned owner.
         }
     }
 
