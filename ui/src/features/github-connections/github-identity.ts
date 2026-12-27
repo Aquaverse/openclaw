@@ -630,7 +630,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
       },
     );
   }
-  function ensureVerified() {
+  function ensureVerified(): Promise<void> | void {
     if (
       statusReadable &&
       !(readScope() === "personal" ? personal : status) &&
@@ -638,8 +638,9 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
       !statusCompletion &&
       !mutationCompletion
     ) {
-      void verify();
+      return verify();
     }
+    return statusCompletion;
   }
   function read() {
     return {

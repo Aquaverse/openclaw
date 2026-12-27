@@ -197,16 +197,20 @@ export function createGoogleWorkspaceConnectionsController(notConnected: () => s
       // Preserve the accepted projection during reconnects.
     }
   };
-  const cancelAuthorization = () => {
+  const resetAuthorization = () => {
     authorizationGeneration += 1;
     setConsent(null);
     const flowId = pendingFlowId;
-    const client = context.gateway.snapshot.client;
     pendingFlowId = null;
     authorizationWindow?.close();
     authorizationWindow = null;
     setBusy(false);
     setError(null);
+    return flowId;
+  };
+  const cancelAuthorization = () => {
+    const client = context.gateway.snapshot.client;
+    const flowId = resetAuthorization();
     if (flowId && client) {
       void client
         .request("googleWorkspace.services.authorize.cancel", { flowId })
@@ -347,6 +351,12 @@ export function createGoogleWorkspaceConnectionsController(notConnected: () => s
     busy,
     consent,
     error,
+    clearAccounts() {
+      // Never send an old flow ID through the new account's client.
+      resetAuthorization();
+      readId++;
+      setConnections({});
+    },
     refresh,
     authorize,
     cancelAuthorization,

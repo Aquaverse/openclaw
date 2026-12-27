@@ -69,6 +69,7 @@ describe("post-ready maintenance scheduling", () => {
           cronConfig: { mcp: { servers: { demo: { command: "demo" } } } },
         });
         await clock.advanceBy(1);
+        expect(warmNavigation).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
         expect(cron.start).toHaveBeenCalledOnce();
         expect(onTrim).not.toHaveBeenCalled();
         const recovery = createDeferredCore();
@@ -76,7 +77,7 @@ describe("post-ready maintenance scheduling", () => {
         try {
           await clock.advanceBy(30000);
           expect(warmMcp).not.toHaveBeenCalled();
-          expect(warmNavigation).not.toHaveBeenCalled();
+          expect(warmNavigation).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
           expect(onTrim).not.toHaveBeenCalled();
         } finally {
           recovery.resolve();

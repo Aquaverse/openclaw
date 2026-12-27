@@ -110,15 +110,19 @@ export function createOutlookMailConnectionsController(notConnected: () => strin
       // Preserve the accepted account projection during transient reconnects.
     }
   };
-  const cancelAuthorization = () => {
+  const resetAuthorization = () => {
     authorizationGeneration += 1;
     const flowId = pendingFlowId;
-    const client = context.gateway.snapshot.client;
     pendingFlowId = null;
     authorizationWindow?.close();
     authorizationWindow = null;
     setBusy(false);
     setError(null);
+    return flowId;
+  };
+  const cancelAuthorization = () => {
+    const client = context.gateway.snapshot.client;
+    const flowId = resetAuthorization();
     if (flowId && client) {
       void client.request("outlookMail.authorize.cancel", { flowId }).catch(() => undefined);
     }
@@ -258,6 +262,12 @@ export function createOutlookMailConnectionsController(notConnected: () => strin
     busy,
     error,
     cancelAuthorization,
+    clearAccounts() {
+      // Never send an old flow ID through the new account's client.
+      resetAuthorization();
+      readId++;
+      setAccounts([]);
+    },
     refresh,
     authorize,
     updateActionPolicy,

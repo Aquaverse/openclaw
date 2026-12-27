@@ -1,6 +1,5 @@
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import type { ApplicationGatewaySnapshot } from "../app/context.ts";
 import { showConfirmDialog } from "../components/confirm-dialog.ts";
 import { ChannelIcon } from "../components/solid/channel-icon.tsx";
 import { Icon } from "../components/solid/icon.tsx";
@@ -49,6 +48,7 @@ import {
   openGitHubDevicePage,
   syncPersonalGitHub,
 } from "./control-ui-apps-connections-github.ts";
+import { createConnectionsInventory } from "./control-ui-apps-connections-inventory.ts";
 import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
 import { createGmailConnectionsController } from "./control-ui-gmail-connections.tsx";
 import {
@@ -122,13 +122,12 @@ function AppsConnectionsSurface(
   const gmail = createGmailConnectionsController(() => props.copy.notConnected);
   const outlookMail = createOutlookMailConnectionsController(() => props.copy.notConnected);
   const googleWorkspace = createGoogleWorkspaceConnectionsController(() => props.copy.notConnected);
-  const [githubInitialized, setGithubInitialized] = createSignal(false);
+  const [inventoryReady, setInventoryReady] = createSignal(false);
   let githubClientRevision = 0;
-  let githubSnapshot: ApplicationGatewaySnapshot | null = null;
+
   let firefliesStatusReadId = 0;
   let firefliesStatusReadKey: string | null = null;
   let active = true;
-  let gatewayHello = context.gateway.snapshot.hello;
 
   const config = () => currentConfigObject(runtimeConfig.read().state);
   const savedFirefliesServer = () =>
@@ -188,49 +187,35 @@ function AppsConnectionsSurface(
   });
 
   onSettled(() => {
-    const apply = (snapshot: ApplicationGatewaySnapshot) => {
-      if (
-        !githubSnapshot ||
-        githubSnapshot.client !== snapshot.client ||
-        githubSnapshot.phase !== snapshot.phase ||
-        githubSnapshot.selfUser?.id !== snapshot.selfUser?.id ||
-        githubSnapshot.hello !== snapshot.hello
-      ) {
-        githubClientRevision += 1;
-      }
-      githubSnapshot = snapshot;
-      syncPersonalGitHub(github, snapshot, githubClientRevision);
-      setGithubInitialized(true);
-    };
-    const stopGateway = context.gateway.subscribe((snapshot) => {
-      const revision = githubClientRevision;
-      apply(snapshot);
-      if (revision === githubClientRevision) {
-        return;
-      }
-      if (snapshot.hello !== gatewayHello) {
-        gatewayHello = snapshot.hello;
-        firefliesLogin.reset();
-      }
-      void readFirefliesAuthStatus();
-      void gmail.refresh();
-      void outlookMail.refresh();
-      void googleWorkspace.refresh();
+    const inventory = createConnectionsInventory({
+      setReady: setInventoryReady,
+      resetLogin: () => firefliesLogin.reset(),
+      sync: (snapshot) => syncPersonalGitHub(github, snapshot, ++githubClientRevision),
+      verify: () => github.verify(),
+      read: () => [
+        gmail.refresh(),
+        outlookMail.refresh(),
+        googleWorkspace.refresh(),
+        readFirefliesAuthStatus(),
+      ],
+      clearAccounts: () => {
+        setDialog(null);
+        setDisconnectError(null);
+        firefliesStatusReadId++;
+        firefliesStatusReadKey = null;
+        setFirefliesAuthStatus(null);
+        gmail.clearAccounts();
+        outlookMail.clearAccounts();
+        googleWorkspace.clearAccounts();
+      },
     });
+    const stopGateway = context.gateway.subscribe(inventory.apply);
     const stopConfig = context.runtimeConfig.subscribe(() => void readFirefliesAuthStatus());
-    apply(context.gateway.snapshot);
     void context.runtimeConfig.ensureLoaded();
-    void readFirefliesAuthStatus();
-    void gmail.refresh();
-    void outlookMail.refresh();
-    void googleWorkspace.refresh();
-    presentationRefreshHandlers.set(props.host, () => {
-      void github.verify();
-      void gmail.refresh();
-      void outlookMail.refresh();
-      void googleWorkspace.refresh();
-    });
+    inventory.apply(context.gateway.snapshot);
+    presentationRefreshHandlers.set(props.host, inventory.present);
     return () => {
+      inventory.dispose();
       presentationRefreshHandlers.delete(props.host);
       active = false;
       gmail.dispose();
@@ -382,7 +367,7 @@ function AppsConnectionsSurface(
           <SettingsPageHeader title={props.title} subtitle={props.subtitle} stacked />
 
           <Show
-            when={githubInitialized() && !inlineGitHub()}
+            when={inventoryReady() && !inlineGitHub()}
             fallback={
               <InlineGitHubAuthorization
                 active={inlineGitHub()}

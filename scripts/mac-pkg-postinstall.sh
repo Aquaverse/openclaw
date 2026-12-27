@@ -1063,15 +1063,17 @@ fi
 # desktop account lifecycle (including the signed-in, unlocked state).
 if [[ -f "$APP_PATH/Contents/Resources/askpepio-accounts.url" && -n "$AI_BASE_URL" ]]; then
   AI_API_KEY=""
-  run_as_console_user /bin/bash -c '
-    set -eu
-    directory="$1/desktop-account"
-    if [[ ! -d "$directory" ]]; then
-      umask 077
-      mkdir -p "$directory"
-      printf "%s\n" "$2" > "$directory/sign-in-required"
-    fi
-  ' _ "$PREFIX" "$AI_BASE_URL" || exit 1
+  if [[ ! -d "$PREFIX/desktop-account" ]]; then
+    run_as_console_user /bin/bash -c '
+      set -eu
+      directory="$1/desktop-account"
+      if [[ ! -d "$directory" ]]; then
+        umask 077
+        mkdir -p "$directory"
+        printf "%s\n" "$2" > "$directory/sign-in-required"
+      fi
+    ' _ "$PREFIX" "$AI_BASE_URL" || exit 1
+  fi
 fi
 
 ONBOARD_ARGS=(onboard --non-interactive --accept-risk --mode local --install-daemon
@@ -1081,9 +1083,19 @@ ONBOARDING_ALREADY_COMPLETED=0
 ONBOARDING_CONNECTION_MODE=""
 HOSTS_LOCAL_GATEWAY_WITH_REMOTE_PRIMARY=0
 if [[ -n "$APP_DEFAULTS_DOMAIN" ]]; then
-  ONBOARDING_SEEN="$(run_as_console_user /usr/bin/defaults read "$APP_DEFAULTS_DOMAIN" "openclaw.onboardingSeen" 2>/dev/null || true)"
-  ONBOARDING_CONNECTION_MODE="$(run_as_console_user /usr/bin/defaults read "$APP_DEFAULTS_DOMAIN" "openclaw.connectionMode" 2>/dev/null || true)"
-  HOSTS_LOCAL_GATEWAY_RAW="$(run_as_console_user /usr/bin/defaults read "$APP_DEFAULTS_DOMAIN" "openclaw.localGateway.hostWithRemotePrimary" 2>/dev/null || true)"
+  # Enter the console user's launchd context once. Keep missing keys independent.
+  PREFERENCES_START=$SECONDS
+  PREFERENCES="$(run_as_console_user /bin/bash -c '
+    for key in "openclaw.onboardingSeen" "openclaw.connectionMode" "openclaw.localGateway.hostWithRemotePrimary"; do
+      value="$(/usr/bin/defaults read "$1" "$key" 2>/dev/null || true)"
+      case "$value" in
+        *[!a-zA-Z0-9]*) value="" ;;
+      esac
+      printf "%s|" "$value"
+    done
+  ' _ "$APP_DEFAULTS_DOMAIN" 2>/dev/null || true)"
+  IFS="|" read -r ONBOARDING_SEEN ONBOARDING_CONNECTION_MODE HOSTS_LOCAL_GATEWAY_RAW <<< "$PREFERENCES"
+  log "[install] phase=onboarding.preferences durationSec=$((SECONDS - PREFERENCES_START))"
   if [[ "$ONBOARDING_SEEN" == "1" || "$ONBOARDING_SEEN" == "true" || "$ONBOARDING_SEEN" == "YES" ]]; then
     ONBOARDING_ALREADY_COMPLETED=1
   fi
@@ -1263,11 +1275,14 @@ if [[ ( "$ONBOARDING_ALREADY_COMPLETED" == "1" || "$ONBOARDING_CONNECTION_MODE" 
       # still runs the old entrypoint and admits jobs before the app replaces it.
       if gateway_needs_bundled_handoff; then
         SERVICE_ACTION=replace-bundled
+        HANDOFF_START=$SECONDS
+        log "[install] phase=gateway.handoff.check durationSec=$((SECONDS - SERVICE_START))"
         if ! run_as_console_user "$APP_PATH/Contents/MacOS/OpenClaw" --replace-stopped-gateway --no-activate >>"$LOG_FILE" 2>&1; then
           SERVICE_ACTION=deferred
           DEFER_ACCOUNT_GATEWAY=1
           log "[install] gateway=deferred reason=bundled-replacement-incomplete"
         fi
+        log "[install] phase=gateway.handoff.replace durationSec=$((SECONDS - HANDOFF_START)) action=$SERVICE_ACTION"
       elif [[ "$PRODUCT_IDENTITY_PREFIX" == "ai.openclaw" ]] ||
         { gateway_service_identity_matches "$GATEWAY_SERVICE_PLIST" "$GATEWAY_SERVICE_LABEL" "$PREFIX" &&
           gateway_service_logs_match "$GATEWAY_SERVICE_PLIST"; }; then

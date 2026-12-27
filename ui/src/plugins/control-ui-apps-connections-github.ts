@@ -34,7 +34,7 @@ export function syncPersonalGitHub(
     authorizable: canRead,
     clientRevision,
   });
-  identity.ensureVerified();
+  return identity.ensureVerified();
 }
 
 export function openGitHubDevicePage(uri: string) {

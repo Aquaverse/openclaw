@@ -97,6 +97,7 @@ export async function preparePluginGenerationArtifact(
 ): Promise<PreparedPluginGenerationArtifact> {
   const owner = preparationOwnerFor(
     captureRetainedNativeWorkerSource({ runtimeGeneration: undefined }),
+    params.rootDir,
   );
   const admission = nativeAdmissionStateFor();
   const rootDir = path.resolve(params.rootDir);
@@ -255,7 +256,7 @@ export async function inspectPluginGenerationSourcesAsync(
 
 async function prepareOwnedPluginGeneration(params: OwnedPreparationParameters) {
   const nativeSource = captureRetainedNativeWorkerSource({ runtimeGeneration: undefined });
-  const owner = preparationOwnerFor(nativeSource);
+  const owner = preparationOwnerFor(nativeSource, params.rootDir);
   const shared =
     owner.pool && !owner.pool.retired
       ? owner.pool

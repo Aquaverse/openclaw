@@ -76,9 +76,9 @@ it.each(["error", "ok"] as const)(
     expect(container.querySelector(".cron-failure-details")).toBeNull();
     expect(container.textContent).not.toContain("No further run");
     expect(container.textContent).not.toContain("Previous update");
-    expect(container.querySelector('#cron-detail-panel [role="status"]')?.textContent).toContain(
-      "Running · Started at",
-    );
+    expect(
+      container.querySelector('.cron-page--detail .callout[role="status"]')?.textContent,
+    ).toContain("Running · Started at");
     expect(
       container.querySelector<HTMLButtonElement>('[data-test-id="cron-run-now"]')?.disabled,
     ).toBe(true);

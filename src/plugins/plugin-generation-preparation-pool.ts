@@ -1,3 +1,5 @@
+import path from "node:path";
+import { crc32 } from "node:zlib";
 import { throwSettledAggregate } from "../infra/error-graph-internal.js";
 import { runtimeProcessEntrypoints } from "../infra/runtime-process-entrypoints.js";
 import { resolveRuntimeWorkerUrl } from "../infra/runtime-worker-url.js";
@@ -121,11 +123,31 @@ const preparationOwners = resolveGlobalSingleton(
   () => new WeakMap<RetainedNativeWorkerSource, PreparationOwner>(),
 );
 
-export function preparationOwnerFor(source: RetainedNativeWorkerSource): PreparationOwner {
-  let owner = preparationOwners.get(source);
+// A capture, its source seed and every subsequent handle must stay in one
+// isolate. Split desktop npm packages between two single-worker owners instead
+// of letting a pool dispatch a follow-up call to a different worker.
+const secondaryOwners = resolveGlobalSingleton(
+  Symbol.for("openclaw.pluginPreparationSecondaryOwners"),
+  () => new WeakMap<RetainedNativeWorkerSource, PreparationOwner>(),
+);
+
+export function preparationOwnerFor(
+  source: RetainedNativeWorkerSource,
+  rootDir: string,
+): PreparationOwner {
+  const parent = path.dirname(rootDir);
+  const modules = path.basename(parent).startsWith("@") ? path.dirname(parent) : parent;
+  const owners =
+    process.platform === "darwin" &&
+    process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" &&
+    path.basename(modules) === "node_modules" &&
+    crc32(path.basename(rootDir)) % 2 === 1
+      ? secondaryOwners
+      : preparationOwners;
+  let owner = owners.get(source);
   if (!owner) {
     owner = { closing: false, clients: new Set(), nextCaptureId: 0 };
-    preparationOwners.set(source, owner);
+    owners.set(source, owner);
     const retained = owner;
     source.retain(owner, async () => {
       retained.closing = true;

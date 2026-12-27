@@ -147,6 +147,9 @@ export function observeDesktopRail(host: NativeHost, rail: HTMLElement) {
   }
   let clock: number | undefined;
   let tools: number | undefined;
+  // This live collection excludes disabled recovery buttons. Sample only links
+  // inside the mounted rail and stop as soon as both destinations are usable.
+  const links = rail.getElementsByTagName("a");
   const observer = new MutationObserver(sample);
   const stop = () => {
     observer.disconnect();
@@ -155,10 +158,15 @@ export function observeDesktopRail(host: NativeHost, rail: HTMLElement) {
   const deadline = setTimeout(stop, 30000);
   function sample() {
     const now = Math.round(performance.now());
-    if (clock === undefined && rail.querySelector('[data-sidebar-entry="route:cron"] a')) {
-      clock = now;
+    let count = 0;
+    for (const link of links) {
+      const entry = link.closest<HTMLElement>("[data-sidebar-entry], [data-rail-navigation]");
+      if (entry?.dataset.sidebarEntry === "route:cron") {
+        clock ??= now;
+      } else if (entry?.dataset.railNavigation?.startsWith("nexus-agent-core/")) {
+        count++;
+      }
     }
-    const count = rail.querySelectorAll('[data-rail-navigation^="nexus-agent-core/"] a').length;
     if (count && tools === undefined) {
       tools = now;
     }

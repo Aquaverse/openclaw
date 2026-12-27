@@ -149,7 +149,12 @@ export function scheduleGatewayPostReadyMaintenance(params: {
       scheduleGatewayIdleTask({
         ...idle,
         id: "startup:askpepio-navigation",
-        delayMs: 500,
+        // First-paint assets must not wait for an empty RPC queue. Keep the
+        // restart, memory, shutdown and suspension gates of the scheduler.
+        delayMs: 0,
+        retryDelayMs: 500,
+        isBusy: () =>
+          getQueueSize(CommandLane.RestartRecovery) > 0 || isConstrainedProcessLowOnMemory(),
         errorMessage: "AskPepio navigation asset preparation failed",
         run: async (signal) => {
           const started = performance.now();

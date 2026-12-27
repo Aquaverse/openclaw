@@ -176,6 +176,19 @@ beforeEach(() => {
   showConfirmation.mockResolvedValue(true);
 });
 
+function connectAdmin(methods: string[]) {
+  gatewayState.snapshot = {
+    client: { request: gatewayRequest },
+    phase: "connected",
+    sessionKey: "main",
+    hello: {
+      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
+      features: { methods },
+      server: { connId: "test-connection" },
+    },
+  };
+}
+
 function mountConnections(presented = true) {
   return mountSolid(() => (
     <AppsConnections
@@ -209,6 +222,57 @@ it("refreshes GitHub status when the retained page is presented again", async ()
 
   await vi.waitFor(() => expect(githubVerify).toHaveBeenCalledOnce());
   view.unmount();
+});
+
+it("publishes the initial cards together and joins overlapping presentation reads", async () => {
+  const pending = Promise.withResolvers<{ accounts: never[] }>();
+  gatewayRequest.mockReturnValue(pending.promise);
+  connectAdmin(["googleWorkspace.gmail.accounts.list"]);
+  const view = mountConnections(false);
+  const element = view.container.querySelector(
+    "openclaw-plugin-apps-connections",
+  ) as HTMLElement & { presented: boolean };
+  await vi.waitFor(() => expect(gatewayRequest).toHaveBeenCalled());
+  element.presented = true;
+  expect(view.container.querySelector(".apps-connections__count")).toBeNull();
+  pending.resolve({ accounts: [] });
+  await vi.waitFor(() => expect(view.container.textContent).toContain("Slack"));
+  expect(
+    gatewayRequest.mock.calls.filter(
+      ([method]) => method === "googleWorkspace.gmail.accounts.list",
+    ),
+  ).toHaveLength(1);
+  view.unmount();
+});
+
+it("reveals other cards during a slow read and ignores the previous account's late response", async () => {
+  const old = Promise.withResolvers<unknown>();
+  const account = (id: string) => ({
+    accounts: [
+      gmailAccountFixture({ accountId: id, email: id + "@example.com", sendPolicy: "ask" }),
+    ],
+  });
+  gatewayRequest.mockReturnValueOnce(old.promise).mockResolvedValue(account("next"));
+  connectAdmin(["googleWorkspace.gmail.accounts.list"]);
+  gatewayState.snapshot.selfUser = { id: "previous" };
+  const view = mountConnections();
+  try {
+    await vi.waitFor(() => expect(view.container.textContent).toContain("Slack"), {
+      timeout: 2000,
+    });
+    gatewayState.snapshot.selfUser = { id: "next" };
+    for (const listener of gatewaySubscribers) {
+      listener(gatewayState.snapshot);
+    }
+    await vi.waitFor(() => expect(view.container.textContent).toContain("next@example.com"));
+    old.resolve(account("previous"));
+    await old.promise;
+    await Promise.resolve();
+    expect(view.container.textContent).not.toContain("previous@example.com");
+    expect(view.container.textContent).toContain("next@example.com");
+  } finally {
+    view.unmount();
+  }
 });
 
 it("counts and lists the one connected Slack account", () => {
@@ -407,6 +471,9 @@ it("confirms email and GitHub disconnects while retaining their settings actions
     },
   };
   const view = mountConnections();
+  await vi.waitFor(() =>
+    expect(view.container.querySelector("#apps-connections-mine")).toBeTruthy(),
+  );
 
   const emailActions = [
     ...cardByTitle(view.container, "owner@example.com").querySelectorAll("button"),
@@ -458,21 +525,10 @@ it("lists multiple Gmail accounts, hides a duplicate generic account, and discon
     }
     throw new Error(`Unexpected method: ${method}`);
   });
-  gatewayState.snapshot = {
-    client: { request: gatewayRequest },
-    phase: "connected",
-    sessionKey: "main",
-    hello: {
-      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
-      features: {
-        methods: [
-          "googleWorkspace.gmail.accounts.list",
-          "googleWorkspace.gmail.accounts.disconnect",
-        ],
-      },
-      server: { connId: "test-connection" },
-    },
-  };
+  connectAdmin([
+    "googleWorkspace.gmail.accounts.list",
+    "googleWorkspace.gmail.accounts.disconnect",
+  ]);
   const view = mountConnections();
 
   await vi.waitFor(() => {
@@ -535,23 +591,15 @@ it("opens Gmail authorization in a normal browser tab", async () => {
     }
     throw new Error(`Unexpected method: ${method}`);
   });
-  gatewayState.snapshot = {
-    client: { request: gatewayRequest },
-    phase: "connected",
-    sessionKey: "main",
-    hello: {
-      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
-      features: {
-        methods: [
-          "googleWorkspace.gmail.accounts.list",
-          "googleWorkspace.gmail.authorize.begin",
-          "googleWorkspace.gmail.authorize.cancel",
-        ],
-      },
-      server: { connId: "test-connection" },
-    },
-  };
+  connectAdmin([
+    "googleWorkspace.gmail.accounts.list",
+    "googleWorkspace.gmail.authorize.begin",
+    "googleWorkspace.gmail.authorize.cancel",
+  ]);
   const view = mountConnections();
+  await vi.waitFor(() =>
+    expect(view.container.querySelector("#apps-connections-mine")).toBeTruthy(),
+  );
 
   const gmailRow = rowByTitle(view.container, "Gmail");
   expect(gmailRow.querySelector("button")?.textContent?.trim()).toBe("Add");
@@ -612,23 +660,12 @@ it("updates Gmail policy without OAuth and adds missing Google access only on re
     }
     throw new Error(`Unexpected method: ${method}`);
   });
-  gatewayState.snapshot = {
-    client: { request: gatewayRequest },
-    phase: "connected",
-    sessionKey: "main",
-    hello: {
-      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
-      features: {
-        methods: [
-          "googleWorkspace.gmail.accounts.list",
-          "googleWorkspace.gmail.authorize.begin",
-          "googleWorkspace.gmail.authorize.cancel",
-          "googleWorkspace.gmail.policy.update",
-        ],
-      },
-      server: { connId: "test-connection" },
-    },
-  };
+  connectAdmin([
+    "googleWorkspace.gmail.accounts.list",
+    "googleWorkspace.gmail.authorize.begin",
+    "googleWorkspace.gmail.authorize.cancel",
+    "googleWorkspace.gmail.policy.update",
+  ]);
   const view = mountConnections();
 
   await vi.waitFor(() => expect(view.container.textContent).toContain("first@gmail.com"));
@@ -710,19 +747,11 @@ it("clears a previous Gmail authorization error when the dialog is reopened", as
     }
     throw new Error(`Unexpected method: ${method}`);
   });
-  gatewayState.snapshot = {
-    client: { request: gatewayRequest },
-    phase: "connected",
-    sessionKey: "main",
-    hello: {
-      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
-      features: {
-        methods: ["googleWorkspace.gmail.accounts.list", "googleWorkspace.gmail.authorize.begin"],
-      },
-      server: { connId: "test-connection" },
-    },
-  };
+  connectAdmin(["googleWorkspace.gmail.accounts.list", "googleWorkspace.gmail.authorize.begin"]);
   const view = mountConnections();
+  await vi.waitFor(() =>
+    expect(view.container.querySelector("#apps-connections-mine")).toBeTruthy(),
+  );
 
   rowByTitle(view.container, "Gmail").querySelector("button")?.click();
   await vi.waitFor(() => expect(view.container.textContent).toContain("Add Gmail account"));
@@ -774,18 +803,7 @@ it("shows Muse-aligned Google Workspace actions and updates local policy without
     }
     throw new Error(`Unexpected method: ${method}`);
   });
-  gatewayState.snapshot = {
-    client: { request: gatewayRequest },
-    phase: "connected",
-    sessionKey: "main",
-    hello: {
-      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
-      features: {
-        methods: ["googleWorkspace.services.get", "googleWorkspace.services.policy.update"],
-      },
-      server: { connId: "test-connection" },
-    },
-  };
+  connectAdmin(["googleWorkspace.services.get", "googleWorkspace.services.policy.update"]);
   const view = mountConnections();
 
   await vi.waitFor(() => expect(view.container.textContent).toContain("owner@example.com"));
@@ -851,17 +869,11 @@ it("authorizes the existing Fireflies MCP without adding another server", async 
     },
   };
   gatewayRequest.mockResolvedValue({ groups: [], notices: [] });
-  gatewayState.snapshot = {
-    client: { request: gatewayRequest },
-    phase: "connected",
-    sessionKey: "main",
-    hello: {
-      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
-      features: { methods: ["tools.effective", "mcp.authLogin"] },
-      server: { connId: "test-connection" },
-    },
-  };
+  connectAdmin(["tools.effective", "mcp.authLogin"]);
   const view = mountConnections();
+  await vi.waitFor(() =>
+    expect(view.container.querySelector("#apps-connections-mine")).toBeTruthy(),
+  );
 
   const row = rowByTitle(view.container, "Fireflies");
   expect(row.textContent).toContain("Not connected");
@@ -887,17 +899,11 @@ it("offers Fireflies when it is not installed and registers it before authorizat
     };
     return true;
   });
-  gatewayState.snapshot = {
-    client: { request: gatewayRequest },
-    phase: "connected",
-    sessionKey: "main",
-    hello: {
-      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
-      features: { methods: ["mcp.authLogin"] },
-      server: { connId: "test-connection" },
-    },
-  };
+  connectAdmin(["mcp.authLogin"]);
   const view = mountConnections();
+  await vi.waitFor(() =>
+    expect(view.container.querySelector("#apps-connections-mine")).toBeTruthy(),
+  );
 
   const row = rowByTitle(view.container, "Fireflies");
   row.querySelector("button")?.click();
@@ -940,18 +946,7 @@ it("lists an authorized Fireflies MCP as one existing connection", async () => {
     }
     throw new Error(`Unexpected method: ${method}`);
   });
-  gatewayState.snapshot = {
-    client: { request: gatewayRequest },
-    phase: "connected",
-    sessionKey: "main",
-    hello: {
-      auth: { role: "operator", scopes: ["operator.read", "operator.admin"] },
-      features: {
-        methods: ["tools.effective", "mcp.authStatus", "mcp.authLogin", "mcp.authLogout"],
-      },
-      server: { connId: "test-connection" },
-    },
-  };
+  connectAdmin(["tools.effective", "mcp.authStatus", "mcp.authLogin", "mcp.authLogout"]);
   const view = mountConnections();
 
   await vi.waitFor(() => {
