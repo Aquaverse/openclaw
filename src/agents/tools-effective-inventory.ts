@@ -20,6 +20,12 @@ import {
 import { withPluginMetadataSnapshotScope } from "../plugins/current-plugin-metadata-snapshot.js";
 import { getGatewayPluginMetadataSnapshot } from "../plugins/current-plugin-metadata-state.js";
 import { resolvePluginControlPlaneFingerprint } from "../plugins/plugin-control-plane-context.js";
+import { hasConfiguredModelProvider } from "../plugins/provider-config-owner.js";
+import {
+  resolveLoadedProviderRuntimePlugin,
+  withProviderRuntimePlugin,
+  type ProviderRuntimePluginHandle,
+} from "../plugins/provider-hook-runtime.js";
 import { extractModelCompat } from "../plugins/provider-model-compat.js";
 import type { ProviderRuntimeModel } from "../plugins/provider-runtime-model.types.js";
 import { normalizeProviderTransportWithPlugin } from "../plugins/provider-runtime.js";
@@ -134,14 +140,14 @@ function buildToolInventoryNotices(params: {
 }
 
 /** Resolves configured or bundled metadata without starting provider discovery. */
-function resolveStaticToolInventoryRuntimeModelContext(params: {
+async function resolveStaticToolInventoryRuntimeModelContext(params: {
   cfg: OpenClawConfig;
   agentId?: string;
   agentDir?: string;
   workspaceDir?: string;
   modelProvider?: string;
   modelId?: string;
-}): { modelApi?: string; runtimeModel?: ProviderRuntimeModel } {
+}): Promise<{ modelApi?: string; runtimeModel?: ProviderRuntimeModel }> {
   const provider = normalizeProviderId(params.modelProvider ?? "");
   const modelId = params.modelId?.trim() ?? "";
   if (!provider || !modelId) {
@@ -190,20 +196,24 @@ function resolveStaticToolInventoryRuntimeModelContext(params: {
   } else {
     return {};
   }
-  const normalized = normalizeProviderTransportWithPlugin({
-    provider,
-    modelId: runtimeModel.id,
-    config: params.cfg,
-    workspaceDir,
-    context: {
-      config: params.cfg,
-      workspaceDir,
-      provider,
-      modelId: runtimeModel.id,
-      api: runtimeModel.api,
-      baseUrl: runtimeModel.baseUrl,
-    },
-  });
+  const lookup = { provider, modelId: runtimeModel.id, config: params.cfg, workspaceDir };
+  const normalize = (runtimeHandle?: ProviderRuntimePluginHandle) =>
+    normalizeProviderTransportWithPlugin({
+      ...lookup,
+      runtimeHandle,
+      context: { ...lookup, api: runtimeModel.api, baseUrl: runtimeModel.baseUrl },
+    });
+  // Configured transports only consult their selected owner. Never activate a
+  // cold provider synchronously just to render the read-only tools panel.
+  let normalized: ReturnType<typeof normalize>;
+  if (hasConfiguredModelProvider(lookup)) {
+    const loaded = resolveLoadedProviderRuntimePlugin(lookup);
+    normalized = loaded
+      ? normalize({ ...lookup, plugin: loaded })
+      : await withProviderRuntimePlugin(lookup, async (plugin) => normalize({ ...lookup, plugin }));
+  } else {
+    normalized = normalize();
+  }
   if (normalized) {
     runtimeModel = {
       ...runtimeModel,
@@ -217,8 +227,8 @@ function resolveStaticToolInventoryRuntimeModelContext(params: {
   };
 }
 
-type ToolInventoryRuntimeModelContext = ReturnType<
-  typeof resolveStaticToolInventoryRuntimeModelContext
+type ToolInventoryRuntimeModelContext = Awaited<
+  ReturnType<typeof resolveStaticToolInventoryRuntimeModelContext>
 >;
 
 async function withGatewayToolInventoryScope<T>(
@@ -262,7 +272,7 @@ export async function acquireEffectiveToolInventoryRuntimeModelContext(
 ): Promise<
   { run: <T>(project: (context: ToolInventoryRuntimeModelContext) => T) => T } & AsyncDisposable
 > {
-  const staticContext = resolveStaticToolInventoryRuntimeModelContext(params);
+  const staticContext = await resolveStaticToolInventoryRuntimeModelContext(params);
   if (staticContext.runtimeModel) {
     return { run: (project) => project(staticContext), [Symbol.asyncDispose]: async () => {} };
   }
@@ -366,7 +376,7 @@ export async function resolveEffectiveToolInventory(
           modelApi: params.modelApi ?? params.runtimeModel?.api,
           runtimeModel: params.runtimeModel,
         }
-      : resolveStaticToolInventoryRuntimeModelContext({
+      : await resolveStaticToolInventoryRuntimeModelContext({
           cfg: params.cfg,
           agentId,
           agentDir,

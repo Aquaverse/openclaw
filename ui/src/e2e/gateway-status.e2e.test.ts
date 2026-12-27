@@ -364,6 +364,33 @@ suite.define(() => {
     );
   });
 
+  it("keeps the reconnect message visible after wake replaces the disconnected chat client", async () => {
+    await withPage(1056, async ({ page }) => {
+      await installNativeWebChrome(page);
+      const gateway = await installMockGateway(page);
+      await page.goto(`${suite.server.baseUrl}chat`);
+      await waitForControlUiGatewayReady(page);
+      await gateway.emitGatewayEvent("ui.command", {
+        command: { kind: "sidebar", visible: false },
+      });
+      await page.locator(".shell--nav-collapsed").waitFor({ state: "visible" });
+      await page.clock.install();
+      await pauseVirtualClock(page);
+      await gateway.setOnline(false);
+      await page.evaluate(() => window.dispatchEvent(new Event("askpepio:gateway-activate")));
+      await page.clock.runFor(10_000);
+      const flag = page.locator(".sidebar-connection-flag .gateway-status");
+      await page.screenshot({ path: "/tmp/ap-wake-proof.png" });
+      expect(await flag.isVisible()).toBe(true);
+      expect(await flag.textContent()).toContain("Reconnecting");
+      await gateway.setOnline(true);
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.clock.resume();
+      await waitForControlUiGatewayReady(page);
+      await page.locator(".agent-chat__composer-combobox textarea").waitFor({ state: "visible" });
+    });
+  });
+
   it("briefly reveals collapsed-rail status and reopens it for pointer and keyboard access", async () => {
     await withPage(1920, async ({ page }) => {
       await installNativeWebChrome(page);

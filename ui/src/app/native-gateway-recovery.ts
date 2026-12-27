@@ -15,6 +15,16 @@ type Snapshot = Pick<
   | "deferredIntentCount"
 >;
 
+// A failed upgrade with live HTTP is heuristically marked busy. It can
+// also be a lost desktop session after sleep. Explicit refusals stay final.
+export function isAmbiguousUpgrade(state: Snapshot) {
+  return (
+    state.phase === "reconnecting" &&
+    state.lastErrorCode === "GATEWAY_BUSY" &&
+    state.lastCloseCode === 1006
+  );
+}
+
 // Only the visible local desktop dashboard may escalate a transport retry.
 // The caller supplies a fresh, same-origin /healthz result for the same client.
 export function nativeGatewayRecovery(host: NativeHost, doc: Document) {
@@ -73,7 +83,7 @@ export function nativeGatewayRecovery(host: NativeHost, doc: Document) {
       pausedAt = undefined;
       if (
         state.phase !== "reconnecting" ||
-        state.lastErrorCode ||
+        (state.lastErrorCode && !isAmbiguousUpgrade(state)) ||
         state.restartPending ||
         (state.suspensionPhase && state.suspensionPhase !== "accepting") ||
         doc.visibilityState !== "visible" ||
@@ -101,6 +111,7 @@ export function nativeGatewayRecovery(host: NativeHost, doc: Document) {
       lastAttempt = Date.now();
       if (
         attempts >= 2 &&
+        !isAmbiguousUpgrade(state) &&
         !bootstrapPending &&
         !state.deferredIntentCount &&
         canReloadControlUiDocument() &&

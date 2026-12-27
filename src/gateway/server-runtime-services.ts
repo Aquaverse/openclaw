@@ -143,6 +143,25 @@ export function scheduleGatewayPostReadyMaintenance(params: {
     log: params.log,
   };
   if (process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio") {
+    // Build only the current registry's browser assets. Scope checks and
+    // activation still belong to each authenticated dashboard connection.
+    if (params.cronConfig.gateway?.controlUi?.enabled !== false) {
+      scheduleGatewayIdleTask({
+        ...idle,
+        id: "startup:askpepio-navigation",
+        delayMs: 500,
+        errorMessage: "AskPepio navigation asset preparation failed",
+        run: async (signal) => {
+          const started = performance.now();
+          const { listControlUiPluginCatalog } = await import("./control-ui-plugin-assets.js");
+          signal.throwIfAborted();
+          const catalog = await listControlUiPluginCatalog();
+          params.log.info(
+            `[trace:plugins] navigationCatalogMs=${Math.round(performance.now() - started)} plugins=${catalog.plugins.length} diagnostics=${catalog.diagnostics.length}`,
+          );
+        },
+      });
+    }
     // Warm only shared code. Credentials, transports and catalogs stay session-owned.
     if (Object.keys(params.cronConfig.mcp?.servers ?? {}).length > 0) {
       scheduleGatewayIdleTask({

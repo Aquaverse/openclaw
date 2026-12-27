@@ -27,6 +27,10 @@ vi.mock("./server-startup-plugins.js", () => ({
   runGatewayPostReadyStartupMaintenance: vi.fn(async () => {}),
 }));
 
+const warmNavigation = vi.hoisted(() => vi.fn(async () => ({ plugins: [], diagnostics: [] })));
+// mock-isolation: scheduling should not start the asset compiler or register browser views.
+vi.mock("./control-ui-plugin-assets.js", () => ({ listControlUiPluginCatalog: warmNavigation }));
+
 const warmMcp = vi.hoisted(() => vi.fn(async () => undefined));
 // Test module scheduling without importing an MCP client or opening a connection.
 vi.mock("../agents/agent-bundle-mcp-runtime-modules.js", () => ({
@@ -43,9 +47,10 @@ afterEach(resetGatewayWorkAdmission);
 
 describe("post-ready maintenance scheduling", () => {
   it.each(["ai.pepio", "other"])(
-    "trims workers and warms configured MCP modules once when idle for %s",
+    "trims workers and warms navigation and configured MCP modules once when idle for %s",
     async (label) => {
       warmMcp.mockClear();
+      warmNavigation.mockClear();
       const memory = vi.spyOn(hostMemory, "isConstrainedProcessLowOnMemory").mockReturnValue(false);
       vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", label);
       const clock = createGatewaySchedulerClock();
@@ -71,6 +76,7 @@ describe("post-ready maintenance scheduling", () => {
         try {
           await clock.advanceBy(30000);
           expect(warmMcp).not.toHaveBeenCalled();
+          expect(warmNavigation).not.toHaveBeenCalled();
           expect(onTrim).not.toHaveBeenCalled();
         } finally {
           recovery.resolve();
@@ -81,6 +87,7 @@ describe("post-ready maintenance scheduling", () => {
         await clock.advanceBy(1000);
         await clock.advanceBy(1000);
         await clock.advanceBy(60000);
+        expect(warmNavigation).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
         expect(warmMcp).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
         expect(onTrim.mock.calls.map(([critical]) => critical)).toEqual(
           label === "ai.pepio" ? [false] : [],

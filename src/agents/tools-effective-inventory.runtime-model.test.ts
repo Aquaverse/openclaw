@@ -23,6 +23,11 @@ const runtimeMocks = vi.hoisted(() => {
     model,
     resolveModelAsync: vi.fn(async () => ({ model: model("chat-latest") })),
     staticCatalogModel: vi.fn(),
+    loaded: vi.fn(),
+    inspect: vi.fn(async (_params: unknown, run: (plugin: unknown) => Promise<unknown>) =>
+      run({ id: "cold" }),
+    ),
+    normalize: vi.fn(),
   };
 });
 
@@ -43,7 +48,12 @@ vi.mock("./embedded-agent-runner/model.static-catalog.js", () => ({
 }));
 
 vi.mock("../plugins/provider-runtime.js", () => ({
-  normalizeProviderTransportWithPlugin: () => undefined,
+  normalizeProviderTransportWithPlugin: runtimeMocks.normalize,
+}));
+
+vi.mock("../plugins/provider-hook-runtime.js", () => ({
+  resolveLoadedProviderRuntimePlugin: runtimeMocks.loaded,
+  withProviderRuntimePlugin: runtimeMocks.inspect,
 }));
 
 vi.mock("./agent-scope.js", () => ({
@@ -71,6 +81,9 @@ beforeEach(() => {
   runtimeMocks.resolveModelAsync.mockClear();
   runtimeMocks.requestLease[Symbol.asyncDispose].mockClear();
   runtimeMocks.staticCatalogModel.mockReset();
+  runtimeMocks.loaded.mockReset();
+  runtimeMocks.inspect.mockClear();
+  runtimeMocks.normalize.mockReset();
 });
 
 it("prepares dynamic model context with a runtime lease", async () => {
@@ -164,4 +177,26 @@ it("releases the runtime lease when dynamic model resolution fails", async () =>
 
   await expect(acquire("chat-latest")).rejects.toBe(failure);
   expect(runtimeMocks.requestLease[Symbol.asyncDispose]).toHaveBeenCalledTimes(1);
+});
+
+it("normalizes configured transports using the loaded provider or async inspection, never a sync cold load", async () => {
+  const cfg = makeOpenClawConfigFixture({
+    models: {
+      providers: {
+        custom: { baseUrl: "https://example.invalid", models: [makeModel("configured")] },
+      },
+    },
+  });
+  runtimeMocks.normalize.mockImplementation(({ runtimeHandle }) => ({
+    api: runtimeHandle?.plugin.id === "cold" ? "openai-responses" : "openai-completions",
+  }));
+  for (const loaded of [false, true]) {
+    runtimeMocks.loaded.mockReturnValue(loaded ? { id: "warm" } : undefined);
+    await using lease = await acquire("configured", { cfg, modelProvider: "custom" });
+    expect(lease.run((ctx) => ctx.modelApi)).toBe(
+      loaded ? "openai-completions" : "openai-responses",
+    );
+    expect(runtimeMocks.inspect).toHaveBeenCalledTimes(1);
+  }
+  expect(runtimeMocks.acquire).not.toHaveBeenCalled();
 });
