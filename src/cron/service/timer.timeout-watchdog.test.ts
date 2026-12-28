@@ -167,6 +167,29 @@ it.each([false, true])(
   },
 );
 
+it("does not restart a one-shot after a tool starts and the next model call stalls", async () => {
+  const job = agentJob("unconfirmed-write", 1);
+  const runner = pendingRunner(({ onExecutionStarted, onExecutionPhase }) => {
+    onExecutionStarted?.({ ...attribution(job.id), phase: "runner_entered" });
+    onExecutionPhase?.({ ...attribution(job.id), tool: "mail_send" });
+    onExecutionPhase?.({ ...attribution(job.id), phase: "model_call_started" });
+  });
+  const { state, advance, jobState } = await fixture(job, { runIsolatedAgentJob: runner.run });
+  const timer = onTimer(state);
+  try {
+    await runner.started.promise;
+    await advance(1010);
+    await timer;
+    expect(jobState().lastErrorReason).toBe("timeout");
+    expect(jobState().nextRunAtMs).toBeUndefined();
+    expect(requireJob(state, job.id).enabled).toBe(false);
+    expect(runner.run).toHaveBeenCalledOnce();
+  } finally {
+    stop(state);
+    runner.result.resolve(done);
+    await drain(timer);
+  }
+});
 it("keeps timed-out cron runs from being overwritten by late cancellation", async () => {
   resetActiveCronTaskRunsForTests();
   const job = agentJob("late-cancel-after-timeout", 1);

@@ -17,6 +17,7 @@ import type { AutomationResult } from "../../infra/agent-run-registry.types.js";
 import { resolveSourceDeliveryOutcome } from "../../infra/outbound/source-delivery-plan.js";
 import type { ReplyOperation } from "../../sessions/session-controller.contracts.js";
 import { readSessionWatchdogFailure } from "../../sessions/session-controller.watchdog-error.js";
+import { cronModelTimeout } from "../../shared/cron-model-timeout.js";
 import { createLazyImportLoader } from "../../shared/lazy-promise.js";
 import { hasPendingAutomationContinuation } from "../automation-result.js";
 import { cronNoChangeNotice } from "../no-change-notice.js";
@@ -284,6 +285,15 @@ export async function finalizeCronRun(params: {
     hasFatalErrorPayload,
     embeddedRunError,
   } = cronPayloadOutcome;
+  if (
+    hasFatalErrorPayload &&
+    params.scheduledCheck?.modelTimeout &&
+    !params.recoveryClassification &&
+    !params.isAborted()
+  ) {
+    embeddedRunError = cronModelTimeout[params.scheduledCheck.modelTimeout];
+    summary = embeddedRunError;
+  }
   // An accepted result wins over a rejected duplicate. A successful retry clears the unresolved error.
   if (
     !hasFatalErrorPayload &&

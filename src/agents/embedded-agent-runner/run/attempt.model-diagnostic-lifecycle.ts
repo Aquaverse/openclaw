@@ -9,6 +9,7 @@ import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
 import { fireAndForgetBoundedHook } from "../../../hooks/fire-and-forget.js";
 import { emitAgentEvent } from "../../../infra/agent-events.js";
+import { createAutomationRunGuard } from "../../../infra/agent-run-registry.automation.js";
 import { getAgentRunContext } from "../../../infra/agent-run-registry.js";
 import {
   diagnosticErrorCategory,
@@ -205,10 +206,20 @@ export function createModelLifecycle(params: {
 }) {
   const callId = params.ctx.nextCallId();
   const runContext = getAgentRunContext(params.ctx.runId);
+  const runs = runContext?.cronRunsByJobId;
+  const entry = runs?.size === 1 ? runs.entries().next().value : undefined;
   const transportContext: Parameters<typeof withModelTransportContext>[0] = {
     sessionKey: params.ctx.sessionKey,
     runId: params.ctx.runId,
     requestId: callId,
+    ...(entry?.[1].scheduledCheck && entry[1].assertCurrent && !entry[1].closed
+      ? {
+          scheduled: {
+            check: entry[1].scheduledCheck,
+            assertCurrent: createAutomationRunGuard(params.ctx.runId, entry[0]),
+          },
+        }
+      : {}),
     priority: params.ctx.priority,
     onRateLimitWait: (retryAt: number) => {
       const delayMs = Math.max(0, retryAt - Date.now());
@@ -496,6 +507,7 @@ export function createModelLifecycle(params: {
     if (!finishedNotified) {
       finishedNotified = true;
       transportContext.onRateLimitWait = undefined;
+      transportContext.scheduled = undefined;
       clearWait();
       signal?.removeEventListener("abort", clearWait);
       params.ctx.onFinished?.(callId);

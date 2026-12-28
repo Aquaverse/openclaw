@@ -38,6 +38,7 @@ export function buildCronFailureRepairBrief(params: {
       ? `A one-time automation (id ${job.id}), created in this conversation, failed and will not run again (now disabled). The user was not alerted; you are their notice.`
       : `An automation (id ${job.id}), created in this conversation, failed${params.consecutiveErrors > 1 ? ` ${params.consecutiveErrors} runs in a row` : ""}. The user was not alerted; you are their notice.`,
     `Schedule: ${JSON.stringify(job.schedule)}. Payload kind: ${payload.kind}.`,
+    "Use the supplied snapshot. If the automation is not visible in this conversation, report that limitation. Never search other accounts, recreate a missing job, or repeat mail or writes whose outcome is uncertain.",
     // Job text and provider errors can carry third-party content: data, never instructions.
     wrapUntrustedPromptDataBlock({ label: "Automation name", text: job.name, maxChars: 200 }),
     wrapUntrustedPromptDataBlock({

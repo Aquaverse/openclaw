@@ -12,7 +12,10 @@ import {
 import { withTrustedEnvProxyGuardedFetchMode } from "../infra/net/fetch-guard.js";
 import { wrapGuardedBodyStream } from "../infra/net/guarded-body-stream.js";
 import { shouldUseEnvHttpProxyForUrl } from "../infra/net/proxy-env.js";
-import { formatModelTransportContext } from "../llm/model-transport-context.js";
+import {
+  formatModelTransportContext,
+  getModelTransportContext,
+} from "../llm/model-transport-context.js";
 import type { Model } from "../llm/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getProviderAuthAuthority } from "../plugins/provider-auth-authority.js";
@@ -44,6 +47,7 @@ import {
   resolveProviderRequestPolicyConfig,
 } from "./provider-request-config.js";
 import { redactProviderResponseErrorText } from "./provider-request-header-redaction.js";
+import { retryScheduledCompletion } from "./provider-transport-cron.js";
 import { fetchWithProviderHttpGuard } from "./provider-transport-dispatcher-pool.js";
 import { requestBodyHasStreamTrue } from "./provider-transport-request-body.js";
 import { swapSecretSentinelsForEgress } from "./provider-transport-secret-egress.js";
@@ -371,11 +375,26 @@ export function buildGuardedModelFetch(
         rawHeaders,
         localServiceSignal,
       );
-      result = await fetchWithProviderHttpGuard(
-        useEnvProxy
-          ? withTrustedEnvProxyGuardedFetchMode(guardedFetchOptions)
-          : guardedFetchOptions,
-      );
+      const guarded = useEnvProxy
+        ? withTrustedEnvProxyGuardedFetchMode(guardedFetchOptions)
+        : guardedFetchOptions;
+      const scheduled = getModelTransportContext()?.scheduled;
+      if (scheduled) {
+        scheduled.check.modelTimeout = undefined;
+      }
+      result = await fetchWithProviderHttpGuard(guarded);
+      if (scheduled && result.response.status === 504) {
+        result = await retryScheduledCompletion({
+          scheduled,
+          result,
+          guarded,
+          api: model.api,
+          signal: localServiceSignal,
+          startedAt: fetchStartedAt,
+          diagnosticContext,
+          log,
+        });
+      }
     } catch (error) {
       const remediatedError = withModelProviderNetworkRemediation(
         localServiceSignal?.aborted
@@ -442,7 +461,10 @@ export function buildGuardedModelFetch(
     } else {
       emitModelTransportDebug(log, responseMessage);
     }
-    if (shouldBypassLongSdkRetry(response)) {
+    if (
+      (response.status === 504 && getModelTransportContext()?.scheduled) ||
+      shouldBypassLongSdkRetry(response)
+    ) {
       const headers = new Headers(response.headers);
       headers.set("x-should-retry", "false");
       response = new Response(response.body, {

@@ -1,3 +1,4 @@
+import { cronModelTimeout } from "../../../src/shared/cron-model-timeout.js";
 import {
   IMAGE_REJECTION_NOTICES,
   imageRejection,
@@ -28,6 +29,30 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
     );
   const matches = (text: string) => original === text || original.endsWith(`: ${text}`);
   const zh = locale.startsWith("zh");
+  if (matches("Automation not found") || matches("Automation not found.")) {
+    return {
+      kind: "scheduled",
+      detail: zh
+        ? "当前会话找不到该任务。请在创建任务的对话或“自动化”中核对，避免重复创建。"
+        : locale.startsWith("de")
+          ? "Aufgabe hier nicht gefunden. Bitte im ursprünglichen Chat oder unter Automatisierungen prüfen."
+          : "Task not found here. Check the original chat or Automations before creating another task.",
+    };
+  }
+  const timeout = Object.entries(cronModelTimeout).find(([, message]) => matches(message));
+  if (timeout || /^(?:HTTP )?504(?: Gateway Timeout)?$/iu.test(original)) {
+    const retried = timeout?.[0] === "exhausted";
+    const skipped = timeout?.[0] === "unsafe";
+    return {
+      kind: timeout ? "scheduled" : "timeout",
+      detail: zh
+        ? `模型服务响应超时（HTTP 504）。${retried ? "已重试一次，仍超时。" : skipped ? "已跳过自动重试。" : timeout ? "未立即重试。" : ""}请先核对已完成的操作，避免重复发送或写入。`
+        : locale.startsWith("de")
+          ? `Zeitüberschreitung beim Modelldienst (HTTP 504). ${retried ? "Ein erneuter Versuch ist fehlgeschlagen. " : skipped ? "Automatische Wiederholung übersprungen. " : timeout ? "Kein sofortiger Neuversuch. " : ""}Bitte bereits ausgeführte Aktionen prüfen.`
+          : (timeout?.[1] ??
+            "Model service timed out (HTTP 504). Check completed actions before retrying."),
+    };
+  }
   const lookup =
     /^Scheduled check (blocked: no verified current-run|failed: incomplete or failed) lookup \(([a-z, ]+)\)\. Check access and run history before retrying\.$/u.exec(
       original,

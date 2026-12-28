@@ -195,6 +195,10 @@ export async function prepareToolExecutionEnd(
   ctx.state.toolMetas.push(terminalMeta);
   const check = getScheduledCheck(runId);
   if (check && executionStarted) {
+    // Preserve uncertainty across all calls, even when the tool returned an error.
+    if (!terminalMeta.replaySafe || asyncStarted || codeModeSuspended || terminate) {
+      check.replayUnsafe = true;
+    }
     observeScheduledTool(
       check,
       toolName,

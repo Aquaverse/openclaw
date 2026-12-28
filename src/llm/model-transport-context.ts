@@ -1,9 +1,15 @@
 import { AsyncContext } from "../shared/async-context.js";
 
+export type ScheduledModelRequest = {
+  check: import("../cron/scheduled-query.js").ScheduledCheck;
+  assertCurrent: () => void;
+};
+
 type ModelTransportContext = {
   sessionKey?: string;
   runId?: string;
   requestId: string;
+  scheduled?: ScheduledModelRequest;
   priority?: "interactive" | "background";
   onRateLimitWait?: (retryAt: number) => () => void;
 };

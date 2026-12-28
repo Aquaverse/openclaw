@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { cronModelTimeout } from "../shared/cron-model-timeout.js";
 import { advanceCronActiveJobGeneration } from "./active-jobs.js";
 import { resolveCronRunErrorReason } from "./run-error-reason.js";
 import { cronScriptFailureMetadata } from "./script-failure.js";
@@ -94,6 +95,24 @@ function applyError(
 }
 
 describe("CronService failure repair", () => {
+  it(
+    "alerts directly without a repair turn after a partial model timeout",
+    repairCase(async (f) => {
+      const job = await f.addJob("partial task", {
+        ...owned,
+        schedule: { kind: "every", everyMs: 86_400_000 },
+        failureAlert: { after: 1, cooldownMs: 0 },
+      });
+      f.runIsolatedAgentJob.mockResolvedValueOnce({
+        status: "error",
+        error: cronModelTimeout.unsafe,
+        errorClassification: { kind: "reason", reason: "timeout", scheduledRecovery: "skip" },
+      });
+      await f.cron.run(job.id, "force");
+      expectNotifications(f, 0, 1);
+      expect(f.runIsolatedAgentJob).toHaveBeenCalledOnce();
+    }),
+  );
   it.each<[string, Partial<CronJob>]>([
     [
       "failureAlert",

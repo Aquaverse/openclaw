@@ -18,7 +18,7 @@ import {
   withAgentRunLifecycleGeneration,
 } from "../../infra/agent-events.js";
 import { consumeCronNextCheckProposal } from "../../infra/agent-run-registry.automation.js";
-import { claimAgentRunContext, getAgentRunContext } from "../../infra/agent-run-registry.js";
+import { getAgentRunContext } from "../../infra/agent-run-registry.js";
 import { isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
 import { resolveDiagnosticModelContentCapturePolicy } from "../../infra/diagnostic-llm-content.js";
 import {
@@ -54,10 +54,14 @@ import {
   normalizeCronRunErrorText,
   resolveCronAbortReasonText,
 } from "../service/execution-errors.js";
-import { isCronOneShotContinuationJob } from "../service/one-shot-schedule.js";
 import type { CronAgentExecutionPhaseUpdate, CronFailureNotificationDetail } from "../types.js";
 import type { CronRunExecutionParams } from "./run-execution.types.js";
 import { finalizeCronRun, resolveCronRecoveryClassification } from "./run-finalize.js";
+import {
+  claimCronInvocation,
+  protectScheduledEffects,
+  scheduledModelFailure,
+} from "./run-invocation.js";
 import type { RunCronAgentTurnParams } from "./run-prepare-runtime.js";
 import { prepareCronRunContext, type PreparedCronRunContext } from "./run-prepare.js";
 import { applyCronRunUsage, recordCronRunUsage } from "./run-usage.js";
@@ -331,6 +335,7 @@ async function runCronIsolatedAgentTurnInTrace(
 
             let outcome: "completed" | "error" = "completed";
             let outcomeError: string | undefined;
+            let scheduledCheck: ReturnType<typeof createScheduledCheck> | undefined;
             let finalModelResponse: string | undefined;
             let cronRunSessionCleanupHandled = false;
             let completedPromptRuns: readonly CronCompletedPromptRun[] = [];
@@ -370,7 +375,7 @@ async function runCronIsolatedAgentTurnInTrace(
                 return deferredResult(deferral);
               }
               assertAgentRunLifecycleGenerationCurrent(runLifecycleGeneration);
-              const scheduledCheck =
+              scheduledCheck =
                 params.trigger !== "event" &&
                 prepared.context.inputProvenance?.sourceTool === "cron"
                   ? createScheduledCheck(
@@ -378,30 +383,17 @@ async function runCronIsolatedAgentTurnInTrace(
                       params.job.state?.lastError === STARTUP_INTERRUPTED_ERROR,
                     )
                   : undefined;
-              runContextOwnerToken = claimAgentRunContext(
+              runContextOwnerToken = claimCronInvocation(
                 runId,
                 {
                   sessionKey: prepared.context.runSessionKey,
                   sessionId: initialSessionId,
                   agentId: prepared.context.agentId,
                   lifecycleGeneration: runLifecycleGeneration,
-                  cronRunsByJobId: new Map([
-                    [
-                      params.job.id,
-                      {
-                        scheduledCheck,
-                        nextCheckEnabled:
-                          params.job.pacing !== undefined ||
-                          isCronOneShotContinuationJob(params.job),
-                        assertCurrent: assertInvocationCurrent,
-                      },
-                    ],
-                  ]),
                 },
-                {
-                  trackOwner: true,
-                  ownsContext: true,
-                },
+                params.job,
+                scheduledCheck,
+                assertInvocationCurrent,
               );
               const { executeCronRun } = await cronExecutorRuntimeLoader.load();
               let operator: Awaited<ReturnType<typeof restoreCronOperatorSource>>;
@@ -520,16 +512,23 @@ async function runCronIsolatedAgentTurnInTrace(
               });
               if (finalized.status === "error") {
                 outcome = "error";
-                outcomeError = finalized.error;
-                finalized.errorClassification =
-                  resolveCronAgentErrorClassification(terminalOutcome);
+                finalized.errorClassification = protectScheduledEffects(
+                  scheduledCheck,
+                  resolveCronAgentErrorClassification(terminalOutcome),
+                );
                 finalized.interruptedByRestart =
                   resolveAgentRunErrorLifecycleFields(undefined, abortSignal).stopReason ===
                   "restart";
                 if (finalized.interruptedByRestart) {
                   finalized.errorClassification = { kind: "aborted" };
                   finalized.agentTerminal = undefined;
+                } else if (!isAborted() && !resolveRecoveryClassification()) {
+                  const failure = scheduledModelFailure(scheduledCheck);
+                  if (failure && finalized.error === failure.error) {
+                    finalized.errorClassification = failure.errorClassification;
+                  }
                 }
+                outcomeError = finalized.error;
               }
               const delayMs = consumeCronNextCheckProposal(runId, params.job.id);
               return finalized.status !== "ok" || delayMs === undefined
@@ -560,6 +559,13 @@ async function runCronIsolatedAgentTurnInTrace(
               // precedence is preserved, and a rate-limited stop keeps its own recovery
               // text instead of the mechanical watchdog reason.
               const recoveryClassification = resolveRecoveryClassification();
+              const failure =
+                !isAborted() &&
+                !interruptedByRestart &&
+                !isCronLaneTimeout &&
+                !recoveryClassification
+                  ? scheduledModelFailure(scheduledCheck)
+                  : undefined;
               const error =
                 recoveryClassification &&
                 recoveryClassification.trim().length > 0 &&
@@ -567,7 +573,7 @@ async function runCronIsolatedAgentTurnInTrace(
                   ? resolveRecoveryClassification(true)
                   : isCronLaneTimeout
                     ? abortReason()
-                    : normalizeCronRunErrorText(err);
+                    : (failure?.error ?? normalizeCronRunErrorText(err));
               // Preserve the provider's closed reason before user-facing text replaces the error object.
               const errorReason = findErrorProperty(err, (candidate) =>
                 isFailoverError(candidate) ? candidate.reason : undefined,
@@ -622,7 +628,11 @@ async function runCronIsolatedAgentTurnInTrace(
                     ? { kind: "permanent" }
                     : err instanceof CronSessionLifecycleClaimError
                       ? { kind: "session-conflict" }
-                      : resolveCronAgentErrorClassification(terminalOutcome, errorReason),
+                      : (failure?.errorClassification ??
+                        protectScheduledEffects(
+                          scheduledCheck,
+                          resolveCronAgentErrorClassification(terminalOutcome, errorReason),
+                        )),
                 executionStarted,
                 usage,
                 ...(admissionDisposition ? { admissionDisposition } : {}),

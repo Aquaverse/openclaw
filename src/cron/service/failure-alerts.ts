@@ -423,6 +423,7 @@ function maybeEmitFailureAlert(
     job: CronJob;
     alertConfig: ResolvedFailureAlert | null;
     status: "error" | "skipped";
+    directAlert?: boolean;
     error?: string;
     errorReason?: FailoverReason;
     failureNotificationDetail?: CronFailureNotificationDetail;
@@ -509,6 +510,8 @@ function maybeEmitFailureAlert(
     (terminalOneShot || alertConfig.mode === "announce") &&
     params.status === "error" &&
     // Command jobs and on-exit or stream schedules are operator-only, so they alert as before.
+    // A repair turn would immediately hit the same cooldown or replay a partial job.
+    !params.directAlert &&
     hasFailureRepairOwner(params.job) &&
     (terminalOneShot || isJobEnabled(params.job))
   ) {
@@ -589,6 +592,9 @@ export function finalizeCronFailureNotifications(
       job: params.job,
       alertConfig: params.alertConfig,
       status: params.result.status,
+      directAlert:
+        params.result.errorClassification?.kind === "reason" &&
+        params.result.errorClassification.scheduledRecovery !== undefined,
       repeatedRestart: params.repeatedRestart,
       error: params.repeatedRestart ? "Repeated Gateway restarts" : params.result.error,
       errorReason: params.job.state.lastErrorReason,

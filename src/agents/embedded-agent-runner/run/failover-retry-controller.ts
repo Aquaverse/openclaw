@@ -1,5 +1,6 @@
 import { MAX_TIMER_TIMEOUT_MS } from "@openclaw/normalization-core/number-coercion";
 import { sanitizeForLog } from "../../../../packages/terminal-core/src/ansi.js";
+import { getScheduledCheck } from "../../../infra/agent-run-registry.automation.js";
 import { sleepWithAbort } from "../../../infra/backoff.js";
 import { emitDiagnosticsTimelineEvent } from "../../../infra/diagnostics-timeline.js";
 import { monotonicNow } from "../../../shared/monotonic-time.js";
@@ -426,6 +427,7 @@ export function createEmbeddedRunFailoverRetryController(input: {
         provider === "vllm" &&
         monotonicNow() - runStartMonotonicMs >= MAX_TRANSIENT_RETRY_TIME_MS / 2;
       const retryBudget = Math.min(
+        params.trigger === "cron" && getScheduledCheck(params.runId)?.modelTimeout ? 0 : Infinity,
         boundedTimeout || workspaceLimit
           ? retry.failoverEligible === false || rotateNow || spentProxyWindow
             ? 0

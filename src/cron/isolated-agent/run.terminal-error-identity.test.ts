@@ -11,8 +11,11 @@ import { makeAgentAssistantMessage } from "../../agents/test-helpers/agent-messa
 import { loadSessionEntry, replaceSessionEntry } from "../../config/sessions/session-accessor.js";
 import { withOwnedSessionTranscriptWrites } from "../../config/sessions/transcript-write-context.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { getScheduledCheck } from "../../infra/agent-run-registry.automation.js";
+import { cronModelTimeout } from "../../shared/cron-model-timeout.js";
 import { withOpenClawTestState } from "../../test-utils/openclaw-test-state.js";
 import { useSessionStoreTempDirs } from "../../test-utils/session-state-cleanup.js";
+import { resolveTransientCronRetryDecision } from "../service/timer-trigger.js";
 import { makeIsolatedAgentJobFixture, makeIsolatedAgentParamsFixture } from "./job-fixtures.js";
 import * as harness from "./run.test-harness.js";
 
@@ -36,6 +39,37 @@ describe("cron terminal error persistence", () => {
     harness.mockRunCronFallbackPassthrough();
   });
 
+  it.each([0, 2])(
+    "only schedules delayed 504 recovery for untouched runs (calls=%i)",
+    async (calls) => {
+      harness.runEmbeddedAgentMock.mockImplementationOnce(
+        async (request: RunEmbeddedAgentParams) => {
+          request.onExecutionStarted?.();
+          const check = expectDefined(getScheduledCheck(request.runId), "live scheduled check");
+          check.calls = calls;
+          check.modelRetried = true;
+          check.modelTimeout = "exhausted";
+          throw new FailoverError("HTTP 504 Gateway Timeout", { reason: "timeout" });
+        },
+      );
+      const result = await runCron(
+        makeIsolatedAgentParamsFixture({
+          job: makeIsolatedAgentJobFixture({ delivery: { mode: "none" } }),
+        }),
+      );
+      expect(result).toMatchObject({ status: "error", error: cronModelTimeout.exhausted });
+      const decision = resolveTransientCronRetryDecision({
+        error: result.error,
+        errorClassification: result.errorClassification,
+        consecutiveErrors: 1,
+      });
+      expect(decision.retryable).toBe(calls === 0);
+      if (calls === 0) {
+        expect(decision.backoffMs).toBeGreaterThanOrEqual(65_000);
+      }
+      expect(harness.runEmbeddedAgentMock).toHaveBeenCalledOnce();
+    },
+  );
   it("retains distinct provider failures from sequential invocations", async () => {
     const root = sessionDirs.make();
     const target = {

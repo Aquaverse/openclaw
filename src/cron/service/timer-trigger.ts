@@ -33,6 +33,7 @@ type TransientCronRetryDecision = {
   retryCategory?: CronRetryOn;
   backoffMs?: number;
   reason:
+    | "possible tool effects"
     | "possible delivery"
     | "transient retry"
     | "max retries exhausted"
@@ -166,6 +167,17 @@ export function resolveTransientCronRetryDecision(params: {
       reason: "permanent error",
     };
   }
+  const recovery =
+    params.errorClassification?.kind === "reason"
+      ? params.errorClassification.scheduledRecovery
+      : undefined;
+  if (recovery === "skip") {
+    return {
+      retryable: false,
+      consecutiveErrors: params.consecutiveErrors ?? 0,
+      reason: "possible tool effects",
+    };
+  }
   // A late provider failure does not undo a send. Retrying the entire
   // occurrence can duplicate it, including when the receipt was lost.
   if (params.deliveryResult && mayHaveDelivered(params.deliveryResult)) {
@@ -208,9 +220,13 @@ export function resolveTransientCronRetryDecision(params: {
     retryable: true,
     consecutiveErrors,
     retryCategory: retryHint.category,
-    backoffMs: errorBackoffMs(
-      consecutiveErrors,
-      DEFAULT_ERROR_BACKOFF_SCHEDULE_MS.slice(0, DEFAULT_MAX_TRANSIENT_RETRIES),
+    // Leave room for the first provider cooldown before trying an untouched job.
+    backoffMs: Math.max(
+      recovery === "cooldown" ? 65_000 : 0,
+      errorBackoffMs(
+        consecutiveErrors,
+        DEFAULT_ERROR_BACKOFF_SCHEDULE_MS.slice(0, DEFAULT_MAX_TRANSIENT_RETRIES),
+      ),
     ),
     reason: "transient retry",
   };

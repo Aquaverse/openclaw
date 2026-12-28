@@ -1,4 +1,5 @@
 import { it, expect } from "vitest";
+import { cronModelTimeout } from "../../../src/shared/cron-model-timeout.js";
 import { formatRunFailure } from "./service-failure.ts";
 
 it("distinguishes historical unverified lookups from failures and preserves actual blockers", () => {
@@ -18,4 +19,13 @@ it("explains model access without suggesting privacy changes or new credentials"
     "⚠️ This account cannot use the selected model. Refresh the model list and select an available model, or ask your administrator for access.";
   expect(formatRunFailure(notice, "zh-CN")).toContain("当前账号无权使用所选模型");
   expect(formatRunFailure(notice, "en")).toContain("Refresh the model list");
+});
+
+it("distinguishes skipped and exhausted requests and keeps historical 504s actionable", () => {
+  expect(formatRunFailure(cronModelTimeout.unsafe, "zh-CN")).toContain("跳过自动重试");
+  expect(formatRunFailure(cronModelTimeout.exhausted, "zh")).toContain("已重试一次");
+  expect(formatRunFailure(cronModelTimeout.exhausted, "de")).toContain("erneuter Versuch");
+  expect(formatRunFailure(cronModelTimeout.deferred, "en")).toBe(cronModelTimeout.deferred);
+  expect(formatRunFailure("HTTP 504 Gateway Timeout", "zh")).toContain("504");
+  expect(formatRunFailure("Automation not found", "zh")).toContain("创建任务的对话");
 });

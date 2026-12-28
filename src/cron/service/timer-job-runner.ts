@@ -237,6 +237,7 @@ async function executeJobCoreWithTimeoutUnfinalized(
 ): Promise<CronCoreRunOutcome> {
   const runAbortController = new AbortController();
   const progress: CronRunProgress = {};
+  let toolStarted = false;
   let commandSettlement: Promise<CronCoreRunOutcome> | undefined;
   const assertRunCurrent = async () => {
     runAbortController.signal.throwIfAborted();
@@ -267,7 +268,13 @@ async function executeJobCoreWithTimeoutUnfinalized(
         : interruption.reason;
     const deliveryError = `cron webhook delivery ${interruption === "cancelled" ? "cancelled" : "timed out"}: ${error}`;
     const errorClassification: CronRunErrorClassification =
-      interruption === "cancelled" ? { kind: "aborted" } : { kind: "reason", reason: "timeout" };
+      interruption === "cancelled"
+        ? { kind: "aborted" }
+        : {
+            kind: "reason",
+            reason: "timeout",
+            ...(toolStarted ? { scheduledRecovery: "skip" as const } : {}),
+          };
     const settled = resolveInterruptedRunProgress({
       progress,
       job,
@@ -396,7 +403,14 @@ async function executeJobCoreWithTimeoutUnfinalized(
       streamScheduleKey: opts?.streamScheduleKey,
       streamSourceIdentity: opts?.streamSourceIdentity,
       onExecutionStarted: trackExecution ? noteRunnerStarted : undefined,
-      onExecutionPhase: trackExecution ? (watchdog?.notePhase ?? accumulateExecution) : undefined,
+      onExecutionPhase: trackExecution
+        ? (info) => {
+            // A watchdog can win before the tool returns a receipt. A later model phase
+            // must not erase the evidence that a tool could already have written.
+            toolStarted ||= info.phase === "tool_execution_started";
+            (watchdog?.notePhase ?? accumulateExecution)(info);
+          }
+        : undefined,
       onLaneWait: watchdog && deferTimeoutUntilExecutionStart ? noteLaneState : undefined,
       assertRunCurrent,
       onConditionFired: opts?.onConditionFired,

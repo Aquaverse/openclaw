@@ -27,6 +27,9 @@ export type ScheduledCheck = {
   githubPage?: { filter: string; next: number };
   verified: Set<Source>;
   calls: number;
+  replayUnsafe?: boolean;
+  modelRetried?: boolean;
+  modelTimeout?: "unsafe" | "exhausted" | "deferred";
   retry: "available" | "restart" | "continued";
 };
 

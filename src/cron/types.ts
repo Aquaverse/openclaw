@@ -193,7 +193,7 @@ export type CronRunDiagnostics = NonNullable<CronRunLogWireEntry["diagnostics"]>
 
 /** Explicit execution-error disposition used consistently by retry, history, and alerts. */
 export type CronRunErrorClassification =
-  | { kind: "reason"; reason: FailoverReason }
+  | { kind: "reason"; reason: FailoverReason; scheduledRecovery?: "cooldown" | "skip" }
   | { kind: "permanent" }
   | { kind: "session-conflict" }
   /** Operator cancellation or lifecycle retirement, never an execution timeout. */
