@@ -16,9 +16,59 @@ extension DashboardWindowController {
         replyHandler: @escaping DashboardDeviceSettingsMessageHandler.ReplyHandler)
     {
         guard message.name == Self.deviceSettingsMessageHandlerName,
-              message.webView === self.webView, message.frameInfo.isMainFrame,
-              let request = DeviceSettingsRequest(body: message.body)
+              message.webView === self.webView, message.frameInfo.isMainFrame
         else {
+            replyHandler(nil, "Invalid device settings request.")
+            return
+        }
+        if let params = message.body as? [String: String], params["type"] == "user-logs",
+           let action = params["action"] {
+            guard UserLogUpload.available,
+                  ControlUIDocumentHost.isTrustedLinkSource(message.frameInfo.request.url, dashboardURL: self.currentURL),
+                  let session = try? DesktopAccount.desktopSession(for: self.currentURL),
+                  let account = try? DesktopAccount.session()
+            else {
+                replyHandler(nil, nil)
+                return
+            }
+            let source = self.notificationSourceID
+            Task { @MainActor in
+                var operation = action
+                if action == "enable" || action == "delete" {
+                    let deleting = action == "delete"
+                    let title = deleting ? "Delete uploaded logs?" : "Automatically upload logs?"
+                    let detail = deleting
+                        ? "Delete uploaded logs from all devices for this account and stop uploads on this Mac. Local files are kept. Other devices may upload again."
+                        : "Every 5 minutes, send new runtime, Gateway and launch logs with your account and device IDs to AskPepio for troubleshooting. Raw logs may contain credentials, personal and business data. Stored without encryption for 3 days by default. You can stop uploads and delete uploaded logs here."
+                    let language = params["language"]
+                    if !self.canUseDeviceSettings(sourceID: source) || self.window == nil {
+                        replyHandler(nil, "Unavailable")
+                        return
+                    }
+                    if await !self.deviceSettingsMessageHandler.confirm(
+                        message: AskPepioAccountText.string(title, language: language),
+                        detail: AskPepioAccountText.string(detail, language: language)) {
+                        operation = "status"
+                    }
+                }
+                guard self.canUseDeviceSettings(sourceID: source),
+                      let current = try? DesktopAccount.desktopSession(for: self.currentURL),
+                      session.matches(current)
+                else {
+                    replyHandler(nil, "Unavailable")
+                    return
+                }
+                do {
+                    var result = try await UserLogUpload.shared.request(operation, user: account.user)
+                    result["deleted"] = operation == "delete" && result["deletionFailed"] == false
+                    replyHandler(result, nil)
+                } catch {
+                    replyHandler(nil, "Unavailable")
+                }
+            }
+            return
+        }
+        guard let request = DeviceSettingsRequest(body: message.body) else {
             replyHandler(nil, "Invalid device settings request.")
             return
         }

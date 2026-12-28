@@ -168,14 +168,18 @@ final class DashboardDeviceSettingsMessageHandler: NSObject, WKScriptMessageHand
     }
 
     func confirm(_ consent: DeviceSettingsConsent) async -> Bool {
+        await self.confirm(message: consent.message, detail: consent.detail)
+    }
+
+    func confirm(message: String, detail: String) async -> Bool {
         guard !Task.isCancelled, self.consentAlert == nil,
               let window = self.owner?.window, self.owner?.isWindowOpen == true,
               window.attachedSheet == nil
         else { return false }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = AppDistribution.current.branded(consent.message)
-        alert.informativeText = AppDistribution.current.branded(consent.detail)
+        alert.messageText = AppDistribution.current.branded(message)
+        alert.informativeText = AppDistribution.current.branded(detail)
         alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\r"
         alert.addButton(withTitle: String(localized: "Allow")).keyEquivalent = ""
         self.consentAlert = alert

@@ -220,6 +220,7 @@ final class AskPepioLoginWindow {
     }
 
     func observeRequests() {
+        UserLogUpload.shared.start()
         self.heartbeat?.cancel()
         self.heartbeat = Task { await EnterpriseInstance.observe() }
         let directory = DesktopAccount.loginDirectory(.current)

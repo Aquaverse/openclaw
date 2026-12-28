@@ -39,6 +39,7 @@ import { listen } from "../../lib/reactive/listener.ts";
 import { createMediaQuery } from "../../lib/reactive/platform.ts";
 import { productDisplayName } from "../../product-branding.ts";
 import { LOG_LEVELS, type LogEntry, type LogLevel } from "./log-lines.ts";
+import { UserLogControls } from "./user-log-controls.tsx";
 
 registerEnglishCatalog(registerLogsEnglish);
 
@@ -577,6 +578,7 @@ export function LogsView(props: LogsProps) {
             )}
           </Show>
           <div class="logs-layout">
+            <UserLogControls />
             <Toolbar />
             <div class="settings-group logs-card">
               <div

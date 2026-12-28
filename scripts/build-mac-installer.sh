@@ -1099,6 +1099,14 @@ if [[ -z "$IDENTITY" ]]; then
   fi
 fi
 echo "==> Re-signing $APP with: $IDENTITY"
+# A reused app must not carry a beta capability into a notarized installer.
+/usr/libexec/PlistBuddy -c "Delete :AskPepioUserLogs" "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
+if [[ "${NOTARIZE:-0}" != "1" || "$IDENTITY" == "-" ]]; then
+  /usr/libexec/PlistBuddy -c "Add :AskPepioUserLogs bool true" "$APP/Contents/Info.plist"
+elif /usr/libexec/PlistBuddy -c "Print :AskPepioUserLogs" "$APP/Contents/Info.plist" >/dev/null 2>&1; then
+  echo "ERROR: Refusing to notarize an app with beta log uploads enabled." >&2
+  exit 1
+fi
 SIGN_IDENTITY="$IDENTITY" "$ROOT_DIR/scripts/codesign-mac-app.sh" "$APP"
 
 echo "==> Verifying signature (simulates Gatekeeper locally, before this leaves the build machine)"

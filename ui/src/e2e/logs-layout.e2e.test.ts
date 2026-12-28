@@ -108,6 +108,70 @@ suite.define(() => {
         expect(metrics.toolbarOverflow).toBeLessThanOrEqual(1);
         expect(metrics.toolbarOverlap).toBeLessThanOrEqual(1);
         expect(metrics.footerOverlap).toBeLessThanOrEqual(1);
+        const searchWidth = await page
+          .locator(".logs-toolbar__search")
+          .evaluate((el) => el.clientWidth);
+        const toggle = page.getByRole("switch", { name: "Auto-upload logs" });
+        expect(await toggle.count()).toBe(0);
+        await page.goto(`${suite.server.baseUrl}settings/general`);
+        await page.locator('.settings-sidebar__item[href="/logs"]').waitFor();
+        await page.evaluate(() => {
+          Object.assign(window, {
+            webkit: {
+              messageHandlers: {
+                openclawDeviceSettings: {
+                  postMessage: async ({ type, action }: { type: string; action: string }) =>
+                    type === "user-logs"
+                      ? {
+                          enabled: action === "enable",
+                          failed: false,
+                          deleted: action === "delete",
+                          deletionFailed: false,
+                        }
+                      : null,
+                },
+              },
+            },
+          });
+        });
+        await page.locator('.settings-sidebar__item[href="/logs"]').click();
+        await toggle.waitFor({ state: "attached" });
+        expect(await toggle.isChecked()).toBe(false);
+        const toolbar = page.locator(".logs-toolbar");
+        expect(await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+          1,
+        );
+        expect(await page.locator(".logs-toolbar__search").evaluate((el) => el.clientWidth)).toBe(
+          searchWidth,
+        );
+        const placement = await page.locator(".logs-upload-actions").evaluate((el) => {
+          const bounds = el.getBoundingClientRect();
+          const header = document.querySelector(".page-header-actions")!.getBoundingClientRect();
+          const search = document.querySelector(".logs-toolbar")!.getBoundingClientRect();
+          return (
+            bounds.top >= header.bottom &&
+            bounds.bottom <= search.top &&
+            Math.abs(el.querySelector("button")!.getBoundingClientRect().right - search.right) < 1
+          );
+        });
+        expect(placement).toBe(true);
+        const remove = page.getByRole("button", { name: "Delete uploaded logs" });
+        expect(await remove.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+          1,
+        );
+        if (proofDir) {
+          await writeFile(
+            path.join(proofDir, "logs-beta.png"),
+            await takeControlUiViewportScreenshot(page, page.locator(".logs-card"), [
+              logRows.first(),
+            ]),
+          );
+        }
+        await page.locator(".logs-toolbar__follow").filter({ has: toggle }).click();
+        await expect.poll(() => toggle.isChecked()).toBe(true);
+        await page.getByRole("button", { name: "Delete uploaded logs" }).click();
+        await page.getByText("Uploaded logs deleted.").waitFor();
+        expect(await toggle.isChecked()).toBe(false);
       },
     );
   });

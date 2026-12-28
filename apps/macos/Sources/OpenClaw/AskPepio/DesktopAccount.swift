@@ -110,6 +110,7 @@ enum DesktopAccount {
                     try await self.endSession(stored)
                     return self.signInDestination
                 }
+                UserLogUpload.shared.prepareLaunch(user: stored.user, profile: profile)
                 var verifying = stored
                 do {
                     let client = try AskPepioAccounts()
@@ -410,6 +411,7 @@ enum DesktopAccount {
         guard !self.signingOut else { return }
         guard let session = try self.session() else { throw Failure.identity }
         self.signingOut = true
+        UserLogUpload.shared.stop()
         do {
             try await self.endSession(session)
             if let receipt, let client = try? AskPepioAccounts(), let device = try? AskPepioAccounts.deviceID() {
@@ -420,6 +422,7 @@ enum DesktopAccount {
             AppDelegate.requestTermination()
         } catch {
             self.signingOut = false
+            UserLogUpload.shared.start()
             throw error
         }
     }

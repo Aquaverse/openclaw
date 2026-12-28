@@ -99,3 +99,7 @@
 "Tailnet-only HTTPS via Tailscale Serve. Serve uses Tailscale identity headers; no password required." = "通过 Tailscale Serve 提供仅限 Tailnet 的 HTTPS 访问。Serve 使用 Tailscale 身份标头，无需密码。";
 "Public HTTPS via Tailscale Funnel (requires auth)." = "通过 Tailscale Funnel 提供公开 HTTPS 访问（需要身份验证）。";
 "Timed out waiting for the control server; the gateway may be crashed or still starting." = "等待控制服务超时，请检查 Gateway 是否仍在启动或已退出。";
+"Delete uploaded logs?" = "删除已上传的日志？";
+"Automatically upload logs?" = "自动上传日志？";
+"Delete uploaded logs from all devices for this account and stop uploads on this Mac. Local files are kept. Other devices may upload again." = "将删除当前账号所有设备已上传的日志，并关闭这台 Mac 的自动上传。本地文件会保留，其他设备仍可能继续上传。";
+"Every 5 minutes, send new runtime, Gateway and launch logs with your account and device IDs to AskPepio for troubleshooting. Raw logs may contain credentials, personal and business data. Stored without encryption for 3 days by default. You can stop uploads and delete uploaded logs here." = "每 5 分钟向 AskPepio 上传新增的运行、网关和启动日志，关联账号和设备标识，用于排查问题。原始日志可能包含凭据、个人信息和业务数据。服务器不加密存储，默认保留 3 天。可随时在此关闭上传并删除已上传的日志。";

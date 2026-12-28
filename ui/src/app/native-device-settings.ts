@@ -229,7 +229,10 @@ type NativePanel =
   | "about"
   | "watch";
 
+export type UserLogAction = "status" | "enable" | "disable" | "delete";
+
 type NativeDeviceSettingsMessage =
+  | { type: "user-logs"; action: UserLogAction; language: string }
   | { type: "status" }
   | { type: "set"; key: SettingKey; value: boolean | string | string[] | null }
   | { type: "request-permission"; id: PermissionId }
@@ -290,6 +293,25 @@ type NativeDeviceSettingsWindow = Window & {
     };
   };
 };
+
+const userLogStatus = z.object({
+  enabled: z.boolean(),
+  failed: z.boolean(),
+  deleted: z.boolean(),
+  deletionFailed: z.boolean(),
+});
+
+export async function requestUserLogs(action: UserLogAction, language: string) {
+  // SAFETY: WebKit supplies the optional bridge. Only the signed host decides availability.
+  const handler = (window as NativeDeviceSettingsWindow).webkit?.messageHandlers
+    ?.openclawDeviceSettings;
+  if (!handler) {
+    return null;
+  }
+  const post = handler.postMessage.bind(handler);
+  const result = await post({ type: "user-logs", action, language });
+  return result == null ? null : userLogStatus.parse(result);
+}
 
 const CHANGE_EVENT = "openclaw:native-device-settings-changed";
 
