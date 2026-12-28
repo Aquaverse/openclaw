@@ -16,7 +16,8 @@ final class UserLogUpload {
     }
 
     private let logger = Logger(subsystem: "ai.pepio", category: "user-logs")
-    private var launch: (user: UUID, files: UserLogFiles)?
+    private let activeKey = "AskPepio.userLogs.active"
+    private var checkpoint: UserLogFiles.Checkpoint?
     private var worker: Task<Void, Never>?
     private var changing = false
     private var failed = false
@@ -25,24 +26,53 @@ final class UserLogUpload {
         "AskPepio.userLogs.\(user.uuidString)"
     }
 
-    // Record only sizes before Gateway startup. No network until the workspace is ready.
+    private func save(_ state: UserLogFiles.Checkpoint) throws {
+        let data = try PropertyListEncoder().encode(state)
+        UserDefaults.standard.set(data, forKey: self.key(state.owner) + ".progress")
+        self.checkpoint = state
+    }
+
+    // The daily files belong to one profile. The two desktop logs span every login.
     func prepareLaunch(user: UUID, profile: AppProfile) {
-        guard Self.available, UserDefaults.standard.bool(forKey: self.key(user)) else { return }
-        var files = UserLogFiles(runtime: profile.stateDirectoryURL().appendingPathComponent("logs"),
-                                 desktop: AppDistribution.current.logDirectoryURL())
+        let defaults = UserDefaults.standard
+        guard Self.available else {
+            defaults.removeObject(forKey: self.activeKey)
+            return
+        }
         do {
-            try files.begin()
-            self.launch = (user, files)
+            var files = UserLogFiles(runtime: profile.stateDirectoryURL().appendingPathComponent("logs"),
+                                     desktop: AppDistribution.current.logDirectoryURL(), profileName: profile.name)
+            let key = self.key(user)
+            let previous = defaults.data(forKey: key + ".progress").flatMap {
+                try? PropertyListDecoder().decode(UserLogFiles.Checkpoint.self, from: $0)
+            }
+            var state: UserLogFiles.Checkpoint
+            if var prior = previous, prior.owner == user {
+                if defaults.string(forKey: self.activeKey) != key {
+                    try files.begin()
+                    prior.resetShared(to: files)
+                }
+                state = prior
+            } else {
+                try files.begin()
+                state = .init(owner: user, floor: files.offsets, confirmed: [:])
+                // Older opt-ins promised new bytes only. Do not backfill without a new confirmation.
+                if defaults.bool(forKey: key) {
+                    try files.skipExisting()
+                    state.confirmed = files.offsets
+                }
+            }
+            try self.save(state)
+            defaults.set(key, forKey: self.activeKey)
         } catch {
             self.logger.warning("Launch log baseline unavailable")
         }
     }
 
     func start() {
-        defer { self.launch = nil }
-        guard Self.available, let account = try? DesktopAccount.session(),
-              UserDefaults.standard.bool(forKey: self.key(account.user)) else { return }
-        self.run(account.user, baseline: self.launch?.user == account.user ? self.launch?.files : nil)
+        guard Self.available, let state = self.checkpoint,
+              UserDefaults.standard.bool(forKey: self.key(state.owner)) else { return }
+        self.run(state)
     }
 
     func stop() {
@@ -50,52 +80,82 @@ final class UserLogUpload {
         self.worker = nil
     }
 
-    private func run(_ user: UUID, baseline: UserLogFiles? = nil) {
+    func didSignOut() {
+        self.stop()
+        self.checkpoint = nil
+        UserDefaults.standard.removeObject(forKey: self.activeKey)
+    }
+
+    private func run(_ initial: UserLogFiles.Checkpoint) {
         guard self.worker == nil else { return }
+        let user = initial.owner
         let runtime = AppProfile.current.stateDirectoryURL().appendingPathComponent("logs")
         let desktop = AppDistribution.current.logDirectoryURL()
         self.worker = Task(priority: .utility) {
-            var files = baseline ?? UserLogFiles(runtime: runtime, desktop: desktop)
-            var started = baseline != nil
-            var pending: UserLogFiles.Part?
-            if started { try? await Task.sleep(for: .seconds(300)) }
+            var state = initial
+            var files = UserLogFiles(runtime: runtime, desktop: desktop, profileName: AppProfile.current.name)
+            var prepared = false
             while !Task.isCancelled {
+                let start = Date()
                 do {
                     try self.check(user)
-                    if !started {
-                        try files.begin()
-                        started = true
-                    } else {
-                        let device = try AskPepioAccounts.deviceID()
-                        let start = Date()
-                        var count = 0
-                        if let part = pending {
-                            try await self.send("upload", body: part.body, user: user)
-                            files.positions[part.url] = part.next
-                            pending = nil
-                            count += 1
+                    if !prepared {
+                        files.resume(state, user: user)
+                        if let day = state.backfill {
+                            let snapshot = files
+                            files = try await Task.detached(priority: .utility) {
+                                var ready = snapshot
+                                try ready.prepareBackfill(since: day)
+                                return ready
+                            }.value
+                            try Task.checkCancellation()
+                            state.preparedDay = UserLogFiles.day(day)
+                            state.backfill = nil
+                            state.confirmed = files.offsets
+                            try self.save(state)
                         }
-                        for url in try files.sources() {
+                        prepared = true
+                    }
+                    let device = try AskPepioAccounts.deviceID()
+                    var count = 0
+                    // Drain large files fairly without waiting five minutes per 512 KiB.
+                    let snapshot = files
+                    var batch = try await Task.detached(priority: .utility) { try snapshot.batch() }.value
+                    let sources = batch.keys.sorted { $0.path < $1.path }
+                    while !batch.isEmpty && count < 64 {
+                        for url in sources {
+                            guard let end = batch[url] else { continue }
                             try Task.checkCancellation()
                             let snapshot = files
+                            let name = url.lastPathComponent
+                            let pending = state.pending[name]
                             guard let part = try await Task.detached(priority: .utility, operation: {
-                                try snapshot.read(url, device: device)
-                            }).value else { continue }
-                            pending = part
+                                try snapshot.read(url, device: device, pending: pending, through: end)
+                            }).value else {
+                                batch[url] = nil
+                                continue
+                            }
+                            try Task.checkCancellation()
+                            state.pending[name] = part.next
+                            try self.save(state)
                             try await self.send("upload", body: part.body, user: user)
-                            pending = nil
+                            try Task.checkCancellation()
+                            state.pending[name] = nil
                             files.positions[url] = part.next
+                            state.confirmed[name] = part.next
+                            try self.save(state)
                             count += 1
+                            if part.next.offset >= end.offset { batch[url] = nil }
                         }
-                        self.failed = false
-                        if count > 0 {
-                            self.logger.info("uploaded=\(count) elapsedMs=\(Int(Date().timeIntervalSince(start) * 1000))")
-                        }
+                    }
+                    self.failed = false
+                    if count > 0 {
+                        self.logger.info("uploaded=\(count) elapsedMs=\(Int(Date().timeIntervalSince(start) * 1000))")
                     }
                 } catch {
                     guard !Task.isCancelled, Self.available else { return }
                     self.failed = true
-                    self.logger.warning("Upload failed; retry next cycle")
+                    self.logger.warning("Upload failed; retry next cycle elapsedMs=\(Int(Date().timeIntervalSince(start) * 1000))")
                 }
                 try? await Task.sleep(for: .seconds(300))
             }
@@ -126,12 +186,18 @@ final class UserLogUpload {
         defer { self.changing = false }
         let key = self.key(user)
         let defaults = UserDefaults.standard
+        if self.checkpoint == nil { self.prepareLaunch(user: user, profile: .current) }
+        guard var state = self.checkpoint, state.owner == user else { throw DesktopAccount.Failure.identity }
         var deletionFailed = false
         switch action {
         case "status": break
         case "enable":
-            defaults.set(true, forKey: key)
-            self.run(user)
+            if !defaults.bool(forKey: key) {
+                state.enable(at: Date())
+                try self.save(state)
+                defaults.set(true, forKey: key)
+            }
+            self.run(state)
         case "disable", "delete":
             defaults.set(false, forKey: key)
             let previous = self.worker
@@ -140,6 +206,14 @@ final class UserLogUpload {
             self.failed = false
             if action == "delete" {
                 do {
+                    var files = UserLogFiles(runtime: AppProfile.current.stateDirectoryURL().appendingPathComponent("logs"),
+                                             desktop: AppDistribution.current.logDirectoryURL(), profileName: AppProfile.current.name)
+                    try files.skipExisting()
+                    state.confirmed = files.offsets
+                    state.pending = [:]
+                    state.backfill = nil
+                    state.preparedDay = UserLogFiles.day(Date())
+                    try self.save(state)
                     try await self.send("delete", body: Data("{}".utf8), user: user)
                 } catch {
                     deletionFailed = true

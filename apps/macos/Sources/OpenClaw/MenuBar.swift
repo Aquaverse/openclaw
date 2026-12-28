@@ -24,7 +24,8 @@ func traceLog(_ message: String) {
     let dir = (path as NSString).deletingLastPathComponent
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     let formatter = DateFormatter()
-    formatter.dateFormat = "HH:mm:ss.SSS"
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS"
     let line = "\(formatter.string(from: Date())) [pid \(ProcessInfo.processInfo.processIdentifier)] \(message)\n"
     guard let data = line.data(using: .utf8) else { return }
     if let handle = FileHandle(forWritingAtPath: path) {

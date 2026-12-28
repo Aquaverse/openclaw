@@ -458,6 +458,7 @@ enum DesktopAccount {
             AskPepioLaunchTiming.mark("account.signout.recovered", "reason=serviceAbsent")
         }
         traceLog("[signout] phase=gateway.stopped durationMs=\(AskPepioLaunchTiming.milliseconds(.now - start))")
+        UserLogUpload.shared.didSignOut()
         let status = SecItemDelete(self.query("session") as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain(status) }
         // Local logout must work offline. Remote revocation is best effort when disconnected.

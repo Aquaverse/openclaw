@@ -39,7 +39,7 @@ extension DashboardWindowController {
                     let title = deleting ? "Delete uploaded logs?" : "Automatically upload logs?"
                     let detail = deleting
                         ? "Delete uploaded logs from all devices for this account and stop uploads on this Mac. Local files are kept. Other devices may upload again."
-                        : "Every 5 minutes, send new runtime, Gateway and launch logs with your account and device IDs to AskPepio for troubleshooting. Raw logs may contain credentials, personal and business data. Stored without encryption for 3 days by default. You can stop uploads and delete uploaded logs here."
+                        : "Send today's remaining runtime, Gateway and launch logs for this account, including logs recorded while uploads were off. Then upload new entries every 5 minutes. AskPepio uses your account and device IDs for troubleshooting. Raw logs may contain credentials, personal and business data. Stored without encryption for 3 days by default. You can stop uploads and delete uploaded logs here."
                     let language = params["language"]
                     if !self.canUseDeviceSettings(sourceID: source) || self.window == nil {
                         replyHandler(nil, "Unavailable")
