@@ -2,14 +2,16 @@ import Foundation
 import OpenClawKit
 
 extension AskPepioAccounts {
-    // One installation ID across profiles. The service scopes it by organization and member.
+    /// One installation ID across profiles. The service scopes it by organization and member.
     static func deviceID(in root: URL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".askpepio")) throws -> String
     {
         let file = root.appendingPathComponent("device-id")
         if !FileManager.default.fileExists(atPath: file.path) {
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
+            try FileManager.default.createDirectory(
+                at: root,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
             do {
                 try Data(UUID().uuidString.lowercased().utf8).write(to: file, options: .withoutOverwriting)
             } catch let error as CocoaError where error.code == .fileWriteFileExists {}
@@ -93,12 +95,15 @@ enum EnterpriseInstance {
                     "device_id": device, "seq": sequence,
                     "machine": String(ProcessInfo.processInfo.hostName.prefix(254)),
                     "os": String(ProcessInfo.processInfo.operatingSystemVersionString.prefix(80)),
-                    "agent_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+                    "agent_version": Bundle.main
+                        .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                     "runtime": ControlChannel.shared.state == .connected ? "ready" : "starting",
                 ]
                 stage = "request"
-                let data = try await client.send(path: "v1/instances/heartbeat",
-                    body: JSONSerialization.data(withJSONObject: fields), token: session.token)
+                let data = try await client.send(
+                    path: "v1/instances/heartbeat",
+                    body: JSONSerialization.data(withJSONObject: fields),
+                    token: session.token)
                 stage = "decode"
                 let decoder = JSONDecoder()
                 decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -114,14 +119,16 @@ enum EnterpriseInstance {
                 delay = max(10, min(300, response.nextHeartbeatSeconds ?? 60))
             } catch {
                 guard !Task.isCancelled else { return }
-                let reason: String = switch error {
+                let reason = switch error {
                 case let AskPepioAccounts.Failure.rejected(status): "http-\(status)"
                 case let failure as URLError: "url-\(failure.code.rawValue)"
                 case is DecodingError: "invalid-response"
                 default: "local"
                 }
                 let elapsed = AskPepioLaunchTiming.milliseconds(ContinuousClock.now - started)
-                traceLog("[enterprise] heartbeat failed stage=\(stage) reason=\(reason) renewing=\(renewing) durationMs=\(elapsed)")
+                traceLog(
+                    "[enterprise] heartbeat failed stage=\(stage) reason=\(reason) " +
+                        "renewing=\(renewing) durationMs=\(elapsed)")
                 guard let next = retries.delay(after: error, renewing: renewing) else {
                     guard let current = try? DesktopAccount.session(), current.instanceID == instance,
                           current.user == initial.user, current.token == attemptedToken,
@@ -135,7 +142,7 @@ enum EnterpriseInstance {
                     return
                 }
                 delay = next
-                if retries.count > 0 {
+                if retries.count >= 1 {
                     rejectedToken = attemptedToken
                     traceLog("[enterprise] phase=heartbeat.retry attempt=\(retries.count) delaySeconds=\(next)")
                 }
@@ -155,7 +162,7 @@ extension EnterpriseInstance {
         let status: String?
 
         func report() -> [String: String]? {
-            guard userAutomation == true, let start = self.runAtMs, start > 0 else { return nil }
+            guard self.userAutomation == true, let start = self.runAtMs, start > 0 else { return nil }
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             func stamp(_ ms: Int64) -> String {
@@ -199,11 +206,26 @@ extension EnterpriseInstance {
                         ],
                         ifCurrentServerLease: lease)
                 }
+                let projectNames = await AlertSchedules.projectNames(for: jobs) {
+                    try await gateway.request(
+                        method: "projects.list", params: [:], timeoutMs: 2000, ifCurrentServerLease: lease)
+                } describe: { key, agentId in
+                    var params = [
+                        "key": AnyCodable(key), "includeDerivedTitles": AnyCodable(false),
+                        "includeLastMessage": AnyCodable(false),
+                    ]
+                    if let agentId { params["agentId"] = AnyCodable(agentId) }
+                    return try await gateway.request(
+                        method: "sessions.describe", params: params, timeoutMs: 2000, ifCurrentServerLease: lease)
+                }
                 let agents = OpenClawConfigFile.loadDict()["agents"] as? [String: Any]
                 let defaults = agents?["defaults"] as? [String: Any]
                 let plans = AlertSchedules(
-                    jobs: jobs, language: AskPepioAccountText.resolvedLanguage(),
-                    timezone: TimeZone.current.identifier, userTimezone: defaults?["userTimezone"] as? String)
+                    jobs: jobs,
+                    language: AskPepioAccountText.resolvedLanguage(),
+                    timezone: TimeZone.current.identifier,
+                    userTimezone: defaults?["userTimezone"] as? String,
+                    projectNames: projectNames)
                 guard plans != uploaded, !Task.isCancelled, await gateway.isCurrentServerLease(lease),
                       AppStateStore.shared.connectionMode == .local else { continue }
                 guard let session = try DesktopAccount.session(), session.instanceID == instance,
@@ -212,7 +234,8 @@ extension EnterpriseInstance {
                 // A failed response can still mean the new revision committed.
                 uploaded = nil
                 _ = try await client.send(
-                    path: "v1/instances/alert-schedules", body: plans.body(device: device, revision: revision),
+                    path: "v1/instances/alert-schedules",
+                    body: plans.body(device: device, revision: revision),
                     token: session.token)
                 uploaded = plans
             } catch {

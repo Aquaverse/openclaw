@@ -260,8 +260,9 @@ export async function addCronJob(state: CronState, runNow = false): Promise<Cron
     const agentId = form.clearAgent ? null : form.agentId.trim();
     const sessionKeyRaw = form.sessionKey.trim();
     const sessionKey = sessionKeyRaw || (editingJob?.sessionKey ? null : undefined);
+    const name = form.name.trim();
     const job: Record<string, unknown> = {
-      name: form.name.trim(),
+      name,
       description: form.description.trim(),
       agentId: agentId === null ? null : agentId || undefined,
       sessionKey,
@@ -289,6 +290,19 @@ export async function addCronJob(state: CronState, runNow = false): Promise<Cron
       delivery,
       failureAlert,
     };
+    // A stored name or automatic copy title may come from a private prompt.
+    // Publish only a new form title, preserving any separate custom display label.
+    const previousName = state.cronCloningJob ? form.generatedCloneName : editingJob?.name.trim();
+    if (
+      name !== previousName &&
+      (!editingJob?.displayName || editingJob.displayName === editingJob.name)
+    ) {
+      if (name.length <= 200) {
+        job.displayName = name;
+      } else if (editingJob?.displayName) {
+        job.displayName = null;
+      }
+    }
     if (editingJob && form.ownerProfileId && form.ownerProfileId !== editingJob.ownerProfileId) {
       job.ownerProfileId = form.ownerProfileId;
     }
@@ -543,6 +557,7 @@ export function startCronClone(state: CronState, job: CronJob) {
   );
   const cloned = jobToForm(job, state.cronForm);
   cloned.name = buildCloneName(job.name, existingNames);
+  cloned.generatedCloneName = cloned.name;
   if (cloned.payloadLocked) {
     cloned.payloadLocked = false;
     cloned.payloadKind = DEFAULT_CRON_FORM.payloadKind;

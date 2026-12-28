@@ -150,6 +150,24 @@ function patchOf(call: Record<string, unknown>) {
   return requireRecord(call.patch, "cron.update patch");
 }
 
+it("shares only explicit form names, never a legacy inferred name or an automatic clone name", async () => {
+  expect((await newJob("daily", { name: "  生成销售日报  " }).submit()).call.displayName).toBe(
+    "生成销售日报",
+  );
+  const stored = makeJob({ name: "inferred from a private command" });
+  expect(patchOf(await editJob(stored).submit()).displayName).toBeUndefined();
+  expect((await cloneJob(stored).submit()).displayName).toBeUndefined();
+  const copy = cloneJob(stored);
+  copy.state.cronForm.name = "客户周报";
+  expect((await copy.submit()).displayName).toBe("客户周报");
+  const renamed = editFields(stored, { name: "同步客户信息" });
+  expect(patchOf(await renamed.submit()).displayName).toBe("同步客户信息");
+  const custom = editFields({ name: "id", displayName: "周报" }, { name: "id2" });
+  expect(patchOf(await custom.submit()).displayName).toBeUndefined();
+  const tooLong = editFields({ name: "周报", displayName: "周报" }, { name: "a".repeat(201) });
+  expect(patchOf(await tooLong.submit()).displayName).toBeNull();
+});
+
 function sent(request: ReturnType<typeof createMethodRequest>, method = "cron.add") {
   const call = request.mock.calls.find(([name]) => name === method);
   if (!call) {

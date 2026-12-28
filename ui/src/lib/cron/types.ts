@@ -20,6 +20,7 @@ type CronFormAnnounceDelivery = Extract<CronDelivery, { mode: "announce" }>;
 
 export type CronFormState = {
   name: string;
+  generatedCloneName: string;
   description: string;
   agentId: string;
   ownerProfileId: string;
