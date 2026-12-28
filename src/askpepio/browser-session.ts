@@ -12,7 +12,10 @@ export function readBrowserOwner(record: string) {
   return { id, secret, email, accountOrigin, privacyProof: fields[6] };
 }
 
-export function browserSessionProof(refreshToken: string, purpose: "share" | "models" | "privacy") {
+export function browserSessionProof(
+  refreshToken: string,
+  purpose: "share" | "models" | "privacy" | "directory",
+) {
   const digest = createHash("sha256")
     .update(Buffer.from([255]))
     .update("browser\0")

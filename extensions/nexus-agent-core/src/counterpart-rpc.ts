@@ -13,6 +13,7 @@ import {
   type RelationSpec,
 } from "./counterpart/types.js";
 import type { EventBridge } from "./events.js";
+import { isDirectoryQuery, readDirectory } from "./organization-directory.js";
 import {
   createGuard,
   reject,
@@ -172,6 +173,17 @@ export function createCounterpartRpcHandlers(deps: CounterpartRpcDeps) {
 
   const methods: (readonly [string, GatewayRequestHandler, "operator.read" | "operator.write"])[] =
     [
+      [
+        "nexus.counterpart.directory",
+        guarded(async ({ principal, params, respond }) => {
+          if (!isDirectoryQuery(params)) {
+            need(respond, "expected a directory keyword, limit and offset");
+            return;
+          }
+          respond(true, { ownerId: principal.ownerId, ...(await readDirectory(params)) });
+        }),
+        "operator.read",
+      ],
       [
         "nexus.counterpart.list",
         guarded(async ({ principal, store, params, respond }) => {

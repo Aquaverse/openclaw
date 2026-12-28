@@ -13,7 +13,7 @@ export type WorkBar = {
   /** Show this keyword in the box (called when the route's keyword changes, never on a plain refresh). */
   set(q: string): void;
   /** Rebuild the placeholder in another language, keeping what is typed. */
-  setLang(lang: Lang): void;
+  setLang(lang: Lang, placeholder?: MsgKey): void;
   /** Gives the box the focus back after a mount replaced the page around it, if the user was typing in it. */
   restoreFocus(): void;
 };
@@ -51,7 +51,8 @@ export function createWorkBar(handlers: {
   input.name = "q";
   input.maxLength = MAX_QUERY;
   input.autocomplete = "off";
-  const text = () => tr(lang, handlers.placeholder ?? "work.search.placeholder");
+  let placeholder = handlers.placeholder ?? "work.search.placeholder";
+  const text = () => tr(lang, placeholder);
   input.placeholder = text();
   input.setAttribute("aria-label", text());
   form.append(icon, input);
@@ -114,9 +115,16 @@ export function createWorkBar(handlers: {
       applied = q;
       input.value = q;
     },
-    setLang(next) {
-      if (next === lang) {
+    setLang(next, nextPlaceholder = handlers.placeholder ?? "work.search.placeholder") {
+      if (next === lang && placeholder === nextPlaceholder) {
         return;
+      }
+      if (placeholder !== nextPlaceholder) {
+        // A private search still in its debounce window must not run against the directory.
+        clearTimeout(timer);
+        applied = "";
+        input.value = "";
+        placeholder = nextPlaceholder;
       }
       lang = next;
       input.placeholder = text();

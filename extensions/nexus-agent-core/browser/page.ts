@@ -17,7 +17,7 @@ import { createFileBar } from "./file-bar.ts";
 import { createFilterBar } from "./filters.ts";
 import { readGoalPrefs, writeGoalPrefs } from "./goal-prefs.ts";
 import { refreshOpenGoalDetail } from "./goals-view.ts";
-import { PEOPLE_PAGE_SIZE } from "./people-data.ts";
+import { hasOrganizationDirectory, PEOPLE_PAGE_SIZE } from "./people-data.ts";
 import { attachPeopleList, type PeopleList } from "./people-list.ts";
 import { NEXUS_RAIL_PAGE_ID } from "./rail-view.ts";
 import {
@@ -485,7 +485,12 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
       bar.setLang(lang);
       fileBar.setLang(lang);
       workBar.setLang(lang);
-      peopleBar.setLang(lang);
+      peopleBar.setLang(
+        lang,
+        route.view === "people" && route.seg === "organization" && hasOrganizationDirectory()
+          ? "pp.directory.search"
+          : "pp.search.placeholder",
+      );
       if (route.view === "tasks") {
         remembered = route.filter;
       }

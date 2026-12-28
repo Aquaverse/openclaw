@@ -1,8 +1,12 @@
 // The console and Agent surface of people (nexus.counterpart.*, nexus_counterpart_*): scopes, validation, the name-taken and
 // preview answers the page needs, owner isolation, the work_changed events, and what the Agent can and cannot do.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 import { createCommitmentRpcHandlers } from "./commitment-rpc.js";
 import { createCounterpartRpcHandlers } from "./counterpart-rpc.js";
 import { createEventBridge, type WorkChangedPayload } from "./events.js";
@@ -108,7 +112,7 @@ describe("counterpart rpc", () => {
 
   it("registers reads under operator.read and writes under operator.write", () => {
     const scopes = Object.fromEntries([...s.handlers].map(([m, h]) => [m, h.scope]));
-    for (const m of ["list", "get", "resolve", "pending", "dismissed"]) {
+    for (const m of ["list", "directory", "get", "resolve", "pending", "dismissed"]) {
       assert.equal(scopes[`nexus.counterpart.${m}`], "operator.read", m);
     }
     for (const m of [
@@ -124,6 +128,77 @@ describe("counterpart rpc", () => {
       "dismissalRestore",
     ]) {
       assert.equal(scopes[`nexus.counterpart.${m}`], "operator.write", m);
+    }
+  });
+
+  it("reads only the signed-in workspace directory and discards a reply after sign-out", async () => {
+    const state = mkdtempSync(path.join(os.tmpdir(), "directory-"));
+    const account = path.join(state, "desktop-account");
+    const user = randomUUID();
+    const proof = "d".repeat(64);
+    const body = {
+      items: [
+        {
+          name: "Sam",
+          email: "sam@example.org",
+          job_title: "Design",
+          is_self: false,
+          private: "omit",
+        },
+      ],
+      total: 1,
+    };
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) => Response.json(body));
+    vi.stubEnv("OPENCLAW_STATE_DIR", state);
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      mkdirSync(account);
+      const file = path.join(account, "browser-owner");
+      const record = [
+        user,
+        "a".repeat(64),
+        "me@example.org",
+        "https://accounts.example.org",
+        "share",
+        "models",
+        "f".repeat(64),
+      ];
+      writeFileSync(file, record.join("\n"));
+      const method = "nexus.counterpart.directory";
+      assert.equal((await s.call(method)).payload?.status, "sign-in");
+      writeFileSync(file, [...record, proof].join("\n"));
+      assert.equal((await s.call(method, { org_id: "other" })).error?.code, "nexus_invalid_params");
+      assert.equal(fetcher.mock.calls.length, 0);
+      const query = { keyword: "sam", offset: 0, limit: 50 };
+      assert.deepEqual((await s.call(method, query)).payload, {
+        ownerId: A.ownerId,
+        status: "ok",
+        total: 1,
+        items: [{ name: "Sam", email: "sam@example.org", jobTitle: "Design", isSelf: false }],
+      });
+      const [url, init] = fetcher.mock.calls[0]!;
+      assert.equal(url, "https://accounts.example.org/v1/gateway/directory");
+      assert.equal(new Headers(init.headers).get("authorization"), `Directory ${user}:${proof}`);
+      assert.equal(init.redirect, "error");
+      assert.ok(typeof init.body === "string");
+      assert.deepEqual(JSON.parse(init.body), query);
+      fetcher.mockResolvedValueOnce(new Response(null, { status: 403 }));
+      assert.equal((await s.call(method)).payload?.status, "forbidden");
+      fetcher.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      assert.equal((await s.call(method)).payload?.status, "sign-in");
+      fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
+      assert.equal((await s.call(method)).payload?.status, "no-organization");
+      fetcher.mockRejectedValueOnce(new Error("sensitive network details"));
+      assert.equal((await s.call(method)).payload?.status, "unavailable");
+      fetcher.mockImplementationOnce(async () => {
+        writeFileSync(path.join(account, "sign-in-required"), "");
+        return Response.json(body);
+      });
+      assert.deepEqual((await s.call(method)).payload, { ownerId: A.ownerId, status: "sign-in" });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      rmSync(state, { recursive: true, force: true });
     }
   });
 
@@ -469,7 +544,7 @@ describe("counterpart rpc", () => {
       relation: { relation: "colleague" },
     });
     assert.equal(out.error?.code, "nexus_relation_conflict");
-    assert.match(String(out.error?.message), /organization or a team cannot be/);
+    assert.match(out.error.message, /organization or a team cannot be/);
   });
 
   it("shows what a person owes most recently edited first, through the console methods", async () => {

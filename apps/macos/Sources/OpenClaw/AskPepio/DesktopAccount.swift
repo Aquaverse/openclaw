@@ -304,7 +304,7 @@ enum DesktopAccount {
             }
             fieldsToWrite += [
                 origin.absoluteString, proof("askpepio-share-v1:"), proof("askpepio-models-v1:"),
-                proof("askpepio-privacy-v1:"),
+                proof("askpepio-privacy-v1:"), proof("askpepio-directory-v1:"),
             ]
         }
         let updated = fieldsToWrite.joined(separator: "\n")

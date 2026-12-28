@@ -1,11 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
 import { sha256Hex } from "./canonical.js";
 import type { Principal } from "./store/types.js";
 import type { VaultFileRecord } from "./store/vault-types.js";
 import type { VaultService } from "./vault/vault-service.js";
+import { workspaceSession } from "./workspace-session.js";
 
 export type ShareVault = {
   service: Pick<VaultService, "read">;
@@ -29,35 +27,7 @@ export type ShareVault = {
 export const chatSharePrefix = (sessionKey: string) => "chat:" + sha256Hex(sessionKey) + ":";
 
 export function shareSession() {
-  const dir = path.join(resolveStateDir(), "desktop-account");
-  if (existsSync(path.join(dir, "sign-in-required"))) {
-    return undefined;
-  }
-  try {
-    const [id, secret, , origin, proof] = readFileSync(
-      path.join(dir, "browser-owner"),
-      "utf8",
-    ).split("\n");
-    if (
-      !id ||
-      !secret ||
-      !origin ||
-      !proof ||
-      !/^[a-f0-9-]{36}$/.test(id) ||
-      !/^[a-f0-9]{64}$/.test(proof) ||
-      !/^[a-f0-9]{64}$/.test(secret)
-    ) {
-      return undefined;
-    }
-    const url = new URL(origin);
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-      return undefined;
-    }
-    return { origin: url.origin, binding: secret, authorization: `Share ${id}:${proof}` };
-  } catch {
-    // An unbound or signed-out workspace cannot publish.
-    return undefined;
-  }
+  return workspaceSession("Share");
 }
 
 type Item = {

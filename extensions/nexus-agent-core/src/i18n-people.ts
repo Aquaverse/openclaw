@@ -10,6 +10,25 @@ export const PEOPLE_MESSAGES = {
   "pp.seg.all": ["全部", "All"],
   "pp.seg.attention": ["需要关注", "Attention"],
   "pp.seg.pending": ["待确认人员", "To confirm"],
+  "pp.seg.organization": ["组织成员", "Organization"],
+  "pp.directory.search": ["搜索姓名、邮箱或岗位", "Search by name, email, or role"],
+  "pp.directory.hint": ["查看当前组织的成员。", "Members of your current organization."],
+  "pp.directory.self": ["我", "You"],
+  "pp.directory.empty": ["当前组织暂无成员。", "No members in this organization."],
+  "pp.directory.no-organization": ["当前账号未加入组织。", "This account has no organization."],
+  "pp.directory.sign-in": [
+    "请重新登录 Ask Pepio 后查看组织成员。",
+    "Sign in to Ask Pepio again to view members.",
+  ],
+  "pp.directory.forbidden": [
+    "无权查看组织成员，请联系企业管理员。",
+    "Contact your administrator for access to the directory.",
+  ],
+  "pp.directory.unavailable": [
+    "暂时无法获取组织成员。",
+    "Organization members are temporarily unavailable.",
+  ],
+  "pp.directory.retry": ["重试", "Retry"],
   "pp.empty.all": [
     "还没有人员档案。点右上角“添加人员”，或者在对话里对 Agent 说“某某答应周五前交稿，记一下”。",
     "No people yet. Add one here, or tell the Agent “X promised to deliver by Friday, note it”.",

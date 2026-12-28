@@ -142,7 +142,10 @@ struct AskPepioAccountRestartTests {
         let models = shared + "\n" + String(repeating: "b", count: 64)
         try Data(models.utf8).write(to: binding)
         #expect(a.canResume(in: dir, current: a, now: now))
-        try Data((models + "\n" + String(repeating: "c", count: 64)).utf8).write(to: binding)
+        let privacy = models + "\n" + String(repeating: "c", count: 64)
+        try Data(privacy.utf8).write(to: binding)
+        #expect(a.canResume(in: dir, current: a, now: now))
+        try Data((privacy + "\n" + String(repeating: "d", count: 64)).utf8).write(to: binding)
         #expect(a.canResume(in: dir, current: a, now: now))
         #expect(!a.canResume(in: dir, current: a, now: now + 86400))
         var rotated = a
