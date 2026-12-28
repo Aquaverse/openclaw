@@ -386,7 +386,9 @@ it("admits only the verified desktop owner and invalidates the browser grant on 
       }),
     );
     const beforePrivacy = vi.mocked(globalThis.fetch).mock.calls.length;
-    expect((await request(privacy)).status).toBe(403);
+    const missingLogin = await request(privacy);
+    expect(missingLogin.status).toBe(403);
+    expect(missingLogin.headers.get("X-AskPepio-Login")).toBe("required");
     expect(
       (await request(privacy, { headers: { cookie, origin: "https://other.invalid" } })).status,
     ).toBe(403);

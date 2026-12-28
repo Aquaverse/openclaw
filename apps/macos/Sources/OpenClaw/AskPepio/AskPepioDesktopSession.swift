@@ -81,7 +81,10 @@ struct AskPepioDesktopSession {
             cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
             headers: signedHeaders
         });
-        if (response.status === 204) window.dispatchEvent(new Event('askpepio:gateway-activate'));
+        if (response.status === 204) {
+            window.dispatchEvent(new Event('askpepio:desktop-renewed'));
+            window.dispatchEvent(new Event('askpepio:gateway-activate'));
+        }
         return response.status;
         """
 

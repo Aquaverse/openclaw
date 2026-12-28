@@ -1,4 +1,11 @@
 export type WebKitHostMessages = {
+  openclawCommands: {
+    type: "gateway-recovery";
+    stage: "http-auth";
+    attempts: number;
+    closeCode: number;
+    elapsedMs: number;
+  };
   askPepioDictation: { type: "start-dictation" | "stop-dictation"; id: string };
   askPepioSignOut: { type: "sign-out"; language: string };
   openclawLink: { type: "open-link"; url: string; target: "external" };

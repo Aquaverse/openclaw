@@ -13,6 +13,7 @@ import {
   type AskPepioPrivacyPolicy,
   type PiiReplaceSelection,
 } from "../../../../../src/shared/askpepio-privacy.ts";
+import { fetchControlUiResource } from "../../../app/browser-http.ts";
 import { Icon } from "../../../components/solid/icon.tsx";
 import { Popover, type PopoverHandle } from "../../../components/solid/popover.tsx";
 import { Switch } from "../../../components/solid/switch.tsx";
@@ -29,12 +30,15 @@ type Source = (typeof sources)[number];
 
 async function readPolicy(agentId: string, signal: AbortSignal) {
   try {
-    const response = await fetch(`/__askpepio/privacy?agent_id=${encodeURIComponent(agentId)}`, {
-      cache: "no-store",
-      credentials: "same-origin",
-      redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-    });
+    const response = await fetchControlUiResource(
+      `/__askpepio/privacy?agent_id=${encodeURIComponent(agentId)}`,
+      {
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      },
+    );
     // Only an authenticated legacy account can opt out of the managed policy UI.
     if (response.status === 204) {
       return "legacy" as const;

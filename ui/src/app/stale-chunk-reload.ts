@@ -14,6 +14,7 @@ import { configuredUiDevGateway } from "../dev-gateway.ts";
 import { t } from "../i18n/index.ts";
 import { listen } from "../lib/reactive/listener.ts";
 import { getSafeSessionStorage } from "../local-storage.ts";
+import { fetchControlUiResource, subscribeBrowserAuthRestored } from "./browser-http.ts";
 import { resolveControlUiPaths } from "./browser.ts";
 import { canReloadControlUiDocument } from "./document-reload-guard.ts";
 import { trackForegroundActivity } from "./foreground-activity.ts";
@@ -62,7 +63,7 @@ export function isStaleChunkImportError(error: unknown): error is Error {
 
 function waitForImportReachability(): Promise<boolean> {
   return (importReachability ??= waitForReachableControlUiDocument(
-    { timeoutMs: Infinity },
+    { timeoutMs: 15_000, importRecovery: true },
     () => true,
   ).finally(() => {
     importReachability = undefined;
@@ -90,7 +91,12 @@ export async function retryFailedControlUiImport<T>(
   if (!isStaleChunkImportError(error)) {
     throw error;
   }
-  await waitForImportReachability();
+  const start = Date.now();
+  const reachable = await waitForImportReachability();
+  console.info(`[AskPepio] ui import reachable=${reachable} elapsedMs=${Date.now() - start}`);
+  if (!reachable) {
+    throw error;
+  }
   signal?.throwIfAborted();
   // Vite marks CSS preloads seen before they finish; retrying can mount an unstyled page.
   if (/unable to preload css/i.test(error.message)) {
@@ -126,7 +132,7 @@ function probeControlUiDocument(): Promise<{ sameBuild: boolean } | null> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), DOCUMENT_PROBE_TIMEOUT_MS);
     try {
-      const response = await fetch(controlUiDocumentUrl(), {
+      const response = await fetchControlUiResource(controlUiDocumentUrl(), {
         cache: "no-store",
         headers: { "X-OpenClaw-Reachability-Probe": "1" },
         signal: controller.signal,
@@ -326,6 +332,7 @@ const REACHABLE_WAIT_INTERVAL_MS = 1_000;
 
 type ReachableReloadDeps = StaleChunkReloadDeps & {
   timeoutMs?: number;
+  importRecovery?: boolean;
 };
 
 async function waitForReachableControlUiDocument(
@@ -358,12 +365,15 @@ async function waitForReachableControlUiDocument(
     if (remainingWait <= 0) {
       return false;
     }
-    if (Number.isFinite(deadline)) {
+    if (Number.isFinite(deadline) && !deps.importRecovery) {
       await sleepWithAbort(Math.min(REACHABLE_WAIT_INTERVAL_MS, remainingWait), signal).catch(
         () => {},
       );
     } else {
-      await waitForRecoverySignal(Math.min(1_000 * 2 ** Math.min(attempt, 4), 15_000), signal);
+      await waitForRecoverySignal(
+        Math.min(1_000 * 2 ** Math.min(attempt, 4), 15_000, remainingWait),
+        signal,
+      );
     }
   }
 }
@@ -372,6 +382,7 @@ function waitForRecoverySignal(delayMs: number, signal?: AbortSignal): Promise<v
   return new Promise((resolve) => {
     const finish = () => {
       clearTimeout(timer);
+      stopAuth();
       stopOnline();
       stopVisibility();
       stopAbort?.();
@@ -383,6 +394,7 @@ function waitForRecoverySignal(delayMs: number, signal?: AbortSignal): Promise<v
       }
     };
     const timer = setTimeout(finish, delayMs);
+    const stopAuth = subscribeBrowserAuthRestored(finish);
     const stopOnline = listen(window, "online", finish);
     const stopVisibility = listen(document, "visibilitychange", onVisibility);
     const stopAbort = signal && listen(signal, "abort", finish, { once: true });

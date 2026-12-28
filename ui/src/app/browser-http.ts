@@ -1,12 +1,16 @@
 import { createChangeListeners } from "../../../src/shared/listeners.js";
 
-let reportHttpFailure: ((url: string) => void) | undefined;
+let reportHttpFailure: ((url: string, loginRequired?: boolean) => void) | undefined;
 const restoredListeners = createChangeListeners({ snapshot: true });
 
-export function bindBrowserHttpFailures(listener: (url: string) => void): () => void {
+export function bindBrowserHttpFailures(
+  listener: (url: string, loginRequired?: boolean) => void,
+): () => void {
   reportHttpFailure = listener;
   return () => {
-    reportHttpFailure = undefined;
+    if (reportHttpFailure === listener) {
+      reportHttpFailure = undefined;
+    }
   };
 }
 
@@ -24,15 +28,21 @@ export function notifyBrowserAuthRestored(): void {
 
 /** Preserve each caller's response, cancellation, and retry policy. */
 export async function fetchControlUiResource(url: string, init?: RequestInit): Promise<Response> {
-  const reportFailure = () => {
+  const owner = reportHttpFailure;
+  const reportFailure = (loginRequired = false) => {
     if (!init?.signal?.aborted) {
-      reportHttpFailure?.(url);
+      if (owner === reportHttpFailure) {
+        owner?.(url, loginRequired);
+      }
     }
   };
   try {
     const response = await fetch(url, init);
-    if (response.status === 401) {
-      reportFailure();
+    if (response.status === 401 || response.status === 403) {
+      const required = response.headers?.get("X-AskPepio-Login") === "required";
+      if (required || response.status === 401) {
+        reportFailure(required);
+      }
     }
     return response;
   } catch (error) {

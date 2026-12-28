@@ -98,13 +98,18 @@ export function resolveAssistantAttachmentAvailability(
       cached.mediaTicketExpiresAt !== undefined &&
       cached.mediaTicketExpiresAt <= now
     ) {
-      const unavailable = createUnavailableAssistantAttachment(
-        t("chat.attachments.unavailable"),
-        resource.retryAttempted,
-        { unconfirmed: true },
-      );
-      setAssistantAttachmentAvailability(resource, unavailable);
-      return unavailable;
+      // A suspended page can miss the renewal timer. Recheck admission
+      // without sending an expired ticket or replaying an allow action.
+      if (resource.pending) {
+        const waiting = createUnavailableAssistantAttachment(
+          t("chat.attachments.previewUnavailable"),
+          true,
+          { unconfirmed: true },
+        );
+        setAssistantAttachmentAvailability(resource, waiting);
+        return waiting;
+      }
+      resource.value = undefined;
     } else if (
       cached.status === "available" &&
       cached.mediaTicket &&
@@ -162,6 +167,8 @@ export function resolveAssistantAttachmentAvailability(
     refreshingAvailability?.mediaTicket,
     options,
   );
+  const started = Date.now();
+  let status = 0;
   const pending = fetchControlUiResource(`${attachmentUrl}&meta=1${allowImage ? "&allow=1" : ""}`, {
     method: allowImage ? "POST" : "GET",
     headers,
@@ -169,12 +176,19 @@ export function resolveAssistantAttachmentAvailability(
     signal: controller.signal,
   })
     .then(async (res): Promise<AssistantAttachmentAvailability> => {
+      status = res.status;
       if (res.status === 408 || res.status === 429 || res.status >= 500) {
         throw new Error("Attachment metadata temporarily unavailable");
       }
       if (!res.ok) {
         return createUnavailableAssistantAttachment(
-          t("chat.attachments.unavailable"),
+          res.status === 401 || res.headers?.get("X-AskPepio-Login") === "required"
+            ? t("chat.attachments.previewAuth")
+            : res.status === 403
+              ? t("chat.attachments.previewDenied")
+              : res.status === 404
+                ? t("chat.attachments.failureFileNotFound")
+                : t("chat.attachments.previewUnavailable"),
           resource.retryAttempted || res.status === 403 || res.status === 404,
         );
       }
@@ -196,7 +210,11 @@ export function resolveAssistantAttachmentAvailability(
         return createUnavailableAssistantAttachment(
           payload.code === "outside-allowed-folders"
             ? t("chat.attachments.outsideAllowedFolders")
-            : formatUiExternalText(payload.reason, t("chat.attachments.unavailable")),
+            : payload.code === "file-not-found"
+              ? t("chat.attachments.failureFileNotFound")
+              : payload.code === "blocked-local-file"
+                ? t("chat.attachments.previewDenied")
+                : formatUiExternalText(payload.reason, t("chat.attachments.unavailable")),
           resource.retryAttempted,
           { recoverable: payload.retryable !== false, canAllow: payload.canAllow === true },
         );
@@ -204,7 +222,10 @@ export function resolveAssistantAttachmentAvailability(
       if (payload?.available === true) {
         const mediaTicket = payload.mediaTicket?.trim();
         const mediaTicketExpiresAt = Date.parse(payload.mediaTicketExpiresAt ?? "");
-        if (mediaTicket && !Number.isFinite(mediaTicketExpiresAt)) {
+        if (
+          mediaTicket &&
+          (!Number.isFinite(mediaTicketExpiresAt) || mediaTicketExpiresAt <= Date.now())
+        ) {
           throw new Error("Attachment metadata has an invalid ticket expiry");
         }
         return {
@@ -225,7 +246,7 @@ export function resolveAssistantAttachmentAvailability(
       () =>
         keepPlayableTicketForRetry() ??
         createUnavailableAssistantAttachment(
-          t("chat.attachments.unavailable"),
+          t("chat.attachments.previewNetwork"),
           resource.retryAttempted,
           { unconfirmed: true },
         ),
@@ -234,6 +255,12 @@ export function resolveAssistantAttachmentAvailability(
       // Retry can replace a renewal on the same resource. Its aborted or late
       // completion must not overwrite the new request or reset its retry budget.
       if (resource.pending === pending && isChatMediaResourceCurrent(resource)) {
+        const elapsedMs = Date.now() - started;
+        if (availability.status === "unavailable" || elapsedMs >= 1000 || resource.retryAttempted) {
+          console.info(
+            `[AskPepio] attachment metadata status=${status} result=${availability.status} elapsedMs=${elapsedMs}`,
+          );
+        }
         if (availability.status === "available") {
           resource.retryAttempted = false;
         }
@@ -427,6 +454,7 @@ function observeAssistantAttachment(source: string, options: ImageRenderOptions)
       if (
         isChatMediaResourceCurrent(resource) &&
         resource.value?.status === "unavailable" &&
+        resource.value.recoverable &&
         !resource.value.requiresExplicitRetry
       ) {
         resetAssistantAttachmentAvailability(resource);

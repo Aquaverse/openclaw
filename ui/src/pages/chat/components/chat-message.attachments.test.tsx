@@ -328,6 +328,29 @@ describe("grouped chat images", () => {
     );
   }
 
+  it("explains missing transcript images without duplicate unavailable labels", async () => {
+    stubFetch(async () => new Response(null, { status: 404 }));
+    const path = `/tmp/openclaw/${crypto.randomUUID()}.png`;
+    const rerender = () =>
+      renderGroupedMessage(
+        createUserMessage("", {
+          __openclaw: { id: "xia-image", media: [{ path, contentType: "image/png" }] },
+        }),
+        "user",
+        {
+          showToolCalls: false,
+          sessionKey: "agent:main:transcript-images",
+          assistantAttachmentAuthToken: "test-auth-token",
+          mediaOwner: rerender,
+        },
+      );
+    rerender();
+    await waitForSolid(() => expectCount(".chat-image-frame--compact", 1));
+    const status = elementText(".chat-assistant-attachment-card__status-meta");
+    expect(status).toContain("File not found");
+    expect(status.match(/Unavailable/g)).toHaveLength(1);
+  });
+
   it("renders transcript image variants with their message identity and structured image blocks", async () => {
     const firstSource = `/tmp/openclaw/${crypto.randomUUID()}-first.png`;
     const secondSource = `/tmp/openclaw/${crypto.randomUUID()}-second.jpg`;

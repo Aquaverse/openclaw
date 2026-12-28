@@ -70,6 +70,33 @@ describe("browser sign-in recovery", () => {
     vi.useRealTimers();
   });
 
+  it("coalesces desktop login failures and publishes only confirmed renewals", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("webkit", { messageHandlers: { openclawCommands: { postMessage } } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(null, {
+            status: 401,
+            headers: { "X-AskPepio-Login": "required" },
+          }),
+      ),
+    );
+    await Promise.all(
+      [1, 2].map(() => fetchControlUiResource("/nested/__openclaw__/assistant-media")),
+    );
+    expect(postMessage).toHaveBeenCalledOnce();
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ stage: "http-auth" }));
+    window.dispatchEvent(new Event("askpepio:gateway-activate"));
+    expect(restored).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event("askpepio:desktop-renewed"));
+    expect(restored).toHaveBeenCalledOnce();
+    stop();
+    window.dispatchEvent(new Event("askpepio:desktop-renewed"));
+    expect(restored).toHaveBeenCalledOnce();
+  });
+
   it.each(["browser", "native"])(
     "recovers failed reads through %s sign-in without navigating the chat",
     async (host) => {

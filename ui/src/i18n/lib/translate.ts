@@ -284,6 +284,9 @@ class I18nManager {
 // Canonical translations take precedence as soon as the locale refresh supplies them.
 const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
   "zh-CN": {
+    "chat.attachments.previewAuth": "请重新登录后预览文件。",
+    "chat.attachments.previewDenied": "此文件的访问权限受限。",
+    "chat.attachments.previewNetwork": "预览加载失败，请检查网络后重试。",
     "configForm.channelDescriptions.a2a": "通过 A2A v1.0 协议连接外部智能体。",
     "configForm.channelDescriptions.buzz": "将智能体连接到 Buzz 团队聊天室。",
     "configForm.channelDescriptions.discord": "目前已提供完善的 Discord 支持。",

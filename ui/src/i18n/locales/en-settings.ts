@@ -470,6 +470,7 @@ const enSettings = {
     sectionHelp: "Help for {section}",
     advancedDivider: "Advanced",
     advancedSettings: "Advanced settings",
+    channelPolicy: en.configForm.channelPolicy,
     hideValue: en.configForm.hideValue,
     revealValue: en.configForm.revealValue,
     unsupportedType: "Unsupported type: {type}. Use Raw mode.",

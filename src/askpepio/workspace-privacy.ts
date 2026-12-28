@@ -48,6 +48,9 @@ export async function serveWorkspacePrivacy(
     (req.headers.origin !== undefined && req.headers.origin !== origin) ||
     (req.headers["sec-fetch-site"] !== undefined && req.headers["sec-fetch-site"] !== "same-origin")
   ) {
+    if (!active) {
+      res.setHeader("X-AskPepio-Login", "required");
+    }
     reject(!active ? "unauthenticated" : "origin-or-method");
     return;
   }

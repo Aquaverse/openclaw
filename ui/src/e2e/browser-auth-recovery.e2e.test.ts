@@ -63,6 +63,69 @@ const suite = createControlUiE2eSuite({
 });
 
 suite.define(() => {
+  it("recovers two historical images after one desktop renewal without resending the turn", async () => {
+    await suite.withPage({ locale: "en-US", serviceWorkers: "block" }, async ({ page }) => {
+      await page.addInitScript(createControlUiMockSameOriginGatewayScript());
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "webkit", {
+          value: {
+            messageHandlers: {
+              openclawCommands: {
+                postMessage(data: { stage: string }) {
+                  if (data.stage === "http-auth") {
+                    document.body.dataset.renewals = String(
+                      Number(document.body.dataset.renewals ?? 0) + 1,
+                    );
+                  }
+                },
+              },
+            },
+          },
+        });
+      });
+      const gateway = await installMockGateway(page, {
+        historyMessages: [
+          message(
+            "user",
+            imageContent("media://inbound/a.png", "First image"),
+            imageContent("media://inbound/b.png", "Second image"),
+            text("Two historical images"),
+          ),
+        ],
+      });
+      let renewed = false;
+      await page.route("**/__openclaw__/assistant-media?**", (route) => {
+        if (!renewed) {
+          return route.fulfill({ status: 401, headers: { "X-AskPepio-Login": "required" } });
+        }
+        return route.fulfill(
+          new URL(route.request().url()).searchParams.has("meta")
+            ? { json: { available: true, width: 640, height: 320 } }
+            : { contentType: "image/png", body: image },
+        );
+      });
+      await page.goto(controlUiSessionUrl(suite.server.baseUrl, "agent:main:main"));
+      await page.locator(".chat-assistant-attachment-card__retry").nth(1).waitFor();
+      expect(await page.locator("body").getAttribute("data-renewals")).toBe("1");
+      const composer = page.locator(".agent-chat__composer-combobox textarea");
+      await composer.fill("Unsent draft");
+      renewed = true;
+      await page.evaluate(() => window.dispatchEvent(new Event("askpepio:desktop-renewed")));
+      await expect
+        .poll(() =>
+          page
+            .locator("img.chat-message-image")
+            .evaluateAll(
+              (nodes) =>
+                nodes.filter((node) => node instanceof HTMLImageElement && node.naturalWidth > 0)
+                  .length,
+            ),
+        )
+        .toBe(2);
+      expect(await composer.inputValue()).toBe("Unsent draft");
+      expect(await gateway.getRequests("chat.send")).toHaveLength(0);
+    });
+  });
   it.each([
     { serviceWorkers: "allow", renewal: "automatic" },
     { serviceWorkers: "block", renewal: "automatic" },

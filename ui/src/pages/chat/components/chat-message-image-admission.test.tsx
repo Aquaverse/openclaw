@@ -278,14 +278,14 @@ it("rechecks a transient local-file denial when a parked chat is presented again
 
   await vi.advanceTimersByTimeAsync(ASSISTANT_ATTACHMENT_UNAVAILABLE_RETRY_MS);
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(container.textContent).toContain("Blocked local file");
+  expect(container.textContent).toContain("Access to this file is restricted.");
 
   vi.setSystemTime(Date.now() + ASSISTANT_ATTACHMENT_UNAVAILABLE_RETRY_MS);
   onMediaChange();
   await vi.advanceTimersByTimeAsync(0);
 
   expect(fetch).toHaveBeenCalledTimes(3);
-  expect(container.textContent).not.toContain("Blocked local file");
+  expect(container.textContent).not.toContain("Access to this file is restricted.");
 });
 
 it("replaces failed native images with unavailable cards and offers local retry", async () => {
@@ -735,6 +735,26 @@ describe("message attachment availability", () => {
     return pane;
   }
   const availabilityTicket = (mediaTicket: string) => ticketResponse(mediaTicket, 60_000);
+  it("rechecks admission after sleep without reusing the expired ticket", async () => {
+    vi.useFakeTimers();
+    const source = "/tmp/openclaw/" + crypto.randomUUID() + ".png";
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(availabilityTicket("before-sleep"))
+      .mockImplementationOnce(async () => availabilityTicket("after-sleep"));
+    vi.stubGlobal("fetch", request);
+    const pane = mountPane(source, { sessionKey: "agent:main:sleep" });
+    await vi.advanceTimersByTimeAsync(0);
+    vi.setSystemTime(Date.now() + 60_001);
+    pane.draw();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]?.[0]).not.toContain("before-sleep");
+    expect(pane.container.querySelector("img")?.getAttribute("src")).toContain(
+      "mediaTicket=after-sleep",
+    );
+  });
+
   it("does not reuse another message's available ticket for the same source", async () => {
     vi.useFakeTimers();
     const source = "/tmp/openclaw/" + crypto.randomUUID() + ".png";

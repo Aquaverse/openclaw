@@ -218,7 +218,9 @@ final class ControlUIDocumentHost {
 
     func recordGatewayRecovery(stage: String, code: Int, attempts: Int, elapsed: Int) {
         traceLog("[dashboard] recovery=\(stage) closeCode=\(code) attempts=\(attempts) elapsedMs=\(elapsed)")
-        if stage == "transport-lost" { self.refreshDesktopSessionIfDue() }
+        if stage == "transport-lost" || stage == "http-auth" {
+            self.refreshDesktopSessionIfDue()
+        }
     }
 
     func refreshDesktopSessionIfDue() {

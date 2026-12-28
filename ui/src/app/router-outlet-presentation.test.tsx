@@ -2,6 +2,7 @@
 import { GatewayProtocolRequestError } from "@openclaw/gateway-client/browser";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { createDeferredCore } from "../../../src/shared/deferred.js";
+import { notifyBrowserAuthRestored } from "./browser-http.ts";
 import { routeFixtures, type OutletModule } from "./router-outlet-fixtures.test-support.tsx";
 import {
   disposeRouterOutlets,
@@ -39,35 +40,57 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("retains the page and destination through an offline import, then retries without reloading", async () => {
+it.each(["online", "renewal"])(
+  "retains the page and destination through an offline import, then retries on %s without reloading",
+  async (signal) => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockRejectedValue(new TypeError("VPN unavailable"));
+    vi.stubGlobal("fetch", fetch);
+    const load = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"))
+      .mockResolvedValue(module("second"));
+    const router = createTestRouter(
+      routes.page("second", () => retryControlUiImport(load), { label: "second" }),
+    );
+    const outlet = mountRouterOutlet({ router });
+    await router.navigate("first", { label: "test" });
+    await settleRouterOutlet(outlet);
+    const first = outlet.querySelector('[data-route="first"]');
+    const navigation = router.navigate("second", { label: "test" });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await settleRouterOutlet(outlet);
+    expect(outlet.querySelector('[data-route="first"]')).toBe(first);
+    expect(router.getState().pendingMatches[0]?.routeId).toBe("second");
+    expect(load).toHaveBeenCalledOnce();
+    fetch.mockResolvedValue(new Response(null, { status: 200 }));
+    if (signal === "online") {
+      window.dispatchEvent(new Event("online"));
+    } else {
+      notifyBrowserAuthRestored();
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    await navigation;
+    await settleRouterOutlet(outlet);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(outlet.querySelector('[data-route="second"]')?.textContent).toBe("second");
+    expect(outlet.querySelector('[role="alert"]')).toBeNull();
+  },
+);
+
+it("bounds an offline import so the workspace does not silently show the previous page forever", async () => {
   vi.useFakeTimers();
-  const fetch = vi.fn().mockRejectedValue(new TypeError("VPN unavailable"));
-  vi.stubGlobal("fetch", fetch);
-  const load = vi
-    .fn()
-    .mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"))
-    .mockResolvedValue(module("second"));
-  const router = createTestRouter(
-    routes.page("second", () => retryControlUiImport(load), { label: "second" }),
-  );
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
+  const load = vi.fn().mockRejectedValue(new TypeError("Importing a module script failed"));
+  const router = createTestRouter(routes.page("second", () => retryControlUiImport(load)));
   const outlet = mountRouterOutlet({ router });
   await router.navigate("first", { label: "test" });
   await settleRouterOutlet(outlet);
-  const first = outlet.querySelector('[data-route="first"]');
-  const navigation = router.navigate("second", { label: "test" });
-  await vi.advanceTimersByTimeAsync(5_000);
+  void router.navigate("second", { label: "test" }).catch(() => undefined);
+  await vi.advanceTimersByTimeAsync(16_000);
   await settleRouterOutlet(outlet);
-  expect(outlet.querySelector('[data-route="first"]')).toBe(first);
-  expect(router.getState().pendingMatches[0]?.routeId).toBe("second");
+  expect(outlet.querySelector('[role="alert"]')).not.toBeNull();
   expect(load).toHaveBeenCalledOnce();
-  fetch.mockResolvedValue(new Response(null, { status: 200 }));
-  window.dispatchEvent(new Event("online"));
-  await vi.advanceTimersByTimeAsync(0);
-  await navigation;
-  await settleRouterOutlet(outlet);
-  expect(load).toHaveBeenCalledTimes(2);
-  expect(outlet.querySelector('[data-route="second"]')?.textContent).toBe("second");
-  expect(outlet.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("keeps the previous page through a cold navigation and updates the loaded destination", async () => {

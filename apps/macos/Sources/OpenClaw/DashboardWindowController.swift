@@ -625,7 +625,7 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
             }
             if let payload = message.body as? [String: Any], payload["type"] as? String == "gateway-recovery" {
                 guard let stage = payload["stage"] as? String,
-                      ["transport-lost", "retry", "reload", "connected", "paused"].contains(stage),
+                      ["transport-lost", "http-auth", "retry", "reload", "connected", "paused"].contains(stage),
                       let code = payload["closeCode"] as? Int,
                       let attempts = payload["attempts"] as? Int, let elapsed = payload["elapsedMs"] as? Int
                 else { return }

@@ -1,3 +1,4 @@
+import { raceWithTimeout } from "@openclaw/retry";
 import { createRouter } from "@openclaw/uirouter";
 import type {
   PageDefinition,
@@ -28,7 +29,7 @@ import { retireBootComposer } from "./app/boot-composer.ts";
 import type { ApplicationContext } from "./app/context.ts";
 import { gatewayPresentationScope } from "./app/gateway-presentation-scope.ts";
 import { retryControlUiImport } from "./app/stale-chunk-reload.ts";
-import { i18n } from "./i18n/lib/translate.ts";
+import { i18n, t } from "./i18n/lib/translate.ts";
 import { page as aboutPage } from "./pages/about/route.ts";
 import { page as activityPage } from "./pages/activity/route.ts";
 import { page as agentsPage } from "./pages/agents/route.ts";
@@ -140,9 +141,21 @@ for (const route of APP_ROUTE_TREE as readonly AppRoute[]) {
     ...route,
     component: () =>
       retryControlUiImport(async () => {
-        const module = await route.component();
-        await i18n.prepareLocale();
-        return module;
+        const started = Date.now();
+        return raceWithTimeout(
+          async () => {
+            const module = await route.component();
+            await i18n.prepareLocale();
+            return module;
+          },
+          15_000,
+          () => {
+            console.warn(
+              `[AskPepio] route module timeout route=${route.id} elapsedMs=${Date.now() - started}`,
+            );
+            throw new Error(t("lazyView.staleSubtitle"));
+          },
+        );
       }),
     loader: loader
       ? (context, options) => retryControlUiImport(() => loader(context, options), options.signal)

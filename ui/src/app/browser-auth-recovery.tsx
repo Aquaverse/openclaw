@@ -2,6 +2,7 @@ import { createStore, Errored, lazy, Loading } from "solid-js";
 import { CONTROL_UI_BOOTSTRAP_CONFIG_PATH } from "../../../src/gateway/control-ui-bootstrap-contract.js";
 import { normalizeBasePath } from "../app-route-paths.ts";
 import { withPromiseModalHost } from "../components/promise-modal-host.ts";
+import { isLoopbackHostname } from "../lib/gateway-locality.ts";
 import { openExternalUrlSafe } from "../lib/open-external-url.ts";
 import { t } from "../lib/reactive/i18n.ts";
 import { listen } from "../lib/reactive/listener.ts";
@@ -224,9 +225,37 @@ export function startBrowserAuthRecovery(
     return pending;
   }
 
-  const stopFailures = bindBrowserHttpFailures((url) => {
+  let lastRenewalRequest = Number.NEGATIVE_INFINITY;
+  const desktopBridge = () =>
+    isLoopbackHostname(root.hostname)
+      ? webKitHostWindow()?.webkit?.messageHandlers?.openclawCommands
+      : undefined;
+  const stopFailures = bindBrowserHttpFailures((url, loginRequired) => {
     const request = URL.parse(url, window.location.href);
     if (request?.origin === root.origin && request.pathname.startsWith(root.pathname)) {
+      const bridge = loginRequired && desktopBridge();
+      if (bridge) {
+        const now = Date.now();
+        if (now - lastRenewalRequest < 10_000) {
+          return;
+        }
+        lastRenewalRequest = now;
+        try {
+          const payload = {
+            type: "gateway-recovery",
+            stage: "http-auth",
+            attempts: 1,
+            closeCode: 0,
+            elapsedMs: 0,
+          } as const;
+          // WKScriptMessageHandler takes one structured payload, not a target origin.
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin
+          bridge.postMessage(payload);
+          return;
+        } catch {
+          // The document may have lost its native bridge during teardown.
+        }
+      }
       void check();
     }
   });
@@ -255,6 +284,18 @@ export function startBrowserAuthRecovery(
   if (serviceWorker) {
     listen(serviceWorker, "message", onWorkerMessage, options);
   }
+  // Activation alone is not proof of renewal. The pinned native session sends
+  // this separate notification after WebKit has accepted the 204 response.
+  listen(
+    window,
+    "askpepio:desktop-renewed",
+    () => {
+      if (desktopBridge()) {
+        notifyBrowserAuthRestored();
+      }
+    },
+    options,
+  );
   listen(window, "focus", onFocus, options);
   listen(document, "visibilitychange", onVisibilityChange, options);
   return () => {

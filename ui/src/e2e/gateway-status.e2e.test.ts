@@ -35,7 +35,7 @@ suite.define(() => {
         });
         await page.goto(suite.server.baseUrl);
         const heading = page.getByRole("heading", {
-          name: "Connecting to OpenClaw",
+          name: "Connecting to AskPepio",
           exact: true,
         });
         await heading.waitFor();
@@ -50,9 +50,12 @@ suite.define(() => {
               .count(),
           ).toBe(0);
           expect(await page.locator(".topnav-shell__actions").first().isVisible()).toBe(false);
-          expect(await page.getByRole("img", { name: "OpenClaw", exact: true }).isVisible()).toBe(
-            true,
-          );
+          expect(
+            await page
+              .locator(".topbar-connection-brand")
+              .filter({ hasText: "Ask Pepio" })
+              .isVisible(),
+          ).toBe(true);
         }
         const shell = await page.locator("openclaw-app-shell").elementHandle();
         expect(shell).not.toBeNull();
@@ -109,7 +112,7 @@ suite.define(() => {
           details: { reason: "startup-sidecars" },
           retryable: true,
         });
-        await page.getByRole("heading", { name: "OpenClaw is starting", exact: true }).waitFor();
+        await page.getByRole("heading", { name: "AskPepio is starting", exact: true }).waitFor();
         expect(await page.locator(".gateway-connection-view button").count()).toBe(0);
         if (process.env.OPENCLAW_UI_E2E_ARTIFACT_DIR) {
           await writeFile(
@@ -177,7 +180,7 @@ suite.define(() => {
     await withPage(width, async ({ page }) => {
       const gateway = await installMockGateway(page, { deferredMethods: ["connect"] });
       await page.goto(suite.server.baseUrl);
-      await page.getByRole("heading", { name: "Connecting to OpenClaw", exact: true }).waitFor();
+      await page.getByRole("heading", { name: "Connecting to AskPepio", exact: true }).waitFor();
       await expect
         .poll(async () => (await gateway.getRequests("connect")).length)
         .toBeGreaterThan(0);
@@ -200,7 +203,7 @@ suite.define(() => {
     await withPage(1280, async ({ page }) => {
       const gateway = await installMockGateway(page, { deferredMethods: ["connect"] });
       await page.goto(suite.server.baseUrl);
-      await page.getByRole("heading", { name: "Connecting to OpenClaw", exact: true }).waitFor();
+      await page.getByRole("heading", { name: "Connecting to AskPepio", exact: true }).waitFor();
       await expect
         .poll(async () => (await gateway.getRequests("connect")).length)
         .toBeGreaterThan(0);
@@ -215,7 +218,7 @@ suite.define(() => {
         },
       });
       await refreshed;
-      await page.getByRole("heading", { name: "Connecting to OpenClaw", exact: true }).waitFor();
+      await page.getByRole("heading", { name: "Connecting to AskPepio", exact: true }).waitFor();
       expect(await page.getByRole("button", { name: "Try again", exact: true }).count()).toBe(0);
       await expect
         .poll(async () => (await gateway.getRequests("connect")).length)
@@ -274,9 +277,9 @@ suite.define(() => {
         );
         await page.goto(`${suite.server.baseUrl}cron`);
         await page
-          .getByText("Couldn’t view scheduled tasks. Ask an admin to grant read access.", {
-            exact: true,
-          })
+          .getByRole("alert")
+          .filter({ hasText: "Couldn’t view scheduled tasks. Ask an admin to grant read access." })
+          .first()
           .waitFor();
         expect(await gateway.getRequests("cron.list")).toHaveLength(0);
 
@@ -595,7 +598,11 @@ suite.define(() => {
         await identityStatus.click();
         const menu = page.locator(".sidebar-identity-menu");
         await menu.getByText("Alex", { exact: true }).waitFor();
-        await menu.getByRole("menuitem", { name: "Studio Gateway", exact: true }).waitFor();
+        // AskPepio exposes settings only in the identity menu.
+        await menu.getByRole("menuitem", { name: "Settings", exact: true }).waitFor();
+        expect(
+          await menu.getByRole("menuitem", { name: "Studio Gateway", exact: true }).count(),
+        ).toBe(0);
         expect(await menu.locator(".sidebar-identity-menu__outbox").count()).toBe(0);
         expect(await page.locator(".chat-queue__item").count()).toBe(2);
         expect(await gateway.getRequests("chat.send")).toHaveLength(0);

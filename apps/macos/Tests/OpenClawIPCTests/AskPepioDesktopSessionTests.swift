@@ -46,6 +46,7 @@ struct AskPepioDesktopSessionTests {
         #expect(Renewal.response(0).nextDelay(retried: false) == .seconds(2))
         #expect(Renewal.response(0).nextDelay(retried: true) == .seconds(30))
         #expect(Renewal.response(204).nextDelay(retried: true) == .seconds(7 * 3600))
+        #expect(AskPepioDesktopSession.renewalScript.contains("askpepio:desktop-renewed"))
         #expect(AskPepioDesktopSession.renewalScript.contains("referrerPolicy: 'same-origin'"))
     }
 }
