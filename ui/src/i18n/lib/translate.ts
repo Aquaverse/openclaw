@@ -328,6 +328,8 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
 
     "agentTools.githubVerifyLogin": "请重新连接 GitHub 账号。",
     "agentTools.githubRefreshExpired": "GitHub 授权已过期，请重新连接。",
+    "agentTools.githubRenewalWarning":
+      "当前 GitHub 授权仍可用。自动续期异常，请在到期前重新连接，以免影响定时任务。",
     "agentTools.githubRefreshFailed": "无法确认 GitHub 续期结果，请重新连接此账号以恢复访问。",
     "agentTools.githubRefreshRefreshing": "GitHub 正在等待续期，请检查网络或代理。系统会自动重试。",
     "agentTools.githubVerifyAccess":

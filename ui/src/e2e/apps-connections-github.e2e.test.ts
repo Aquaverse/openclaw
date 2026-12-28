@@ -128,7 +128,7 @@ suite.define(() => {
           const dialog = page.getByRole("dialog", { name: "GitHub" });
           await expect(dialog).toBeVisible();
           const verify = dialog.getByRole("button", { name: "Verify", exact: true });
-          for (const outcome of ["ok", "error", "network", "login"]) {
+          for (const outcome of ["ok", "renewal", "error", "network", "login"]) {
             await gateway.deferNext("users.github.status");
             await verify.click();
             await expect(verify).toBeDisabled();
@@ -142,20 +142,24 @@ suite.define(() => {
                 personal:
                   outcome === "ok"
                     ? { ...saved, state: "connected", refreshState: "fresh" }
-                    : outcome === "network"
-                      ? { ...saved, refreshState: "available" }
-                      : saved,
+                    : outcome === "renewal"
+                      ? { ...saved, state: "connected", accessExpiresAtMs: Date.now() + 60_000 }
+                      : outcome === "network"
+                        ? { ...saved, refreshState: "available" }
+                        : saved,
               });
             }
             await expect(
               dialog.getByText(
                 outcome === "ok"
                   ? "GitHub verification succeeded."
-                  : outcome === "network"
-                    ? "Could not verify the connected GitHub account. Check your network or proxy and retry. If access was revoked, reconnect."
-                    : outcome === "error"
-                      ? "Could not verify GitHub. Try again."
-                      : "GitHub could not confirm renewal. Reconnect this account to restore access.",
+                  : outcome === "renewal"
+                    ? "GitHub verification succeeded. GitHub access is still valid. Reconnect before it expires to keep scheduled tasks running."
+                    : outcome === "network"
+                      ? "Could not verify the connected GitHub account. Check your network or proxy and retry. If access was revoked, reconnect."
+                      : outcome === "error"
+                        ? "Could not verify GitHub. Try again."
+                        : "GitHub could not confirm renewal. Reconnect this account to restore access.",
               ),
             ).toBeVisible();
             await expect(verify).toBeEnabled();

@@ -30,6 +30,7 @@ import {
   GitHubHealth,
   GitHubUnloadedStatus,
 } from "./github-identity-view.tsx";
+import { personalReconnectRequired } from "./github-personal-display.ts";
 
 function access(snapshot: ApplicationGatewaySnapshot) {
   const profileId = snapshot.phase === "connected" ? (snapshot.selfUser?.id ?? null) : null;
@@ -330,10 +331,7 @@ export function GitHubConnections(
     const agentList = listSelectableAgents(agents.read().agentsList?.agents ?? []);
     const config = currentConfigObject(runtimeConfig.read().state);
     const connected = account?.state === "connected" && !personalState.verificationFailed;
-    const reconnectRequired =
-      account?.state === "unavailable" ||
-      account?.refreshState === "expired" ||
-      account?.refreshState === "failed";
+    const reconnectRequired = personalReconnectRequired(account);
     return {
       account,
       agentList,

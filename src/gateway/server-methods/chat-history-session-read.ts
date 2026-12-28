@@ -4,6 +4,7 @@ import { resolveSessionStorePathCore } from "../../config/sessions/paths.js";
 import { readSessionHistoryPageInWorker } from "../../config/sessions/session-history-worker-runtime.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { measureDiagnosticsTimelineSpan } from "../../infra/diagnostics-timeline.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 import { isIncognitoSessionKey, scopeLegacySessionKeyToAgent } from "../../routing/session-key.js";
 import { resolveRequestedSessionAgentId } from "../session-request-agent.js";
 import { withReadySessionRows, type SessionRowReadView } from "../session-row-prepared-read.js";
@@ -363,4 +364,34 @@ export async function prepareChatHistorySessionRead({
     }
     throw error;
   }
+}
+
+export function readHistoryStartupProjection(
+  context: GatewayRequestHandlerOptions["context"],
+  method: ChatHistoryMethod,
+  {
+    selectedSession,
+    entry,
+  }: NonNullable<Awaited<ReturnType<typeof prepareChatHistorySessionRead>>>,
+) {
+  const { cfg, agentId: sessionAgentId, canonicalKey } = selectedSession;
+  return measureDiagnosticsTimelineSpan(
+    `gateway.${method}.startup_projection`,
+    async () => {
+      try {
+        return await context.readChatStartupProjection?.({
+          agentId: sessionAgentId,
+          sessionKey: canonicalKey,
+          sessionEntry: entry,
+          readPolicy: method === "chat.history" ? "ready" : "current",
+        });
+      } catch (error) {
+        context.logGateway.debug(
+          `${method} continuing without prepared startup projection: ${formatErrorMessage(error)}`,
+        );
+        return undefined;
+      }
+    },
+    { config: cfg, phase: method, attributes: { agentId: sessionAgentId } },
+  );
 }

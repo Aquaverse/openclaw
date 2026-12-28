@@ -4,6 +4,7 @@ import type {
   UsersGitHubStatusResult,
 } from "../../../../packages/gateway-protocol/src/schema/users.ts";
 import { createDeferred as deferred } from "../../../../test/helpers/promise.js";
+import { needsGitHubAttention } from "../../plugins/control-ui-apps-connections-github.ts";
 import { cleanupSolid } from "../../test-helpers/solid-cleanup.ts";
 import { flush } from "../../test-helpers/solid-settle.ts";
 import {
@@ -238,4 +239,15 @@ it("keeps failed personal cards on re-entry, bypasses cooldown manually and drop
   expect(request).toHaveBeenCalledTimes(3);
   next.sync({ target: { kind: "personal", profileId: "profile-b" } });
   expect(next.identity.read().personal).toBeNull();
+});
+
+it("keeps a verified Personal account usable during a renewal warning up to access expiry", async () => {
+  vi.useFakeTimers();
+  const personal = { ...connected, refreshState: "failed", accessExpiresAtMs: Date.now() + 1000 };
+  const { identity, sync } = setup({ "users.github.status": () => ({ personal, system }) });
+  sync({ presentationScope: {} });
+  await identity.ensureVerified();
+  expect(needsGitHubAttention(identity)).toBe(false);
+  vi.advanceTimersByTime(1001);
+  expect(needsGitHubAttention(identity)).toBe(true);
 });

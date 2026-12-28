@@ -28,6 +28,7 @@ import { formatUiError, formatUiExternalText } from "../../lib/format-error.ts";
 import { formatDateTimeMs } from "../../lib/format.ts";
 import type { GitHubIdentityView as GitHubIdentityModel } from "../../lib/reactive/domain-github-identity.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import { personalAccessDuringRenewalIssue } from "./github-personal-display.ts";
 
 const GITHUB_CREDENTIAL_STATUS = {
   available: { kind: "ok", label: "agentTools.githubStateVerified" },
@@ -475,6 +476,9 @@ export function GitHubVerification(
     }
     if (!current || current.completion !== view().statusCompletion) {
       const saved = view().personal;
+      if (personalAccessDuringRenewalIssue(saved) && !view().verificationFailed) {
+        return t("agentTools.githubRenewalWarning");
+      }
       return saved?.account &&
         saved.refreshState !== "available" &&
         saved.refreshState !== "not_applicable"
@@ -488,6 +492,9 @@ export function GitHubVerification(
       return t("agentTools.githubCheckingNow");
     }
     const personal = view().personal;
+    if (personalAccessDuringRenewalIssue(personal)) {
+      return t("agentTools.githubVerifiedNow") + " " + t("agentTools.githubRenewalWarning");
+    }
     if (personal?.account) {
       if (personal.refreshState === "expired") {
         return t("agentTools.githubRefreshExpired");

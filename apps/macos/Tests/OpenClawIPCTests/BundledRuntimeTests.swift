@@ -6,6 +6,25 @@ import Testing
 
 @Suite(.serialized)
 struct BundledRuntimeTests {
+    @Test
+    func cleansOnlyCommittedPackageTrees() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: dir) }
+        let rollback = dir.appendingPathComponent(".pkg-runtime-rollback-20261228-114744-81")
+        let retired = dir.appendingPathComponent(".pkg-runtime-retired-20261228-114744-82")
+        let alias = dir.appendingPathComponent(".pkg-runtime-retired-20261228-114744-83")
+        try fm.createDirectory(at: rollback, withIntermediateDirectories: true)
+        try fm.createDirectory(at: retired, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: alias, withDestinationURL: rollback)
+        try fm.createSymbolicLink(at: retired.appendingPathComponent("node"), withDestinationURL: rollback)
+        #expect(AskPepioStartupChecks.cleanRetiredPackages(in: dir) == "removed=1 failed=0")
+        #expect(!fm.fileExists(atPath: retired.path))
+        #expect(fm.fileExists(atPath: alias.path))
+        #expect(fm.fileExists(atPath: rollback.path))
+        #expect(AskPepioStartupChecks.cleanRetiredPackages(in: dir) == "removed=0 failed=0")
+    }
+
     private func makeBundle(at root: URL, builtAt: String, buildID: String? = nil, command: String) throws -> URL {
         let info: [String: Any] = [
             "CFBundleIdentifier": "ai.openclaw.mac.debug",

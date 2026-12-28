@@ -18,6 +18,7 @@ import {
   resolveManagedGitHubProfileRoot,
 } from "../agents/github-tool-identity.js";
 import { hasErrnoCode } from "../infra/errno.js";
+import { logInfo } from "../logger.js";
 import { getOrCreatePromise } from "../shared/lazy-promise.js";
 import {
   createOAuthRefreshError,
@@ -568,7 +569,14 @@ export function createPersonalGitHubOAuthLifecycle() {
   };
 
   return {
-    status: (action: PersonalGitHubAction) => resolvePersonalGitHubStatus(action, refresh),
+    status: async (action: PersonalGitHubAction) => {
+      const start = performance.now();
+      const result = await resolvePersonalGitHubStatus(action, refresh);
+      logInfo(
+        `[github.personal] status=${result.state} renewal=${result.refreshState} stale=${Boolean(result.stale)} elapsedMs=${Math.round(performance.now() - start)}`,
+      );
+      return result;
+    },
     revalidateStatus: revalidatePersonalGitHubStatus,
     async startAuthorization(
       action: PersonalGitHubAction,

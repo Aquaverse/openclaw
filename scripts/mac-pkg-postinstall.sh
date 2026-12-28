@@ -601,24 +601,24 @@ stage_previous_runtime() {
   return 0
 }
 
-RUNTIME_CLEANUP_PID=""
 commit_runtime_upgrade() {
   [[ -n "$RUNTIME_ROLLBACK_DIR" ]] || return 0
   # Migration succeeded. Retire the rollback record before deleting the old
   # package so interruption cannot restore a half-deleted CLI on the next install.
-  local retired="$PREFIX/backups/.pkg-runtime-retired-$$"
-  if [[ ! -e "$retired" && ! -L "$retired" ]] && /bin/mv "$RUNTIME_ROLLBACK_DIR" "$retired"; then
-    (
-      start=$SECONDS
-      # Yield disk bandwidth to the new app and launchd during handoff.
-      if [[ ! -x /usr/sbin/taskpolicy ]] || ! /usr/sbin/taskpolicy -b /bin/rm -rf "$retired"; then
-        # Some installer contexts disallow changing priority. Finish the same retired tree.
-        log "[install] runtime.cleanup priority=default"
-        /bin/rm -rf "$retired" || log "WARN: retired CLI cleanup incomplete"
-      fi
-      log "[install] phase=runtime.cleanup durationSec=$((SECONDS - start))"
-    ) &
-    RUNTIME_CLEANUP_PID=$!
+  local retired="$PREFIX/backups/.pkg-runtime-retired-${RUNTIME_ROLLBACK_DIR##*/.pkg-runtime-rollback-}"
+  local start=$SECONDS
+  if [[ "$retired" != "$RUNTIME_ROLLBACK_DIR" && ! -e "$retired" && ! -L "$retired" ]] &&
+    /bin/mv "$RUNTIME_ROLLBACK_DIR" "$retired"; then
+    # Only the staging directory was created by root. Its large package tree
+    # already belongs to the console user. Keep deletion out of Gateway startup.
+    if [[ "${PRODUCT_IDENTITY_PREFIX:-}" == ai.pepio && ! -L "$PREFIX/backups" ]] &&
+      run_as_console_user /bin/test -w "$PREFIX/backups" &&
+      /usr/sbin/chown -h "$CONSOLE_UID" "$retired"; then
+      log "[install] phase=runtime.cleanup durationSec=$((SECONDS - start)) action=deferred-to-dashboard"
+    else
+      /bin/rm -rf "$retired" || log "WARN: retired CLI cleanup incomplete"
+      log "[install] phase=runtime.cleanup durationSec=$((SECONDS - start)) action=inline"
+    fi
   else
     /bin/rm -rf "$RUNTIME_ROLLBACK_DIR"
   fi
@@ -1480,11 +1480,7 @@ if [[ "$DEFAULT_PROVIDER_SETUP_ALREADY_APPLIED" == "1" && "$DEFAULT_PROVIDER_CAP
   log "Bundled model capabilities are still pending. The app will retry when it connects to the local Gateway."
 fi
 
-if [[ -n "${RUNTIME_CLEANUP_PID:-}" ]]; then
-  CLEANUP_WAIT=$SECONDS
-  wait "$RUNTIME_CLEANUP_PID" || log "WARN: retired CLI cleanup interrupted"
-  log "[install] phase=runtime.cleanupWait durationSec=$((SECONDS - CLEANUP_WAIT))"
-fi
+log "[install] phase=runtime.cleanupWait durationSec=0"
 log "[install] phase=postinstall durationSec=$SECONDS"
 log "Postinstall finished for $(basename "$APP_PATH")."
 exit 0

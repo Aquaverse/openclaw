@@ -22,7 +22,6 @@ import {
   measureDiagnosticsTimelineSpan,
   measureDiagnosticsTimelineSpanSync,
 } from "../../infra/diagnostics-timeline.js";
-import { formatErrorMessage } from "../../infra/errors.js";
 import { createChannelMentionProjector } from "../chat-display-projection.channel-mentions.js";
 import { resolveEffectiveChatHistoryMaxChars } from "../chat-display-projection.js";
 import {
@@ -60,7 +59,10 @@ import {
   respondChatHistoryReadError,
   type ChatHistoryMethod,
 } from "./chat-history-recovery.js";
-import { prepareChatHistorySessionRead } from "./chat-history-session-read.js";
+import {
+  prepareChatHistorySessionRead,
+  readHistoryStartupProjection,
+} from "./chat-history-session-read.js";
 import { handleChatMetadataRequest } from "./chat-metadata-handler.js";
 import { captureQueuedChatInputRunIds, readChatPendingInputs } from "./chat-pending-inputs.js";
 import { withChatStartupDiagnostics } from "./chat-server-timing.js";
@@ -105,6 +107,7 @@ export async function handleChatHistoryRequest({
     pendingBefore,
     inputRunIds,
   } = params;
+  const started = performance.now();
   const pageCursor = decodeChatHistoryPageCursor(cursor);
   const includePluginSteering = client?.connect.client?.id === GATEWAY_CLIENT_IDS.CONTROL_UI;
   const messageId = pageCursor?.messageId ?? wireMessageId;
@@ -145,29 +148,10 @@ export async function handleChatHistoryRequest({
       rowProjection,
     } = selection;
     const { cfg, agentId: sessionAgentId, storePath, canonicalKey } = selectedSession;
-    const readStartupProjection = () =>
-      measureDiagnosticsTimelineSpan(
-        `gateway.${method}.startup_projection`,
-        async () => {
-          try {
-            return await context.readChatStartupProjection?.({
-              agentId: sessionAgentId,
-              sessionKey: canonicalKey,
-              sessionEntry: entry,
-              readPolicy: method === "chat.history" ? "ready" : "current",
-            });
-          } catch (error) {
-            context.logGateway.debug(
-              `${method} continuing without prepared startup projection: ${formatErrorMessage(error)}`,
-            );
-            return undefined;
-          }
-        },
-        { config: cfg, phase: method, attributes: { agentId: sessionAgentId } },
-      );
-    const startupProjectionPromise = entry?.authProfileOverride?.trim()
-      ? readStartupProjection()
-      : undefined;
+    // Start the scoped, read-only catalog lookup once admission succeeds. It
+    // does not depend on message content. Publication still checks current sharing.
+    const startupProjectionPromise = readHistoryStartupProjection(context, method, selection);
+    const admitted = performance.now();
     const sessionId = requestedSessionId ?? entry?.sessionId;
     const runtimeScope = {
       storePath,
@@ -229,6 +213,7 @@ export async function handleChatHistoryRequest({
         ? [{ runId: receipt.runId, consumedByEventId: receipt.consumedByEventId }]
         : [],
     );
+    const inputsReady = performance.now();
     const projectMentions = createChannelMentionProjector(context, client, canonicalKey);
     let historyPage: Awaited<ReturnType<typeof readChatHistoryPage>>;
     // Internal adapters may inspect message objects before responding.
@@ -282,6 +267,7 @@ export async function handleChatHistoryRequest({
       respondChatHistoryReadError(method, respond, error);
       return;
     }
+    const pageReady = performance.now();
     if (historyPage.encodedResponse && historyPage.encodedMessagesDeflate) {
       registerDeflatedSegment(
         historyPage.encodedResponse.messages,
@@ -312,7 +298,13 @@ export async function handleChatHistoryRequest({
       });
     }
     const compatibilityOwnerAgentId = tryResolveSessionCompatibilityOwnerAgentId(cfg, sessionKey);
-    const startupProjection = await (startupProjectionPromise ?? readStartupProjection());
+    const startupProjection = await startupProjectionPromise;
+    const projectedAt = performance.now();
+    if (projectedAt - started >= 500) {
+      context.logGateway.info(
+        `[history] method=${method} admissionMs=${Math.round(admitted - started)} pendingMs=${Math.round(inputsReady - admitted)} pageMs=${Math.round(pageReady - inputsReady)} responseAndCatalogMs=${Math.round(projectedAt - pageReady)} elapsedMs=${Math.round(projectedAt - started)}`,
+      );
+    }
     const startupMetadata = method === "chat.startup" ? startupProjection?.metadata : undefined;
     const { sessionModelCatalog, defaultModelCatalog } = startupProjection ?? {};
     const modelReadScope = {

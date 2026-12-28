@@ -755,6 +755,34 @@ describe("message attachment availability", () => {
     );
   });
 
+  it("renews both historical images independently after overnight sleep", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const request = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => availabilityTicket("ticket-" + ++calls));
+    vi.stubGlobal("fetch", request);
+    const images = ["old-a", "old-b"].map((messageId) =>
+      mountPane("/tmp/openclaw/" + crypto.randomUUID() + ".png", {
+        sessionKey: "agent:main:old",
+        messageId,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    vi.setSystemTime(Date.now() + 9 * 3600_000);
+    for (const pane of images) {
+      pane.draw();
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(4);
+    for (const [index, pane] of images.entries()) {
+      expect(pane.container.querySelector("img")?.getAttribute("src")).toContain(
+        "mediaTicket=ticket-" + (index + 3),
+      );
+    }
+    expect(request.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
+  });
+
   it("does not reuse another message's available ticket for the same source", async () => {
     vi.useFakeTimers();
     const source = "/tmp/openclaw/" + crypto.randomUUID() + ".png";

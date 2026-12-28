@@ -104,6 +104,10 @@ export async function readChatPendingInputs(
     before: options.before,
     limit: Math.min(options.limit, 20),
   });
+  const queued = options.queuedRunIds ? { queuedCount: options.queuedRunIds.size } : {};
+  if (page.items.length === 0) {
+    return { ...page, ...queued, items: [] };
+  }
   const resolveCronJobName = await prepareForwardedMessageCronJobNameResolver(
     page.items.map((input) => input.message),
     options.cronStorePath,
@@ -133,7 +137,7 @@ export async function readChatPendingInputs(
   }).messages;
   return {
     ...page,
-    ...(options.queuedRunIds ? { queuedCount: options.queuedRunIds.size } : {}),
+    ...queued,
     items: visible.map(({ input: item }, index) => {
       const display: ChatPendingInputsPage["items"][number] = {
         id: item.id,

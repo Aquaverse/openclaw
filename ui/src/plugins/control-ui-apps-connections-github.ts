@@ -6,6 +6,7 @@ import {
   BROWSER_PANEL_TOGGLE_EVENT,
   type BrowserPanelToggleDetail,
 } from "../components/panel-toggle-contract.ts";
+import { personalReconnectRequired } from "../features/github-connections/github-personal-display.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import type { createGitHubIdentityView } from "../lib/reactive/domain-github-identity.ts";
 
@@ -70,8 +71,7 @@ export function needsGitHubAttention(github: ReturnType<typeof createGitHubIdent
   return (
     github.read().verificationFailed ||
     status?.state !== "connected" ||
-    status.refreshState === "expired" ||
-    status.refreshState === "failed"
+    personalReconnectRequired(status)
   );
 }
 

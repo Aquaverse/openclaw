@@ -12,8 +12,48 @@ enum AskPepioStartupChecks {
         self.presentationDeadline = .now + .seconds(6)
     }
 
+    private static var scheduledCleanup = false
+
     static func dashboardReady() {
         self.presentationDeadline = nil
+        guard !self.scheduledCleanup, BundledRuntime.isBundledApp,
+              AppDistribution.current.identityPrefix == "ai.pepio" else { return }
+        self.scheduledCleanup = true
+        let backups = AppProfile.current.stateDirectoryURL().appendingPathComponent("backups")
+        Task.detached(priority: .background) {
+            // Let the first transcript finish. A quit leaves the retired tree for the next launch.
+            try? await Task.sleep(for: .seconds(5))
+            let start = ContinuousClock.now
+            let result = self.cleanRetiredPackages(in: backups)
+            await AskPepioLaunchTiming.span("background.pkgCleanup", from: start, result)
+        }
+    }
+
+    nonisolated static func cleanRetiredPackages(in backups: URL) -> String {
+        let fm = FileManager.default
+        var removed = 0
+        var failed = 0
+        do {
+            guard try backups.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
+                return "result=skipped"
+            }
+            for url in try fm.contentsOfDirectory(at: backups, includingPropertiesForKeys: nil) {
+                // The installer's atomic rename is the commit point. Never follow runtime-target
+                // or traverse an uncommitted rollback, a backup alias, or current/previous.
+                guard url.lastPathComponent.wholeMatch(of: /\.pkg-runtime-retired-[0-9]{8}-[0-9]{6}-[0-9]+/) != nil,
+                      let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                      info.isDirectory == true, info.isSymbolicLink == false else { continue }
+                do {
+                    try fm.removeItem(at: url)
+                    removed += 1
+                } catch {
+                    failed += 1
+                }
+            }
+        } catch {
+            return "result=unavailable"
+        }
+        return "removed=\(removed) failed=\(failed)"
     }
 
     static func waitForPresentation() async {

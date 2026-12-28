@@ -1,6 +1,26 @@
 import type { PersonalGitHubStatus } from "../../../../packages/gateway-protocol/src/schema/users.ts";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 
+// A renewal problem does not revoke a still-valid, verified Personal grant.
+// Never infer access from a shared account, a stale probe or an unknown lifetime.
+export function personalAccessDuringRenewalIssue(status: PersonalGitHubStatus | null | undefined) {
+  return (
+    status?.state === "connected" &&
+    Boolean(status.account) &&
+    !status.stale &&
+    (status.refreshState === "failed" || status.refreshState === "expired") &&
+    (status.accessExpiresAtMs ?? 0) > Date.now()
+  );
+}
+
+export function personalReconnectRequired(status: PersonalGitHubStatus | null | undefined) {
+  return (
+    status?.state === "unavailable" ||
+    ((status?.refreshState === "failed" || status?.refreshState === "expired") &&
+      !personalAccessDuringRenewalIssue(status))
+  );
+}
+
 // Only the connection page supplies the authenticated hello object. Never share
 // device codes, system credentials or the result of an authorization decision.
 type Display = {
@@ -39,10 +59,12 @@ export function personalGitHubDisplay() {
         return;
       }
       const now = Date.now();
+      const ttl =
+        personal.state === "connected" && personal.refreshState === "available" ? 60_000 : 30_000;
       const checkAfter =
-        personal.state === "connected" && personal.refreshState === "available"
-          ? Math.min(now + 60_000, personal.accessExpiresAtMs ?? Infinity)
-          : now + 30_000;
+        personal.state === "connected"
+          ? Math.min(now + ttl, personal.accessExpiresAtMs ?? Infinity)
+          : now + ttl;
       current = { client, profileId, personal, checkAfter };
       cards.set(scope, current);
     },

@@ -47,6 +47,9 @@ extension GatewayProcessManager {
         else { return }
         Self.collectingRuntime = true
         defer { Self.collectingRuntime = false }
+        // Process enumeration and old build deletion compete with the first history read.
+        await AskPepioStartupChecks.waitForPresentation()
+        guard self.isCurrentGatewayStart(generation), !Task.isCancelled else { return }
         let start = ContinuousClock.now
         do {
             let result = try await BundledRuntime.garbageCollectAfterHealthy(
