@@ -2,6 +2,7 @@ import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { CodexEventProjection } from "./event-projector-events.js";
 import {
+  threadStartResult,
   createTestParams,
   createParams,
   tempDir,
@@ -14,7 +15,11 @@ import {
 setupRunAttemptTestHooks();
 
 it("retries an unprojected policy warning on the next attempt, then stops replaying it", async () => {
-  const harness = createStartedThreadHarness();
+  // The second and third attempts resume a thread and require a registered client lifetime.
+  const harness = createStartedThreadHarness(
+    async (method) => (method === "thread/resume" ? threadStartResult() : undefined),
+    { persistedThreads: [] },
+  );
   const onAgentEvent = vi.fn();
   const params = { ...createTestParams(), onAgentEvent };
   const warning = {

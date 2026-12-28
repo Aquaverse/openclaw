@@ -2,6 +2,7 @@ import { asNullableRecord as asRecord } from "@openclaw/normalization-core/recor
 import { t } from "../../i18n/index.ts";
 import { registerChatComposerEnglish } from "../../i18n/locales/en-chat-composer.ts";
 import { registerChatMessageMetadataEnglish } from "../../i18n/locales/en-chat-message-metadata.ts";
+import { registerModelControlsEnglish } from "../../i18n/locales/en-model-controls.ts";
 import type { ChatGuardianNotice, ChatItem, ChatQueueItem } from "../../lib/chat/chat-types.ts";
 import { formatCompactTokenCount } from "../../lib/format.ts";
 import { getSessionCacheValue, setSessionCacheValue } from "./session-cache.ts";
@@ -10,6 +11,7 @@ import type { CompactionStatus, RunOutputUsage } from "./tool-stream-contract.ts
 registerChatMessageMetadataEnglish();
 
 registerChatComposerEnglish();
+registerModelControlsEnglish();
 
 type WorkingProgress = {
   key: string;
@@ -55,11 +57,18 @@ export function buildGuardianNoticeItem(
     return { ...item, text: "", permissionMissing: notice.permissionMissing };
   }
   if (notice.source === "system") {
+    const model =
+      notice.kind === "warning" &&
+      notice.message?.match(
+        /^Model metadata for `?([a-zA-Z0-9._/-]+)`? not found\. Defaulting to fallback metadata; this can degrade performance and cause issues\.$/u,
+      )?.[1];
     return {
       ...item,
       icon: "cpu",
       label: t("common.system"),
-      text: notice.message ?? "",
+      text: model
+        ? `${model} · ${t("chat.modelControls.modelsRefreshFailed")}`
+        : (notice.message ?? ""),
     };
   }
   if (notice.kind === "approved") {

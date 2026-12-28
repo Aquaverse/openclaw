@@ -105,6 +105,17 @@ Verify those contracts before using a broker with the native harness; do not
 substitute a custom provider, remove safety metadata, or weaken review to make
 an inference smoke test pass.
 
+Before starting or resuming a turn on a managed local subscription client,
+OpenClaw checks whether the native catalog lists the selected model. If it is
+missing, OpenClaw requests the full catalog for the current account and Codex
+version. It uses a replacement client only after that client lists the model.
+This check leaves custom providers, pinned catalogs, and runs bound to an exact
+runtime artifact unchanged.
+
+If synchronization fails, the original client can still run with fallback
+metadata. Check the `codex subscription model catalog` log entry for the
+outcome and elapsed time. Synchronization never replays a turn.
+
 If discovery is temporarily unavailable or times out, the subscription route
 uses offline hints derived from the bundled OpenAI model manifest, with Codex
 plugin fallbacks for `gpt-5.5` and `gpt-5.5-pro` reasoning efforts:

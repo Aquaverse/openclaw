@@ -234,6 +234,7 @@ export async function startCodexAttemptThread(params: {
             }
             enterStartupStage("client-acquire");
             startupClient = await params.attemptClientFactory({
+              executionModel: params.runtimeModelId ?? attemptParams.modelId,
               ...params.clientOptions,
               // Process startup retains its synchronous admission contract. Ordinary
               // native requests use the retained worker authority at wire admission.
