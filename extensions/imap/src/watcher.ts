@@ -8,6 +8,13 @@ import type {
 } from "openclaw/plugin-sdk/plugin-entry";
 import { truncateUtf8Prefix, truncateUtf16Safe } from "openclaw/plugin-sdk/text-utility-runtime";
 import type { ImapAccountConfig } from "./config.js";
+import {
+  canRetryMailConnection,
+  mailProxy,
+  imapRoute,
+  mailFailure,
+  logMailAttempt,
+} from "./mail-network.js";
 import { evaluateImapSender } from "./sender-gate.js";
 import {
   initializeImapCursor,
@@ -41,6 +48,7 @@ function messageDate(message: FetchMessageObject): Date {
 }
 
 export class ImapAccountWatcher {
+  private retryViaProxy = false;
   private client: ImapFlow | undefined;
   private readonly scheduler: PluginServiceSchedulerV1;
   private pollJob: ReturnType<PluginServiceSchedulerV1["schedule"]> | undefined;
@@ -98,7 +106,16 @@ export class ImapAccountWatcher {
       return;
     }
     const { account } = this.options;
+    const proxy = this.retryViaProxy
+      ? await mailProxy(account.host, account.port, this.scheduler.signal)
+      : undefined;
+    this.retryViaProxy = false;
+    if (this.scheduler.signal.aborted) {
+      return;
+    }
+    const start = performance.now();
     const client = new ImapFlow({
+      ...imapRoute(proxy, account.secure),
       host: account.host,
       port: account.port,
       secure: account.secure,
@@ -124,7 +141,14 @@ export class ImapAccountWatcher {
         this.scheduleReconnect();
       }
     });
-    await client.connect();
+    try {
+      await client.connect();
+      logMailAttempt("imap", "connect", proxy, start, "ok");
+    } catch (error) {
+      this.retryViaProxy = !proxy && canRetryMailConnection(error);
+      logMailAttempt("imap", "connect", proxy, start, mailFailure(error));
+      throw error;
+    }
     if (this.scheduler.signal.aborted || this.client !== client) {
       client.close();
       return;

@@ -4,6 +4,13 @@ import { createTransport } from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import type { ImapAccountConfig } from "./config.js";
+import {
+  imapRoute,
+  canRetryMailConnection,
+  mailFailure,
+  mailProxy,
+  logMailAttempt,
+} from "./mail-network.js";
 
 const MAX_READ_BYTES = 1_048_576;
 
@@ -15,23 +22,47 @@ type OutgoingMessage = {
   text: string;
 };
 
-function imapClient(account: ImapAccountConfig) {
-  return new ImapFlow({
-    host: account.host,
-    port: account.port,
-    secure: account.secure,
-    auth: { user: account.user, pass: account.password },
-    logger: false,
-    maxLiteralSize: MAX_READ_BYTES + 8_192,
-    maxResponseSize: MAX_READ_BYTES + 32_768,
-  });
+async function openImap(account: ImapAccountConfig, assertCurrent?: () => void) {
+  let proxy: string | undefined;
+  for (;;) {
+    if (proxy) {
+      assertCurrent?.();
+    }
+    const start = performance.now();
+    const client = new ImapFlow({
+      ...imapRoute(proxy, account.secure),
+      host: account.host,
+      port: account.port,
+      secure: account.secure,
+      auth: { user: account.user, pass: account.password },
+      logger: false,
+      maxLiteralSize: MAX_READ_BYTES + 8_192,
+      maxResponseSize: MAX_READ_BYTES + 32_768,
+    });
+    try {
+      await client.connect();
+      logMailAttempt("imap", "connect", proxy, start, "ok");
+      return client;
+    } catch (error) {
+      client.close();
+      logMailAttempt("imap", "connect", proxy, start, mailFailure(error));
+      if (proxy || !canRetryMailConnection(error)) {
+        throw error;
+      }
+      proxy = await mailProxy(account.host, account.port);
+      if (!proxy) {
+        throw error;
+      }
+    }
+  }
 }
 
-function smtpTransport(account: ImapAccountConfig) {
+function smtpTransport(account: ImapAccountConfig, proxy?: string) {
   if (!account.smtp) {
     throw new Error("SMTP is not configured for this email account");
   }
   return createTransport({
+    ...(proxy ? { proxy } : {}),
     host: account.smtp.host,
     port: account.smtp.port,
     secure: account.smtp.security === "tls",
@@ -40,39 +71,33 @@ function smtpTransport(account: ImapAccountConfig) {
   });
 }
 
-function isGreetingTimeout(error: unknown): boolean {
-  let current: unknown = error;
-  const seen = new Set<unknown>();
-  while (current !== undefined && current !== null && !seen.has(current)) {
-    seen.add(current);
-    const record = asOptionalRecord(current);
-    if (!record) {
-      return false;
-    }
-    const message = typeof record.message === "string" ? record.message.toLowerCase() : "";
-    if (record.code === "ETIMEDOUT" && message.includes("greeting never received")) {
-      return true;
-    }
-    current = record.cause;
-  }
-  return false;
-}
-
-async function withSmtpGreetingRetry<T>(
+async function withSmtpConnection<T>(
   account: ImapAccountConfig,
+  mode: "verify" | "send",
   operation: (transport: ReturnType<typeof smtpTransport>) => Promise<T>,
+  assertCurrent?: () => void,
 ): Promise<T> {
+  let proxy: string | undefined;
   for (let attempt = 0; ; attempt++) {
-    const transport = smtpTransport(account);
+    if (attempt) {
+      assertCurrent?.();
+    }
+    const start = performance.now();
+    const transport = smtpTransport(account, proxy);
     try {
-      return await operation(transport);
+      const result = await operation(transport);
+      logMailAttempt("smtp", mode, proxy, start, "ok");
+      return result;
     } catch (error) {
-      // No SMTP command can have run before the server greeting, so one fresh
-      // connection is safe and cannot duplicate a message.
-      if (attempt === 0 && isGreetingTimeout(error)) {
-        continue;
+      const phase = mailFailure(error);
+      logMailAttempt("smtp", mode, proxy, start, phase);
+      if (attempt || !account.smtp || !canRetryMailConnection(error, mode === "send")) {
+        throw error;
       }
-      throw error;
+      proxy = await mailProxy(account.smtp.host, account.smtp.port);
+      if (!proxy && phase !== "greeting") {
+        throw error;
+      }
     } finally {
       transport.close();
     }
@@ -121,23 +146,27 @@ function mailConnectionError(
   );
 }
 
-export async function testEmailConnection(account: ImapAccountConfig, protocol?: "imap" | "smtp") {
+export async function testEmailConnection(
+  account: ImapAccountConfig,
+  protocol?: "imap" | "smtp",
+  assertCurrent?: () => void,
+) {
   if (protocol !== "smtp") {
-    const client = imapClient(account);
+    let client: ImapFlow | undefined;
     try {
-      await client.connect();
+      client = await openImap(account, assertCurrent);
       await client.mailboxOpen(account.mailbox, { readOnly: true });
     } catch (cause) {
       throw mailConnectionError("IMAP", account.host, account.port, cause);
     } finally {
-      client.close();
+      client?.close();
     }
     if (protocol === "imap") {
       return { imap: "ok" as const };
     }
   }
   try {
-    await withSmtpGreetingRetry(account, (transport) => transport.verify());
+    await withSmtpConnection(account, "verify", (transport) => transport.verify(), assertCurrent);
   } catch (cause) {
     throw mailConnectionError(
       "SMTP",
@@ -152,9 +181,8 @@ export async function testEmailConnection(account: ImapAccountConfig, protocol?:
 }
 
 export async function listMailboxes(account: ImapAccountConfig) {
-  const client = imapClient(account);
+  const client = await openImap(account);
   try {
-    await client.connect();
     return (await client.list()).map((mailbox) => {
       const summary: { path: string; specialUse?: string } = { path: mailbox.path };
       if (mailbox.specialUse) {
@@ -207,9 +235,8 @@ export async function searchEmail(
     limit: number;
   },
 ) {
-  const client = imapClient(account);
+  const client = await openImap(account);
   try {
-    await client.connect();
     const mailbox = input.mailbox ?? account.mailbox;
     await openReadMailbox(client, mailbox);
     const terms: Record<string, unknown> = {};
@@ -303,9 +330,8 @@ export async function searchEmail(
 }
 
 export async function readEmail(account: ImapAccountConfig, uid: number, mailbox?: string) {
-  const client = imapClient(account);
+  const client = await openImap(account);
   try {
-    await client.connect();
     const selectedMailbox = mailbox ?? account.mailbox;
     await openReadMailbox(client, selectedMailbox);
     const message = await client.fetchOne(
@@ -357,9 +383,8 @@ async function composeMessage(
 
 export async function saveDraft(account: ImapAccountConfig, input: OutgoingMessage) {
   const { raw, createdAt } = await composeMessage(account, input, true);
-  const client = imapClient(account);
+  const client = await openImap(account);
   try {
-    await client.connect();
     const mailbox = (await client.list()).find(
       (candidate) => candidate.specialUse === "\\Drafts",
     )?.path;
@@ -385,7 +410,7 @@ export async function sendEmail(
   input: { to: string[]; cc?: string[]; bcc?: string[]; subject: string; text: string },
 ) {
   const { raw, createdAt: sentAt } = await composeMessage(account, input, false);
-  const result = await withSmtpGreetingRetry(account, (transport) =>
+  const result = await withSmtpConnection(account, "send", (transport) =>
     transport.sendMail({
       envelope: {
         from: account.from,
@@ -400,7 +425,7 @@ export async function sendEmail(
         "SMTP authentication failed. Check the SMTP username and app password in Email settings before retrying.",
       );
     }
-    if (isGreetingTimeout(error)) {
+    if (mailFailure(error) === "greeting") {
       throw new Error(
         "SMTP greeting timed out before sending. Check the SMTP server, port and TLS settings.",
       );
@@ -449,9 +474,9 @@ export async function sendEmail(
     return { ...sent, sentCopy: { status: "disabled" as const } };
   }
 
-  const client = imapClient(account);
+  let client: ImapFlow | undefined;
   try {
-    await client.connect();
+    client = await openImap(account);
     const mailbox =
       account.sentMailbox ??
       (await client.list()).find((candidate) => candidate.specialUse === "\\Sent")?.path;
@@ -479,6 +504,6 @@ export async function sendEmail(
       },
     };
   } finally {
-    client.close();
+    client?.close();
   }
 }

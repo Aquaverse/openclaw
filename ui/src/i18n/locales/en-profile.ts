@@ -49,6 +49,12 @@ const enProfile = {
       password: "Password or app password",
       username: "Username",
       from: "From address",
+      customFrom: "Custom sender address (requires support from your email provider)",
+      smtpGreetingTimeout:
+        "Timed out waiting for the server greeting before sign-in. Check your network, VPN or proxy and the SMTP port and security settings.",
+      smtpModeError:
+        "Check the SMTP security setting. Most providers use STARTTLS on port 587 and SSL/TLS on port 465.",
+      mailNetworkError: "Connection interrupted. Check your network, VPN or proxy and try again.",
       imapHost: "IMAP host (SSL/TLS)",
       imapPort: "IMAP port",
       smtpHost: "SMTP host",

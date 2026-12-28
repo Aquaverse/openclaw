@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ImapAccountConfig } from "./config.js";
 import {
   listMailboxes,
@@ -15,6 +15,7 @@ const smtp = vi.hoisted(() => ({
 }));
 const createSmtpTransport = vi.hoisted(() => vi.fn(() => smtp));
 const imap = vi.hoisted(() => ({
+  options: vi.fn(),
   connect: vi.fn(),
   mailboxOpen: vi.fn(),
   search: vi.fn(),
@@ -30,6 +31,9 @@ vi.mock("nodemailer", () => ({
 
 vi.mock("imapflow", () => ({
   ImapFlow: class {
+    constructor(options: unknown) {
+      imap.options(options);
+    }
     connect = imap.connect;
     mailboxOpen = imap.mailboxOpen;
     search = imap.search;
@@ -65,7 +69,9 @@ const account = (overrides: Partial<ImapAccountConfig> = {}): ImapAccountConfig 
   ...overrides,
 });
 
+afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
+  vi.stubEnv("no_proxy", "*");
   vi.clearAllMocks();
   smtp.sendMail.mockReset().mockResolvedValue({
     accepted: ["recipient@example.com"],
@@ -398,4 +404,79 @@ it("continues past the newest page without repeating UIDs when newer mail arrive
   expect(imap.search).toHaveBeenLastCalledWith({ uid: "1:7" }, { uid: true });
   expect(second.map((m) => m.uid)).toEqual([2]);
   expect(second.at(-1)).not.toHaveProperty("nextBeforeUid");
+});
+
+function configureProxy() {
+  vi.stubEnv("no_proxy", "localhost");
+  vi.stubEnv("https_proxy", "http://127.0.0.1:7890");
+  vi.stubEnv("OPENCLAW_PROXY_ACTIVE", "0");
+}
+
+it("retries a stalled greeting through CONNECT with STARTTLS still required", async () => {
+  configureProxy();
+  smtp.verify.mockRejectedValueOnce(
+    Object.assign(new Error("Greeting never received"), { code: "ETIMEDOUT" }),
+  );
+  await testEmailConnection(account(), "smtp");
+  expect(createSmtpTransport).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ proxy: "http://127.0.0.1:7890", requireTLS: true }),
+  );
+});
+
+it("uses the proxy only for opening IMAP and never retries a failed append", async () => {
+  configureProxy();
+  imap.connect.mockRejectedValueOnce(Object.assign(new Error("reset"), { code: "ECONNRESET" }));
+  imap.append.mockRejectedValueOnce(Object.assign(new Error("reset"), { code: "ECONNRESET" }));
+  const result = await sendEmail(account(), {
+    to: ["a@example.test"],
+    subject: "Test",
+    text: "test",
+  });
+  expect(imap.options).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ proxy: "http://127.0.0.1:7890", secure: true }),
+  );
+  expect(result.sentCopy.status).toBe("failed");
+  expect(imap.append).toHaveBeenCalledOnce();
+  expect(smtp.sendMail).toHaveBeenCalledOnce();
+});
+
+it("does not replay an ambiguous SMTP reset even with a configured proxy", async () => {
+  configureProxy();
+  smtp.sendMail.mockRejectedValueOnce(
+    Object.assign(new Error("reset"), { code: "ECONNRESET", command: "CONN" }),
+  );
+  await expect(
+    sendEmail(account(), { to: ["a@example.test"], subject: "Test", text: "test" }),
+  ).rejects.toThrow();
+  expect(smtp.sendMail).toHaveBeenCalledOnce();
+});
+
+it("honors port-specific NO_PROXY when SMTP connection fails", async () => {
+  configureProxy();
+  vi.stubEnv("no_proxy", "smtp.example.com:587");
+  smtp.verify.mockRejectedValueOnce(Object.assign(new Error("reset"), { code: "ECONNRESET" }));
+  await expect(testEmailConnection(account(), "smtp")).rejects.toThrow();
+  expect(smtp.verify).toHaveBeenCalledOnce();
+});
+
+it("stops a pending connection check when the requesting account changes", async () => {
+  configureProxy();
+  smtp.verify.mockRejectedValueOnce(
+    Object.assign(new Error("Greeting never received"), { code: "ETIMEDOUT" }),
+  );
+  await expect(
+    testEmailConnection(account(), "smtp", () => {
+      throw new Error("account changed");
+    }),
+  ).rejects.toThrow("account changed");
+  expect(smtp.verify).toHaveBeenCalledOnce();
+});
+
+it.each(["EAUTH", "ETLS"])("does not reattempt %s through a proxy", async (code) => {
+  configureProxy();
+  smtp.verify.mockRejectedValueOnce(Object.assign(new Error("Rejected"), { code }));
+  await expect(testEmailConnection(account(), "smtp")).rejects.toThrow();
+  expect(smtp.verify).toHaveBeenCalledOnce();
 });

@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { createInterface } from "node:readline";
-import { assert, expect, it } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 import { resolveImapConfig } from "./config.js";
 import { testEmailConnection } from "./mail-client.js";
 
@@ -63,6 +63,57 @@ it.each(["alex", "alex@example.test"])(
       expect(authenticated).toBe(true);
     } finally {
       server.close();
+    }
+  },
+);
+
+it.each(["smtp", "imap"] as const)(
+  "reaches the configured CONNECT proxy after a refused %s connection",
+  async (protocol) => {
+    const host = "127.0.0.1";
+    const requests: string[] = [];
+    const proxy = createServer((socket) => {
+      socket.once("data", (data) => {
+        requests.push(data.toString().split("\r\n")[0]);
+        socket.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
+      });
+    });
+    const refused = createServer();
+    try {
+      await Promise.all([
+        once(proxy.listen(0, host), "listening"),
+        once(refused.listen(0, host), "listening"),
+      ]);
+      const addr = proxy.address();
+      const target = refused.address();
+      assert(addr && typeof addr !== "string" && target && typeof target !== "string");
+      await once(refused.close(), "close");
+      vi.stubEnv("no_proxy", "localhost");
+      vi.stubEnv("https_proxy", "http://" + host + ":" + addr.port);
+      vi.stubEnv("OPENCLAW_PROXY_ACTIVE", "0");
+      const port = target.port;
+      const account = resolveImapConfig({
+        accounts: {
+          inbox: {
+            host,
+            port,
+            secure: true,
+            email: "alex@example.test",
+            user: "alex",
+            password: "fixture",
+            smtp: { host, port, security: "starttls" },
+          },
+        },
+      }).accounts.inbox;
+      assert(account);
+      await expect(testEmailConnection(account, protocol)).rejects.toThrow(/connection to/);
+      expect(requests).toEqual([expect.stringContaining("CONNECT " + host + ":" + port + " ")]);
+    } finally {
+      vi.unstubAllEnvs();
+      proxy.close();
+      if (refused.listening) {
+        refused.close();
+      }
     }
   },
 );

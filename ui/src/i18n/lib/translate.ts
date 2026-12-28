@@ -328,6 +328,12 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
 
     "agentTools.githubVerifyLogin": "请重新连接 GitHub 账号。",
     "agentTools.githubRefreshExpired": "GitHub 授权已过期，请重新连接。",
+    "profilePage.email.customFrom": "自定义发件人地址（需要邮件系统支持）",
+    "profilePage.email.smtpGreetingTimeout":
+      "等待服务器欢迎信息超时，尚未开始登录。请检查网络、VPN 或代理，以及 SMTP 端口和安全协议。",
+    "profilePage.email.smtpModeError":
+      "请检查 SMTP 安全协议。通常 587 端口使用 STARTTLS，465 端口使用 SSL/TLS。",
+    "profilePage.email.mailNetworkError": "连接中断，请检查网络、VPN 或代理后重试。",
     "agentTools.githubRenewalWarning":
       "当前 GitHub 授权仍可用。自动续期异常，请在到期前重新连接，以免影响定时任务。",
     "agentTools.githubRefreshFailed": "无法确认 GitHub 续期结果，请重新连接此账号以恢复访问。",

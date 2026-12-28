@@ -44,9 +44,7 @@ export function registerEmailGatewayMethods(
       if (protocol !== undefined && protocol !== "imap" && protocol !== "smtp") {
         throw new Error("Unknown email test protocol");
       }
-      const result = protocol
-        ? await testEmailConnection(account, protocol)
-        : await testEmailConnection(account);
+      const result = await testEmailConnection(account, protocol, () => assertCurrent(options));
       assertCurrent(options);
       options.respond(true, result);
     },

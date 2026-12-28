@@ -1,0 +1,79 @@
+.email-account-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  padding: 18px;
+}
+
+.email-account-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.email-account-form__field {
+  display: grid;
+  gap: 6px;
+}
+
+.email-account-form__field > label {
+  display: block;
+}
+
+.email-account-form__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.email-account-form__heading > span {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.email-account-form .oc-sensitive-input {
+  height: var(--settings-control-height);
+  min-height: 0;
+}
+
+.email-account-form .oc-sensitive-input > input.input[type],
+.email-account-form .oc-sensitive-toggle {
+  height: 100%;
+  min-height: 0;
+  padding-block: 0;
+}
+
+.email-account-form .oc-sensitive-toggle {
+  width: var(--settings-control-height);
+  min-width: var(--settings-control-height);
+}
+
+.email-account-form__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .email-account-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.email-account-form__advanced {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+
+.email-account-form__advanced > summary {
+  cursor: var(--cursor-action);
+  padding-block: 4px;
+}
+
+.email-account-form__advanced > label {
+  margin-top: 6px;
+}
