@@ -138,8 +138,10 @@ const enGitHubConnections = {
     githubRefreshAvailable: "Available",
     githubRefreshExpired: "Expired — reconnect required",
     githubRefreshUnavailable: "Unavailable — reconnect required",
-    githubRefreshRefreshing: "Refreshing…",
-    githubRefreshFailed: "Refresh failed — retrying",
+    githubRefreshRefreshing:
+      "GitHub renewal pending. Check your network or proxy. Renewal will retry automatically.",
+    githubRefreshFailed:
+      "GitHub could not confirm renewal. Reconnect this account to restore access.",
     githubUseSystemNewRuns: "Use shared account",
     githubUseNativeNewRuns: "Use GitHub CLI",
     githubUseSystemConfirmTitle: "Use the shared agent account for new replies?",

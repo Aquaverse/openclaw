@@ -470,8 +470,16 @@ export function GitHubVerification(
   };
   const feedback = () => {
     const current = attempt();
-    if (!current || current.completion !== view().statusCompletion || view().authorizationActive) {
+    if (view().authorizationActive) {
       return "";
+    }
+    if (!current || current.completion !== view().statusCompletion) {
+      const saved = view().personal;
+      return saved?.account &&
+        saved.refreshState !== "available" &&
+        saved.refreshState !== "not_applicable"
+        ? t(GITHUB_REFRESH_STATE[saved.refreshState])
+        : "";
     }
     if (current.failed || (!view().loading && view().verificationFailed)) {
       return t("agentTools.githubVerifyFailed");
@@ -480,18 +488,24 @@ export function GitHubVerification(
       return t("agentTools.githubCheckingNow");
     }
     const personal = view().personal;
-    const invalid = personal?.refreshState === "expired" || personal?.refreshState === "failed";
-    if (personal?.account && personal.state === "unavailable" && !invalid) {
+    if (personal?.account) {
+      if (personal.refreshState === "expired") {
+        return t("agentTools.githubRefreshExpired");
+      }
+      if (personal.refreshState === "failed") {
+        return t("agentTools.githubRefreshFailed");
+      }
+      if (personal.refreshState === "refreshing") {
+        return t("agentTools.githubRefreshRefreshing");
+      }
+    }
+    if (personal?.account && personal.state === "unavailable") {
       return t("agentTools.githubVerifyAccess");
     }
-    if (
-      !personal ||
-      personal.stale ||
-      (personal.state === "unavailable" && (!personal.account || !invalid))
-    ) {
+    if (!personal || personal.stale || personal.state === "unavailable") {
       return t("agentTools.githubVerifyFailed");
     }
-    return personal.state === "connected" && !invalid
+    return personal.state === "connected"
       ? t("agentTools.githubVerifiedNow")
       : t("agentTools.githubVerifyLogin");
   };

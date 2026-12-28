@@ -104,7 +104,8 @@ suite.define(() => {
               await expect(status).toContainText("Couldn’t load account status");
               await gateway.deferNext("users.github.status");
               await status.getByRole("button", { name: "Retry" }).click();
-              await expect(status).toContainText("Loading account status");
+              await expect(status).toHaveAttribute("aria-busy", "true");
+              await expect(status).not.toContainText("Loading account status");
             }
             await gateway.resolveDeferred("users.github.status", { personal: saved });
             await expect(card.getByText("Needs attention")).toBeVisible();
@@ -154,7 +155,7 @@ suite.define(() => {
                     ? "Could not verify the connected GitHub account. Check your network or proxy and retry. If access was revoked, reconnect."
                     : outcome === "error"
                       ? "Could not verify GitHub. Try again."
-                      : "Verification failed. Connect your GitHub account to sign in again.",
+                      : "GitHub could not confirm renewal. Reconnect this account to restore access.",
               ),
             ).toBeVisible();
             await expect(verify).toBeEnabled();

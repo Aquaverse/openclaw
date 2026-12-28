@@ -74,6 +74,15 @@ openclaw-plugin-apps-connections openclaw-channels-page {
   background: var(--card);
 }
 
+.apps-connections__placeholder {
+  display: block;
+  width: 65%;
+  height: 12px;
+  margin-block: 12px;
+  border-radius: 6px;
+  background: var(--surface-hover);
+}
+
 .apps-connections__github-auth {
   container: github-auth / inline-size;
   grid-template-columns: minmax(0, 1fr);

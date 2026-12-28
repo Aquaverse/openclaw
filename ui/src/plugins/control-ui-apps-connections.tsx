@@ -191,7 +191,7 @@ function AppsConnectionsSurface(
       setReady: setInventoryReady,
       resetLogin: () => firefliesLogin.reset(),
       sync: (snapshot) => syncPersonalGitHub(github, snapshot, ++githubClientRevision),
-      verify: () => github.verify(),
+      verify: () => github.verify(true),
       read: () => [
         gmail.refresh(),
         outlookMail.refresh(),
@@ -387,9 +387,6 @@ function AppsConnectionsSurface(
                   </span>
                 </Show>
               </div>
-              <Show when={githubUnknown()}>
-                <PendingGitHubStatus github={github} copy={props.copy} />
-              </Show>
               <Show when={disconnectError()} keyed>
                 {(message) => (
                   <InlineAlert tone="danger" role="alert">
@@ -397,7 +394,7 @@ function AppsConnectionsSurface(
                   </InlineAlert>
                 )}
               </Show>
-              <Show when={connectedCount() > 0}>
+              <Show when={connectedCount() > 0 || githubUnknown()}>
                 <div class="apps-connections__cards">
                   <For each={gmail.accounts()}>
                     {(account) => (
@@ -468,6 +465,9 @@ function AppsConnectionsSurface(
                       );
                     }}
                   </For>
+                  <Show when={githubUnknown()}>
+                    <PendingGitHubStatus github={github} copy={props.copy} />
+                  </Show>
                   <Show when={hasPersonalGitHub()}>
                     <ConnectedCard
                       title={props.copy.github}

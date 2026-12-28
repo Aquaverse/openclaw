@@ -172,7 +172,13 @@ afterEach(async () => {
 });
 
 describe("personal GitHub through authenticated Gateway RPC", () => {
-  registerPersonalRecoveryTests(connect, () => rpc(alice, "users.github.status"));
+  registerPersonalRecoveryTests(
+    connect,
+    () => rpc(alice, "users.github.status"),
+    () => lifecycle.personal,
+    owner,
+    () => rpc(alice, "users.github.disconnect"),
+  );
   it("uses committed profile authority at the effect without host reads", async () => {
     await expectReceiptBackedPersonalGitHubAuthority({
       client: alice,
@@ -978,20 +984,6 @@ describe("personal GitHub through authenticated Gateway RPC", () => {
     });
     expect((await readConnection(owner(bob)))?.selection).not.toHaveProperty("refresh");
     expect(network.refresh).toHaveBeenCalledOnce();
-  });
-
-  it("does not resurrect a disconnected selection from a late remote refresh", async () => {
-    await connect();
-    const { refresh, pending } = await pendingRefresh(lifecycle.personal, owner());
-    await rpc(alice, "users.github.disconnect");
-    const generation = (await readConnection(owner()))?.generation;
-    refresh.resolve({ status: "refreshed", tokens });
-    await pending;
-    await lifecycle.personal.maintain();
-    expect(await readConnection(owner())).toMatchObject({
-      generation,
-      selection: { kind: "disconnected" },
-    });
   });
 
   it.each([false, true])(

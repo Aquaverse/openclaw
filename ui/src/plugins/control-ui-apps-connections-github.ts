@@ -25,6 +25,7 @@ export function syncPersonalGitHub(
     Boolean(snapshot.hello?.auth) &&
     hasOperatorReadAccess(snapshot.hello?.auth ?? null);
   identity.sync({
+    presentationScope: canRead ? (snapshot.hello ?? undefined) : undefined,
     client: snapshot.client,
     connected,
     permissionsReady: connected && Boolean(snapshot.hello),

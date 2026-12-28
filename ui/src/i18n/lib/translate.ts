@@ -323,6 +323,10 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
     "custodian.quick.header": "快捷操作",
     "custodian.quick.prompt": "需要我做什么？",
 
+    "agentTools.githubVerifyLogin": "请重新连接 GitHub 账号。",
+    "agentTools.githubRefreshExpired": "GitHub 授权已过期，请重新连接。",
+    "agentTools.githubRefreshFailed": "无法确认 GitHub 续期结果，请重新连接此账号以恢复访问。",
+    "agentTools.githubRefreshRefreshing": "GitHub 正在等待续期，请检查网络或代理。系统会自动重试。",
     "agentTools.githubVerifyAccess":
       "暂时无法验证已连接的 GitHub 账号。请检查网络或代理后重试。如果已撤销授权，请重新连接。",
     "configForm.channelPolicy.tokenRevoked": "账号授权已撤销，请在「应用与连接」中重新连接该账号。",

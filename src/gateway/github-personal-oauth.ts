@@ -98,7 +98,8 @@ function needsRefresh(
     Boolean(selection.refresh?.tokens) ||
     (selection.refreshFailure !== "expired" &&
       selection.refreshExpiresAtMs > Date.now() &&
-      (Boolean(selection.refresh) || selection.accessExpiresAtMs <= Date.now() + 600000))
+      !selection.refresh &&
+      (selection.refreshFailure === "failed" || selection.accessExpiresAtMs <= Date.now() + 600000))
   );
 }
 

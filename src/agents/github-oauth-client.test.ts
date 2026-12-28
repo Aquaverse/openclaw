@@ -269,8 +269,37 @@ describe("GitHub OAuth client", () => {
     await expect(poll()).resolves.toEqual(expected);
   });
 
+  it("defers rotation while offline and never repeats a dispatched POST", async () => {
+    vi.spyOn(proxy, "resolveSystemReadProxy").mockResolvedValue(undefined);
+    const request = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("ECONNRESET"));
+    const exchange = () =>
+      refreshGitHubOAuthToken({ refreshToken: "test-refresh" }).catch((error: unknown) => error);
+    expect(isRecoverableOAuthRefreshFailure(await exchange())).toBe(true);
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(["HEAD"]);
+    request.mockResolvedValueOnce(new Response(null));
+    expect(isRecoverableOAuthRefreshFailure(await exchange())).toBe(false);
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(["HEAD", "HEAD", "POST"]);
+  });
+
+  it("probes the configured route before rotating once and checks authority again", async () => {
+    const request = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("ECONNRESET"));
+    vi.spyOn(proxy, "resolveSystemReadProxy").mockResolvedValue("http://127.0.0.1:7890");
+    const viaProxy = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(jsonResponse(tokenPair()));
+    vi.spyOn(proxyFetch, "makeProxyFetch").mockReturnValue(viaProxy);
+    const assertCurrent = vi.fn(async () => {});
+    await expect(
+      refreshGitHubOAuthToken({ refreshToken: "test-refresh", assertCurrent }),
+    ).resolves.toMatchObject({ status: "refreshed" });
+    expect(assertCurrent).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[0]?.[1]?.body).toBeUndefined();
+    expect(viaProxy.mock.calls.map(([, init]) => init?.method)).toEqual(["HEAD", "POST"]);
+  });
+
   it("returns refresh rejection as a typed outcome", async () => {
-    respond({ error: "bad_refresh_token" }, 400);
+    respond({ error: "bad_refresh_token" }, 400).mockResolvedValueOnce(new Response(null));
 
     await expect(
       refreshGitHubOAuthToken({ refreshToken: "refresh-token-current" }),

@@ -24,9 +24,11 @@ import {
   type RequestOwner,
   type SharedRequestOwner,
 } from "./github-identity-shared.ts";
+import { personalGitHubDisplay } from "./github-personal-display.ts";
 
 export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
   let status: ToolsGitHubStatusResult | null = null;
+  const display = personalGitHubDisplay();
   let personal: PersonalGitHubStatus | null = null;
   let system: GitHubIdentityFacts | null = null;
   let readOwner: RequestOwner | null = null;
@@ -128,6 +130,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
   }
 
   function sync(params: {
+    presentationScope?: object;
     client: GatewayBrowserClient | null;
     connected: boolean;
     permissionsReady: boolean;
@@ -224,6 +227,14 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
       system = null;
       error = null;
       patVisible = false;
+    }
+    const saved = display.sync(
+      params.statusReadable && connected ? params.presentationScope : undefined,
+      client,
+      target?.profileId ?? undefined,
+    );
+    if (saved && !personal && target?.kind === "personal") {
+      personal = saved;
     }
     const selected = nextScope === "personal" ? undefined : values[nextScope];
     const selectedFingerprint = JSON.stringify(selected ?? null);
@@ -325,6 +336,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
   }
 
   function beginMutation(owner: RequestOwner) {
+    display.clear();
     mutationOwner = owner;
     mutationIdentityChanged = false;
     readOwner = null;
@@ -397,7 +409,10 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
       : null;
   }
 
-  function verify() {
+  function verify(background = false) {
+    if (background && display.fresh()) {
+      return statusCompletion;
+    }
     if (
       !statusReadable ||
       loading() ||
@@ -438,6 +453,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
             invalidateGitHubReader(owner.client);
           }
           personal = result.personal;
+          display.save(owner.client, owner.target.profileId, personal);
         }
         system = result.system;
         if (result.personal.pending && authorizable) {
@@ -631,6 +647,15 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
     );
   }
   function ensureVerified(): Promise<void> | void {
+    if (
+      personal &&
+      !statusCompletion &&
+      !mutationCompletion &&
+      !display.fresh() &&
+      readScope() === "personal"
+    ) {
+      return verify();
+    }
     if (
       statusReadable &&
       !(readScope() === "personal" ? personal : status) &&

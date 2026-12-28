@@ -143,15 +143,28 @@ export function PendingGitHubStatus(props: {
   copy: AppsConnectionsCopy;
 }) {
   return (
-    <div role="status" class="apps-connections__row">
+    <div
+      role="status"
+      aria-busy={props.github.read().loading ? "true" : "false"}
+      class="apps-connections__card"
+    >
       <span class="apps-connections__row-icon" aria-hidden="true">
         <Icon name="github" />
       </span>
       <span class="apps-connections__row-copy">
-        {props.copy.github} ·{" "}
-        {props.github.read().loading
-          ? t("githubConnections.checking")
-          : t("githubConnections.statusUnavailable")}
+        {props.copy.github}
+        <Show
+          when={!props.github.read().loading}
+          fallback={
+            <span
+              class="apps-connections__placeholder"
+              aria-label={t("githubConnections.checking")}
+            />
+          }
+        >
+          {" · "}
+          {t("githubConnections.statusUnavailable")}
+        </Show>
       </span>
       <Show when={!props.github.read().loading && props.github.read().statusReadable}>
         <button class="btn btn--sm" onClick={() => void props.github.verify()}>
@@ -180,6 +193,14 @@ export function InlineGitHubAuthorization(props: {
         >
           <div class="apps-connections__section-heading">
             <h2 id="apps-connections-pending">{props.pendingTitle}</h2>
+          </div>
+          <div class="apps-connections__cards" aria-hidden="true">
+            <div class="apps-connections__card">
+              <span class="apps-connections__placeholder" />
+            </div>
+            <div class="apps-connections__card">
+              <span class="apps-connections__placeholder" />
+            </div>
           </div>
         </section>
       }

@@ -5,7 +5,7 @@ import { readResponseWithLimit } from "../infra/http-body.js";
 import { resolveSystemReadProxy } from "../infra/net/connector-proxy.js";
 import { makeProxyFetch } from "../infra/net/proxy-fetch.js";
 import { createStaleWhileRevalidateCache } from "../infra/stale-while-revalidate-cache.js";
-import { logWarn } from "../logger.js";
+import { logInfo, logWarn } from "../logger.js";
 import { registerSecretValueForRedaction } from "../logging/secret-redaction-registry.js";
 import {
   createOAuthRefreshError,
@@ -209,13 +209,43 @@ async function postGitHubOAuthForm(
   const timeoutMs = resolveTimerTimeoutMs(options.timeoutMs, GITHUB_OAUTH_REQUEST_TIMEOUT_MS, 1);
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
+  const started = performance.now();
+  let route = "direct";
   let dispatched = false;
   let received = false;
   try {
     await options.assertCurrent?.();
     signal.throwIfAborted();
+    let send = fetch;
+    if (surface === "token refresh") {
+      // The first request after wake can race DNS, Wi-Fi or the system proxy.
+      // Only a credential-free probe may switch routes. Never replay the rotating POST.
+      const origin = new URL(url).origin;
+      const probe: RequestInit = {
+        method: "HEAD",
+        redirect: "manual",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+      };
+      let ready: Response;
+      try {
+        ready = await send(origin, probe);
+      } catch (error) {
+        const proxy = await resolveSystemReadProxy(error, origin, probe);
+        if (!proxy || probe.signal?.aborted) {
+          throw error;
+        }
+        route = "system-proxy";
+        send = makeProxyFetch(proxy);
+        ready = await send(origin, probe);
+      }
+      if (!ready.ok) {
+        throw new Error("GitHub endpoint not ready");
+      }
+      await options.assertCurrent?.();
+      signal.throwIfAborted();
+    }
     dispatched = true;
-    const response = await fetch(url, {
+    const response = await send(url, {
       method: "POST",
       redirect: "error",
       headers: {
@@ -226,11 +256,19 @@ async function postGitHubOAuthForm(
       signal,
     });
     received = true;
+    if (surface === "token refresh") {
+      logInfo(
+        `[github.refresh] route=${route} http=${response.status} elapsedMs=${Math.round(performance.now() - started)}`,
+      );
+    }
     return { response, body: await readGitHubResponse(response, surface, timeoutMs) };
   } catch (error) {
     if (surface !== "token refresh") {
       throw error;
     }
+    logWarn(
+      `[github.refresh] route=${route} outcome=${dispatched ? "unknown" : "deferred"} elapsedMs=${Math.round(performance.now() - started)}`,
+    );
     throw createOAuthRefreshError(
       "GitHub OAuth token refresh failed",
       dispatched

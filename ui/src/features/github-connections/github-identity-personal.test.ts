@@ -7,6 +7,7 @@ import { createDeferred as deferred } from "../../../../test/helpers/promise.js"
 import { cleanupSolid } from "../../test-helpers/solid-cleanup.ts";
 import { flush } from "../../test-helpers/solid-settle.ts";
 import {
+  createIdentityFixture,
   authorizationCode,
   availableIdentity,
   setupRequest,
@@ -203,4 +204,38 @@ it("does not expose personal authorization when durable identity is absent or st
   await identity.startAuthorization();
   await identity.disconnect();
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("keeps failed personal cards on re-entry, bypasses cooldown manually and drops them on owner change", async () => {
+  vi.useFakeTimers();
+  const failed = { ...connected, state: "unavailable", refreshState: "failed" };
+  const { identity, client, request, sync } = setup({
+    "users.github.status": () => ({ personal: failed, system }),
+  });
+  const presentationScope = {};
+  sync({ presentationScope });
+  await identity.ensureVerified();
+  identity.dispose();
+  const next = createIdentityFixture(
+    client,
+    {},
+    {
+      presentationScope,
+      target: { kind: "personal", profileId: "profile-a" },
+      configurable: false,
+    },
+  );
+  next.sync();
+  await next.identity.ensureVerified();
+  expect(next.identity.read().personal).toEqual(failed);
+  expect(request).toHaveBeenCalledTimes(1);
+  await next.identity.verify();
+  expect(request).toHaveBeenCalledTimes(2);
+  await next.identity.verify(true);
+  expect(request).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(30_001);
+  await next.identity.verify(true);
+  expect(request).toHaveBeenCalledTimes(3);
+  next.sync({ target: { kind: "personal", profileId: "profile-b" } });
+  expect(next.identity.read().personal).toBeNull();
 });

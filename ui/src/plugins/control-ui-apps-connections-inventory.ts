@@ -26,7 +26,10 @@ export function createConnectionsInventory(options: {
     clearTimeout(deadline);
   }
   function refresh(verification: Promise<void> | void) {
-    const reads = Promise.allSettled([verification, ...options.read()]);
+    // GitHub has its own card and independent request ownership. A slow probe
+    // must not gate the display of mail accounts or connected channels.
+    void verification?.catch(() => {});
+    const reads = Promise.allSettled(options.read());
     pending = reads;
     void reads.then(() => {
       if (pending === reads) {
@@ -71,7 +74,7 @@ export function createConnectionsInventory(options: {
     userId = nextUser;
     if (!revealed) {
       if (phase === "connected") {
-        deadline = setTimeout(reveal, 500);
+        deadline = setTimeout(reveal, 120);
       } else {
         reveal();
       }

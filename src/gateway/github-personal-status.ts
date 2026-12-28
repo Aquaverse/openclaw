@@ -66,10 +66,13 @@ function projectPersonalGitHubStatus(
     accessExpiresAtMs: connected?.accessExpiresAtMs ?? null,
     refreshState: !connected
       ? "not_applicable"
-      : connected.refresh
-        ? "refreshing"
-        : (connected.refreshFailure ??
-          (connected.refreshExpiresAtMs <= Date.now() ? "expired" : "available")),
+      : connected.refreshFailure === "expired" || connected.refreshExpiresAtMs <= Date.now()
+        ? "expired"
+        : connected.refresh && connected.refreshFailure && !connected.refresh.tokens
+          ? "failed"
+          : connected.refresh || connected.refreshFailure
+            ? "refreshing"
+            : "available",
     pending:
       record?.pending?.kind === "device" && record.pending.expiresAtMs > Date.now()
         ? projectPending(record.pending)
@@ -108,6 +111,18 @@ export async function resolvePersonalGitHubStatus(
   statusAuthorities.set(status, prepared.read);
   if (record?.selection.kind !== "connected") {
     return status;
+  }
+  // A failed exchange with a retained claim may have consumed the old grant.
+  // Keep the account manageable, but do not keep probing a known expired token.
+  const selection = record.selection;
+  if (
+    selection.accessExpiresAtMs <= Date.now() &&
+    (status.refreshState === "expired" ||
+      (selection.refreshFailure && selection.refresh && !selection.refresh.tokens))
+  ) {
+    const unavailable = { ...status, state: "unavailable" as const };
+    statusAuthorities.set(unavailable, prepared.read);
+    return unavailable;
   }
   const assertCurrent = () => {
     revalidatePersonalGitHubStatus(action, status);
