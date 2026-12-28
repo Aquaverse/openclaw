@@ -38,6 +38,7 @@ afterEach(() => {
 it("refreshes once after sleep while personal maintenance is pending, then stops scheduling", async () => {
   closeOpenClawStateDatabaseForTest();
   vi.stubEnv("OPENCLAW_STATE_DIR", tempDirs.make("openclaw-github-oauth-scheduling-"));
+  openOpenClawStateDatabase();
   const time = createGatewaySchedulerClock(NOW);
   vi.spyOn(Date, "now").mockImplementation(time.clock.now);
   const config = configForScope("system", identity(OLD_PROFILE, { oauth: true }));
@@ -117,6 +118,7 @@ it("skips empty OAuth inventories until a committed write makes work available",
 
 it("resumes personal maintenance after a connection write and retains its expiry work", async () => {
   vi.stubEnv("OPENCLAW_STATE_DIR", tempDirs.make("openclaw-github-empty-personal-"));
+  openOpenClawStateDatabase();
   const clock = vi.spyOn(Date, "now").mockReturnValue(NOW);
   const owner = (await ensureCanonicalUserProfileForEmail("oauth-maintenance@example.test")).id;
   const records = vi.spyOn(userGitHubConnections, "listUserGitHubConnectionsAsync");

@@ -212,7 +212,7 @@ async function postGitHubOAuthForm(
   const started = performance.now();
   let route = "direct";
   let dispatched = false;
-  let received = false;
+  let receivedStatus: number | undefined;
   try {
     await options.assertCurrent?.();
     signal.throwIfAborted();
@@ -255,7 +255,7 @@ async function postGitHubOAuthForm(
       body: form,
       signal,
     });
-    received = true;
+    receivedStatus = response.status;
     if (surface === "token refresh") {
       logInfo(
         `[github.refresh] route=${route} http=${response.status} elapsedMs=${Math.round(performance.now() - started)}`,
@@ -274,7 +274,8 @@ async function postGitHubOAuthForm(
       dispatched
         ? {
             version: 1,
-            phase: received ? "after-token-response" : "token-response",
+            phase: receivedStatus === undefined ? "token-response" : "after-token-response",
+            ...(receivedStatus === undefined ? {} : { status: receivedStatus }),
             outcome: "unknown",
           }
         : {

@@ -255,12 +255,19 @@ nonconsumption by itself.
   (Teams delegated accounts) document their refresh grants as reusable. A lost
   or unreadable response, a timeout after dispatch, and an HTTP 429 or 5xx,
   including an HTML error page, keep the sign-in for a later refresh.
-- xAI is the only owner-accepted retry policy. This changes earlier behavior,
+- xAI uses an owner-accepted retry policy. This changes earlier behavior,
   where an xAI 429 or 5xx was terminal. An HTTP 429 or 5xx token response now
   keeps the stored sign-in and a later refresh retries it, including transient
   or unrecognized OAuth `error` codes such as `temporarily_unavailable`. A lost
   or unreadable xAI response stays fenced.
-- OpenAI, Anthropic, GitHub, X, MCP, Chutes, MiniMax, Radius and Twitch rotate
+- Personal GitHub allows one delayed recovery exchange after a lost response
+  or HTTP 429/5xx while the refresh grant is unexpired. This product policy
+  does not guarantee that GitHub will accept a previously consumed grant.
+  Maintenance also handles older failed claims without replacement tokens once.
+  It skips active claims and explicit rejections. A failed network probe before
+  dispatch does not spend the recovery attempt. The same profile lease and
+  account verification apply across restarts.
+- OpenAI, Anthropic, shared GitHub, X, MCP, Chutes, MiniMax, Radius and Twitch rotate
   grants or do not document reuse. A lost or unreadable response, timeout
   after dispatch or post-dispatch 429/5xx stays fenced and asks for reconnect.
 

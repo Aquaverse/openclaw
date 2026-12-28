@@ -14,7 +14,10 @@ import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { GitHubToolIdentityConfig } from "../config/types.tools.js";
 import { resolveRequestUrl } from "../plugin-sdk/request-url.js";
 import { createDeferredCore as deferred } from "../shared/deferred.js";
-import { closeOpenClawStateDatabaseForTest } from "../state/openclaw-state-db.js";
+import {
+  closeOpenClawStateDatabaseForTest,
+  openOpenClawStateDatabase,
+} from "../state/openclaw-state-db.js";
 import * as userGitHubConnections from "../state/user-github-connections.js";
 import { updateUserGitHubConnection } from "../state/user-github-connections.test-support.js";
 import { ensureCanonicalUserProfileForEmail } from "../state/user-profile-writes.js";
@@ -109,6 +112,7 @@ describe("GitHub OAuth real refresh boundary", () => {
   beforeEach(() => {
     closeOpenClawStateDatabaseForTest();
     vi.stubEnv("OPENCLAW_STATE_DIR", tempDirs.make("github-refresh-boundary-"));
+    openOpenClawStateDatabase();
     clearGitHubCredentialVerificationCache();
   });
   afterEach(async () => {
@@ -174,6 +178,7 @@ describe("GitHub OAuth real refresh boundary", () => {
           "refreshEffectiveIdentity" in lifecycle
             ? lifecycle.refreshEffectiveIdentity("main")
             : lifecycle.refresh(owner!),
+        maintain: () => lifecycle.maintain(),
         stop: () => lifecycle.stop(),
       };
     };
@@ -184,7 +189,7 @@ describe("GitHub OAuth real refresh boundary", () => {
       const row = await githubOAuthRecords.inspectGitHubOAuthRecord(OLD_PROFILE);
       return row.state === "valid" ? row.record : undefined;
     };
-    return { open, read, dir };
+    return { open, read, dir, owner };
   }
 
   function tokenResponse() {
@@ -204,6 +209,10 @@ describe("GitHub OAuth real refresh boundary", () => {
       Response.json({ id: ACCOUNT.accountId, login: ACCOUNT.login }),
     );
     const transport = vi.fn<typeof fetch>((input, init) => {
+      if (init?.method === "HEAD") {
+        expect(resolveRequestUrl(input)).toBe("https://github.com");
+        return Promise.resolve(new Response(null));
+      }
       if (resolveRequestUrl(input) === "https://api.github.com/user") {
         return verify(input, init);
       }
@@ -255,8 +264,125 @@ describe("GitHub OAuth real refresh boundary", () => {
     await lifecycle.stop();
     await f.open().refresh();
     expect(await f.read()).toMatchObject({ refreshToken: "synthetic-rotated-refresh" });
-    expect(transport).toHaveBeenCalledTimes(2);
+    expect(transport).toHaveBeenCalledTimes(3);
   });
+
+  it("recovers an expired personal access token with a legacy failed claim on startup exactly once", async () => {
+    const f = await fixture("personal");
+    updateUserGitHubConnection(
+      f.owner!,
+      (current) => {
+        if (current?.selection.kind !== "connected") {
+          throw new Error("missing fixture");
+        }
+        return {
+          ...current,
+          selection: {
+            ...current.selection,
+            accessExpiresAtMs: Date.now() - 1,
+            refreshFailure: "failed",
+            refresh: { operationId: randomUUID() },
+          },
+        };
+      },
+      () => {},
+    );
+    const { post } = stubTransport();
+    const lifecycle = f.open();
+    await Promise.all([lifecycle.maintain(), lifecycle.refresh()]);
+    expect(post).toHaveBeenCalledOnce();
+    expect(await f.read()).toMatchObject({ refreshToken: "synthetic-rotated-refresh" });
+    expect(await f.read()).not.toHaveProperty("refreshFailure");
+  });
+
+  it.each(["lost", "truncated", "429", "503", "invalid"] as const)(
+    "bounds personal recovery after %s across restarts",
+    async (failure) => {
+      const f = await fixture("personal");
+      const { post } = stubTransport(async () => {
+        if (failure === "lost") {
+          throw new TypeError("lost response");
+        }
+        if (failure === "truncated") {
+          return new Response('{"access_token":');
+        }
+        if (failure === "invalid") {
+          return Response.json({ error: "bad_refresh_token" }, { status: 400 });
+        }
+        return new Response("temporarily unavailable", { status: Number(failure) });
+      });
+      const first = f.open();
+      await first.refresh();
+      await first.stop();
+      await f.open().maintain();
+      expect(post).toHaveBeenCalledOnce();
+      const saved = await f.read();
+      if (failure === "invalid") {
+        expect(saved).toMatchObject({ refreshFailure: "expired" });
+        return;
+      }
+      expect(saved).toMatchObject({
+        refreshFailure: "failed",
+        refresh: { recovery: expect.any(Number) },
+      });
+      // Advance the persisted deadline without changing system or SQLite lease clocks.
+      updateUserGitHubConnection(
+        f.owner!,
+        (current) => {
+          if (current?.selection.kind !== "connected" || !current.selection.refresh) {
+            throw new Error("missing claim");
+          }
+          return {
+            ...current,
+            selection: {
+              ...current.selection,
+              refresh: { ...current.selection.refresh, recovery: Date.now() - 1 },
+            },
+          };
+        },
+        () => {},
+      );
+      const next = f.open();
+      await Promise.all([next.refresh(), next.maintain()]);
+      await next.stop();
+      await f.open().maintain();
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(await f.read()).toMatchObject({
+        refreshFailure: "failed",
+        refresh: { recovery: "closed" },
+      });
+    },
+  );
+
+  it.each(["active", "expired"] as const)(
+    "leaves %s personal claims alone on wake",
+    async (kind) => {
+      const f = await fixture("personal");
+      updateUserGitHubConnection(
+        f.owner!,
+        (current) => {
+          if (current?.selection.kind !== "connected") {
+            throw new Error("missing account");
+          }
+          return {
+            ...current,
+            selection: {
+              ...current.selection,
+              accessExpiresAtMs: Date.now() - 2000,
+              refreshFailure: kind === "expired" ? "failed" : undefined,
+              refreshExpiresAtMs:
+                kind === "expired" ? Date.now() - 1000 : current.selection.refreshExpiresAtMs,
+              refresh: { operationId: randomUUID() },
+            },
+          };
+        },
+        () => {},
+      );
+      const { transport } = stubTransport();
+      await f.open().maintain();
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
 
   describe.each(["shared", "personal"] as const)(
     "GitHub %s real HTTP and durable owner",
@@ -310,13 +436,16 @@ describe("GitHub OAuth real refresh boundary", () => {
       });
 
       it.each(["lost-response", "server-error", "nested-rejection", "invalid-success"] as const)(
-        "does not replay an uncertain or rejected grant after %s, including owner restart",
+        "does not immediately replay an uncertain or rejected grant after %s, including owner restart",
         async (failure) => {
           const f = await fixture(kind);
           let exchanges = 0;
           vi.stubGlobal(
             "fetch",
-            vi.fn<typeof fetch>(async (input) => {
+            vi.fn<typeof fetch>(async (input, init) => {
+              if (init?.method === "HEAD") {
+                return new Response(null);
+              }
               expect(resolveRequestUrl(input)).toBe("https://github.com/login/oauth/access_token");
               exchanges++;
               if (failure === "lost-response") {
@@ -341,7 +470,10 @@ describe("GitHub OAuth real refresh boundary", () => {
           await first.stop();
           await f.open().refresh();
           expect(exchanges).toBe(1);
-          expect(await f.read()).toMatchObject({ refreshFailure: "failed" });
+          expect(await f.read()).toMatchObject({
+            refreshFailure:
+              kind === "personal" && failure === "nested-rejection" ? "expired" : "failed",
+          });
         },
       );
     },

@@ -18,6 +18,7 @@ import {
   writeUserGitHubConnectionInDatabase,
 } from "./user-github-connections.kernel.js";
 import {
+  canRecoverUserGitHubRefresh,
   requirePendingUserGitHubConnection as requirePending,
   type UserGitHubConnection,
   type UserGitHubConnectionCommit,
@@ -151,13 +152,21 @@ function applyMutation(
         current?.generation !== mutation.generation ||
         current.selection.kind !== "connected" ||
         current.selection.profileId !== mutation.profileId ||
-        current.selection.refresh !== undefined
+        current.selection.refresh?.operationId !== mutation.retryOf ||
+        (mutation.retryOf && !canRecoverUserGitHubRefresh(current.selection, Date.now()))
       ) {
         throw new Error("My GitHub selection changed.");
       }
       return {
         ...current,
-        selection: { ...current.selection, refresh: { operationId: mutation.operationId } },
+        selection: {
+          ...current.selection,
+          refreshFailure: undefined,
+          refresh: {
+            operationId: mutation.operationId,
+            recovery: mutation.retryOf ? "closed" : undefined,
+          },
+        },
       };
   }
   throw new Error("Unknown personal GitHub connection mutation.");
@@ -246,7 +255,9 @@ export const userGitHubConnectionOperations = {
           : {
               ...selection,
               refresh:
-                result.kind === "materialized" || result.restore ? undefined : selection.refresh,
+                result.kind === "materialized" || result.restore
+                  ? undefined
+                  : { operationId: input.operationId, recovery: result.recovery ?? "closed" },
               ...(result.kind === "materialized"
                 ? { login: result.login, refreshFailure: undefined }
                 : { refreshFailure: result.failure }),

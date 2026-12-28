@@ -44,6 +44,8 @@ const connected = z.strictObject({
   refresh: z
     .strictObject({
       operationId: z.string().uuid(),
+      // Absent on legacy claims. Check refreshFailure before considering recovery.
+      recovery: z.union([timestamp, z.literal("closed")]).optional(),
       tokens: tokenPair.optional(),
       receivedAtMs: timestamp.optional(),
     })
@@ -81,6 +83,20 @@ export const userGitHubConnectionSchema = z
 
 export type UserGitHubConnection = z.infer<typeof userGitHubConnectionSchema>;
 export type UserGitHubConnected = z.infer<typeof connected>;
+// A claim alone can still be in flight. Only a recorded failure can be retried.
+// Older releases had no recovery deadline on failed claims.
+export function canRecoverUserGitHubRefresh(selection: UserGitHubConnected, now: number) {
+  const claim = selection.refresh;
+  return Boolean(
+    claim &&
+    selection.refreshFailure === "failed" &&
+    !claim.tokens &&
+    claim.recovery !== "closed" &&
+    (claim.recovery ?? 0) <= now &&
+    selection.refreshExpiresAtMs > now,
+  );
+}
+
 export type UserGitHubDevice = z.infer<typeof device>;
 export type UserGitHubTokenPair = z.infer<typeof tokenPair>;
 
@@ -167,7 +183,13 @@ export type UserGitHubConnectionMutation =
     }
   | { kind: "cancel"; requestId: string }
   | { kind: "expire"; nowMs: number }
-  | { kind: "beginRefresh"; generation: string; profileId: string; operationId: string }
+  | {
+      kind: "beginRefresh";
+      generation: string;
+      profileId: string;
+      operationId: string;
+      retryOf?: string;
+    }
   | { kind: "disconnect" };
 
 export type UserGitHubRefreshMutation = {
@@ -177,7 +199,12 @@ export type UserGitHubRefreshMutation = {
   result:
     | { kind: "rotated"; tokens: UserGitHubTokenPair; receivedAtMs: number }
     | { kind: "materialized"; login: string }
-    | { kind: "failed"; failure: "failed" | "expired"; restore?: boolean };
+    | {
+        kind: "failed";
+        failure: "failed" | "expired";
+        restore?: boolean;
+        recovery?: number | "closed";
+      };
 };
 
 export type UserGitHubConnectionEntry = { owner: string; connection: UserGitHubConnection };

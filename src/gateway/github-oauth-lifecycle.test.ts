@@ -28,6 +28,7 @@ import { createDeferredCore as deferred } from "../shared/deferred.js";
 import { writeConfigMachineState } from "../state/config-machine-state-write.js";
 import {
   closeOpenClawStateDatabaseAsync,
+  openOpenClawStateDatabase,
   closeOpenClawStateDatabaseForTest,
 } from "../state/openclaw-state-db.js";
 import {
@@ -155,7 +156,6 @@ const SETUP_FAILED = { status: "failed", reason: "setup_failed" };
 const tempDirs = useAutoCleanupTempDirTracker(afterEach);
 
 let currentConfig: OpenClawConfig;
-let stateDir: string;
 let installedTokens: string[];
 let refreshedTokens: string[];
 let lifecycleInstances: GitHubOAuthLifecycle[];
@@ -215,8 +215,8 @@ async function advanceToPoll(requestId: string): Promise<void> {
 
 beforeEach(() => {
   closeOpenClawStateDatabaseForTest();
-  stateDir = tempDirs.make("openclaw-github-oauth-");
-  vi.stubEnv("OPENCLAW_STATE_DIR", stateDir);
+  vi.stubEnv("OPENCLAW_STATE_DIR", tempDirs.make("openclaw-github-oauth-"));
+  openOpenClawStateDatabase();
   time = createGatewaySchedulerClock(NOW);
   vi.spyOn(Date, "now").mockImplementation(time.clock.now);
   currentConfig = configForScope("system");

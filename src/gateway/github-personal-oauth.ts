@@ -20,10 +20,7 @@ import {
 import { hasErrnoCode } from "../infra/errno.js";
 import { logInfo } from "../logger.js";
 import { getOrCreatePromise } from "../shared/lazy-promise.js";
-import {
-  createOAuthRefreshError,
-  isRecoverableOAuthRefreshFailure,
-} from "../shared/oauth-refresh-outcome.js";
+import { createOAuthRefreshError } from "../shared/oauth-refresh-outcome.js";
 import { createPendingPromiseTracker } from "../shared/pending-promises.js";
 import { resolveOpenClawStateSqlitePath } from "../state/openclaw-state-db.paths.js";
 import {
@@ -44,11 +41,15 @@ import {
   requirePendingUserGitHubConnection as requirePending,
   updateUserGitHubRefreshAsync as updateRefresh,
   type UserGitHubConnection,
-  type UserGitHubConnected,
   type UserGitHubDevice,
 } from "../state/user-github-connections.js";
 import { assertGitHubCliAvailable } from "./github-cli-preflight.js";
 import { pollGitHubDeviceFlow, startGitHubDeviceFlow } from "./github-oauth-device-flow.js";
+import {
+  needsRefresh,
+  personalRefreshFailure,
+  type RejectedPersonalCredential,
+} from "./github-personal-refresh.js";
 import {
   personalGitHubStatusAsync,
   projectPending,
@@ -58,6 +59,7 @@ import {
 } from "./github-personal-status.js";
 import { warnGitHubPublicationDeprecation } from "./github-publication-deprecation.js";
 export type { PersonalGitHubAction } from "./github-personal-status.js";
+export type { RejectedPersonalCredential } from "./github-personal-refresh.js";
 const profileDir = (profileId: string) =>
   resolveManagedGitHubProfileDir({ agentId: "", scope: "personal", profileId });
 const withProfileLease = <T>(
@@ -75,34 +77,6 @@ const withProfileLease = <T>(
     captureOpenClawStateWorkerContext(),
     run,
   );
-
-export type RejectedPersonalCredential = {
-  profileId: string;
-  accessExpiresAtMs: number;
-  assertCurrent: () => void;
-};
-
-function needsRefresh(
-  selection: UserGitHubConnected,
-  rejected?: RejectedPersonalCredential,
-): boolean {
-  if (rejected) {
-    return (
-      selection.profileId === rejected.profileId &&
-      selection.accessExpiresAtMs === rejected.accessExpiresAtMs &&
-      !selection.refresh &&
-      !selection.refreshFailure &&
-      selection.refreshExpiresAtMs > Date.now()
-    );
-  }
-  return (
-    Boolean(selection.refresh?.tokens) ||
-    (selection.refreshFailure !== "expired" &&
-      selection.refreshExpiresAtMs > Date.now() &&
-      !selection.refresh &&
-      (selection.refreshFailure === "failed" || selection.accessExpiresAtMs <= Date.now() + 600000))
-  );
-}
 
 /** Personal adapters share device transport and profile materialization with System/agent OAuth. */
 export function createPersonalGitHubOAuthLifecycle() {
@@ -405,19 +379,42 @@ export function createPersonalGitHubOAuthLifecycle() {
             await materializeRefresh(owner, id, selection.refresh.operationId, lease);
             return;
           }
-          // An owner that exited after dispatch cannot prove its rotating grant survived.
-          if (selection.refresh) {
-            return;
-          }
+          const retryOf = selection.refresh?.operationId;
+          const started = performance.now();
+          const logResult = (result: string) =>
+            logInfo(
+              `[github.personal] refresh=${retryOf ? "recovery" : "initial"} result=${result} elapsedMs=${Math.round(performance.now() - started)}`,
+            );
           rejected?.assertCurrent();
           const operationId = randomUUID();
           await lease.assertOwned();
           await mutateUserGitHubConnection(
             owner,
-            { kind: "beginRefresh", generation: record.generation, profileId: id, operationId },
+            {
+              kind: "beginRefresh",
+              generation: record.generation,
+              profileId: id,
+              operationId,
+              retryOf,
+            },
             lease.assertCurrent,
           );
           lease.assertCurrent();
+          const fail = async (error: unknown, code?: string) => {
+            const result = personalRefreshFailure(error, Boolean(retryOf), code);
+            await lease.assertOwned();
+            const saved = await updateUserGitHubRefreshAsync(
+              { owner, profileId: id, operationId, result },
+              lease.assertCurrent,
+            );
+            logResult(
+              !saved
+                ? "superseded"
+                : result.restore || typeof result.recovery === "number"
+                  ? "deferred"
+                  : result.failure,
+            );
+          };
           let result;
           try {
             // The claim write invalidates the prior read; retain the claimed incarnation for dispatch.
@@ -450,38 +447,10 @@ export function createPersonalGitHubOAuthLifecycle() {
               },
             });
           } catch (error) {
-            await lease.assertOwned();
-            await updateUserGitHubRefreshAsync(
-              {
-                owner,
-                profileId: id,
-                operationId,
-                result: {
-                  kind: "failed",
-                  failure: "failed",
-                  restore: isRecoverableOAuthRefreshFailure(error),
-                },
-              },
-              lease.assertCurrent,
-            );
-            return;
+            return fail(error);
           }
           if (result.status === "error") {
-            await lease.assertOwned();
-            await updateUserGitHubRefreshAsync(
-              {
-                owner,
-                profileId: id,
-                operationId,
-                result: {
-                  kind: "failed",
-                  failure: result.code === "bad_refresh_token" ? "expired" : "failed",
-                  restore: isRecoverableOAuthRefreshFailure(result.failure),
-                },
-              },
-              lease.assertCurrent,
-            );
-            return;
+            return fail(result.failure, result.code);
           }
           // Persist remote rotation even if the initiating request closed or its profile merged.
           // The exact operation CAS fences disconnect/replacement; memory retries use that same CAS.
@@ -499,6 +468,7 @@ export function createPersonalGitHubOAuthLifecycle() {
           }
           rotated.delete(id);
           await materializeRefresh(owner, id, operationId, lease);
+          logResult("verified");
         }),
       { evictOnSettled: true },
     );

@@ -68,7 +68,9 @@ function projectPersonalGitHubStatus(
       ? "not_applicable"
       : connected.refreshFailure === "expired" || connected.refreshExpiresAtMs <= Date.now()
         ? "expired"
-        : connected.refresh && connected.refreshFailure && !connected.refresh.tokens
+        : connected.refresh?.recovery === "closed" &&
+            connected.refreshFailure &&
+            !connected.refresh.tokens
           ? "failed"
           : connected.refresh || connected.refreshFailure
             ? "refreshing"
