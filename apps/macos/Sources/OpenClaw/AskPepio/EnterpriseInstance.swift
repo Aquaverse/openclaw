@@ -1,4 +1,5 @@
 import Foundation
+import OpenClawKit
 
 extension AskPepioAccounts {
     // One installation ID across profiles. The service scopes it by organization and member.
@@ -53,8 +54,18 @@ enum EnterpriseInstance {
         let directory = DesktopAccount.loginDirectory(.current)
         guard let client = try? AskPepioAccounts(), let initial = try? DesktopAccount.session(),
               let instance = initial.instanceID, let device = try? AskPepioAccounts.deviceID() else { return }
-        let tasks = Task { await self.observeTasks(client: client, instance: instance, device: device) }
-        defer { tasks.cancel() }
+        let changes = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let tasks = Task {
+            await self.observeTasks(client: client, instance: instance, device: device, changes: changes.continuation)
+        }
+        let plans = Task {
+            await self.syncPlans(client: client, instance: instance, device: device, changes: changes.stream)
+        }
+        defer {
+            changes.continuation.finish()
+            tasks.cancel()
+            plans.cancel()
+        }
         var sequence: Int64 = 0
         var retries = HeartbeatRetries()
         var rejectedToken: String?
@@ -98,6 +109,7 @@ enum EnterpriseInstance {
                     try await DesktopAccount.signOutAndReturnToLogin(receipt: response.logoutReceipt)
                     return
                 }
+                changes.continuation.yield()
                 retries = HeartbeatRetries()
                 delay = max(10, min(300, response.nextHeartbeatSeconds ?? 60))
             } catch {
@@ -166,12 +178,59 @@ extension EnterpriseInstance {
         }
     }
 
-    private static func observeTasks(client: AskPepioAccounts, instance: UUID, device: String) async {
+    private static func syncPlans(
+        client: AskPepioAccounts, instance: UUID, device: String, changes: AsyncStream<Void>) async
+    {
+        var uploaded: AlertSchedules?
+        var revision: Int64 = 0
+        let gateway = GatewayConnection.shared
+        for await _ in changes {
+            guard !Task.isCancelled else { return }
+            guard AppStateStore.shared.connectionMode == .local,
+                  let lease = await gateway.captureServerLease() else { continue }
+            do {
+                let jobs = try await AlertSchedules.readJobs { offset in
+                    try await gateway.request(
+                        method: GatewayConnection.Method.cronList.rawValue,
+                        params: [
+                            "userJobsOnly": AnyCodable(true), "includeDisabled": AnyCodable(false),
+                            "includeDeliveryPreviews": AnyCodable(false),
+                            "limit": AnyCodable(100), "offset": AnyCodable(offset),
+                        ],
+                        ifCurrentServerLease: lease)
+                }
+                let agents = OpenClawConfigFile.loadDict()["agents"] as? [String: Any]
+                let defaults = agents?["defaults"] as? [String: Any]
+                let plans = AlertSchedules(
+                    jobs: jobs, language: AskPepioAccountText.resolvedLanguage(),
+                    timezone: TimeZone.current.identifier, userTimezone: defaults?["userTimezone"] as? String)
+                guard plans != uploaded, !Task.isCancelled, await gateway.isCurrentServerLease(lease),
+                      AppStateStore.shared.connectionMode == .local else { continue }
+                guard let session = try DesktopAccount.session(), session.instanceID == instance,
+                      session.ownsUnlockedWorkspace(in: DesktopAccount.loginDirectory(.current)) else { return }
+                revision = max(revision + 1, Int64(Date().timeIntervalSince1970 * 1000))
+                // A failed response can still mean the new revision committed.
+                uploaded = nil
+                _ = try await client.send(
+                    path: "v1/instances/alert-schedules", body: plans.body(device: device, revision: revision),
+                    token: session.token)
+                uploaded = plans
+            } catch {
+                // Keep the last complete snapshot. A later heartbeat or job change retries independently.
+                traceLog("[enterprise] schedule sync failed")
+            }
+        }
+    }
+
+    private static func observeTasks(
+        client: AskPepioAccounts, instance: UUID, device: String, changes: AsyncStream<Void>.Continuation) async
+    {
         for await delivery in await GatewayConnection.shared.subscribe() {
             guard !Task.isCancelled else { return }
             guard delivery.isCurrent, AppStateStore.shared.connectionMode == .local,
-                  case let .event(event) = delivery.push, event.event == "cron",
-                  let payload = event.payload, let data = try? JSONEncoder().encode(payload),
+                  case let .event(event) = delivery.push, event.event == "cron" else { continue }
+            changes.yield()
+            guard let payload = event.payload, let data = try? JSONEncoder().encode(payload),
                   let run = try? JSONDecoder().decode(RunEvent.self, from: data).report() else { continue }
             do {
                 let session = try await DesktopAccount.authorizedSession(client: client)
