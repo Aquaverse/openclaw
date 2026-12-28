@@ -3,7 +3,6 @@ import Foundation
 actor DiagnosticsFileLog {
     static let shared = DiagnosticsFileLog()
 
-    private let fileName = "diagnostics.jsonl"
     private let maxBytes: Int64 = 5 * 1024 * 1024
     private let maxBackups = 5
 
@@ -24,7 +23,9 @@ actor DiagnosticsFileLog {
     }
 
     nonisolated static func logFileURL() -> URL {
-        self.logDirectoryURL().appendingPathComponent("diagnostics.jsonl", isDirectory: false)
+        let name = AppDistribution.current.identityPrefix == "ai.pepio"
+            ? "diagnostics-\(DesktopDailyLogs.day(Date())).jsonl" : "diagnostics.jsonl"
+        return self.logDirectoryURL().appendingPathComponent(name, isDirectory: false)
     }
 
     nonisolated func log(category: String, event: String, fields: [String: String]? = nil) {
@@ -40,7 +41,8 @@ actor DiagnosticsFileLog {
 
     func clear() throws {
         let fm = FileManager()
-        let files = [Self.logFileURL()] + (1...self.maxBackups).map(self.rotatedURL)
+        let files = (try? fm.contentsOfDirectory(at: Self.logDirectoryURL(), includingPropertiesForKeys: nil))?
+            .filter { DesktopDailyLogs.isDiagnostic($0.lastPathComponent) } ?? []
         for url in files where fm.fileExists(atPath: url.path) {
             try fm.removeItem(at: url)
         }
@@ -108,6 +110,6 @@ actor DiagnosticsFileLog {
     }
 
     private func rotatedURL(index: Int) -> URL {
-        Self.logDirectoryURL().appendingPathComponent("\(self.fileName).\(index)", isDirectory: false)
+        Self.logFileURL().appendingPathExtension(String(index))
     }
 }

@@ -19,22 +19,22 @@ import SwiftUI
 // Safe to remove, along with its call sites, once the "Setting up
 // OpenClaw..." panel-timing question this exists to answer is resolved.
 func traceLog(_ message: String) {
-    let path = AppDistribution.current.logDirectoryURL()
-        .appendingPathComponent("launch-trace.log", isDirectory: false).path
+    let now = Date()
+    let distribution = AppDistribution.current
+    let name = distribution.identityPrefix == "ai.pepio"
+        ? "launch-trace-\(DesktopDailyLogs.day(now)).log" : "launch-trace.log"
+    let path = distribution.logDirectoryURL().appendingPathComponent(name, isDirectory: false).path
     let dir = (path as NSString).deletingLastPathComponent
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS"
-    let line = "\(formatter.string(from: Date())) [pid \(ProcessInfo.processInfo.processIdentifier)] \(message)\n"
+    let line = "\(formatter.string(from: now)) [pid \(ProcessInfo.processInfo.processIdentifier)] \(message)\n"
     guard let data = line.data(using: .utf8) else { return }
-    if let handle = FileHandle(forWritingAtPath: path) {
-        handle.seekToEndOfFile()
-        handle.write(data)
-        try? handle.close()
-    } else {
-        try? data.write(to: URL(fileURLWithPath: path))
-    }
+    let fd = Darwin.open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0o600)
+    guard fd >= 0 else { return }
+    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    try? handle.write(contentsOf: data)
 }
 
 /// Routes private maintenance commands before SwiftUI constructs or activates the application.
@@ -52,6 +52,9 @@ enum OpenClawProcessMain {
         }
         if CommandLine.arguments.dropFirst().first == "--replace-stopped-gateway" {
             Darwin.exit(StaleGatewayServiceReplacement.runPackageHandoff())
+        }
+        if AppDistribution.current.identityPrefix == "ai.pepio" {
+            DesktopDailyLogs.startMaintenance(in: AppDistribution.current.logDirectoryURL())
         }
         AppActivation.shared.configureLaunch()
         AskPepioLaunchTiming.mark("app.activation")

@@ -205,6 +205,9 @@ function writeConsoleLine(level: LogLevel, line: string, opts: { redacted?: bool
   // before colorization; keep this exit guard for raw writes and structured
   // lines that reach the sink already serialized (#73284).
   const redacted = opts.redacted ? sanitized : redactSensitiveText(sanitized);
+  if (loggingState.rawConsole?.daily?.(redacted)) {
+    return;
+  }
   const sink = loggingState.rawConsole ?? console;
   if (loggingState.forceConsoleToStderr || level === "error" || level === "fatal") {
     (sink.error ?? console.error)(redacted);

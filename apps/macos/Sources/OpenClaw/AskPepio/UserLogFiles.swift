@@ -1,9 +1,15 @@
+import CryptoKit
 import Foundation
 
 struct UserLogFiles: Sendable {
     struct Position: Codable, Sendable {
         let inode: UInt64
         let offset: UInt64
+        var stream: UUID?
+        var day: String?
+        var anchor: Data?
+        var anchorLength: Int?
+        var continuing: Bool?
     }
 
     struct Part: Sendable {
@@ -23,14 +29,38 @@ struct UserLogFiles: Sendable {
 
         mutating func enable(at now: Date) {
             let day = UserLogFiles.day(now)
+            // A new opt-in must not restore yesterday's daily files via the login floor.
+            // Keep offsets in multi-day logs so the scan still respects account boundaries.
+            self.floor = self.floor.filter { UserLogFiles.includes($0.key, on: day) }
+            self.confirmed = self.confirmed.filter { UserLogFiles.includes($0.key, on: day) }
+            self.pending = self.pending.filter { $0.value.day == day && UserLogFiles.includes($0.key, on: day) }
             if self.preparedDay != day {
                 self.backfill = Calendar.current.startOfDay(for: now)
             }
         }
 
+        mutating func markDeleted(in files: UserLogFiles, at now: Date) throws {
+            // A temporarily missing source may return, including after a lost upload response.
+            // Retain its last known byte boundary but never retry an old stream after deletion.
+            var snapshot = files
+            snapshot.positions.removeAll()
+            try snapshot.skipExisting(now: now)
+            let day = UserLogFiles.day(now)
+            var boundaries = self.confirmed
+            boundaries.merge(self.pending) { _, pending in pending }
+            boundaries.merge(snapshot.offsets) { _, current in current }
+            self.confirmed.removeAll()
+            for (name, end) in boundaries where UserLogFiles.includes(name, on: day) {
+                self.confirmed[name] = Position(inode: end.inode, offset: end.offset)
+            }
+            self.pending.removeAll()
+            self.backfill = nil
+            self.preparedDay = day
+        }
+
         mutating func resetShared(to files: UserLogFiles) {
             self.floor = files.offsets
-            for name in UserLogFiles.shared {
+            for name in Set(self.confirmed.keys).union(self.pending.keys) where UserLogFiles.isDesktop(name) {
                 self.confirmed[name] = nil
                 self.pending[name] = nil
             }
@@ -43,11 +73,22 @@ struct UserLogFiles: Sendable {
     var positions: [URL: Position] = [:]
     private static let shared = ["gateway-askpepio.log", "launch-trace.log"]
 
-    static func day(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+    static func day(_ date: Date) -> String { DesktopDailyLogs.day(date) }
+
+    private static func includes(_ name: String, on day: String) -> Bool {
+        self.shared.contains(name) || name == "gateway-restart.log" || name.hasSuffix(day + ".log")
+    }
+
+    private static func isDesktop(_ name: String) -> Bool {
+        name.hasPrefix("gateway-askpepio") || name.hasPrefix("launch-trace")
+    }
+
+    private func desktopFiles(_ day: String) -> [URL] {
+        var stems = ["gateway-askpepio", "launch-trace"]
+        if let profileName, profileName.wholeMatch(of: /ap-[a-z0-9-]+/) != nil {
+            stems.append("gateway-askpepio-" + profileName)
+        }
+        return stems.map { self.desktop.appendingPathComponent("\($0)-\(day).log") }
     }
 
     private var dailyPrefix: String {
@@ -60,6 +101,8 @@ struct UserLogFiles: Sendable {
         let yesterday = Self.day(Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
         let prefixes = Set(["askpepio-", self.dailyPrefix])
         var urls = Self.shared.map { self.desktop.appendingPathComponent($0) }
+        urls += self.desktopFiles(yesterday).filter { self.positions[$0] != nil }
+        urls += self.desktopFiles(today)
         urls.append(self.runtime.appendingPathComponent("gateway-restart.log"))
         for prefix in prefixes.sorted() {
             let previous = self.runtime.appendingPathComponent(prefix + yesterday + ".log")
@@ -83,8 +126,7 @@ struct UserLogFiles: Sendable {
 
     // Called on account entry, even when upload is off. Record sizes only, never read content.
     mutating func begin() throws {
-        for name in Self.shared {
-            let url = self.desktop.appendingPathComponent(name)
+        for url in self.sources() where Self.isDesktop(url.lastPathComponent) {
             self.positions[url] = try self.openLog(url)?.1
         }
     }
@@ -93,15 +135,17 @@ struct UserLogFiles: Sendable {
     func batch() throws -> [URL: Position] {
         var ends: [URL: Position] = [:]
         for url in self.sources() {
-            if let (_, end) = try self.openLog(url), self.offset(url, end: end) < end.offset {
+            guard let (file, end) = try self.openLog(url) else { continue }
+            defer { try? file.close() }
+            if end.offset > 0, try self.prior(url, file: file, end: end)?.offset != end.offset {
                 ends[url] = end
             }
         }
         return ends
     }
 
-    mutating func skipExisting() throws {
-        for url in self.sources() {
+    mutating func skipExisting(now: Date = Date()) throws {
+        for url in self.sources(now: now) {
             self.positions[url] = try self.openLog(url)?.1
         }
     }
@@ -112,13 +156,10 @@ struct UserLogFiles: Sendable {
 
     mutating func resume(_ checkpoint: Checkpoint, user: UUID, now: Date = Date()) {
         guard checkpoint.owner == user else { return }
-        for name in Self.shared {
-            let url = self.desktop.appendingPathComponent(name)
-            self.positions[url] = checkpoint.floor[name]
-        }
+        self.positions.removeAll()
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now
         for url in self.sources(now: now) + self.sources(now: yesterday) {
-            if let saved = checkpoint.confirmed[url.lastPathComponent] {
+            if let saved = checkpoint.confirmed[url.lastPathComponent] ?? checkpoint.floor[url.lastPathComponent] {
                 self.positions[url] = saved
             }
         }
@@ -163,49 +204,138 @@ struct UserLogFiles: Sendable {
 
     mutating func prepareBackfill(since: Date) throws {
         let today = Self.day(since)
-        self.positions = self.positions.filter { url, _ in
-            !url.lastPathComponent.hasPrefix("askpepio-") && !url.lastPathComponent.hasPrefix("openclaw-")
-                || url.lastPathComponent.hasSuffix(today + ".log")
-        }
+        self.positions = self.positions.filter { Self.includes($0.key.lastPathComponent, on: today) }
         let files = Self.shared.map { self.desktop.appendingPathComponent($0) }
             + [self.runtime.appendingPathComponent("gateway-restart.log")]
         for url in files {
             guard let (file, end) = try self.openLog(url) else { continue }
             defer { try? file.close() }
-            let start = self.offset(url, end: end)
+            let saved = try self.prior(url, file: file, end: end)
+            // An upload spanning midnight may already have confirmed part of today's line.
+            if saved?.day == today { continue }
+            let start = saved?.offset ?? 0
             let offset = try self.firstOffset(file, url: url, from: start, end: end.offset, since: since)
             self.positions[url] = Position(inode: end.inode, offset: offset)
         }
     }
 
-    private func offset(_ url: URL, end: Position) -> UInt64 {
-        guard let prior = self.positions[url], prior.inode == end.inode, prior.offset <= end.offset else { return 0 }
-        return prior.offset
+    private func prior(_ url: URL, file: FileHandle, end: Position) throws -> Position? {
+        guard let saved = self.positions[url], saved.inode == end.inode,
+              saved.offset <= end.offset, try self.matches(saved, file: file) else { return nil }
+        return saved
+    }
+
+    // Detect copy-truncate even when the file has already grown past our cursor.
+    // Fingerprint only bytes that this account uploaded, never the shared login floor.
+    private func matches(_ position: Position, file: FileHandle) throws -> Bool {
+        guard let anchor = position.anchor else { return true }
+        guard let count = position.anchorLength, (1...64).contains(count), UInt64(count) <= position.offset else { return false }
+        try file.seek(toOffset: position.offset - UInt64(count))
+        guard let bytes = try file.read(upToCount: count) else { return false }
+        return Data(SHA256.hash(data: bytes)) == anchor
+    }
+
+    // Restart entries are UTC instants. Desktop entries already carry the local calendar date.
+    private static func entryDay(_ line: Data.SubSequence, restart: Bool) -> String? {
+        if restart {
+            guard line.first == 91, let end = line.prefix(40).firstIndex(of: 93) else { return nil }
+            let stamp = String(decoding: line.dropFirst()[..<end], as: UTF8.self)
+            let style = Date.ISO8601FormatStyle(includingFractionalSeconds: stamp.contains("."))
+            guard let instant = try? style.parse(stamp) else { return nil }
+            return Self.day(instant)
+        }
+        let prefix = line.drop(while: { $0 == 91 }).prefix(11)
+        guard prefix.count == 11, prefix.last == 84 || prefix.last == 32 else { return nil }
+        let stamp = String(decoding: prefix.dropLast(), as: UTF8.self)
+        guard (try? Date.ISO8601FormatStyle().year().month().day().parse(stamp)) != nil else { return nil }
+        return stamp
+    }
+
+    private func split(_ data: Data, name: String, prior: Position?) -> (Data, String)? {
+        let daily = name != "gateway-restart.log" && !Self.shared.contains(name)
+        if daily {
+            let count = data.lastIndex(of: 10).map { $0 + 1 } ?? (data.count == 524288 ? data.count : 0)
+            guard count > 0 else { return nil }
+            return (data.prefix(count), String(name.suffix(14).prefix(10)))
+        }
+        var day: String?
+        var start = 0
+        while start < data.count {
+            if start > 0 || prior?.continuing != true,
+               let stamp = Self.entryDay(data[start...], restart: name == "gateway-restart.log") {
+                if let day, day != stamp { break }
+                day = stamp
+            }
+            if day == nil { day = prior?.day ?? Self.day(Date()) }
+            guard let newline = data[start...].firstIndex(of: 10) else { break }
+            start = newline + 1
+        }
+        // A single oversized line needs several transport frames. The server buffers
+        // these until the newline arrives. Ordinary unfinished tails stay local.
+        if start == 0, data.count == 524288 { start = data.count }
+        guard start > 0, let day else { return nil }
+        return (data.prefix(start), day)
     }
 
     func read(_ url: URL, device: String, pending: Position? = nil, through: Position? = nil) throws -> Part? {
         guard let (file, end) = try self.openLog(url) else { return nil }
         defer { try? file.close() }
-        let offset = self.offset(url, end: end)
-        guard offset < end.offset else { return nil }
-        // Retrying an unacknowledged part must use the original byte range even after new writes.
+        let prior = try self.prior(url, file: file, end: end)
+        let offset = prior?.offset ?? 0
         var limit = end.offset
         if let through {
-            guard through.inode == end.inode, through.offset <= end.offset, through.offset > offset else { return nil }
+            guard through.inode == end.inode, through.offset <= end.offset else { return nil }
             limit = through.offset
         }
-        if let pending, pending.inode == end.inode, pending.offset > offset {
-            limit = min(end.offset, pending.offset)
+        guard offset < limit else { return nil }
+        var retry: Position?
+        if let pending, pending.inode == end.inode, pending.offset > offset, pending.offset <= limit,
+           pending.stream != nil, pending.day != nil, pending.offset - offset <= 524288,
+           prior != nil || self.positions[url]?.stream == nil || pending.stream != self.positions[url]?.stream,
+           try self.matches(pending, file: file) {
+            retry = pending
+            limit = pending.offset
         }
         try file.seek(toOffset: offset)
-        guard let bytes = try file.read(upToCount: Int(min(524288, limit - offset))), !bytes.isEmpty else {
-            return nil
+        let available = Int(min(524288, limit - offset))
+        let target = retry == nil ? min(128 * 1024, available) : available
+        guard var data = try file.read(upToCount: target), !data.isEmpty else { return nil }
+        // Only an oversized first line can require a larger transport frame.
+        if retry == nil, data.count < available, !data.contains(10),
+           let rest = try file.read(upToCount: available - data.count) {
+            if let newline = rest.firstIndex(of: 10) {
+                data.append(rest[...newline])
+            } else {
+                data.append(rest)
+            }
         }
         let name = url.lastPathComponent
-        let source = name.hasPrefix("openclaw-") ? "askpepio-" + name.suffix(14) : name
+        let source: String
+        if name.hasPrefix("openclaw-") {
+            source = "askpepio-" + name.suffix(14)
+        } else if Self.isDesktop(name) {
+            source = name.hasPrefix("gateway-") ? "gateway-askpepio.log" : "launch-trace.log"
+        } else {
+            source = name
+        }
+        let bytes: Data
+        let day: String
+        if let retry, let originalDay = retry.day {
+            guard offset + UInt64(data.count) == retry.offset else { return nil }
+            (bytes, day) = (data, originalDay)
+        } else {
+            guard let slice = self.split(data, name: name, prior: prior) else { return nil }
+            (bytes, day) = slice
+        }
+        let stream = retry?.stream ?? prior?.stream ?? UUID()
+        let next = Position(
+            inode: end.inode, offset: offset + UInt64(bytes.count), stream: stream,
+            day: day, anchor: Data(SHA256.hash(data: bytes.suffix(64))),
+            anchorLength: min(64, bytes.count), continuing: bytes.last != 10)
         let body = try JSONSerialization.data(withJSONObject: [
             "device_id": device, "source": source, "offset": offset, "data": bytes.base64EncodedString(),
-        ], options: .withoutEscapingSlashes)
-        return Part(url: url, next: Position(inode: end.inode, offset: offset + UInt64(bytes.count)), body: body)
+            "day": day, "stream_id": stream.uuidString,
+        ], options: [.withoutEscapingSlashes, .sortedKeys])
+        return Part(url: url, next: next, body: body)
     }
 }

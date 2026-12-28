@@ -34,6 +34,9 @@ final class UserLogUpload {
 
     // The daily files belong to one profile. The two desktop logs span every login.
     func prepareLaunch(user: UUID, profile: AppProfile) {
+        self.stop()
+        self.checkpoint = nil
+        self.failed = false
         let defaults = UserDefaults.standard
         guard Self.available else {
             defaults.removeObject(forKey: self.activeKey)
@@ -118,7 +121,7 @@ final class UserLogUpload {
                     }
                     let device = try AskPepioAccounts.deviceID()
                     var count = 0
-                    // Drain large files fairly without waiting five minutes per 512 KiB.
+                    // Drain large files fairly without waiting five minutes per chunk.
                     let snapshot = files
                     var batch = try await Task.detached(priority: .utility) { try snapshot.batch() }.value
                     let sources = batch.keys.sorted { $0.path < $1.path }
@@ -206,13 +209,11 @@ final class UserLogUpload {
             self.failed = false
             if action == "delete" {
                 do {
-                    var files = UserLogFiles(runtime: AppProfile.current.stateDirectoryURL().appendingPathComponent("logs"),
-                                             desktop: AppDistribution.current.logDirectoryURL(), profileName: AppProfile.current.name)
-                    try files.skipExisting()
-                    state.confirmed = files.offsets
-                    state.pending = [:]
-                    state.backfill = nil
-                    state.preparedDay = UserLogFiles.day(Date())
+                    try self.check(user)
+                    let files = UserLogFiles(
+                        runtime: AppProfile.current.stateDirectoryURL().appendingPathComponent("logs"),
+                        desktop: AppDistribution.current.logDirectoryURL(), profileName: AppProfile.current.name)
+                    try state.markDeleted(in: files, at: Date())
                     try self.save(state)
                     try await self.send("delete", body: Data("{}".utf8), user: user)
                 } catch {

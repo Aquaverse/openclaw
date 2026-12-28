@@ -78,6 +78,9 @@ done
 
 PRODUCT_LOG_DIR="${OPENCLAW_PRODUCT_LOG_DIR:-$HOME/Library/Logs/OpenClaw}"
 LOG_FILE="${OPENCLAW_LLAMA_FALLBACK_LOG:-$PRODUCT_LOG_DIR/llama-fallback-setup.log}"
+if [[ -z "${OPENCLAW_LLAMA_FALLBACK_LOG:-}" && "${LOG_FILE%/*}" == */AskPepio ]]; then
+  LOG_FILE="${LOG_FILE%.log}-$(/bin/date +%Y-%m-%d).log"
+fi
 mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE" >/dev/null

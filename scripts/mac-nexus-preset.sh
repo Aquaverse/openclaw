@@ -41,6 +41,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 LOG_FILE="${OPENCLAW_NEXUS_PRESET_LOG:-${OPENCLAW_PRODUCT_LOG_DIR:-$HOME/Library/Logs/OpenClaw}/askpepio-preset.log}"
+if [[ -z "${OPENCLAW_NEXUS_PRESET_LOG:-}" && "${LOG_FILE%/*}" == */AskPepio ]]; then
+  LOG_FILE="${LOG_FILE%.log}-$(/bin/date +%Y-%m-%d).log"
+fi
 mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >>"$LOG_FILE" 2>/dev/null || true

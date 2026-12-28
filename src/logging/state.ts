@@ -24,6 +24,7 @@ function createLoggingState() {
     consoleSubsystemFilter: null as string[] | null,
     streamErrorHandlersInstalled: false,
     rawConsole: null as {
+      daily?: (line: string) => boolean;
       log: typeof console.log;
       info: typeof console.info;
       warn: typeof console.warn;

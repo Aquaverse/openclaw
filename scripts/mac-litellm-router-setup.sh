@@ -78,6 +78,9 @@ LOCAL_REF="${LOCAL_REF:-llama-local-fallback/${LOCAL_MODEL}}"
 
 PRODUCT_LOG_DIR="${OPENCLAW_PRODUCT_LOG_DIR:-$HOME/Library/Logs/OpenClaw}"
 LOG_FILE="${OPENCLAW_LITELLM_LOG:-$PRODUCT_LOG_DIR/litellm-router-setup.log}"
+if [[ -z "${OPENCLAW_LITELLM_LOG:-}" && "${LOG_FILE%/*}" == */AskPepio ]]; then
+  LOG_FILE="${LOG_FILE%.log}-$(/bin/date +%Y-%m-%d).log"
+fi
 mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE" >/dev/null

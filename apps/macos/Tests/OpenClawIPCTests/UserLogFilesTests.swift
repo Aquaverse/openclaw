@@ -18,7 +18,7 @@ struct UserLogFilesTests {
         #expect(try files.read(log, device: "test") == nil)
         let writer = try FileHandle(forWritingTo: log)
         try writer.seekToEnd()
-        try writer.write(contentsOf: Data(repeating: 65, count: 524289))
+        try writer.write(contentsOf: Data(repeating: 65, count: 524289) + Data([10]))
         try writer.close()
         let part = try #require(try files.read(log, device: "test"))
         #expect(part.next.offset == 524288 + 13)
@@ -27,10 +27,10 @@ struct UserLogFilesTests {
         #expect(Data(base64Encoded: content) == Data(repeating: 65, count: 524288))
         files.positions[log] = part.next
         let rest = try #require(try files.read(log, device: "test"))
-        #expect(rest.next.offset == part.next.offset + 1)
-        try Data("new".utf8).write(to: log, options: .atomic)
+        #expect(rest.next.offset == part.next.offset + 2)
+        try Data("new\n".utf8).write(to: log, options: .atomic)
         let rotated = try #require(try files.read(log, device: "test"))
-        #expect(rotated.next.offset == 3)
+        #expect(rotated.next.offset == 4)
         let link = root.appendingPathComponent("launch-trace.log")
         try fm.createSymbolicLink(at: link, withDestinationURL: audit)
         #expect(try files.read(link, device: "test") == nil)
@@ -51,7 +51,7 @@ struct UserLogFilesTests {
         let shared = root.appendingPathComponent("gateway-askpepio.log")
         try Data("old".utf8).write(to: old)
         try Data("other account".utf8).write(to: shared)
-        try Data("already failed".utf8).write(to: today)
+        try Data("already failed\n".utf8).write(to: today)
         var files = UserLogFiles(runtime: root, desktop: root)
         try files.begin()
         #expect(!files.sources().contains(old))
@@ -125,7 +125,7 @@ struct UserLogFilesTests {
         let midnight = Calendar.current.startOfDay(for: Date())
         let day = UserLogFiles.day(midnight)
         let daily = root.appendingPathComponent("openclaw-ap--ab--cd-\(day).log")
-        try Data("runtime".utf8).write(to: daily)
+        try Data("runtime\n".utf8).write(to: daily)
         try files.begin()
         let restart = root.appendingPathComponent("gateway-restart.log")
         let formatter = ISO8601DateFormatter()
@@ -145,5 +145,201 @@ struct UserLogFilesTests {
         let reboot = try #require(try files.read(restart, device: "test"))
         #expect(try self.text(trace) == entry)
         #expect(try self.text(reboot) == current)
+        #expect(reboot.next.day == day)
+
+        formatter.formatOptions.insert(.withFractionalSeconds)
+        let before = "[\(formatter.string(from: midnight.addingTimeInterval(-0.5)))] previous\n"
+        try Data((before + current).utf8).write(to: restart)
+        files.positions[restart] = nil
+        let firstDay = try #require(try files.read(restart, device: "test"))
+        #expect(firstDay.next.day == UserLogFiles.day(midnight.addingTimeInterval(-1)))
+        #expect(try self.text(firstDay) == before)
+        #expect(try files.read(restart, device: "test", pending: firstDay.next)?.body == firstDay.body)
+        files.positions[restart] = firstDay.next
+        let secondDay = try #require(try files.read(restart, device: "test"))
+        #expect(secondDay.next.day == day)
+        #expect(try self.text(secondDay) == current)
+    }
+
+    @Test func wholeLinesAcrossSizeLimitMidnightAndRetries() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("gateway-askpepio.log")
+        let first = String(repeating: "a", count: 524285) + "\r\n"
+        let second = "中文\n"
+        try Data((first + second + "incomplete").utf8).write(to: url)
+        var files = UserLogFiles(runtime: root, desktop: root)
+        let part = try #require(try files.read(url, device: "test"))
+        #expect(part.next.offset == UInt64(first.utf8.count))
+        try self.append(" end\n", to: url)
+        let retry = try #require(try files.read(url, device: "test", pending: part.next))
+        #expect(retry.body == part.body)
+        files.positions[url] = part.next
+        let next = try #require(try files.read(url, device: "test"))
+        #expect(try self.text(next) == second + "incomplete end\n")
+        files.positions[url] = next.next
+        try self.append("2026-12-28T23:59:59 a\n2026-12-29T00:00:01 b\nwriting", to: url)
+        let before = try #require(try files.read(url, device: "test"))
+        #expect(try self.text(before) == "2026-12-28T23:59:59 a\n")
+        files.positions[url] = before.next
+        let after = try #require(try files.read(url, device: "test"))
+        #expect(try self.text(after) == "2026-12-29T00:00:01 b\n")
+        files.positions[url] = after.next
+        #expect(try files.read(url, device: "test") == nil)
+    }
+
+    @Test func detectsSameInodeTruncationEvenAtTheSameSize() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("launch-trace.log")
+        try Data("old\n".utf8).write(to: url)
+        var files = UserLogFiles(runtime: root, desktop: root)
+        let original = try #require(try files.read(url, device: "test"))
+        files.positions[url] = original.next
+        #expect(try files.batch().isEmpty)
+        let writer = try FileHandle(forWritingTo: url)
+        try writer.truncate(atOffset: 0)
+        try writer.write(contentsOf: Data("new\n".utf8))
+        try writer.close()
+        let end = try #require(try files.batch()[url])
+        let rotated = try #require(try files.read(url, device: "test", through: end))
+        #expect(rotated.next.inode == original.next.inode)
+        #expect(rotated.next.stream != original.next.stream)
+        #expect(try self.text(rotated) == "new\n")
+    }
+
+    @Test func dailyFilesResumeAndRespectAccountBoundaries() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date()
+        let day = UserLogFiles.day(now)
+        let url = root.appendingPathComponent("gateway-askpepio-\(day).log")
+        try Data("other user\n".utf8).write(to: url)
+        var files = UserLogFiles(runtime: root, desktop: root)
+        try files.begin()
+        let user = UUID()
+        var state = UserLogFiles.Checkpoint(owner: user, floor: files.offsets, confirmed: [:])
+        let row = String(repeating: "a", count: 65535) + "\n"
+        try self.append(row + row + "next\n", to: url)
+        let first = try #require(try files.read(url, device: "test"))
+        #expect(try self.text(first) == row + row)
+        let json = try #require(try JSONSerialization.jsonObject(with: first.body) as? [String: Any])
+        #expect(json["day"] as? String == day)
+        #expect(json["source"] as? String == "gateway-askpepio.log")
+        state.confirmed[url.lastPathComponent] = first.next
+        let tomorrow = try #require(Calendar.current.date(byAdding: .day, value: 1, to: now))
+        files.resume(state, user: user, now: tomorrow)
+        #expect(files.sources(now: tomorrow).contains(url))
+        #expect(try self.text(#require(try files.read(url, device: "test"))) == "next\n")
+        var returned = UserLogFiles(runtime: root, desktop: root)
+        try returned.begin()
+        state.resetShared(to: returned)
+        returned.resume(state, user: user)
+        #expect(try returned.read(url, device: "test") == nil)
+    }
+
+    @Test func reenableDropsYesterdayEvenAfterSecondStartAndRestoresTodayOnly() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let user = UUID()
+        let midnight = Calendar.current.startOfDay(for: Date())
+        let yesterday = UserLogFiles.day(midnight.addingTimeInterval(-1))
+        let today = UserLogFiles.day(midnight)
+        let old = root.appendingPathComponent("gateway-askpepio-\(yesterday).log")
+        let current = root.appendingPathComponent("askpepio-\(today).log")
+        let shared = root.appendingPathComponent("gateway-askpepio.log")
+        var files = UserLogFiles(runtime: root, desktop: root)
+        try Data("old\n".utf8).write(to: old)
+        let floor = try #require(try files.read(old, device: "test")).next
+        try self.append("missed\n", to: old)
+        try Data("\(yesterday)T23:59:59 missed\n".utf8).write(to: shared)
+        let stale = try #require(try files.read(shared, device: "test")).next
+        try self.append("\(today)T00:00:00 current\n", to: shared)
+        try Data("today\n".utf8).write(to: current)
+        let retry = try #require(try files.read(current, device: "test"))
+        var state = UserLogFiles.Checkpoint(
+            owner: user, floor: [old.lastPathComponent: floor], confirmed: [:],
+            pending: [shared.lastPathComponent: stale, current.lastPathComponent: retry.next])
+        for _ in 0..<2 {
+            state.enable(at: midnight)
+            files.resume(state, user: user, now: midnight)
+            if let since = state.backfill {
+                try files.prepareBackfill(since: since)
+                state.confirmed = files.offsets
+                state.preparedDay = today
+                state.backfill = nil
+            }
+            #expect(state.pending[shared.lastPathComponent] == nil)
+            #expect(!files.sources(now: midnight).contains(old))
+            let pending = try #require(state.pending[current.lastPathComponent])
+            #expect(try files.read(current, device: "test", pending: pending)?.body == retry.body)
+            let part = try #require(try files.read(shared, device: "test"))
+            #expect(try self.text(part) == "\(today)T00:00:00 current\n")
+        }
+    }
+
+    @Test func deletionSurvivesMissingSourcesRestartAndRepeatedOptIn() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        let now = Date()
+        let user = UUID()
+        let trace = root.appendingPathComponent("launch-trace.log")
+        let moved = root.appendingPathComponent("away")
+        let daily = root.appendingPathComponent("askpepio-\(UserLogFiles.day(now)).log")
+        var files = UserLogFiles(runtime: root, desktop: root)
+        var state = UserLogFiles.Checkpoint(owner: user, floor: [:], confirmed: [:])
+        try state.markDeleted(in: files, at: now)
+        #expect(try files.batch().isEmpty)
+        try Data("sent\n".utf8).write(to: trace)
+        try Data("before deletion\n".utf8).write(to: daily)
+        let sent = try #require(try files.read(trace, device: "test"))
+        files.positions[trace] = sent.next
+        state.confirmed = files.offsets
+        try self.append("response lost\n", to: trace)
+        state.pending[trace.lastPathComponent] = try #require(try files.read(trace, device: "test")).next
+        try fm.moveItem(at: trace, to: moved)
+        try state.markDeleted(in: files, at: now)
+        #expect(state.pending.isEmpty)
+        let disk = try PropertyListEncoder().encode(state)
+        state = try PropertyListDecoder().decode(UserLogFiles.Checkpoint.self, from: disk)
+        state.enable(at: now)
+        files.resume(state, user: user, now: now)
+        #expect(try files.batch().isEmpty)
+        try fm.moveItem(at: moved, to: trace)
+        state.enable(at: now)
+        files.resume(state, user: user, now: now)
+        #expect(try files.batch().isEmpty)
+        try self.append("new\n", to: trace)
+        #expect(try Set(files.batch().keys) == [trace])
+        let next = try #require(try files.read(trace, device: "test"))
+        #expect(next.next.stream != sent.next.stream)
+        #expect(try self.text(next) == "new\n")
+        try self.append("new daily\n", to: daily)
+        #expect(try self.text(#require(try files.read(daily, device: "test"))) == "new daily\n")
+    }
+
+    @Test func keepsThirtyCalendarDaysAndOnlyPrunesKnownFiles() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        let now = Date()
+        let expired = UserLogFiles.day(try #require(Calendar.current.date(byAdding: .day, value: -30, to: now)))
+        let keep = UserLogFiles.day(try #require(Calendar.current.date(byAdding: .day, value: -29, to: now)))
+        let old = root.appendingPathComponent("gateway-askpepio-\(expired).log")
+        let recent = root.appendingPathComponent("launch-trace-\(keep).log")
+        let unknown = root.appendingPathComponent("unrelated-\(expired).log")
+        for file in [old, recent, unknown] { try Data("test\n".utf8).write(to: file) }
+        let link = root.appendingPathComponent("askpepio-preset-\(expired).log")
+        try fm.createSymbolicLink(at: link, withDestinationURL: unknown)
+        DesktopDailyLogs.prune(root, now: now)
+        #expect(!fm.fileExists(atPath: old.path))
+        for file in [link, recent, unknown] { #expect(fm.fileExists(atPath: file.path)) }
     }
 }

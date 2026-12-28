@@ -582,7 +582,10 @@ enum GatewayLaunchAgentManager {
 
     static func launchdGatewayLogPath() -> String {
         let snapshot = self.launchdConfigSnapshot()
-        return snapshot?.stdoutPath?.nonEmpty ?? snapshot?.stderrPath?.nonEmpty ?? LogLocator.launchdGatewayLogPath
+        let path = snapshot?.stdoutPath?.nonEmpty ?? snapshot?.stderrPath?.nonEmpty ?? LogLocator.launchdGatewayLogPath
+        guard AppDistribution.current.identityPrefix == "ai.pepio" else { return path }
+        let today = String(path.dropLast(4)) + "-" + DesktopDailyLogs.day(Date()) + ".log"
+        return path.hasSuffix(".log") && FileManager.default.fileExists(atPath: today) ? today : path
     }
 }
 

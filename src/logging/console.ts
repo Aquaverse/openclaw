@@ -5,6 +5,7 @@ import { clearActiveProgressLine } from "../../packages/terminal-core/src/progre
 import { exitAfterSignalExitBarriers } from "../cli/signal-exit-barrier.js";
 import { isVerbose } from "../global-state.js";
 import { readLoggingConfig } from "./config.js";
+import { desktopGatewayLog } from "./desktop-gateway-log.js";
 import { resolveEnvLogLevelOverride } from "./env-log-level.js";
 import { formatJsonConsoleLine } from "./json-console-line.js";
 import { type LogLevel, normalizeLogLevel } from "./levels.js";
@@ -198,6 +199,9 @@ function writeFormattedConsoleOutput(params: {
         : redactSensitiveText(stack ?? params.formatted);
     const line = timestamp ? `${timestamp} ${rendered}` : rendered;
     clearActiveProgressLine();
+    if (loggingState.rawConsole?.daily?.(line)) {
+      return;
+    }
     if (loggingState.forceConsoleToStderr) {
       process.stderr.write(`${line}\n`);
     } else if (
@@ -278,6 +282,7 @@ export function enableConsoleCapture(): void {
     debug: console.debug,
   };
   loggingState.rawConsole = {
+    daily: process.platform === "darwin" ? desktopGatewayLog(process.env) : undefined,
     log: original.log,
     info: original.info,
     warn: original.warn,
