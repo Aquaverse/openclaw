@@ -88,6 +88,8 @@ it("tests edited settings with the existing account password", async () => {
       password: "fixture-password",
       smtp: expect.objectContaining({ host: "new-smtp.example.com" }),
     }),
+    undefined,
+    expect.any(Function),
   );
   expect(respond).toHaveBeenCalledWith(true, { imap: "ok", smtp: "ok" });
 });

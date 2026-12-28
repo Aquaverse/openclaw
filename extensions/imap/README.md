@@ -15,6 +15,18 @@ provider if unsure. Both IMAP and SMTP use this login. Changing the email addres
 keeps a manually entered login. If authentication fails, check the login format
 and any app password requirement before testing again.
 
+New accounts suggest the part before `@` as the login. Advanced settings below
+SMTP security let you override the sender address if the provider allows it.
+Editing the port suggests STARTTLS for 587 and implicit TLS for 465. You can
+override the suggestion.
+
+Connection checks start directly. On a network failure, they can retry once
+through a configured HTTP(S) CONNECT proxy (environment or manual macOS HTTPS
+proxy, respecting exclusions). Without a proxy, SMTP still retries a missing
+greeting once. Authentication failures and certificate errors do not trigger
+proxy fallback. Sending retries only at connection setup, never after an
+ambiguous delivery or a failed Sent copy.
+
 Run `pnpm test extensions/imap/src/login-format.test.ts ui/src/pages/profile/email-accounts.test.tsx`
 to check both login formats with loopback IMAP servers and verify the form and
 staged connection checks without sending mail.

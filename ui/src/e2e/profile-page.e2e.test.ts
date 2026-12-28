@@ -9,6 +9,7 @@ import {
   installMockGateway,
   type ControlUiMockGatewayScenario,
 } from "../test-helpers/control-ui-e2e.ts";
+import { installNativePluginMockGateway } from "../test-helpers/control-ui-plugin-e2e.ts";
 import { fulfillWithControlUiCsp } from "./control-ui-csp.test-support.ts";
 import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
 import { defineProfilePreferenceTests } from "./profile-page-preferences.test-support.ts";
@@ -155,25 +156,46 @@ suite.define(() => {
       await page.addInitScript(() => {
         localStorage.setItem("openclaw.i18n.locale", "zh-CN");
       });
-      await openProfilePage(page, {
-        "config.get": {
-          raw: "{}",
-          sourceConfig: {},
-          resolved: {},
-          config: {},
-          hash: "email-i18n-config",
+      await installNativePluginMockGateway(page, {
+        nativePlugins: [
+          {
+            pluginId: "nexus-agent-core",
+            rootDir: path.resolve("extensions/nexus-agent-core"),
+            source: "./browser/index.ts",
+          },
+        ],
+        operatorScopes: ["operator.admin", "operator.read", "operator.write"],
+        presenceUsers: [
+          { self: true, id: "11111111-1111-4111-8111-111111111111", name: "Test Person" },
+        ],
+        methodResponses: {
+          "config.get": {
+            raw: "{}",
+            sourceConfig: {},
+            resolved: {},
+            config: {},
+            hash: "email-i18n-config",
+          },
         },
       });
-
+      await page.goto(
+        new URL(
+          "/plugin?plugin=nexus-agent-core&id=nexus-connections",
+          suite.server.baseUrl,
+        ).toString(),
+      );
+      await page.getByRole("button", { name: "添加 邮箱", exact: true }).click();
       const email = page.locator('[data-component="email-accounts"]');
       await expect(email.getByRole("heading", { name: "邮箱账户" })).toBeVisible();
-      await email.getByRole("button", { name: "添加邮箱" }).click();
       await expect(email.getByText("邮箱地址", { exact: true })).toBeVisible();
       await expect(email.getByText("密码或应用专用密码", { exact: true })).toBeVisible();
-      await expect(email.getByText("在已发送中保存副本", { exact: true })).toBeVisible();
+      await expect(email.getByText("保存到发件箱", { exact: true })).toBeVisible();
       await expect(email.getByRole("button", { name: "测试连接" })).toBeVisible();
       const password = email.locator("#email-account-password");
       const reveal = email.locator(".oc-sensitive-toggle");
+      await email.locator('input[type="email"]').first().fill("alex@example.com");
+      await password.pressSequentially("sample123");
+      await expect(password).toHaveJSProperty("selectionStart", 9);
       await expect(password).toHaveAttribute("type", "password");
       await reveal.click();
       await expect(password).toHaveAttribute("type", "text");
@@ -182,18 +204,41 @@ suite.define(() => {
 
       if (captureUiProof) {
         await page.bringToFront();
-        const frame = await takeControlUiScreenshotFrame(
-          page,
-          email,
-          [email.locator(".settings-section__heading")],
-          {
-            animations: "disabled",
-            scrollTo: email,
-            elements: [email],
-          },
-        );
-        await writeFile(path.join(proofDir, "email-accounts-zh-CN.png"), frame.elements[0]!.png);
+        await page.locator(".apps-connections__dialog-body").screenshot({
+          path: path.join(proofDir, "email-accounts-zh-CN.png"),
+          animations: "disabled",
+        });
       }
+      const address = email.locator('input[type="email"]').first();
+      const height = await address.evaluate((element) => element.getBoundingClientRect().height);
+      expect(height).toBeGreaterThan(0);
+      await expect(email.locator(".oc-sensitive-input")).toHaveCSS("height", height + "px");
+      await expect(email.locator('[autocomplete="username"]')).toHaveValue("alex");
+      await expect(email.locator("[data-sensitive-mask]")).toBeHidden();
+      await expect(password).toHaveJSProperty("selectionStart", 9);
+      await password.press("z");
+      await expect(password).toHaveJSProperty("selectionStart", 10);
+      await password.press("ArrowLeft");
+      await password.press("b");
+      await expect(password).toHaveValue("sample123bz");
+      const advanced = email.locator("details");
+      const sender = advanced.locator("input");
+      await expect(sender).toBeHidden();
+      await advanced.getByText("高级设置", { exact: true }).click();
+      await expect(sender).toBeVisible();
+      await expect(sender).toHaveAccessibleName("自定义发件人地址（需要邮件系统支持）");
+      const port = email.getByLabel("SMTP 端口");
+      await port.fill("465");
+      await expect(email.locator("select")).toHaveValue("tls");
+      await port.fill("587");
+      await expect(email.locator("select")).toHaveValue("starttls");
+      if (captureUiProof) {
+        await page.locator(".apps-connections__dialog-body").screenshot({
+          path: path.join(proofDir, "email-sender-zh-CN.png"),
+          animations: "disabled",
+        });
+      }
+      await expect(sender).toHaveValue("alex@example.com");
     });
   });
 

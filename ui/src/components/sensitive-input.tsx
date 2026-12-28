@@ -11,6 +11,7 @@ export function SensitiveInput(props: {
   id: string;
   value: string;
   revealed: boolean;
+  nativeMask?: boolean;
   placeholder?: string;
   disabled?: boolean;
   invalid?: boolean;
@@ -19,12 +20,13 @@ export function SensitiveInput(props: {
   onInput: (value: string) => void;
   onToggle: () => void;
 }) {
+  let field!: HTMLInputElement;
   let maskText: HTMLSpanElement | undefined;
   const value = createMemo(() => props.value);
   const visibilityLabel = () =>
     t(props.revealed ? "configForm.hideValue" : "configForm.revealValue");
   const syncMask = (input: HTMLInputElement) => {
-    if (maskText) {
+    if (maskText && !props.nativeMask) {
       maskText.textContent = props.revealed ? "" : maskedValue(input.value);
       maskText.style.transform = `translateX(${-input.scrollLeft}px)`;
     }
@@ -33,14 +35,14 @@ export function SensitiveInput(props: {
     <span
       class="oc-sensitive-input"
       data-sensitive-input
-      data-sensitive-mask-ready="true"
+      data-sensitive-mask-ready={String(!props.nativeMask)}
       data-revealed={String(props.revealed)}
     >
       <span
         class="oc-sensitive-mask"
         aria-hidden="true"
         data-sensitive-mask
-        hidden={props.revealed}
+        hidden={props.nativeMask || props.revealed}
       >
         <span
           ref={(element) => {
@@ -48,15 +50,20 @@ export function SensitiveInput(props: {
           }}
           data-sensitive-mask-text
         >
-          {props.revealed ? "" : maskedValue(value())}
+          {props.nativeMask || props.revealed ? "" : maskedValue(value())}
         </span>
       </span>
       <input
+        ref={(element) => {
+          field = element;
+        }}
         id={props.id}
         class="input"
         name="wizard-text"
         type={props.revealed ? "text" : "password"}
         autocomplete="off"
+        autocapitalize="none"
+        autocorrect="off"
         spellcheck="false"
         placeholder={props.placeholder ?? ""}
         value={value()}
@@ -81,7 +88,18 @@ export function SensitiveInput(props: {
         aria-pressed={props.revealed ? "true" : "false"}
         data-sensitive-icon={props.revealed ? "eye-off" : "eye"}
         disabled={props.disabled}
-        onClick={() => props.onToggle()}
+        onMouseDown={(event) => {
+          if (props.nativeMask && field.matches(":focus")) {
+            event.preventDefault();
+          }
+        }}
+        onClick={() => {
+          const { selectionStart, selectionEnd, selectionDirection } = field;
+          props.onToggle();
+          if (props.nativeMask && selectionStart !== null && selectionEnd !== null) {
+            field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? "none");
+          }
+        }}
       >
         <Icon name={props.revealed ? "eyeOff" : "eye"} />
       </button>

@@ -8,6 +8,7 @@ import { gatewayHelloForMethods } from "../../test-helpers/gateway-methods.ts";
 import { mountSolid } from "../../test-helpers/mount-solid.ts";
 import { createSolidApplicationContextProvider } from "../../test-helpers/solid-application-context.tsx";
 import { waitForSolid, flush } from "../../test-helpers/solid-settle.ts";
+import { draftFromAccount } from "./email-account-draft.ts";
 import { EmailAccounts } from "./email-accounts.tsx";
 import { createConnectedContext } from "./profile-page.test-support.tsx";
 
@@ -94,13 +95,28 @@ it("tests both mail protocols before storing the password and account config", a
       (button) => button.textContent?.trim() === "Test connection",
     );
     const inputs = view.container.querySelectorAll<HTMLInputElement>(
-      ".email-account-form label input.settings-input",
+      ".email-account-form input.settings-input",
     );
-    const [, user, from, host, port, smtp, smtpPort] = Array.from(inputs);
+    const [, user, host, port, smtp, smtpPort, from] = Array.from(inputs);
+    const advanced = view.container.querySelector("details")!;
+    expect(advanced.open).toBe(false);
+    expect(from!.value).toBe("person@example.com");
+    advanced.querySelector("summary")!.click();
+    expect(advanced.open).toBe(true);
     const fill = (field: HTMLInputElement, value: string) => {
       setInput(field, value);
       flush();
     };
+    expect(user!.value).toBe("person");
+    expect(user!.labels?.[0]?.textContent).toBe("Username");
+    expect(user!.getAttribute("aria-describedby")).toBe("email-account-user-hint");
+    expect(user!.getAttribute("autocapitalize")).toBe("none");
+    expect(user!.getAttribute("autocorrect")).toBe("off");
+    expect(user!.getAttribute("spellcheck")).toBe("false");
+    fill(email, "Second@example.invalid");
+    expect(user!.value).toBe("Second");
+    fill(user!, "");
+    fill(email, "third@example.invalid");
     expect(user!.value).toBe("");
     expect(view.container.textContent).toContain("alex or alex@example.com");
     fill(user!, "custom");
@@ -111,7 +127,16 @@ it("tests both mail protocols before storing the password and account config", a
     fill(host!, "mail.example.invalid");
     fill(smtp!, "smtp.example.invalid");
     fill(port!, "999");
+    const security = view.container.querySelector("select")!;
+    fill(smtpPort!, "465");
+    expect(security.value).toBe("tls");
+    fill(smtpPort!, "587");
+    expect(security.value).toBe("starttls");
+    security.value = "tls";
+    security.dispatchEvent(new Event("change", { bubbles: true }));
+    flush();
     fill(smtpPort!, "588");
+    expect(security.value).toBe("tls");
     fill(email, "changed@example.invalid");
     expect(
       Array.from(inputs)
@@ -119,11 +144,11 @@ it("tests both mail protocols before storing the password and account config", a
         .map((field) => field.value),
     ).toEqual([
       "custom",
-      "sender@example.invalid",
       "mail.example.invalid",
       "999",
       "smtp.example.invalid",
       "588",
+      "sender@example.invalid",
     ]);
     fill(port!, "993");
     fill(smtpPort!, "587");
@@ -235,51 +260,64 @@ it("tests both mail protocols before storing the password and account config", a
   }
 });
 
-it("reuses the saved password when managing and testing an existing account", async () => {
-  const request = vi.fn(async (method: string) => {
-    if (method === "email.testConnection") {
-      return { imap: "ok", smtp: "ok" };
-    }
-    throw new Error(`unexpected method: ${method}`);
-  });
-  const harness = createConnectedContext(request as GatewayBrowserClient["request"]);
-  harness.emitHello(
-    gatewayHelloForMethods(
-      ["config.get", "config.patch", "email.testConnection", "secrets.store.set"],
-      ["operator.admin"],
-    ),
-  );
-  const passwordRef = {
-    source: "store",
-    provider: "default",
-    id: "OPENCLAW_EMAIL_EXISTING",
-  };
-  let built: unknown;
-  const patchFromSnapshot = vi.fn(async (build) => {
-    built = build();
-    return true;
-  });
-  Object.assign(harness.context.runtimeConfig, {
-    canPatch: true,
-    patchFromSnapshot,
-    state: {
-      configForm: null,
-      configSnapshot: {
-        sourceConfig: {
-          plugins: {
-            entries: {
-              imap: {
-                config: {
-                  accounts: {
-                    work: {
-                      email: "person@example.com",
-                      from: "person@example.com",
-                      host: "imap.example.com",
-                      port: 993,
-                      secure: true,
-                      user: "person",
-                      password: passwordRef,
-                      smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+it("matches legacy sender defaults without treating a short login as an email address", () => {
+  for (const account of [{ user: "old@example.com" }, { from: "old@example.com", user: "old" }]) {
+    expect(draftFromAccount("work", account)).toMatchObject({
+      email: "old@example.com",
+      from: "old@example.com",
+    });
+  }
+  expect(draftFromAccount("work", { user: "old" }).from).toBe("");
+});
+
+it.each([undefined, "person@example.com", "alias@example.com"])(
+  "preserves saved credentials and sender %s on edit",
+  async (sender) => {
+    const request = vi.fn(async (method: string) => {
+      if (method === "email.testConnection") {
+        return { imap: "ok", smtp: "ok" };
+      }
+      throw new Error(`unexpected method: ${method}`);
+    });
+    const harness = createConnectedContext(request as GatewayBrowserClient["request"]);
+    harness.emitHello(
+      gatewayHelloForMethods(
+        ["config.get", "config.patch", "email.testConnection", "secrets.store.set"],
+        ["operator.admin"],
+      ),
+    );
+    const passwordRef = {
+      source: "store",
+      provider: "default",
+      id: "OPENCLAW_EMAIL_EXISTING",
+    };
+    let built: unknown;
+    const patchFromSnapshot = vi.fn(async (build) => {
+      built = build();
+      return true;
+    });
+    Object.assign(harness.context.runtimeConfig, {
+      canPatch: true,
+      patchFromSnapshot,
+      state: {
+        configForm: null,
+        configSnapshot: {
+          sourceConfig: {
+            plugins: {
+              entries: {
+                imap: {
+                  config: {
+                    accounts: {
+                      work: {
+                        email: "person@example.com",
+                        from: sender,
+                        host: "imap.example.com",
+                        port: 993,
+                        secure: true,
+                        user: "person",
+                        password: passwordRef,
+                        smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+                      },
                     },
                   },
                 },
@@ -288,60 +326,69 @@ it("reuses the saved password when managing and testing an existing account", as
           },
         },
       },
-    },
-  });
-  const provider = createSolidApplicationContextProvider(harness.context);
-  const view = mountSolid(() => <EmailAccounts />, { wrapper: provider.wrapper });
-  try {
-    const edit = await waitForSolid(() => {
-      const button = [...view.container.querySelectorAll("button")].find(
-        (candidate) => candidate.textContent?.trim() === "Edit",
+    });
+    const provider = createSolidApplicationContextProvider(harness.context);
+    const view = mountSolid(() => <EmailAccounts />, { wrapper: provider.wrapper });
+    try {
+      const edit = await waitForSolid(() => {
+        const button = [...view.container.querySelectorAll("button")].find(
+          (candidate) => candidate.textContent?.trim() === "Edit",
+        );
+        expect(button).toBeDefined();
+        return button!;
+      });
+      edit.click();
+      const password = await waitForSolid(() => {
+        const input = view.container.querySelector<HTMLInputElement>("#email-account-password");
+        expect(input?.value).not.toBe("");
+        return input!;
+      });
+      expect(password.type).toBe("password");
+      const advanced = view.container.querySelector("details")!;
+      expect(advanced.open).toBe(sender === "alias@example.com");
+      const expectedSender = sender ?? "person@example.com";
+      expect(advanced.querySelector("input")!.value).toBe(expectedSender);
+      advanced.open = false;
+      const test = [...view.container.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Test connection",
       );
-      expect(button).toBeDefined();
-      return button!;
-    });
-    edit.click();
-    const password = await waitForSolid(() => {
-      const input = view.container.querySelector<HTMLInputElement>("#email-account-password");
-      expect(input?.value).not.toBe("");
-      return input!;
-    });
-    expect(password.type).toBe("password");
-    const test = [...view.container.querySelectorAll("button")].find(
-      (button) => button.textContent?.trim() === "Test connection",
-    );
-    test!.click();
-    await waitForSolid(() => expect(view.container.textContent).toContain("connections succeeded"));
-    expect(request).toHaveBeenCalledWith(
-      "email.testConnection",
-      {
-        protocol: "imap",
-        accountId: "work",
-        account: expect.objectContaining({ password: passwordRef }),
-      },
-      expect.objectContaining({ signal: expect.anything() }),
-    );
-    const save = [...view.container.querySelectorAll("button")].find(
-      (button) => button.textContent?.trim() === "Save",
-    );
-    save!.click();
-    await waitForSolid(() => expect(patchFromSnapshot).toHaveBeenCalledOnce());
-    expect(built).toMatchObject({
-      options: {
-        raw: {
-          plugins: {
-            entries: {
-              imap: { config: { accounts: { work: { password: passwordRef } } } },
+      test!.click();
+      await waitForSolid(() =>
+        expect(view.container.textContent).toContain("connections succeeded"),
+      );
+      expect(request).toHaveBeenCalledWith(
+        "email.testConnection",
+        {
+          protocol: "imap",
+          accountId: "work",
+          account: expect.objectContaining({ password: passwordRef, from: expectedSender }),
+        },
+        expect.objectContaining({ signal: expect.anything() }),
+      );
+      const save = [...view.container.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Save",
+      );
+      save!.click();
+      await waitForSolid(() => expect(patchFromSnapshot).toHaveBeenCalledOnce());
+      expect(built).toMatchObject({
+        options: {
+          raw: {
+            plugins: {
+              entries: {
+                imap: {
+                  config: { accounts: { work: { password: passwordRef, from: expectedSender } } },
+                },
+              },
             },
           },
         },
-      },
-    });
-    expect(request).toHaveBeenCalledTimes(1);
-  } finally {
-    view.unmount();
-  }
-});
+      });
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+    }
+  },
+);
 
 it("loads the Simplified Chinese email account copy", async () => {
   onTestFinished(() => i18n.setLocale("en"));
@@ -452,9 +499,10 @@ it("isolates retries, localizes connection errors and reports each protocol", as
   await stale.promise;
   flush();
   expect(test!.disabled).toBe(true);
-  smtp.reject(new Error("SMTP ECONNREFUSED"));
+  smtp.reject(new Error("SMTP ETIMEDOUT: Greeting never received"));
   await waitForSolid(() => expect(view.container.textContent).toContain("SMTP 未通过"));
   expect(view.container.textContent).toContain("IMAP 已通过");
+  expect(view.container.textContent).toContain("欢迎信息");
   expect(save!.disabled).toBe(true);
   request.mockResolvedValueOnce({ imap: "ok" }).mockResolvedValueOnce({ smtp: "ok" });
   test!.click();

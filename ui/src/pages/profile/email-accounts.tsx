@@ -12,43 +12,15 @@ import {
 } from "../../components/solid/settings-ui.tsx";
 import { Switch } from "../../components/solid/switch.tsx";
 import { registerProfileEnglish } from "../../i18n/locales/en-profile.ts";
+import { registerSettingsEnglish } from "../../i18n/locales/en-settings.ts";
 import { currentConfigObject } from "../../lib/config/config-state-model.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import { useApplication } from "../../lib/reactive/context.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
+import { mailErrorHint, type Draft, draftFromAccount, emptyDraft } from "./email-account-draft.ts";
+import "./email-accounts.css";
 registerEnglishCatalog(registerProfileEnglish);
-
-type Draft = {
-  id?: string;
-  email: string;
-  password: string;
-  savedPassword?: unknown;
-  user: string;
-  from: string;
-  imapHost: string;
-  imapPort: string;
-  smtpHost: string;
-  smtpPort: string;
-  smtpSecurity: "starttls" | "tls";
-  saveSentCopy: boolean;
-  sentMailbox: string;
-};
-
-const SAVED_PASSWORD_MASK = "••••••••••••";
-
-const emptyDraft = (): Draft => ({
-  email: "",
-  password: "",
-  user: "",
-  from: "",
-  imapHost: "",
-  imapPort: "993",
-  smtpHost: "",
-  smtpPort: "587",
-  smtpSecurity: "starttls",
-  saveSentCopy: true,
-  sentMailbox: "",
-});
+registerEnglishCatalog(registerSettingsEnglish);
 
 export function configuredEmailAccounts(config: Record<string, unknown> | null) {
   const plugins = asOptionalRecord(config?.plugins);
@@ -178,26 +150,6 @@ function draftAccount(draft: Draft, password: unknown) {
   };
 }
 
-function draftFromAccount(id: string, value: unknown): Draft {
-  const account = asOptionalRecord(value);
-  const smtp = asOptionalRecord(account?.smtp);
-  return {
-    id,
-    email: typeof account?.email === "string" ? account.email : "",
-    password: account?.password === undefined ? "" : SAVED_PASSWORD_MASK,
-    ...(account?.password === undefined ? {} : { savedPassword: account.password }),
-    user: typeof account?.user === "string" ? account.user : "",
-    from: typeof account?.from === "string" ? account.from : "",
-    imapHost: typeof account?.host === "string" ? account.host : "",
-    imapPort: typeof account?.port === "number" ? String(account.port) : "993",
-    smtpHost: typeof smtp?.host === "string" ? smtp.host : "",
-    smtpPort: typeof smtp?.port === "number" ? String(smtp.port) : "587",
-    smtpSecurity: smtp?.security === "tls" ? "tls" : "starttls",
-    saveSentCopy: account?.saveSentCopy !== false,
-    sentMailbox: typeof account?.sentMailbox === "string" ? account.sentMailbox : "",
-  };
-}
-
 export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?: string } = {}) {
   const context = useApplication();
   const [revision, setRevision] = createSignal(0, { ownedWrite: true });
@@ -237,6 +189,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
   );
   const fingerprint = (value: Draft) =>
     JSON.stringify({ ...value, password: value.password.length });
+  const [advancedOpen, setAdvancedOpen] = createSignal(false, { ownedWrite: true });
   const edited = new Set<keyof Draft>();
   const update = (patch: Partial<Draft>) => {
     const current = draft();
@@ -244,16 +197,23 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
       return;
     }
     const next = { ...current, ...patch };
-    for (const key of ["from", "imapHost", "smtpHost"] as const) {
+    for (const key of ["user", "from", "imapHost", "smtpHost"] as const) {
       if (patch[key] !== undefined) {
         edited.add(key);
       }
     }
+    if (patch.smtpPort === "465" || patch.smtpPort === "587") {
+      next.smtpSecurity = patch.smtpPort === "465" ? "tls" : "starttls";
+    }
+    if (patch.email !== undefined && !edited.has("from") && current.from === current.email) {
+      next.from = patch.email;
+    }
     if (patch.email !== undefined && !current.id) {
-      const [, domain] = patch.email.split("@");
-      if (!edited.has("from")) {
-        next.from = patch.email;
+      const [local, domain] = patch.email.split("@");
+      if (!edited.has("user")) {
+        next.user = local ?? "";
       }
+
       if (!edited.has("imapHost")) {
         next.imapHost = domain ? `mail.${domain}` : "";
       }
@@ -332,6 +292,9 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
       }
       const message = formatUiError(cause);
       if (!protocol) {
+        if (invalidField(current) === "from") {
+          setAdvancedOpen(true);
+        }
         setError(message);
         return;
       }
@@ -339,22 +302,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
         protocol = "SMTP";
       }
       setStage(protocol === "IMAP" ? "imapFailed" : "smtpFailed");
-      const hint = /ENOTFOUND|EAI_AGAIN/i.test(message)
-        ? "dnsError"
-        : /ECONNREFUSED/i.test(message)
-          ? "refusedError"
-          : /SELF_SIGNED|self.signed|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|CERT_HAS_EXPIRED|CERT_ALTNAME/i.test(
-                message,
-              )
-            ? "tlsError"
-            : /ETIMEDOUT|timeout|timed out/i.test(message)
-              ? "timeoutError"
-              : /AUTHENTICATIONFAILED|EAUTH|Invalid username or password|authentication failed|login failed|\b535\b/i.test(
-                    message,
-                  )
-                ? "authError"
-                : null;
-      setError(protocol + " · " + t("profilePage.email." + (hint ?? "failed")));
+      setError(protocol + " · " + t("profilePage.email." + mailErrorHint(message, protocol)));
     } finally {
       if (activeTest === controller) {
         activeTest = undefined;
@@ -463,6 +411,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                 setError(null);
                 setStage(null);
                 setTested(null);
+                setAdvancedOpen(false);
                 setDraft(emptyDraft());
               }}
             >
@@ -498,7 +447,10 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                           setError(null);
                           setStage(null);
                           setTested(null);
-                          setDraft(draftFromAccount(id, value));
+                          edited.clear();
+                          const saved = draftFromAccount(id, value);
+                          setAdvancedOpen(saved.from !== saved.email);
+                          setDraft(saved);
                         }}
                       >
                         {t("profilePage.email.edit")}
@@ -534,35 +486,31 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                 <label for="email-account-password">{t("profilePage.email.password")}</label>
                 <SensitiveInput
                   id="email-account-password"
+                  nativeMask
                   value={current().password}
                   revealed={passwordRevealed()}
                   onInput={(value) => update({ password: value, savedPassword: undefined })}
                   onToggle={() => setPasswordRevealed((value) => !value)}
                 />
               </div>
-              <label>
-                {t("profilePage.email.username")}
+              <div class="email-account-form__field">
+                <div class="email-account-form__heading">
+                  <label for="email-account-user">{t("profilePage.email.username")}</label>
+                  <span id="email-account-user-hint">{t("profilePage.email.usernameHint")}</span>
+                </div>
                 <input
+                  id="email-account-user"
+                  aria-describedby="email-account-user-hint"
                   class="settings-input"
                   autocomplete="username"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  spellcheck="false"
                   required
                   value={current().user}
                   onInput={(event) => update({ user: event.currentTarget.value })}
                 />
-                <span class="settings-control__description">
-                  {t("profilePage.email.usernameHint")}
-                </span>
-              </label>
-              <label>
-                {t("profilePage.email.from")}
-                <input
-                  class="settings-input"
-                  type="email"
-                  aria-invalid={error() && invalidField(current()) === "from" ? "true" : undefined}
-                  value={current().from}
-                  onInput={(event) => update({ from: event.currentTarget.value })}
-                />
-              </label>
+              </div>
               <label>
                 {t("profilePage.email.imapHost")}
                 <input
@@ -616,6 +564,25 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
                   <option value="tls">SSL/TLS</option>
                 </select>
               </label>
+              <details
+                class="email-account-form__advanced"
+                open={advancedOpen()}
+                onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+              >
+                <summary>{t("configForm.advancedSettings")}</summary>
+                <label>
+                  {t("profilePage.email.customFrom")}
+                  <input
+                    class="settings-input"
+                    type="email"
+                    aria-invalid={
+                      error() && invalidField(current()) === "from" ? "true" : undefined
+                    }
+                    value={current().from}
+                    onInput={(event) => update({ from: event.currentTarget.value })}
+                  />
+                </label>
+              </details>
               <SettingsRow
                 title={props.saveSentCopyLabel ?? t("profilePage.email.saveSentCopy")}
                 description={t("profilePage.email.saveSentCopyDescription")}
