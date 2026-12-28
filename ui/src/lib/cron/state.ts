@@ -13,6 +13,7 @@ import type { CronFormState, CronState } from "./types.ts";
 
 export const DEFAULT_CRON_FORM: CronFormState = {
   name: "",
+  generatedCloneName: "",
   description: "",
   agentId: "",
   ownerProfileId: "",
