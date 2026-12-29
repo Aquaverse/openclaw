@@ -1,6 +1,9 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { createGmailOAuthOwner, resolveGmailCredential } from "./oauth.js";
+import { createGmailOAuthOwner, listGmailAccounts, resolveGmailCredential } from "./oauth.js";
+import { registerGmailTools } from "./tools.js";
+import { GMAIL_PERMISSION_SCOPES } from "./types.js";
 import type { GoogleWorkspaceCredential } from "./types.js";
 import {
   createWorkspaceOAuthOwner,
@@ -183,4 +186,47 @@ it("does not restore a disconnected Gmail account through an outstanding grant",
   await vi.waitFor(() => expect(owner.status(flowId).state).not.toBe("pending"));
   expect(await store.lookup(key)).toBeUndefined();
   expect(owner.status(flowId).state).toBe("failed");
+});
+
+it("reports a failed refresh only for the affected Gmail search and clears it on recovery", async () => {
+  const { api, namespaces } = workspaceStoreFixture();
+  namespaces.set(
+    "gmail-oauth-account-v1",
+    new Map(
+      ["first", "second"].map((accountId) => [
+        accountId,
+        {
+          ...credential("drive", accountId + "@example.test"),
+          accountId,
+          scopes: [...GMAIL_PERMISSION_SCOPES.read],
+        },
+      ]),
+    ),
+  );
+  const registerTool = vi.spyOn(api, "registerTool");
+  registerGmailTools(api);
+  const factory = registerTool.mock.calls.find(
+    ([, options]) => options?.name === "gmail_search",
+  )?.[0];
+  assert(factory && typeof factory !== "function" && "create" in factory);
+  const tool = factory.create({ assertInvocationCurrent() {} });
+  assert(tool && !Array.isArray(tool));
+  const search = () => tool.execute("search", { account: "second", query: "newer_than:7d" });
+  fetchGoogle.mockResolvedValueOnce({
+    response: Response.json({ error: "invalid_grant" }, { status: 400 }),
+    release: async () => {},
+  });
+  await expect(search()).rejects.toThrow(/400/);
+  expect((await listGmailAccounts(api)).map((a) => a.refreshFailed)).toEqual([undefined, true]);
+  fetchGoogle
+    .mockResolvedValueOnce({
+      response: Response.json({ access_token: "new" }),
+      release: async () => {},
+    })
+    .mockResolvedValueOnce({ response: Response.json({ messages: [] }), release: async () => {} });
+  await search();
+  expect((await listGmailAccounts(api)).map((a) => a.refreshFailed)).toEqual([
+    undefined,
+    undefined,
+  ]);
 });

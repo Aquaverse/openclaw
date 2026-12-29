@@ -42,6 +42,7 @@ export const DEFAULT_GMAIL_ACTION_POLICIES: Record<GmailAction, GmailActionDecis
 };
 
 export type GmailCredential = {
+  refreshFailed?: boolean;
   accountId: string;
   email: string;
   accessToken: string;
@@ -54,7 +55,7 @@ export type GmailCredential = {
 
 export type GmailAccountView = Pick<
   GmailCredential,
-  "accountId" | "email" | "scopes" | "connectedAt" | "updatedAt"
+  "accountId" | "refreshFailed" | "email" | "scopes" | "connectedAt" | "updatedAt"
 > & {
   permissions: Record<GmailPermission, boolean>;
   actionPolicies: Record<GmailAction, GmailActionDecision>;

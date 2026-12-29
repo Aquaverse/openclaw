@@ -505,16 +505,11 @@ it("lists multiple Gmail accounts, hides a duplicate generic account, and discon
     duplicate: { email: "first@gmail.com", password: { source: "store", id: "EMAIL_KEY" } },
   };
   let gmailAccounts = [
-    gmailAccountFixture({
-      accountId: "first",
-      email: "first@gmail.com",
-      sendAccess: true,
-    }),
-    gmailAccountFixture({
-      accountId: "second",
-      email: "second@gmail.com",
-      connectedAt: 2,
-    }),
+    gmailAccountFixture({ accountId: "first", email: "first@gmail.com", sendAccess: true }),
+    {
+      ...gmailAccountFixture({ accountId: "second", email: "second@gmail.com", connectedAt: 2 }),
+      refreshFailed: true,
+    },
   ];
   gatewayRequest.mockImplementation(async (method: string, params: Record<string, unknown>) => {
     if (method === "googleWorkspace.gmail.accounts.list") {
@@ -538,16 +533,20 @@ it("lists multiple Gmail accounts, hides a duplicate generic account, and discon
   });
   expect(view.container.querySelector(".apps-connections__count")?.textContent?.trim()).toBe("3");
   expect(removeEmailAccount).not.toHaveBeenCalled();
-  expect(
-    [...view.container.querySelectorAll<HTMLElement>(".apps-connections__card")].filter((card) =>
-      card.textContent?.includes("first@gmail.com"),
-    ),
-  ).toHaveLength(1);
-
-  const firstCard = [
-    ...view.container.querySelectorAll<HTMLElement>(".apps-connections__card"),
-  ].find((card) => card.textContent?.includes("first@gmail.com"));
-  firstCard?.querySelector("button")?.click();
+  const cards = [...view.container.querySelectorAll<HTMLElement>(".apps-connections__card")];
+  const first = cards.filter((card) => card.textContent?.includes("first@gmail.com"));
+  expect(first).toHaveLength(1);
+  expect(first[0]?.textContent).not.toContain(copy.googleRefreshFailed);
+  const second = cards.find((card) => card.textContent?.includes("second@gmail.com"));
+  expect(second?.textContent).toContain(copy.googleRefreshFailed);
+  second?.querySelector<HTMLButtonElement>('[aria-label="Manage Gmail"]')?.click();
+  await vi.waitFor(() =>
+    expect(
+      view.container.querySelector(".apps-connections__gmail-permissions [role=alert]")
+        ?.textContent,
+    ).toContain(copy.googleRefreshFailed),
+  );
+  first[0]?.querySelector("button")?.click();
   await vi.waitFor(() => {
     expect(gatewayRequest).toHaveBeenCalledWith("googleWorkspace.gmail.accounts.disconnect", {
       accountId: "first",

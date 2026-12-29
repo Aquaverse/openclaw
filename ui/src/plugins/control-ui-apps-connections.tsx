@@ -50,7 +50,10 @@ import {
 } from "./control-ui-apps-connections-github.ts";
 import { createConnectionsInventory } from "./control-ui-apps-connections-inventory.ts";
 import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
-import { createGmailConnectionsController } from "./control-ui-gmail-connections.tsx";
+import {
+  createGmailConnectionsController,
+  GmailConnectedCards,
+} from "./control-ui-gmail-connections.tsx";
 import {
   createGoogleWorkspaceConnectionsController,
   GoogleWorkspaceCatalogRows,
@@ -396,26 +399,14 @@ function AppsConnectionsSurface(
               </Show>
               <Show when={connectedCount() > 0 || githubUnknown()}>
                 <div class="apps-connections__cards">
-                  <For each={gmail.accounts()}>
-                    {(account) => (
-                      <ConnectedCard
-                        title={props.copy.gmail}
-                        description={account.email}
-                        icon={<Icon name="mail" />}
-                        status={props.copy.connected}
-                        meta={connectionMeta()}
-                        disconnectAction={props.copy.disconnect}
-                        manageAction={props.copy.manage}
-                        disconnectDisabled={disconnecting() !== null || gmail.busy()}
-                        onDisconnect={() => {
-                          void confirmDisconnect(account.accountId, account.email, () =>
-                            gmail.disconnectAccount(account.accountId),
-                          );
-                        }}
-                        onManage={() => setDialog("gmail")}
-                      />
-                    )}
-                  </For>
+                  <GmailConnectedCards
+                    controller={gmail}
+                    copy={props.copy}
+                    meta={connectionMeta()}
+                    disconnecting={disconnecting() !== null}
+                    confirmDisconnect={confirmDisconnect}
+                    open={setDialog}
+                  />
                   <OutlookMailConnectedCards
                     controller={outlookMail}
                     copy={props.copy}

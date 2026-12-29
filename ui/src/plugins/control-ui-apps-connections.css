@@ -141,6 +141,9 @@ openclaw-plugin-apps-connections openclaw-channels-page {
 }
 
 .apps-connections__card-status--attention {
+  grid-column: 2 / -1;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--warn);
 }
 

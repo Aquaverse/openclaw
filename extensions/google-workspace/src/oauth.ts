@@ -122,6 +122,7 @@ export function projectGmailAccount(
 ): GmailAccountView {
   const scopes = new Set(credential.scopes);
   return {
+    ...(credential.refreshFailed ? { refreshFailed: true } : {}),
     accountId: credential.accountId,
     email: credential.email,
     scopes: [...credential.scopes],
@@ -427,7 +428,20 @@ export async function resolveGmailCredential(
   if (current.expiresAt > Date.now() + 60_000) {
     return current;
   }
-  const refreshed = await refreshGoogleAccessToken(clientId, clientSecret, current);
+  let refreshed: GmailCredential;
+  try {
+    refreshed = await refreshGoogleAccessToken(clientId, clientSecret, current);
+  } catch (error) {
+    if (!current.refreshFailed) {
+      await store.compareAndApply(credential.accountId, comparison, {
+        operation: "update",
+        action: "set",
+        value: { ...current, refreshFailed: true },
+      });
+    }
+    throw error;
+  }
+  delete refreshed.refreshFailed;
   const saved = await store.compareAndApply(credential.accountId, comparison, {
     operation: "update",
     action: "set",

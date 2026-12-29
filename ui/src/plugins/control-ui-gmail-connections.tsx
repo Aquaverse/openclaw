@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { hasNativeExternalLink, postNativeExternalLink } from "../app/native-link-routing.ts";
+import { Icon } from "../components/solid/icon.tsx";
 import { InlineAlert } from "../components/solid/inline-alert.tsx";
 import { formatUiError } from "../lib/format-error.ts";
 import { canCallGatewayMethod } from "../lib/gateway-methods.ts";
@@ -8,6 +9,7 @@ import {
   reserveExternalWindowForDeferredNavigation,
 } from "../lib/open-external-url.ts";
 import { useApplication } from "../lib/reactive/context.ts";
+import { ConnectedCard } from "./control-ui-apps-connections-presentation.tsx";
 import {
   GoogleConsent,
   type GoogleConsentState,
@@ -15,6 +17,7 @@ import {
 } from "./control-ui-google-consent.tsx";
 
 export type GmailAccount = {
+  refreshFailed?: boolean;
   accountId: string;
   email: string;
   connectedAt: number;
@@ -66,6 +69,7 @@ export type GmailConnectionsCopy = GoogleConsentCopy & {
   gmailPolicyDeny: string;
   gmailExecutionPolicy: string;
   gmailGoogleAccess: string;
+  googleRefreshFailed: string;
   gmailAuthorized: string;
   gmailNeedsAdditionalAccess: string;
   gmailAddAccess: string;
@@ -95,6 +99,7 @@ export const emptyGmailConnectionsCopy: GmailConnectionsCopy = {
   gmailPolicyDeny: "",
   gmailExecutionPolicy: "",
   gmailGoogleAccess: "",
+  googleRefreshFailed: "",
   gmailAuthorized: "",
   gmailNeedsAdditionalAccess: "",
   gmailAddAccess: "",
@@ -111,6 +116,7 @@ export const emptyGmailConnectionsCopy: GmailConnectionsCopy = {
 
 export function createGmailConnectionsController(notConnected: () => string) {
   const context = useApplication();
+  const [selectedAccountId, setSelectedAccountId] = createSignal<string | null>(null);
   const [supplement, setSupplement] = createSignal(false);
   const [accounts, setAccounts] = createSignal<GmailAccount[]>([]);
   const [consent, setConsent] = createSignal<GoogleConsentState>(null);
@@ -321,6 +327,8 @@ export function createGmailConnectionsController(notConnected: () => string) {
 
   return {
     accounts,
+    selectedAccountId,
+    setSelectedAccountId,
     available,
     busy,
     supplement,
@@ -330,6 +338,7 @@ export function createGmailConnectionsController(notConnected: () => string) {
     clearAccounts() {
       // Never send an old flow ID through the new account's client.
       resetAuthorization();
+      setSelectedAccountId(null);
       readId++;
       setAccounts([]);
     },
@@ -379,7 +388,11 @@ function GmailActionRow(props: {
       <span class="apps-connections__gmail-google-access">
         <span class="apps-connections__gmail-permission-status">
           <span class="sr-only">{props.copy.gmailGoogleAccess}: </span>
-          {googleAuthorized() ? props.copy.gmailAuthorized : props.copy.gmailNeedsAdditionalAccess}
+          {googleAuthorized()
+            ? props.account.refreshFailed
+              ? "—"
+              : props.copy.gmailAuthorized
+            : props.copy.gmailNeedsAdditionalAccess}
         </span>
         <Show when={!googleAuthorized()}>
           <button
@@ -398,16 +411,55 @@ function GmailActionRow(props: {
   );
 }
 
+export function GmailConnectedCards(props: {
+  controller: GmailConnectionsController;
+  copy: GmailConnectionsCopy & { connected: string; manage: string };
+  meta: string;
+  disconnecting: boolean;
+  confirmDisconnect: (key: string, title: string, disconnect: () => Promise<void>) => Promise<void>;
+  open: (dialog: "gmail") => void;
+}) {
+  return (
+    <For each={props.controller.accounts()}>
+      {(account) => (
+        <ConnectedCard
+          title={props.copy.gmail}
+          description={account.email}
+          icon={<Icon name="mail" />}
+          status={account.refreshFailed ? props.copy.googleRefreshFailed : props.copy.connected}
+          needsAttention={account.refreshFailed}
+          meta={props.meta}
+          disconnectAction={props.copy.disconnect}
+          manageAction={props.copy.manage}
+          disconnectDisabled={props.disconnecting || props.controller.busy()}
+          onDisconnect={() => {
+            const controller = props.controller;
+            void props.confirmDisconnect(account.accountId, account.email, () =>
+              controller.disconnectAccount(account.accountId),
+            );
+          }}
+          onManage={() => {
+            props.controller.setSelectedAccountId(account.accountId);
+            props.open("gmail");
+          }}
+        />
+      )}
+    </For>
+  );
+}
+
 export function GmailConnectionsDialog(props: {
   controller: GmailConnectionsController;
   copy: GmailConnectionsCopy;
   disconnecting: boolean;
   confirmDisconnect: (key: string, title: string, disconnect: () => Promise<void>) => Promise<void>;
 }) {
-  const [selectedAccountId, setSelectedAccountId] = createSignal<string | null>(null);
   const selectedAccount = createMemo(() => {
     const accounts = props.controller.accounts();
-    return accounts.find((account) => account.accountId === selectedAccountId()) ?? accounts[0];
+    return (
+      accounts.find((account) => account.accountId === props.controller.selectedAccountId()) ??
+      accounts[0]
+    );
   });
 
   return (
@@ -451,7 +503,7 @@ export function GmailConnectionsDialog(props: {
                 type="button"
                 class="apps-connections__gmail-account-select"
                 aria-pressed={selectedAccount()?.accountId === account.accountId ? "true" : "false"}
-                onClick={() => setSelectedAccountId(account.accountId)}
+                onClick={() => props.controller.setSelectedAccountId(account.accountId)}
               >
                 <span class="apps-connections__gmail-avatar" aria-hidden="true">
                   {account.email.slice(0, 1).toUpperCase()}
@@ -486,6 +538,19 @@ export function GmailConnectionsDialog(props: {
       <Show when={selectedAccount()} keyed>
         {(account) => (
           <div class="apps-connections__gmail-permissions">
+            <Show when={account.refreshFailed}>
+              <InlineAlert tone="danger" role="alert">
+                {props.copy.googleRefreshFailed}
+                <button
+                  type="button"
+                  class="btn btn--sm"
+                  disabled={props.controller.busy()}
+                  onClick={() => void props.controller.authorize(["read"], account.accountId)}
+                >
+                  {props.copy.gmailAddAccess}
+                </button>
+              </InlineAlert>
+            </Show>
             <p class="apps-connections__gmail-permissions-description">
               {props.copy.gmailPermissionsDescription}
             </p>

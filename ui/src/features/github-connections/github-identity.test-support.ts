@@ -31,6 +31,7 @@ export function githubIdentityViewFixture(
     personal: null,
     system: null,
     loading: false,
+    verificationFailed: false,
     busy: false,
     error: null,
     statusCompletion: undefined,
