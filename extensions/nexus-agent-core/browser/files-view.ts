@@ -2,10 +2,10 @@
 import { tr } from "../src/i18n.js";
 import type { VaultExtractionStatus } from "../src/store/vault-text-types.js";
 import type { VaultFileRecord } from "../src/store/vault-types.js";
-import { VAULT_UPLOAD_MAX_BYTES, vaultDisplayName } from "../src/vault-ui.js";
+import { VAULT_UPLOAD_MAX_BYTES } from "../src/vault-ui.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
-import { openFileMenu } from "./file-menu.ts";
+import { openFileMenu, vaultDisplayPath } from "./file-menu.ts";
 import { note, toBase64 } from "./file-parts.ts";
 
 function field<T extends HTMLInputElement | HTMLTextAreaElement>(
@@ -197,15 +197,15 @@ export function fileSearchDialog(ctx: ActionContext): void {
         for (const item of reply.items) {
           const row = document.createElement("div");
           row.className = "nx-row";
-          const displayName = vaultDisplayName(item);
+          const path = vaultDisplayPath(item);
           const name = document.createElement("span");
           name.className = "nx-value";
-          name.textContent = item.folder === "" ? displayName : `${item.folder}/${displayName}`;
+          name.textContent = path;
           const open = document.createElement("button");
           open.type = "button";
           open.className = "nx-btn";
           open.textContent = "•••";
-          open.setAttribute("aria-label", displayName);
+          open.setAttribute("aria-label", path);
           open.addEventListener("click", () =>
             openFileMenu(
               {

@@ -117,6 +117,10 @@ function shareFile(ctx: ActionContext, file: VaultFileRecord) {
   });
 }
 
+export function vaultDisplayPath(file: VaultFileRecord): string {
+  return `${file.folder}/${vaultDisplayName(file)}`;
+}
+
 export function openFileMenu(
   ctx: ActionContext,
   file: VaultFileRecord,
@@ -127,7 +131,7 @@ export function openFileMenu(
   const menu = document.createElement("div");
   menu.className = "nx-file-menu";
   menu.setAttribute("role", "group");
-  menu.setAttribute("aria-label", displayName);
+  menu.setAttribute("aria-label", vaultDisplayPath(file));
   const lifecycle = new AbortController();
   const close = () => {
     lifecycle.abort();
@@ -345,9 +349,9 @@ export function openFileMenu(
           ...dialog,
           title: label,
           build(body, changed) {
-            body.textContent = zh
-              ? `将“${displayName}”移入回收站？`
-              : `Move “${displayName}” to trash?`;
+            const target = vaultDisplayPath(file);
+            body.style.overflowWrap = "anywhere";
+            body.textContent = zh ? `将“${target}”移入回收站？` : `Move “${target}” to trash?`;
             if (purge) {
               const ack = document.createElement("label");
               check.type = "checkbox";
@@ -355,8 +359,8 @@ export function openFileMenu(
               ack.append(
                 check,
                 zh
-                  ? `永久删除“${displayName}”，此操作无法撤销。`
-                  : `Permanently delete “${displayName}”. This cannot be undone.`,
+                  ? `永久删除“${target}”，此操作无法撤销。`
+                  : `Permanently delete “${target}”. This cannot be undone.`,
               );
               body.replaceChildren(ack);
             }

@@ -127,6 +127,43 @@ describe("files content search", () => {
     expect(dialog.textContent).toContain("keep.md");
     expect(f.calls.filter((c) => c.method === "nexus.vault.search")).toHaveLength(2);
   });
+  it("identifies same-name copies through search, cancellation and trash confirmation", async () => {
+    const items = ["Team/Reports", ""].map((folder, i) =>
+      file({ id: "Copy" + i, displayName: "summary.txt", folder }),
+    );
+    const f = fixture(
+      {
+        search: {
+          items,
+          total: 2,
+          mode: "fts",
+          unindexed: { pending: 0, failed: 0, unsupported: 0 },
+        },
+      },
+      props,
+    );
+    await flush();
+    click(f.container, 'button[data-nx-act="file-search"]');
+    const search = f.dialog();
+    search.querySelector("input")!.value = "summary";
+    buttonByText(search, "搜索")!.click();
+    await flush();
+    const buttons = search.querySelectorAll<HTMLButtonElement>(".nx-row button");
+    expect(buttons).toHaveLength(2);
+    for (const [index, path] of ["Team/Reports/summary.txt", "/summary.txt"].entries()) {
+      const button = buttons[index]!;
+      expect(button.getAttribute("aria-label")).toBe(path);
+      button.click();
+      buttonByText(f.container, "移入回收站")!.click();
+      const confirm = Array.from(f.container.querySelectorAll<HTMLElement>(".nx-dialog")).at(-1)!;
+      expect(confirm.querySelector(".nx-body")?.textContent).toContain("“" + path + "”");
+      expect(f.writes()).toEqual([]);
+      buttonByText(confirm, index === 0 ? "取消" : "移入回收站")!.click();
+      await flush();
+    }
+    expect(f.writes()).toEqual([{ method: "nexus.vault.trash", params: { fileId: "Copy1" } }]);
+  });
+
   it("offers the menu on search results outside the current page", async () => {
     const f = fixture(
       {
