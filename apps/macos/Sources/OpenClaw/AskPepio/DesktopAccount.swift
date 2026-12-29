@@ -274,10 +274,46 @@ enum DesktopAccount {
         guard let current, current.user == verified.user, current.token == verified.token else {
             throw Failure.identity
         }
-        try self.unlockManagedModel(in: directory, user: verified.user, email: verified.email, freshLogin: false, refresh: verified.refreshToken)
+        try self.unlockManagedModel(
+            in: directory,
+            user: verified.user,
+            email: verified.email,
+            freshLogin: false,
+            refresh: verified.refreshToken,
+            instanceID: verified.instanceID)
     }
 
-    static func unlockManagedModel(in directory: URL, user: UUID, email: String, freshLogin: Bool = true, refresh: String? = nil) throws {
+    static func accountGrants(origin: URL, refresh: String, instanceID: UUID?) -> [String] {
+        let digest = SHA256.hash(data: Data(refresh.utf8))
+        func proof(_ domain: String) -> String {
+            var seed = Data(domain.utf8)
+            seed.append(contentsOf: digest)
+            return SHA256.hash(data: seed).map { String(format: "%02x", $0) }.joined()
+        }
+        var grants = [
+            origin.absoluteString, proof("askpepio-share-v1:"), proof("askpepio-models-v1:"),
+            proof("askpepio-privacy-v1:"),
+        ]
+        // Gateway can report while the app is closed. Renewal stays in Keychain.
+        if let instanceID {
+            grants += [
+                "", // Keep the directory grant slot empty on installations without directory access.
+                proof("askpepio-instance-v1:"),
+                instanceID.uuidString.lowercased(),
+                AskPepioAccountText.resolvedLanguage(),
+            ]
+        }
+        return grants
+    }
+
+    static func unlockManagedModel(
+        in directory: URL,
+        user: UUID,
+        email: String,
+        freshLogin: Bool = true,
+        refresh: String? = nil,
+        instanceID: UUID? = nil) throws
+    {
         guard freshLogin || !self.requiresSignIn(in: directory) else { throw Failure.identity }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -296,16 +332,14 @@ enum DesktopAccount {
         }
         var fieldsToWrite = [userID, secret, email]
         if let refresh, let origin = try? AskPepioAccounts().origin {
-            let digest = SHA256.hash(data: Data(refresh.utf8))
-            func proof(_ domain: String) -> String {
-                var seed = Data(domain.utf8)
-                seed.append(contentsOf: digest)
-                return SHA256.hash(data: seed).map { String(format: "%02x", $0) }.joined()
+            if instanceID != nil {
+                let file = directory.appendingPathComponent("device-id")
+                let device = try Data(AskPepioAccounts.deviceID().utf8)
+                if (try? Data(contentsOf: file)) != device {
+                    try device.write(to: file, options: .atomic)
+                }
             }
-            fieldsToWrite += [
-                origin.absoluteString, proof("askpepio-share-v1:"), proof("askpepio-models-v1:"),
-                proof("askpepio-privacy-v1:"),
-            ]
+            fieldsToWrite += self.accountGrants(origin: origin, refresh: refresh, instanceID: instanceID)
         }
         let updated = fieldsToWrite.joined(separator: "\n")
         if updated != previous { try Data(updated.utf8).write(to: owner, options: .atomic) }
@@ -396,28 +430,25 @@ enum DesktopAccount {
             }
         }
         guard result.success else { throw Failure.setup }
-        if login.instanceId != nil {
-            let file = self.loginDirectory(profile).appendingPathComponent("device-id")
-            try Data(AskPepioAccounts.deviceID().utf8).write(to: file, options: .atomic)
-        }
         try self.insert("session", JSONEncoder().encode(session))
         guard try self.session()?.token == session.token else { throw Failure.identity }
-        try self.unlockManagedModel(in: self.loginDirectory(profile), user: session.user, email: session.email, refresh: session.refreshToken)
+        try self.unlockManagedModel(
+            in: self.loginDirectory(profile),
+            user: session.user,
+            email: session.email,
+            refresh: session.refreshToken,
+            instanceID: session.instanceID)
     }
 
     @MainActor private static var signingOut = false
 
-    @MainActor static func signOutAndReturnToLogin(receipt: String? = nil) async throws {
+    @MainActor static func signOutAndReturnToLogin() async throws {
         guard !self.signingOut else { return }
         guard let session = try self.session() else { throw Failure.identity }
         self.signingOut = true
         UserLogUpload.shared.stop()
         do {
             try await self.endSession(session)
-            if let receipt, let client = try? AskPepioAccounts(), let device = try? AskPepioAccounts.deviceID() {
-                let body = try JSONEncoder().encode(["device_id": device, "receipt": receipt])
-                _ = try? await client.send(path: "v1/instances/logout-ack", body: body, token: nil)
-            }
             try self.reopenAfterExit()
             AppDelegate.requestTermination()
         } catch {

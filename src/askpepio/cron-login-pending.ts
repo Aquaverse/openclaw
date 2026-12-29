@@ -2,6 +2,7 @@ import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { isManagedMaintenanceJob } from "../cron/maintenance-job.js";
 import type { CronServiceContract } from "../cron/service-contract.js";
 import type { CronEvent, CronJob } from "../cron/types.js";
+import type { GatewayRequestContext } from "../gateway/server-methods/types.js";
 
 export class AskPepioCronLoginPending extends Error {
   constructor() {
@@ -9,14 +10,21 @@ export class AskPepioCronLoginPending extends Error {
   }
 }
 
-export function createWorkspaceCronLifecycle(cfg: OpenClawConfig, storePath: string) {
+export function createWorkspaceCronLifecycle(
+  cfg: OpenClawConfig,
+  storePath: string,
+  getContext?: () => GatewayRequestContext | undefined,
+) {
   let proactiveJobId: string | undefined;
   let unsubscribe: (() => void) | undefined;
-  let instance: Awaited<ReturnType<typeof import("./dev-instance.js").openDevInstance>>;
+  let instance:
+    | ReturnType<typeof import("./workspace-reporting.js").bindWorkspaceReporting>
+    | undefined;
   const logOnlyFailure = (job: CronJob) =>
     job.id === proactiveJobId || isManagedMaintenanceJob(job);
   return {
     userRun(event: CronEvent, job?: CronJob) {
+      instance?.changed();
       if (
         !job ||
         logOnlyFailure(job) ||
@@ -28,21 +36,27 @@ export function createWorkspaceCronLifecycle(cfg: OpenClawConfig, storePath: str
       return true;
     },
     logOnlyFailure,
+    started() {
+      instance?.start();
+    },
     stop() {
       instance?.stop();
       instance = undefined;
       unsubscribe?.();
       unsubscribe = undefined;
     },
-    async prepare(cron: CronServiceContract, stopped: () => boolean) {
+    async prepare(cron: CronServiceContract, stopped: () => boolean, enabled = true) {
       const account = await import("./browser-login.js");
       const managed = account.requiresAskPepioLogin();
-      if (!managed && !account.hasAskPepioCronWorkspace(cfg)) {
+      if (
+        (!enabled && (!managed || !account.hasActiveAskPepioWorkspace())) ||
+        (!managed && !account.hasAskPepioCronWorkspace(cfg))
+      ) {
         return;
       }
       const { hasWorkspaceCronCredential, repairWorkspaceCronAccounts } =
         await import("./workspace-cron.js");
-      if (managed && !(await hasWorkspaceCronCredential(cfg))) {
+      if (enabled && managed && !(await hasWorkspaceCronCredential(cfg))) {
         throw new AskPepioCronLoginPending();
       }
       if (stopped()) {
@@ -62,38 +76,20 @@ export function createWorkspaceCronLifecycle(cfg: OpenClawConfig, storePath: str
           github.clearGitHubCredentialVerificationCache();
         }
       }
-      proactiveJobId = await repairWorkspaceCronAccounts(cfg, cron, storePath);
-      if (
-        !stopped() &&
-        managed &&
-        process.env.ASKPEPIO_DEV_WEB_MANAGED === "1" &&
-        process.env.OPENCLAW_PROFILE === "dev" &&
-        process.env.OPENCLAW_STATE_DIR &&
-        !instance
-      ) {
-        const session = account.workspaceCatalogSession();
-        if (!session) {
-          return;
-        }
-        const current = account.captureWorkspaceLogin();
-        const { openDevInstance } = await import("./dev-instance.js");
-        const reporter = await openDevInstance(
-          process.env.OPENCLAW_STATE_DIR + "/desktop-account",
-          session.accounts,
-          session.owner,
-        ).catch(() => {
-          console.warn("[AskPepio] Could not open development instance credentials.");
-        });
-        if (reporter && !stopped() && current()) {
-          instance = reporter;
-          reporter.start((receipt) => {
-            if (!stopped() && current()) {
-              void account
-                .endDevSession(receipt)
-                .then(() => process.kill(process.pid, "SIGTERM"))
-                .catch(() => console.warn("[AskPepio] Could not close revoked session."));
-            }
-          });
+      if (enabled) {
+        proactiveJobId = await repairWorkspaceCronAccounts(cfg, cron, storePath);
+      }
+      if (managed && !stopped() && !instance && getContext) {
+        const { bindWorkspaceReporting } = await import("./workspace-reporting.js");
+        const { resolveStateDir } = await import("../config/state-dir.js");
+        if (!stopped()) {
+          instance = bindWorkspaceReporting(
+            resolveStateDir() + "/desktop-account",
+            cron,
+            getContext,
+            enabled,
+          );
+          await instance.prepared;
         }
       }
     },

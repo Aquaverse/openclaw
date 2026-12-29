@@ -60,12 +60,13 @@ let owner: ReturnType<typeof readBrowserOwner> | undefined;
 const workspaceListeners = new Set<() => void>();
 
 export function onWorkspaceLogout(stop: () => void) {
-  const id = currentOwner()?.id;
+  const login = currentOwner();
   const check = () => {
     if (
       signingOut ||
-      !id ||
-      currentOwner()?.id !== id ||
+      !login ||
+      currentOwner()?.id !== login.id ||
+      currentOwner()?.secret !== login.secret ||
       existsSync(path.join(directory, "sign-in-required"))
     ) {
       stop();
@@ -73,6 +74,23 @@ export function onWorkspaceLogout(stop: () => void) {
   };
   workspaceListeners.add(check);
   return () => workspaceListeners.delete(check);
+}
+
+// A verified desktop upgrade may publish its first reporting grant while
+// the same signed-in Gateway is already running.
+export function onWorkspaceBindingChange(listener: () => void) {
+  workspaceListeners.add(listener);
+  return () => workspaceListeners.delete(listener);
+}
+
+export function lockDesktopWorkspace() {
+  // The native account owner consumes this same lock on launch and while running.
+  const marker = path.join(directory, "sign-in-required");
+  const pending = marker + "." + randomBytes(12).toString("hex");
+  writeFileSync(pending, workspaceModelEndpoint() ?? "", { flag: "wx", mode: 0o600 });
+  renameSync(pending, marker);
+  rmSync(path.join(directory, "browser-owner"), { force: true });
+  invalidateOwner();
 }
 
 function invalidateOwner() {
@@ -465,13 +483,7 @@ export async function handleAskPepioBrowser(
     if (managedDev) {
       await endDevSession();
     } else {
-      // The native account owner consumes this same lock on launch and while running.
-      const marker = path.join(directory, "sign-in-required");
-      const pending = marker + "." + randomBytes(12).toString("hex");
-      writeFileSync(pending, workspaceModelEndpoint() ?? "", { flag: "wx", mode: 0o600 });
-      renameSync(pending, marker);
-      rmSync(path.join(directory, "browser-owner"), { force: true });
-      invalidateOwner();
+      lockDesktopWorkspace();
     }
     if (typeof grant !== "boolean") {
       const revocation = fetch(new URL("/v1/auth/browser/logout", configured), {
