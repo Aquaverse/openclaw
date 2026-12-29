@@ -12,7 +12,7 @@ import { createStorageMock } from "../../test-helpers/storage.ts";
 import { waitForFast } from "../../test-helpers/wait-for.ts";
 import { expectRpc, makeChatHost, requestCalls } from "./chat-host.test-support.ts";
 import { handleSendChat } from "./chat-send-submit.ts";
-import { switchChatModel } from "./chat-session.ts";
+import { switchChatModel, switchChatSetting } from "./chat-session.ts";
 import {
   getPendingChatPickerPatch,
   prepareChatPickerPatch,
@@ -109,6 +109,54 @@ it.each([true, false, "body", "attachments"] as const)(
     expect(readDeferredChatPiiReplace(host, host.sessionKey)).toBeUndefined();
   },
 );
+
+it("waits for re-enabling body protection when a disable is still pending", async () => {
+  const first = createDeferred<SessionsPatchResult>();
+  const last = createDeferred<SessionsPatchResult>();
+  const sessionsResult = createSessionsListResult();
+  Object.assign(sessionsResult.sessions[0]!, { sessionId: "main", piiReplace: "body" });
+  const host = modelHost({
+    sessionsResult,
+    chatMessage: "send after enabling protection",
+    requestHandlers: {
+      "sessions.patch": ({ piiReplace }: { piiReplace: boolean | string }) =>
+        piiReplace === false ? first.promise : last.promise,
+      "sessions.list": sessionsResult,
+      "chat.send": { status: "started" },
+    },
+  });
+
+  const disable = switchChatSetting(host, { kind: "piiReplace", value: false });
+  await waitForFast(() =>
+    expect(requestCalls(host.request, "sessions.patch")[0]?.[1]).toMatchObject({
+      piiReplace: false,
+    }),
+  );
+  const enable = switchChatSetting(host, { kind: "piiReplace", value: "body" });
+  const send = handleSendChat(host);
+  first.resolve({
+    ok: true,
+    key: "main",
+    path: "",
+    entry: { sessionId: "main", piiReplace: false },
+  });
+  await expect(disable).resolves.toBe(true);
+  await waitForFast(() =>
+    expect(requestCalls(host.request, "sessions.patch")[1]?.[1]).toMatchObject({
+      piiReplace: "body",
+    }),
+  );
+  expect(requestCalls(host.request, "chat.send")).toHaveLength(0);
+  last.resolve({
+    ok: true,
+    key: "main",
+    path: "",
+    entry: { sessionId: "main", piiReplace: "body" },
+  });
+  await expect(enable).resolves.toBe(true);
+  await send;
+  expectRpc(host.request, "chat.send");
+});
 
 it("materializes one PII draft once while the first session patch is pending", async () => {
   const patch = createDeferred<SessionsPatchResult>();
