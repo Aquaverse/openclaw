@@ -126,7 +126,7 @@ async function seedHistory(
 }
 
 describe("runStartupSessionMaintenanceForTest", () => {
-  it("backfills a shared physical store once across normal and deferred agent discovery", async () => {
+  it.each(["ai.pepio", "other"])("backfills shared stores once for %s", async (label) => {
     const { stateDir, env } = fleetFixture(["main", "worker"]);
     const sharedPath = path.join(stateDir, "shared.sqlite");
     const cfg: OpenClawConfig = {
@@ -202,7 +202,12 @@ describe("runStartupSessionMaintenanceForTest", () => {
         signal: scheduler.signal,
         log,
       });
+      vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", label);
       schedule(normal);
+      if (label === "ai.pepio") {
+        await clock.advanceBy(11750);
+        expect(sharedStarts()).toHaveLength(0);
+      }
       ticks.push(Promise.resolve(clock.advanceBy(250)));
       await entered.promise;
       schedule(deferred);
@@ -221,6 +226,7 @@ describe("runStartupSessionMaintenanceForTest", () => {
         ),
       ).toEqual([]);
     } finally {
+      vi.unstubAllEnvs();
       release.resolve();
       await Promise.all(ticks);
       await scheduler.stop();

@@ -204,7 +204,7 @@ async function createFixture(allow?: string[], throughSearch = false, scheduled 
       return Response.json({
         total_count: 21,
         incomplete_results: false,
-        items: [searchItem(page, { assignees: [{ login: "reader" }] })],
+        items: [searchItem(page, { labels: [{ name: "bug" }], assignees: [{ login: "reader" }] })],
       });
     }
     return Response.json({
@@ -397,6 +397,7 @@ describe("GitHub agent reader", () => {
       });
       expect((await reader.read()).details).toMatchObject({ title: "Public reader issue" });
       expect((await reader.search({ assignee: "@me" })).details).toMatchObject({
+        items: [{ labels: [{ name: "bug" }], assignees: [{ login: "reader" }] }],
         repository: "octocat/reader",
       });
       expect(

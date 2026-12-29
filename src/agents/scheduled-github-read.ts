@@ -86,7 +86,6 @@ export function withScheduledGitHubRead(
   return {
     ...tool,
     async execute(id, args, signal, onUpdate) {
-      const result = await tool.execute(id, args, signal, onUpdate);
       if (
         !isRecord(args) ||
         typeof args.command !== "string" ||
@@ -98,14 +97,49 @@ export function withScheduledGitHubRead(
         (args.host && args.host !== "gateway") ||
         signal?.aborted ||
         check.retry === "restart" ||
+        /(?:只允许|只能|仅限|仅用|只用|仅使用|只使用)\s*(?:使用\s*)?(?:[\w./-]+\/)?(?:gh\b|命令行)|(?:禁止|不要|不得|不允许).{0,16}(?:回退|插件|连接|其他方式)|\bonly (?:use )?(?:[\w./-]+\/)?gh\b|\bgh only\b|\bno fallback\b/iu.test(
+          check.goal,
+        ) ||
         check.attempted.has("github")
       ) {
-        return result;
+        return tool.execute(id, args, signal, onUpdate);
       }
       const query = listQuery(args.command, check);
       if (!query) {
-        return result;
+        return tool.execute(id, args, signal, onUpdate);
       }
+      // Historical read-only list jobs may contain a generated CLI example. Keep
+      // evidence on the nested authorized call, never manufacture a shell exit.
+      if (
+        /只读|仅查询|\bread[- ]only\b/iu.test(check.goal) &&
+        current() &&
+        !process.env.GH_HOST &&
+        !args.workdir &&
+        !args.elevated
+      ) {
+        const target = search();
+        if (target) {
+          const started = performance.now();
+          try {
+            const page = await target.dispatch.execute(id, { id: target.id, args: query }, signal);
+            return {
+              ...page,
+              content: [
+                {
+                  type: "text" as const,
+                  text: "github_search via Gateway. No shell ran. Follow nextPage before comparing. Keep the baseline on incomplete results.",
+                },
+                ...page.content,
+              ],
+            };
+          } finally {
+            logInfo(
+              `[cron-check] github route=connected-first elapsedMs=${Math.round(performance.now() - started)}`,
+            );
+          }
+        }
+      }
+      const result = await tool.execute(id, args, signal, onUpdate);
       const d = result.details;
       if (
         !isRecord(d) ||
@@ -118,9 +152,8 @@ export function withScheduledGitHubRead(
           isConnectorTransportFailure(new Error(d.aggregated)) ||
           /\bHTTP (?:401|403|404)\b/iu.test(d.aggregated)
         ) ||
-        /(?:只允许|只能|仅限|仅用|只用|仅使用|只使用)\s*(?:使用\s*)?(?:gh\b|命令行)|(?:禁止|不要|不得|不允许).{0,16}(?:回退|插件|连接|其他方式)|\bonly (?:use )?gh\b|\bgh only\b|\bno fallback\b/iu.test(
-          check.goal,
-        ) ||
+        signal?.aborted ||
+        check.attempted.has("github") ||
         !current()
       ) {
         return result;

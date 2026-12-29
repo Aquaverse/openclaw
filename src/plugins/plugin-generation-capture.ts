@@ -16,6 +16,7 @@ import {
   linkPluginGenerationDependency,
 } from "./plugin-generation-file-capture.js";
 import { getPluginGenerationMetrics } from "./plugin-generation-metrics.js";
+import { createGenerationPackageIndex } from "./plugin-generation-package-index.js";
 import { createPluginGenerationReceipt } from "./plugin-generation-receipt.js";
 import { createPluginGenerationReferenceCapture } from "./plugin-generation-reference-capture.js";
 import {
@@ -52,7 +53,6 @@ import {
   type PluginPackageCapture,
   type PluginModuleCapture,
   isPluginPackageFile as inPackage,
-  findPluginCapturedPackage,
 } from "./plugin-package-metadata-capture.js";
 import {
   createPluginSourceDirectoryCapture,
@@ -124,8 +124,8 @@ export function* createPluginGenerationArtifactSteps(
     string,
     PluginPackageCapture & { materializeSteps(entry?: string): Generator<void, void, void> }
   >();
-  const packageForFile = (filename: string) =>
-    findPluginCapturedPackage(packages, filename, directory)?.owner;
+  const packageIndex = createGenerationPackageIndex(packages, directory);
+  const packageForFile = (filename: string) => packageIndex.find(filename)?.owner;
   const capturedPaths = new Map<string, string>();
   const capturedDirectories = new Set(retained?.source.directories);
   const hostModuleLinks = new Set<string>();
@@ -256,6 +256,7 @@ export function* createPluginGenerationArtifactSteps(
       }
     }
     packages.set(root, owner);
+    packageIndex.add(destination, owner);
     const sourceLinks = createPluginSourceLinkCapture();
     const copy = createPluginGenerationFileCapture({
       boundary,
@@ -314,6 +315,7 @@ export function* createPluginGenerationArtifactSteps(
       const link = path.join(lookupDirectory, "node_modules", name);
       const dependencyPackage = packages.get(dependency.root)!;
       dependencyPackage.links.add(link);
+      packageIndex.add(link, dependencyPackage);
       try {
         if (linkPluginGenerationDependency(link, captured)) {
           additions.add(link);
@@ -692,7 +694,7 @@ export function* createPluginGenerationArtifactSteps(
         captureAdmitted,
         captureExecutableFile,
         executable: Boolean(execute),
-        packages,
+        findPackage: packageIndex.find,
         directory,
       }),
       dispose: owner.dispose,

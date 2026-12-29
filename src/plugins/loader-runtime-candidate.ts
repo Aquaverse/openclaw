@@ -37,6 +37,8 @@ import { resolvePluginRegistrationPlan } from "./loader-registration-plan.js";
 import {
   type AuthorizedDreamingSidecar,
   recordPluginStartupDiagnostics,
+  traceDesktopPluginPreparation,
+  pluginStartupRunner,
   preparePluginLoadRecord,
   prepareRuntimePluginConfig,
   type PreparedPluginConfig,
@@ -70,7 +72,6 @@ import {
 } from "./runtime-degraded-state.js";
 import { recordImportedPluginId } from "./runtime.js";
 import { hasKind, kindsEqual } from "./slots.js";
-import { encodeStartupTraceSegment } from "./startup-trace-segment.js";
 import type { OpenClawPluginModule, PluginLogger } from "./types.js";
 
 type PluginRegistryBuilder = ReturnType<typeof createPluginRegistry>;
@@ -497,13 +498,7 @@ export function* loadRuntimePluginCandidate(params: {
   let failed = false;
   const beforeModuleLoad = performance.now();
   const artifactPreparationMs = beforeModuleLoad - beforeArtifactPreparation;
-  const traceRun = <T>(run: () => T): T =>
-    params.options.startupTrace?.run
-      ? params.options.startupTrace.run(
-          `plugins.gateway-load.plugin.${encodeStartupTraceSegment(record.id)}`,
-          run,
-        )
-      : run();
+  const traceRun = pluginStartupRunner(params.options.startupTrace, record.id);
   try {
     const moduleOwner = {
       record,
@@ -523,7 +518,9 @@ export function* loadRuntimePluginCandidate(params: {
         yield async () => {
           const started = performance.now();
           try {
-            await traceRun(() => params.loadPluginModule.prepare(safeSource, moduleOwner));
+            await traceDesktopPluginPreparation(params.logger, record.id, () =>
+              traceRun(() => params.loadPluginModule.prepare(safeSource, moduleOwner)),
+            );
           } finally {
             modulePreparationMs = performance.now() - started;
           }

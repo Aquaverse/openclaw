@@ -127,6 +127,20 @@ async function searchWithIdentity(
       title: truncateUtf16Safe(requiredString(item, "title"), 512),
       state: item.state,
       updatedAt: requiredString(item, "updated_at"),
+      ...(assignee && Array.isArray(item.assignees)
+        ? {
+            assignees: item.assignees.map((user: unknown) => ({
+              login: requiredString(isRecord(user) ? user : {}, "login"),
+            })),
+          }
+        : {}),
+      ...(assignee && Array.isArray(item.labels)
+        ? {
+            labels: item.labels.map((label: unknown) => ({
+              name: requiredString(isRecord(label) ? label : {}, "name"),
+            })),
+          }
+        : {}),
     };
   });
   // Visibility can change while authenticated search is pending; do not disclose that page.

@@ -6,6 +6,7 @@ import { projectAgentToolDefinition } from "../prepared-tool-definition.js";
 import { canonicalizeSessionEntry } from "../sessions/session-manager-persistence-entry.js";
 import type { SessionEntry } from "../sessions/session-manager-types.js";
 import * as promptPool from "../sessions/system-prompt-pool.js";
+import { webSearchSetupNotice } from "../system-prompt-tool-list.js";
 import type { AnyAgentTool } from "../tools/common.js";
 import { createComputerTool } from "../tools/computer-tool.js";
 import {
@@ -229,6 +230,19 @@ describe("system prompt series", () => {
     await persist(entries);
     fixture.reload();
     expect(project(current, entries).seriesStatus).toBe("pinned");
+  });
+
+  it("pins a long tool list when only the optional setup notice changes", () => {
+    const tools = "## Tooling\n" + "x".repeat(15000) + "\n";
+    const original = tools + webSearchSetupNotice() + "\nPolicy";
+    project(original);
+    const next = project(tools + "Policy");
+    expect(next.systemPrompt).toBe(original);
+    expect(next.restart).toBe(false);
+    expect(JSON.stringify(next.update)).toContain("Web Search Setup");
+    expect(JSON.stringify(next.update)).not.toContain("x".repeat(100));
+    expect(project(original).restart).toBe(false);
+    expect(project(tools + "Changed").restart).toBe(true);
   });
 
   it("refreshes even a small product identity change without appending it to the task", () => {

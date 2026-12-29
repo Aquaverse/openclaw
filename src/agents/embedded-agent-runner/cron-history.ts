@@ -47,7 +47,7 @@ export function projectCronHistory(
   const hasBaseline =
     /\nAutomation scratch \(revision \d+\):\n\S/u.test(prompt) &&
     !prompt.includes("[Scratch shortened for this prompt;");
-  if (ranges.length <= (hasBaseline ? 3 : 8)) {
+  if (!hasBaseline && ranges.length <= 8) {
     return messages;
   }
   const keep = hasBaseline ? 2 + (ranges.length % 2) : 5 + ((ranges.length - 5) % 4);
@@ -66,13 +66,23 @@ export function projectCronHistory(
     }
     from = stop;
   }
+  for (let i = from; i < messages.length; i++) {
+    result.push(messages[i]!);
+  }
   if (hasBaseline) {
     // Prior schema dumps are stale. Preserve call pairing and all actual lookup/write results.
     let eligible = false;
     for (const [index, row] of result.entries()) {
       if (row.role === "user") {
         const source = normalizeInputProvenance("provenance" in row ? row.provenance : undefined);
-        eligible = !source || source.kind === "external_user";
+        eligible =
+          !source ||
+          source.kind === "external_user" ||
+          (isCronExecutionInputProvenance(source) &&
+            !source?.maintenance &&
+            source?.jobId === input.jobId &&
+            Boolean(source?.runId) &&
+            source?.runId !== input.runId);
       } else if (
         eligible &&
         row.role === "toolResult" &&
@@ -93,5 +103,5 @@ export function projectCronHistory(
       }
     }
   }
-  return result.concat(messages.slice(from));
+  return result;
 }

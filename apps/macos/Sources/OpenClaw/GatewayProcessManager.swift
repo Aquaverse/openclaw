@@ -847,7 +847,8 @@ final class GatewayProcessManager {
             readinessPID: instance?.pid)
         let terminal = await self.observeGatewayReadiness(
             context: context,
-            deadlinePolicy: .fixed(timeout: hasListener ? 6.5 : 2),
+            deadlinePolicy: .fixed(timeout: context.attachTimeout(
+                interactive: self.onAuthenticatedStartup != nil, hasListener: hasListener)),
             clock: self.readinessClock)
         AskPepioLaunchTiming.span("gateway.probe", from: probeStart)
         if !hasListener, case .failed = terminal {
@@ -1116,7 +1117,7 @@ extension GatewayProcessManager {
                 guard self.isCurrentGatewayReadiness(context) else { return .superseded }
                 // Health already authenticated. Allow the account UI to load while plugins
                 // register, without publishing readiness or releasing scheduled work.
-                if error is GatewayHealthStartupPending, case .launchd = context.purpose,
+                if error is GatewayHealthStartupPending, context.canPresentWhileStarting,
                    let present = self.onAuthenticatedStartup, let pid = context.readinessPID,
                    context.inspectionFailure == nil, context.port == GatewayEnvironment.gatewayPort(),
                    let instance = await AskPepioGatewayListener.describe(port: context.port),

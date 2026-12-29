@@ -32,6 +32,18 @@ struct AskPepioBootstrapTests {
         }
     }
 
+    @Test func interactiveAttachWaitsForPluginStartupOnlyWithAListener() {
+        let context = GatewayProcessManager.GatewayReadinessContext(
+            purpose: .attach, port: 12345, generation: 1, readinessPID: 123,
+            readinessRevision: 0, readinessCandidate: nil, readinessFailure: nil,
+            endpointPIDBeforeProbe: 123, launchAgentInstalled: false,
+            inspectionFailure: nil, migrationDrain: false)
+        #expect(context.canPresentWhileStarting)
+        #expect(context.attachTimeout(interactive: true, hasListener: true) == 15)
+        #expect(context.attachTimeout(interactive: false, hasListener: true) == 6.5)
+        #expect(context.attachTimeout(interactive: true, hasListener: false) == 2)
+    }
+
     @Test func onlyAnUnchangedAccountServiceGetsTheLongAuditProbe() {
         func budget(pid: Int32?, installed: Bool = false, account: Bool = true) -> Double {
             GatewayProcessManager.GatewayReadinessContext(

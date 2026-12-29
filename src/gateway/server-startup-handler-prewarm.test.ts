@@ -416,3 +416,25 @@ it.each(["close", "restart"] as const)(
     }
   },
 );
+
+it.skipIf(process.platform !== "darwin")(
+  "warms only desktop history with a reclaimable reserve",
+  async () => {
+    vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+    try {
+      vi.spyOn(hostMemory, "isConstrainedProcessLowOnMemory").mockReturnValue(true);
+      const available = vi
+        .spyOn(hostMemory, "readProcessAvailableMemoryBytes")
+        .mockReturnValue(1024 ** 3);
+      expect(scheduleGatewayPrewarm(prewarmOptions())).toHaveLength(0);
+      available.mockReturnValue(3 * 1024 ** 3);
+      sidecars.push(...scheduleGatewayPrewarm(prewarmOptions()));
+      await drainPrewarm();
+      expect(mocks.prewarmGatewaySessionHistory).toHaveBeenCalledOnce();
+      expect(mocks.events).toEqual([]);
+      expect(mocks.prewarmLocalWorkspaceTemplates).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);

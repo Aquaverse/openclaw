@@ -64,7 +64,7 @@ import {
 } from "./attempt-tool-construction-plan.js";
 import { buildEmbeddedAttemptToolRunContext } from "./attempt-tool-run-context.js";
 import type { EmbeddedRunAttemptInternalParams } from "./internal-params.js";
-import { isScheduledCliLookup } from "./scheduled-tool-plan.js";
+import { isScheduledGitHubLookup } from "./scheduled-tool-plan.js";
 import type { EmbeddedRunAttemptParams } from "./types.js";
 
 type OpenClawCodingToolsOptions = NonNullable<
@@ -267,18 +267,18 @@ export async function prepareEmbeddedAttemptToolBase(params: {
       toolNames: [name],
       warn: () => undefined,
     }).length === 1;
-  const cliLookup =
+  const githubLookup =
     !forceDirectMessageTool &&
     (!attempt.toolsAllow || (attempt.toolsAllow.length === 1 && attempt.toolsAllow[0] === "*")) &&
-    isScheduledCliLookup(attempt.inputProvenance, getScheduledCheck(attempt.runId));
-  if (cliLookup) {
-    log.info("[cron-check] discovery=cli-read mcp=skipped channels=skipped webSearch=skipped");
+    isScheduledGitHubLookup(attempt.inputProvenance, getScheduledCheck(attempt.runId));
+  if (githubLookup) {
+    log.info("[cron-check] discovery=github-read mcp=skipped channels=skipped webSearch=skipped");
   }
   const resolveWebSearchRoute = () =>
     resolveNativeWebSearchRoute({
       ...buildConversationContext(),
       agentId: params.setup.sessionAgentId,
-      webSearchEnabled: !cliLookup && attempt.toolOverrides?.webSearch !== false,
+      webSearchEnabled: !githubLookup && attempt.toolOverrides?.webSearch !== false,
       sandboxToolPolicy: params.setup.sandbox?.tools,
       authStore: attempt.authProfileStore,
       preparedRequesterPolicy: runtimeCapabilityProfile.policy,
@@ -362,7 +362,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
         requireWorkspaceOnly: attempt.requireWorkspaceOnly,
         sessionReadScopeKey: attempt.sessionReadScopeKey,
         sessionConfigSource: attempt.oneShotCliRun ? "pinned" : "runtime",
-        webSearchEnabled: !cliLookup && attempt.toolOverrides?.webSearch !== false,
+        webSearchEnabled: !githubLookup && attempt.toolOverrides?.webSearch !== false,
         onWebSearchConfiguration: (configured) => {
           webSearchUnconfigured =
             !configured &&
@@ -387,7 +387,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
         includeCoreTools: toolConstructionPlan.includeCoreTools,
         includeToolSearchControls: toolSearchControlsEnabledForRun,
         toolSearchCatalogExecutor: params.toolSearchCatalogExecutor,
-        toolConstructionPlan: cliLookup
+        toolConstructionPlan: githubLookup
           ? {
               ...toolConstructionPlan.codingToolConstructionPlan,
               includeChannelTools: false,
@@ -462,7 +462,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     ...(attempt.permissionChange?.baseExecOverrides ?? attempt.execOverrides),
   };
   const mcpDiscovery = startAttemptMcpDiscovery({
-    skipMcp: cliLookup,
+    skipMcp: githubLookup,
     agentDir: params.agentDir,
     attempt,
     setup: params.setup,

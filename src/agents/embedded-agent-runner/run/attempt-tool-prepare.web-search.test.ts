@@ -343,6 +343,8 @@ it.each([
   ["只读，通过 exec 运行 gh issue list，使用 MCP", false, true],
   ["只读，通过 exec 运行 gh issue list", true, true],
   ["read-only gh pr list", false, false],
+  ["只读，查询 GitHub team/project 的 issues", false, false],
+  ["read-only GitHub issue search and Slack notification", false, true],
 ] as const)(
   "selects channel and web discovery for %s (maintenance %s)",
   async (goal, maintenance, full) => {

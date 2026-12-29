@@ -3,6 +3,12 @@ import { productMessage } from "../shared/product-runtime-name.js";
 import { buildOpenClawToolFallbackText } from "./prompt-surface.js";
 import { AUTOMATIONS_TOOL_NAME } from "./tools/automations-tool-name.js";
 
+export function webSearchSetupNotice() {
+  return productMessage(
+    "Web search is supported but not configured. Set it up with `openclaw configure --section web` or Settings → Ask OpenClaw; `web_search` is unavailable until configured.",
+  );
+}
+
 type SystemPromptToolListParams = {
   visibleTools: ReadonlyMap<string, string>;
   availableTools: ReadonlySet<string>;
@@ -137,11 +143,7 @@ export function buildSystemPromptToolingSection(params: {
         ]
       : []),
     ...(params.webSearchUnconfigured && !availableTools.has("web_search")
-      ? [
-          productMessage(
-            "Web search is supported but not configured. Set it up with `openclaw configure --section web` or Settings → Ask OpenClaw; `web_search` is unavailable until configured.",
-          ),
-        ]
+      ? [webSearchSetupNotice()]
       : []),
   ];
 }

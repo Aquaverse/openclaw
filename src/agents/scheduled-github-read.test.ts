@@ -110,3 +110,15 @@ it("respects exclusive methods and expired run ownership", async () => {
   await second.wrapped.execute("call", { command });
   expect(second.search).not.toHaveBeenCalled();
 });
+it("routes a legacy read-only list through the live catalog before starting any shell", async () => {
+  const { wrapped, execute, search } = setup("只读，检查 GitHub，通过 exec 运行 " + command);
+  const result = await wrapped.execute("call", { command });
+  expect(search).toHaveBeenCalledOnce();
+  expect(execute).not.toHaveBeenCalled();
+  expect(JSON.stringify(result.content)).toContain("fixture-match");
+});
+it("does not substitute a connector for an exclusive absolute gh path", async () => {
+  const { wrapped, search } = setup("只读，仅用 /opt/homebrew/bin/gh " + command);
+  await wrapped.execute("call", { command });
+  expect(search).not.toHaveBeenCalled();
+});

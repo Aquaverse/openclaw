@@ -692,6 +692,9 @@ extension GatewayLaunchAgentManager {
     {
         let observation = await self.executeDaemonCommand(
             ["status", "--runtime-intent-only", "--json"], invocation: invocation, timeout: timeout, quiet: true)
+        // Inspection runs in an async-let child. Its cancellation must reject
+        // the pin even when the command happened to return a valid payload.
+        try Task.checkCancellation()
         guard case let .success(payload?) = observation else {
             throw GatewayHostingError(message: Self.runtimePinSelectionChanged)
         }

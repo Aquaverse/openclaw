@@ -35,6 +35,11 @@ import {
 } from "./manifest-install-owner.js";
 import type { PluginManifestRecord, PluginManifestRegistry } from "./manifest-registry.js";
 import { shippedNativeSessionCatalogs } from "./native-session-catalog-config.js";
+import {
+  createPluginGenerationMetrics,
+  getPluginGenerationMetrics,
+  withPluginGenerationMetrics,
+} from "./plugin-generation-metrics.js";
 import { normalizePluginPolicyId } from "./plugin-policy-id.js";
 import { capturePluginLifecycleAuthority } from "./registry-lifecycle.js";
 import type { PluginRecord, PluginRegistry } from "./registry.js";
@@ -76,6 +81,33 @@ export function prepareRuntimePluginConfig(params: {
     preparedConfig.input = JSON.stringify(preparedConfig.validation);
   }
   return preparedConfig.validation;
+}
+
+export function pluginStartupRunner(trace: PluginLoadOptions["startupTrace"], id: string) {
+  const name = trace?.run ? `plugins.gateway-load.plugin.${encodeStartupTraceSegment(id)}` : "";
+  return <T>(run: () => T): T => (trace?.run ? trace.run(name, run) : run());
+}
+
+export async function traceDesktopPluginPreparation(
+  logger: PluginLogger,
+  id: string,
+  prepare: () => Promise<void>,
+) {
+  if (process.env.OPENCLAW_LAUNCHD_LABEL !== "ai.pepio" || getPluginGenerationMetrics()) {
+    return prepare();
+  }
+  const metrics = createPluginGenerationMetrics();
+  const started = performance.now();
+  try {
+    await withPluginGenerationMetrics(metrics, prepare);
+  } finally {
+    const elapsed = Math.round(performance.now() - started);
+    if (elapsed >= 250) {
+      logger.info(
+        `[trace:plugins] owner=${encodeStartupTraceSegment(id)} preparationMs=${elapsed} workerMs=${Math.round(metrics.workerMs)} roundTripMs=${Math.round(metrics.hostMs)} captures=${metrics.captures} reuse=${metrics.captureReuse} files=${metrics.packageFiles + metrics.dependencyFiles} copiedBytes=${metrics.copiedBytes}`,
+      );
+    }
+  }
 }
 
 export function recordPluginStartupDiagnostics(

@@ -1,7 +1,10 @@
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { GatewayScheduler } from "../infra/gateway-scheduler.js";
 import { createHostIoPressureProbe } from "../infra/host-io-pressure.js";
-import { isConstrainedProcessLowOnMemory } from "../infra/host-memory.js";
+import {
+  isConstrainedProcessLowOnMemory,
+  readProcessAvailableMemoryBytes,
+} from "../infra/host-memory.js";
 import { getActiveGatewayRootWorkCount } from "../process/gateway-work-admission.js";
 import { scheduleGatewayIdleTask, type GatewayIdleTaskHandle } from "./server-idle-task.js";
 import type { GatewayStartupTrace } from "./server-startup-trace.js";
@@ -17,6 +20,7 @@ type GatewayHandlerPrewarmItem = {
 };
 
 function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPrewarmItem[] {
+  const desktop = process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio";
   const items: GatewayHandlerPrewarmItem[] = [
     {
       name: "session-history-worker",
@@ -51,7 +55,7 @@ function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPre
     { name: "session-key", load: () => import("./server-session-key.js") },
     {
       name: "context-window-cache",
-      notBeforeMs: 5_000,
+      notBeforeMs: desktop ? 20_000 : 5_000,
       load: async (isCancelled) => {
         const { prewarmContextWindowCacheAfterReady } = await import("../agents/context.js");
         if (!isCancelled()) {
@@ -94,13 +98,16 @@ function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPre
     : items;
 }
 
-export function scheduleGatewayHandlerPrewarm(params: {
-  scheduler: GatewayScheduler;
-  getConfig: () => OpenClawConfig;
-  startupTrace?: Pick<GatewayStartupTrace, "measure">;
-  log: { warn: (msg: string) => void };
-  waitForPostReadyWork?: () => Promise<void>;
-}): GatewayIdleTaskHandle {
+export function scheduleGatewayHandlerPrewarm(
+  params: {
+    scheduler: GatewayScheduler;
+    getConfig: () => OpenClawConfig;
+    startupTrace?: Pick<GatewayStartupTrace, "measure">;
+    log: { warn: (msg: string) => void };
+    waitForPostReadyWork?: () => Promise<void>;
+  },
+  historyOnly = false,
+): GatewayIdleTaskHandle {
   let stopped = false;
   const startedAt = params.scheduler.now();
   // Warm code and local facts without executing requests or acquiring live provider catalogs.
@@ -113,7 +120,7 @@ export function scheduleGatewayHandlerPrewarm(params: {
     if (stopped) {
       return;
     }
-    if (nextIndex >= items.length) {
+    if (nextIndex >= items.length || (historyOnly && nextIndex > 0)) {
       return;
     }
     void (async () => {
@@ -175,6 +182,15 @@ export function scheduleGatewayPrewarm(
 ): GatewayIdleTaskHandle[] {
   // Leave scarce cgroup memory to requests; every warmup has a request-time loader.
   if (isConstrainedProcessLowOnMemory()) {
+    // Keep only the first-paint worker on a desktop with reclaimable memory.
+    if (
+      process.platform === "darwin" &&
+      process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" &&
+      readProcessAvailableMemoryBytes() >= 2 * 1024 ** 3 &&
+      params.getConfig().gateway?.controlUi?.enabled !== false
+    ) {
+      return [scheduleGatewayHandlerPrewarm(params, true)];
+    }
     return [];
   }
   const hasIoPressure = createHostIoPressureProbe();
@@ -183,7 +199,7 @@ export function scheduleGatewayPrewarm(
     scheduleGatewayIdleTask({
       id: "startup:dependency-template-prewarm",
       scheduler: params.scheduler,
-      delayMs: 0,
+      delayMs: process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" ? 30_000 : 0,
       retryDelayMs: 60_000,
       repeatDelayMs: 60_000,
       isClosing: () => false,

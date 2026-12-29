@@ -69,15 +69,13 @@ export function* createPluginFrozenGenerationSteps(
     throw new PluginSnapshotDependencyError(filename);
   };
   const assertInput = (filename: string) => {
-    if (!snapshot.sourcePaths.has(inputFor(filename))) {
+    const input = inputFor(filename);
+    if (!snapshot.sourcePaths.has(input)) {
       throw new PluginSnapshotDependencyError(filename);
     }
+    return input;
   };
-  const frozenInput = (filename: string) => {
-    assertInput(filename);
-    return inputFor(filename);
-  };
-  const artifact = yield* create(frozenInput);
+  const artifact = yield* create(assertInput);
   if (artifact.sourceDigest !== snapshot.sourceDigest) {
     if (failureCleanup === "capture") {
       artifact.dispose();
@@ -95,7 +93,9 @@ export function* createPluginFrozenGenerationSteps(
     const alias = capturedAliases.find(([, captured]) => isPathInside(captured, filename));
     return alias ? path.join(alias[0], path.relative(alias[1], filename)) : filename;
   };
-  const assertFrozenModule = (filename: string) => assertInput(sourceInputFor(filename));
+  const assertFrozenModule = (filename: string) => {
+    assertInput(sourceInputFor(filename));
+  };
   const originalFor = (filename: string) => {
     const alias = aliases.find(([, captured]) => isPathInside(captured, filename));
     return alias ? path.join(alias[0], path.relative(alias[1], filename)) : filename;

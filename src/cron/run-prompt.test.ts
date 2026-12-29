@@ -60,6 +60,8 @@ it("keeps a legacy gh command while providing alternate read and baseline rules"
     timeLine: "now",
   });
   expect(commandBody).toContain(message);
+  expect(commandBody).toContain("prefer connected Personal");
   expect(commandBody).toContain("github_search");
+  expect(commandBody).toContain("if installed and authorized");
   expect(commandBody).toContain("last successful baseline");
 });

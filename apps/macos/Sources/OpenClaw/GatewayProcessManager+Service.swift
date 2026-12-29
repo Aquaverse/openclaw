@@ -51,6 +51,20 @@ extension GatewayProcessManager {
         let inspectionFailure: String?
         let migrationDrain: Bool
 
+        // A verified listener can already authenticate while startup plugins are loading.
+        // Only extend interactive desktop attachment, never audits or empty-port probes.
+        func attachTimeout(interactive: Bool, hasListener: Bool) -> TimeInterval {
+            guard hasListener else { return 2 }
+            return interactive && self.readinessPID != nil && self.inspectionFailure == nil ? 15 : 6.5
+        }
+
+        var canPresentWhileStarting: Bool {
+            switch self.purpose {
+            case .attach, .launchd: true
+            case .audit, .child: false
+            }
+        }
+
         // Avoid stacking 1.5s probes behind the same busy event loop. Cold starts,
         // repairs and new processes need frequent probes to observe transitions.
         func probeBudgetMs(accountAudit: Bool) -> Double {

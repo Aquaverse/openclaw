@@ -1,11 +1,20 @@
+import { webSearchSetupNotice } from "../system-prompt-tool-list.js";
 function promptSections(text: string): Map<string, string> {
   const sections = new Map<string, string>();
+  // This optional line is rendered inside the large, otherwise stable Tooling
+  // section. Compare it independently without changing the stored prompt bytes.
+  const notice = webSearchSetupNotice();
   for (const section of text.split(/(?=^## )/m)) {
     const lineEnd = section.indexOf("\n");
     const heading = section.startsWith("## ")
       ? section.slice(0, lineEnd < 0 ? section.length : lineEnd)
       : "";
-    sections.set(heading, (sections.get(heading) ?? "") + section);
+    const separateNotice = heading === "## Tooling" && section.includes(`\n${notice}\n`);
+    if (separateNotice) {
+      sections.set("## Web Search Setup", `## Web Search Setup\n${notice}`);
+    }
+    const body = separateNotice ? section.replace(`\n${notice}\n`, "\n") : section;
+    sections.set(heading, (sections.get(heading) ?? "") + body);
   }
   return sections;
 }

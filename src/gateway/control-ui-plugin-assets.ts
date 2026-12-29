@@ -131,6 +131,10 @@ async function snapshotBrowserBuild(
   const entry = new URL(assetUrl(entryName), "http://localhost").href;
   const pending = new Set(modules.has(entry) ? [entry] : []);
   for (const url of pending) {
+    // Once all modules are reachable, parsing more imports cannot add a preload.
+    if (pending.size === modules.size) {
+      break;
+    }
     // SAFETY: Every queued URL belongs to this immutable asset snapshot.
     const asset = modules.get(url)!;
     let imports;

@@ -56,7 +56,9 @@ export function createGatewaySessionFactsBackfillScheduler(params: {
       scheduleGatewayIdleTask({
         id: `maintenance:transcript-facts:${database.path}`,
         scheduler: params.scheduler,
-        delayMs: 250,
+        // The desktop opens the same store for chat.startup. Defer only the
+        // optional first facts pass, never schema migration or cron admission.
+        delayMs: process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" ? 12_000 : 250,
         repeatDelayMs: () => delayMs,
         retryDelayMs: 1_000,
         waitForReady: params.waitForReady,

@@ -112,3 +112,30 @@ describe("captured package lookup", () => {
     expect(lookup(packages, filename)).toBeUndefined();
   });
 });
+
+it("resolves generated scoped packages and nested links without scanning unrelated owners", async () => {
+  const { createGenerationPackageIndex } = await import("./plugin-generation-package-index.js");
+  const dir = path.resolve("capture");
+  const root = path.join(dir, "package-0/node_modules/@scope/channel");
+  const owner = capturedPackage(root);
+  const link = path.join(root, "node_modules/dep");
+  const dep = capturedPackage(path.join(dir, "package-1/node_modules/dep"), [link]);
+  const packages = new Map([
+    [root, owner],
+    [dep.capturedRoot, dep],
+  ]);
+  const index = createGenerationPackageIndex(packages, dir);
+  index.add(root, owner);
+  index.add(dep.capturedRoot, dep);
+  index.add(link, dep);
+  for (const file of [
+    root,
+    root + "/index.js",
+    root + "-other/x",
+    link + "/a/../b",
+    link + "/node_modules/missing/index.js",
+    root + "/../outside.js",
+  ]) {
+    expect(index.find(file)).toEqual(findPluginCapturedPackage(packages, file, dir));
+  }
+});

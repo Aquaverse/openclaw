@@ -183,7 +183,7 @@ export function scheduleGatewayPostReadyMaintenance(params: {
       scheduleGatewayIdleTask({
         ...idle,
         id: "startup:askpepio-mcp-modules",
-        delayMs: 5000,
+        delayMs: params.cronConfig.gateway?.controlUi?.enabled === false ? 5000 : 15_000,
         retryDelayMs: 1000,
         isBusy: () => isRecovering() || desktopPressure(),
         errorMessage: "AskPepio MCP module preparation failed",
@@ -216,7 +216,7 @@ export function scheduleGatewayPostReadyMaintenance(params: {
       run: async () => {
         // Don't discard freshly warmed history and plugin workers on a healthy desktop.
         // Real pressure notifications and per-worker idle deadlines still apply.
-        if (!isConstrainedProcessLowOnMemory() && readHostFreeMemoryBytes() >= 2 * 1024 ** 3) {
+        if (!desktopPressure() && readHostFreeMemoryBytes() >= 2 * 1024 ** 3) {
           params.log.info("[trace:plugins] startupWorkerTrim=skipped reason=memory-available");
           return;
         }
