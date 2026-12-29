@@ -15,6 +15,7 @@ export function startAttemptMcpDiscovery(params: {
   setup: EmbeddedAttemptSetup;
   isRawModelRun: boolean;
   toolsEnabled: boolean;
+  skipMcp?: boolean;
   runtimeCapabilityProfile: Awaited<ReturnType<typeof prepareConversationCapabilityProfile>>;
 }) {
   const started = performance.now();
@@ -40,7 +41,7 @@ export function startAttemptMcpDiscovery(params: {
     toolDenylist: runtimeCapabilityProfile.policy.explicitToolDenylist,
   };
   const bundleMcpEnabled = shouldCreateBundleMcpRuntimeForAttempt({
-    toolsEnabled: auxiliaryToolsEnabled,
+    toolsEnabled: auxiliaryToolsEnabled && !params.skipMcp,
     toolsAllow: params.attempt.toolsAllow,
     resolveConfiguredMcpNamespaces: () => {
       const configuredNames = Object.keys(params.attempt.config?.mcp?.servers ?? {});

@@ -1,5 +1,6 @@
 import type { SessionPermissionMode } from "../../../../packages/gateway-protocol/src/schema/sessions-row.js";
 import { messageToolOwnsVisibleReply } from "../../../auto-reply/source-reply-delivery-mode.js";
+import { getScheduledCheck } from "../../../infra/agent-run-registry.automation.js";
 import type { DiagnosticTraceContext } from "../../../infra/diagnostic-trace-context.js";
 import { isEmbeddedMode } from "../../../infra/embedded-mode.js";
 import { materializeErrorStack } from "../../../infra/error-graph-internal.js";
@@ -63,6 +64,7 @@ import {
 } from "./attempt-tool-construction-plan.js";
 import { buildEmbeddedAttemptToolRunContext } from "./attempt-tool-run-context.js";
 import type { EmbeddedRunAttemptInternalParams } from "./internal-params.js";
+import { isScheduledCliLookup } from "./scheduled-tool-plan.js";
 import type { EmbeddedRunAttemptParams } from "./types.js";
 
 type OpenClawCodingToolsOptions = NonNullable<
@@ -265,11 +267,18 @@ export async function prepareEmbeddedAttemptToolBase(params: {
       toolNames: [name],
       warn: () => undefined,
     }).length === 1;
+  const cliLookup =
+    !forceDirectMessageTool &&
+    (!attempt.toolsAllow || (attempt.toolsAllow.length === 1 && attempt.toolsAllow[0] === "*")) &&
+    isScheduledCliLookup(attempt.inputProvenance, getScheduledCheck(attempt.runId));
+  if (cliLookup) {
+    log.info("[cron-check] discovery=cli-read mcp=skipped channels=skipped webSearch=skipped");
+  }
   const resolveWebSearchRoute = () =>
     resolveNativeWebSearchRoute({
       ...buildConversationContext(),
       agentId: params.setup.sessionAgentId,
-      webSearchEnabled: attempt.toolOverrides?.webSearch !== false,
+      webSearchEnabled: !cliLookup && attempt.toolOverrides?.webSearch !== false,
       sandboxToolPolicy: params.setup.sandbox?.tools,
       authStore: attempt.authProfileStore,
       preparedRequesterPolicy: runtimeCapabilityProfile.policy,
@@ -353,7 +362,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
         requireWorkspaceOnly: attempt.requireWorkspaceOnly,
         sessionReadScopeKey: attempt.sessionReadScopeKey,
         sessionConfigSource: attempt.oneShotCliRun ? "pinned" : "runtime",
-        webSearchEnabled: attempt.toolOverrides?.webSearch !== false,
+        webSearchEnabled: !cliLookup && attempt.toolOverrides?.webSearch !== false,
         onWebSearchConfiguration: (configured) => {
           webSearchUnconfigured =
             !configured &&
@@ -378,7 +387,13 @@ export async function prepareEmbeddedAttemptToolBase(params: {
         includeCoreTools: toolConstructionPlan.includeCoreTools,
         includeToolSearchControls: toolSearchControlsEnabledForRun,
         toolSearchCatalogExecutor: params.toolSearchCatalogExecutor,
-        toolConstructionPlan: toolConstructionPlan.codingToolConstructionPlan,
+        toolConstructionPlan: cliLookup
+          ? {
+              ...toolConstructionPlan.codingToolConstructionPlan,
+              includeChannelTools: false,
+              skipChannelPluginDiscovery: true,
+            }
+          : toolConstructionPlan.codingToolConstructionPlan,
         computerContextEpoch,
         skillInstructionDeliveryCache,
         registerRunCleanup: (cleanup) => generationCleanups.push(cleanup),
@@ -447,6 +462,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     ...(attempt.permissionChange?.baseExecOverrides ?? attempt.execOverrides),
   };
   const mcpDiscovery = startAttemptMcpDiscovery({
+    skipMcp: cliLookup,
     agentDir: params.agentDir,
     attempt,
     setup: params.setup,

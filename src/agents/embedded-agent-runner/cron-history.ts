@@ -10,6 +10,7 @@ import type { AgentMessage } from "../runtime/index.js";
 export function projectCronHistory(
   messages: AgentMessage[],
   input?: InputProvenance,
+  prompt = "",
 ): AgentMessage[] {
   if (
     !isCronExecutionInputProvenance(input) ||
@@ -41,10 +42,15 @@ export function projectCronHistory(
     end = i;
   }
   // Drop in batches to keep a stable prompt prefix between trims.
-  if (ranges.length <= 8) {
+  // A full scratch snapshot is already supplied by appendCronJobScratchPrompt.
+  // Leave the longer window intact on missing/shortened snapshots.
+  const hasBaseline =
+    /\nAutomation scratch \(revision \d+\):\n\S/u.test(prompt) &&
+    !prompt.includes("[Scratch shortened for this prompt;");
+  if (ranges.length <= (hasBaseline ? 3 : 8)) {
     return messages;
   }
-  const keep = 5 + ((ranges.length - 5) % 4);
+  const keep = hasBaseline ? 2 + (ranges.length % 2) : 5 + ((ranges.length - 5) % 4);
   const result: AgentMessage[] = [];
   let from = 0;
   for (let i = ranges.length - 1; i >= keep; i--) {
@@ -59,6 +65,33 @@ export function projectCronHistory(
       }
     }
     from = stop;
+  }
+  if (hasBaseline) {
+    // Prior schema dumps are stale. Preserve call pairing and all actual lookup/write results.
+    let eligible = false;
+    for (const [index, row] of result.entries()) {
+      if (row.role === "user") {
+        const source = normalizeInputProvenance("provenance" in row ? row.provenance : undefined);
+        eligible = !source || source.kind === "external_user";
+      } else if (
+        eligible &&
+        row.role === "toolResult" &&
+        row.toolName === "tool_describe" &&
+        !row.isError &&
+        row.content.some((part) => part.type === "text" && part.text.length > 4096)
+      ) {
+        result[index] = {
+          ...row,
+          details: undefined,
+          content: [
+            {
+              type: "text",
+              text: "[Historical tool schema omitted. Use tool_describe for the current schema.]",
+            },
+          ],
+        };
+      }
+    }
   }
   return result.concat(messages.slice(from));
 }

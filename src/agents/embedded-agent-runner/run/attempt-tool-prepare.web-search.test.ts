@@ -4,6 +4,8 @@ import { awaitGateBeforeSettlement, createDeferred } from "../../../../test/help
 import { replaceSessionEntry } from "../../../config/sessions/session-accessor.entry.js";
 import { SessionWorkStartInvalidatedError } from "../../../config/sessions/work-start-error.js";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
+import { createScheduledCheck } from "../../../cron/scheduled-query.js";
+import * as automation from "../../../infra/agent-run-registry.automation.js";
 import {
   createOpenClawTestState,
   type OpenClawTestState,
@@ -334,3 +336,37 @@ it.each([
   catalog.refreshTools(() => {});
   expect(catalog.toolSearchRunPlan.hasCallableTools).toBe(false);
 });
+
+it.each([
+  ["只读，通过 exec 运行 gh issue list", false, false],
+  ["只读，通过 exec 运行 gh issue list 并发送邮件", false, true],
+  ["只读，通过 exec 运行 gh issue list，使用 MCP", false, true],
+  ["只读，通过 exec 运行 gh issue list", true, true],
+  ["read-only gh pr list", false, false],
+] as const)(
+  "selects channel and web discovery for %s (maintenance %s)",
+  async (goal, maintenance, full) => {
+    // Import after the workspace harness installs its MCP transport stub.
+    const mcp = await import("../../agent-bundle-mcp-tools.js");
+    const acquire = vi.spyOn(mcp, "acquireSessionMcpRuntime");
+    vi.spyOn(automation, "getScheduledCheck").mockReturnValue(createScheduledCheck(goal, false));
+    codingTools.mockReturnValue([createStubTool("exec")]);
+    await using fixture = await createFixture({
+      toolsAllow: ["*"],
+      inputProvenance: {
+        kind: "internal_system",
+        sourceTool: "cron_execution",
+        jobId: "job",
+        runId: "attribution",
+        ...(maintenance ? { maintenance: true } : {}),
+      },
+    });
+    const discovery = fixture.result.mcpDiscovery.take();
+    expect(Boolean(discovery)).toBe(full);
+    await discovery;
+    expect(acquire).toHaveBeenCalledTimes(full ? 1 : 0);
+    expect(codingTools.mock.calls[0]?.[0]?.webSearchEnabled).toBe(full);
+    expect(codingTools.mock.calls[0]?.[0]?.toolConstructionPlan?.includeChannelTools).toBe(full);
+    expect(fixture.result.toolsRaw.length).toBeGreaterThan(0);
+  },
+);

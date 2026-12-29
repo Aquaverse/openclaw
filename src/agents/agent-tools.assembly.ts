@@ -370,7 +370,16 @@ export function* assembleOpenClawCodingTools(
     assertLocalBrowserLoopbackCurrent: browserLoopback?.assertCurrent,
     sandboxed: Boolean(sandbox),
     pluginToolAllowlist,
-    pluginToolDenylist,
+    // Construction only. Do not change inherited authority or drop the GitHub fallback.
+    pluginToolDenylist: options?.toolConstructionPlan?.skipChannelPluginDiscovery
+      ? pluginToolDenylist.concat(
+          (options.preparedModelRuntime?.metadataSnapshot?.manifestRegistry.plugins ?? [])
+            .filter(
+              (plugin) => plugin.channels.length && plugin.id !== runtimePluginToolGrant?.pluginId,
+            )
+            .map((plugin) => plugin.id),
+        )
+      : pluginToolDenylist,
     // Only the grant's owner reaches tool construction; the grant itself stays in the allowlist.
     ...(runtimePluginToolGrant
       ? { runtimePluginToolOwnerId: runtimePluginToolGrant.pluginId }

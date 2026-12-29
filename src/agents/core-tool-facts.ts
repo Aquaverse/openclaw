@@ -200,6 +200,7 @@ export type OpenClawCodingToolConstructionPlan = {
   includeBaseCodingTools: boolean;
   includeShellTools: boolean;
   includeChannelTools: boolean;
+  skipChannelPluginDiscovery?: boolean;
   includeOpenClawTools: boolean;
   includePluginTools: boolean;
 };

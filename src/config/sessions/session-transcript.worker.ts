@@ -171,6 +171,8 @@ serveOwnedWorkerTasks(
       if (request.kind === "prewarm") {
         // Only explicit presentation preparation pays for the history graph.
         await Promise.all([
+          import("./session-pending-input-history-read.worker.js"),
+          import("./session-history-read-operation.worker.js"),
           import("../../gateway/session-history-worker-reader.js"),
           import("../../gateway/chat-history-page-kernel.js"),
           import("../../gateway/chat-history-response-page.js"),

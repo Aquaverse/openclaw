@@ -109,7 +109,7 @@ export async function prepareEmbeddedAttemptHistory(
     const historyStart = performance.now();
     const history = isSettledTurnFinalization
       ? activeSession.messages
-      : projectCronHistory(activeSession.messages, attempt.inputProvenance);
+      : projectCronHistory(activeSession.messages, attempt.inputProvenance, attempt.prompt);
     if (history !== activeSession.messages) {
       log.info(
         `[trace:cron] historyMessages=${activeSession.messages.length} retained=${history.length} projectionMs=${Math.round(performance.now() - historyStart)}`,

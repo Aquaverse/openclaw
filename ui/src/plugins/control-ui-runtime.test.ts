@@ -455,6 +455,9 @@ it.each(["document", "published", "listener"] as const)(
         [descriptor.imports[0], "modulepreload"],
         [descriptor.styles[0], "preload"],
       ]);
+      expect(
+        first.find((link) => new URL(link.href).pathname === descriptor.entryUrl)?.fetchPriority,
+      ).toBe("high");
       expect(first.find((link) => link.rel === "preload")?.as).toBe("style");
       expect(runtime.registrations("navigation")).toEqual([]);
       await config.refresh();

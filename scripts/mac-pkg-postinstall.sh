@@ -734,7 +734,17 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "
   fi
   STOP_START=$SECONDS
   log "==> Stopping the running Gateway before replacing its CLI runtime..."
-  if [[ -x "$OPENCLAW_BIN" ]] \
+  # For the known desktop LaunchAgent, use launchd's graceful stop directly.
+  # bootout can return before the old process has finished draining writes.
+  STOP_PID=""
+  if [[ "$GATEWAY_SERVICE_LABEL" == ai.pepio && "$GATEWAY_DECISION_REASON" == runtime-changed ]] \
+    && gateway_service_identity_matches "$GATEWAY_SERVICE_PLIST" "$GATEWAY_SERVICE_LABEL" "$PREFIX"; then
+    STOP_PID="$(/bin/launchctl print "$GATEWAY_SERVICE_TARGET" 2>/dev/null | /usr/bin/awk '!seen && $1 == "pid" && $2 == "=" {print $3; seen=1}')" || STOP_PID=""
+  fi
+  if [[ "$STOP_PID" =~ ^[1-9][0-9]*$ ]] && /bin/launchctl bootout "$GATEWAY_SERVICE_TARGET" >>"$LOG_FILE" 2>&1; then
+    log "[install] phase=gateway.stop method=launchd"
+    GATEWAY_STOPPED_FOR_RUNTIME=1
+  elif [[ -x "$OPENCLAW_BIN" ]] \
     && run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" OPENCLAW_PREFIX="$PREFIX" \
       "$OPENCLAW_BIN" gateway stop --force --json >>"$LOG_FILE" 2>&1; then
     GATEWAY_STOPPED_FOR_RUNTIME=1
@@ -742,6 +752,16 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "
     log "Gateway CLI stop failed; asking launchd to stop the existing service directly."
     /bin/launchctl bootout "$GATEWAY_SERVICE_TARGET" >>"$LOG_FILE" 2>&1 \
       && GATEWAY_STOPPED_FOR_RUNTIME=1
+  fi
+  if [[ "$STOP_PID" =~ ^[1-9][0-9]*$ && "$GATEWAY_STOPPED_FOR_RUNTIME" == 1 ]]; then
+    while kill -0 "$STOP_PID" 2>/dev/null; do
+      if (( SECONDS - STOP_START >= 330 )); then
+        log "WARN: previous Gateway still draining; skipping runtime replacement."
+        GATEWAY_STOPPED_FOR_RUNTIME=0
+        break
+      fi
+      /bin/sleep 0.2
+    done
   fi
   log "[install] phase=gateway.stop durationSec=$((SECONDS - STOP_START)) stopped=$GATEWAY_STOPPED_FOR_RUNTIME"
   if [[ "$GATEWAY_STOPPED_FOR_RUNTIME" != "1" ]] \

@@ -439,7 +439,7 @@ it.each([
   },
 );
 
-it.each(["scheduled", "ordinary", "maintenance"] as const)(
+it.each(["scheduled", "ordinary", "maintenance", "baseline", "shortened"] as const)(
   "projects only old executions of the same job for %s turns",
   async (mode) => {
     const fixture = createFixture();
@@ -467,6 +467,13 @@ it.each(["scheduled", "ordinary", "maintenance"] as const)(
     }
     fixture.messages.push(retry);
     const original = fixture.messages.slice();
+    if (mode === "baseline" || mode === "shortened") {
+      fixture.input.attempt.prompt =
+        "task\n\nAutomation scratch (revision 7):\nverified baseline" +
+        (mode === "shortened"
+          ? "\n[Scratch shortened for this prompt; reread the complete scratch before replacing it.]"
+          : "");
+    }
     if (mode !== "ordinary") {
       Object.assign(fixture.input.attempt, {
         inputProvenance: { ...source, maintenance: mode === "maintenance" },
@@ -475,7 +482,11 @@ it.each(["scheduled", "ordinary", "maintenance"] as const)(
     await prepareEmbeddedAttemptHistory(fixture.input, fixture.assertActive);
     expect(fixture.messages).toEqual(original);
     expect(fixture.agent.state.messages).toEqual(
-      mode === "scheduled" ? [first, other, human, ...original.slice(-11)] : original,
+      mode === "baseline"
+        ? [first, other, human, ...original.slice(-7)]
+        : mode === "scheduled" || mode === "shortened"
+          ? [first, other, human, ...original.slice(-11)]
+          : original,
     );
   },
 );

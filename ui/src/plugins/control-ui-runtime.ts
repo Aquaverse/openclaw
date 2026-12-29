@@ -282,6 +282,10 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
       const sameOrigin = hasSameOriginGatewayTransport(client.gatewayUrl);
       // Connection/scope changes retire owners. A plugin change can also supersede
       // an outstanding request without disconnecting from the Gateway.
+      // Fetch host code alongside bootstrap. Plugin imports still require current grants.
+      if (sameOrigin) {
+        void import("./control-ui-loader.ts").catch(() => undefined);
+      }
       if (!this.pendingCatalog) {
         const request = client
           .request<PluginsControlUiCatalog>("plugins.controlUi.list", {})
