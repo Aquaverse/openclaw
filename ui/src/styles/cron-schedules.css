@@ -191,6 +191,9 @@
   font-size: 15px;
   font-weight: 600;
 }
+.schedule-project-fallback {
+  min-block-size: 1lh;
+}
 .schedule-open .schedule-project {
   display: flex;
   align-items: center;

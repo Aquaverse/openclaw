@@ -296,7 +296,10 @@ export function ScheduleOverview(props: CronProps) {
                       <Show
                         when={projectName()}
                         fallback={
-                          projectName() === null ? <small aria-hidden="true">&nbsp;</small> : null
+                          <small class="schedule-project-fallback">
+                            {projectName() !== null &&
+                              copy("独立任务", "Standalone task", "Eigenständige Aufgabe")}
+                          </small>
                         }
                       >
                         {(name) => (

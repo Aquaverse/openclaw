@@ -1,5 +1,6 @@
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { i18n } from "../../i18n/index.ts";
 import { createSessionCapability } from "../../lib/sessions/index.ts";
 import { sessionsResult } from "../../lib/sessions/session-capability.test-support.ts";
 import { sessionRow } from "../../lib/sessions/session-fixtures.test-support.ts";
@@ -28,7 +29,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("shows the creator or target project's display name only on associated schedules", async () => {
+it("shows the creator or target project and labels schedules without a project name", async () => {
+  const locale = i18n.getLocale();
+  onTestFinished(() => i18n.setLocale(locale));
+  await i18n.setLocale("zh-CN");
   const creator = "agent:main:creator";
   const target = "agent:main:inspection";
   const jobs = [
@@ -74,6 +78,13 @@ it("shows the creator or target project's display name only on associated schedu
     expect(card("owned")).not.toContain("离线告警测试");
     await waitForCronPage(() => expect(card("named")).toContain("离线告警测试"));
     expect(card("routed")).toContain("离线告警测试");
+    expect(card("named")).not.toContain("独立任务");
+    expect(card("standalone")).toContain("独立任务");
+    await waitForCronPage(() => expect(card("hidden")).toContain("独立任务"));
+    await i18n.setLocale("en");
+    await waitForCronPage(() => expect(card("standalone")).toContain("Standalone task"));
+    expect(card("named")).toContain("离线告警测试");
+    expect(card("named")).not.toContain("Standalone task");
     expect(page.querySelectorAll(".schedule-project")).toHaveLength(3);
     expect(request.mock.calls.filter(([method]) => method === "projects.list")).toHaveLength(1);
     expect(
