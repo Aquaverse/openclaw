@@ -1,3 +1,4 @@
+import { DEFAULT_PROACTIVE_PROMPT } from "../../../cron/default-proactive-prompt.js";
 import type { ScheduledCheck } from "../../../cron/scheduled-query.js";
 import {
   isCronExecutionInputProvenance,
@@ -25,6 +26,28 @@ export function isScheduledGitHubLookup(input?: InputProvenance, check?: Schedul
     ) &&
     !/mcp|__|插件|工具链|邮件|邮箱|发送|投递|推送|写入|表格|日历|网页|联网|机器人|https?:(?!\/\/github\.com\/)|\b(?:plugin|send|post|email|mail|notify|calendar|sheets?|web|slack|telegram|whatsapp|discord|signal|notion|jira)\b/iu.test(
       check.goal,
+    )
+  );
+}
+
+// Never narrow based on job name alone. Keep full discovery for user checklists,
+// pending notices, customized instructions and turns with prior business state.
+export function isEmptyMaintenance(source: InputProvenance | undefined, prompt: string) {
+  if (
+    !source?.maintenance ||
+    !isCronExecutionInputProvenance(source) ||
+    !source.jobId ||
+    !source.runId ||
+    !prompt.startsWith(`[cron:${source.jobId} `)
+  ) {
+    return false;
+  }
+  const end = prompt.indexOf("] ");
+  return (
+    end > 0 &&
+    prompt.startsWith(DEFAULT_PROACTIVE_PROMPT + "\nCurrent time:", end + 2) &&
+    !/Automation scratch \(revision |Pending session notices:|Previous meaningful automation result/.test(
+      prompt,
     )
   );
 }

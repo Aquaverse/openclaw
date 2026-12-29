@@ -26,6 +26,30 @@ export function bindScheduledExecutionContext(
   };
 }
 
+/** Profile-linked jobs without an operator grant must still have a live
+ * requester check. Never use the parent conversation's creator. */
+export function readScheduledProfileRequester(run?: OperationalRunInstanceRef) {
+  const context = run && contextsByRun.get(run);
+  if (
+    !context ||
+    context.principal.kind !== "parent" ||
+    context.principal.requester.kind !== "profile" ||
+    context.authority.basis !== "profile-role" ||
+    !context.authority.owner ||
+    !context.assertOwnerCurrent
+  ) {
+    return;
+  }
+  const assertOwner = context.assertOwnerCurrent;
+  return {
+    profileId: context.principal.requester.profileId,
+    assertCurrent: () => {
+      context.assertCurrent();
+      assertOwner();
+    },
+  };
+}
+
 /**
  * The session a scheduled run's board and widget tools act on, plus the
  * occurrence's assertion. Tools call `assertCurrent` before and inside each

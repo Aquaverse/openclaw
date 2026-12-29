@@ -249,7 +249,7 @@ it("plans the full configured candidate chain for cron preflight", () => {
   ]);
 });
 
-it("uses the current workspace default and just one same-key alternative even after a saved model disappears", async () => {
+it("uses server order before saved pins and only current configured custom models", async () => {
   const job: CronStoredJob = makeJob({ model: "vllm/removed" });
   job.inferenceBinding = {
     version: 1,
@@ -293,7 +293,10 @@ it("uses the current workspace default and just one same-key alternative even af
         workspaceDir: "/tmp/fixture",
         config: cfg,
         modelCatalog: {
-          entries: ["current", "second", "third"].map((id) => ({ id, provider: "vllm", name: id })),
+          entries: [
+            ...["current", "second", "third"].map((id) => ({ id, provider: "vllm", name: id })),
+            { id: "local", name: "local", provider: "custom" },
+          ],
           routeVariants: [],
         },
         metadataSnapshot: createPluginMetadataSnapshotFixture(),
@@ -303,7 +306,7 @@ it("uses the current workspace default and just one same-key alternative even af
   expect(selection).toMatchObject({
     ok: true,
     model: "current",
-    workspaceFallbacks: ["vllm/second"],
+    workspaceFallbacks: ["vllm/second", "vllm/third"],
   });
   if (job.payload.kind !== "agentTurn") {
     throw new Error("expected agent turn");
@@ -311,8 +314,8 @@ it("uses the current workspace default and just one same-key alternative even af
   job.payload.model = "vllm/third";
   expect(await select()).toMatchObject({
     ok: true,
-    model: "third",
-    workspaceFallbacks: ["vllm/current"],
+    model: "current",
+    workspaceFallbacks: ["vllm/second", "vllm/third"],
   });
   job.payload.model = "vllm/removed";
   const refs = workspaceCronModels(cfg, job, endpoint);
@@ -323,11 +326,12 @@ it("uses the current workspace default and just one same-key alternative even af
     agentId: "main",
     provider: "vllm",
     model: "current",
-    workspaceFallbacks: refs?.slice(1, 2),
+    workspaceFallbacks: refs?.slice(1),
   };
   expect(resolveCronPreflightCandidates(options).map((x) => x.model)).toEqual([
     "current",
     "second",
+    "third",
   ]);
   expect(workspaceCronModels(cfg, job, "https://different.example.com")).toBeUndefined();
   cfg.models?.providers?.vllm?.models.shift();
@@ -336,6 +340,39 @@ it("uses the current workspace default and just one same-key alternative even af
     model: "second",
     workspaceFallbacks: ["vllm/third"],
   });
+  const providers = cfg.models!.providers!;
+  const defaults = cfg.agents!.defaults!;
+  defaults.model = "vllm/third";
+  defaults.models = {
+    "custom/local": {},
+    "custom/gone": {},
+    "other/foreign": {},
+    "custom/local@old": {},
+  };
+  providers.custom = {
+    baseUrl: "https://custom.example.com/v1",
+    apiKey: "custom:manual",
+    models: [{ ...providers.vllm!.models[0]!, id: "local" }],
+  };
+  cfg.auth = { profiles: { "custom:manual": { provider: "custom", mode: "api_key" } } };
+  expect(workspaceCronModels(cfg, job, endpoint)).toEqual([
+    "vllm/second",
+    "vllm/third",
+    "custom/local",
+  ]);
+  // A restrictive picker must not be bypassed by the server's ordering.
+  expect(await select()).toMatchObject({
+    provider: "custom",
+    model: "local",
+    workspaceFallbacks: [],
+  });
+  defaults.models = { ...defaults.models, "vllm/second": {}, "vllm/third": {} };
+  expect(await select()).toMatchObject({
+    model: "second",
+    workspaceFallbacks: ["vllm/third", "custom/local"],
+  });
+  delete cfg.auth.profiles!["custom:manual"];
+  expect(workspaceCronModels(cfg, job, endpoint)).toEqual(["vllm/second", "vllm/third"]);
   cfg.models?.providers?.vllm?.models.splice(0);
   expect(await select()).toMatchObject({ ok: false });
   job.inferenceBinding.profileId = "vllm:other";

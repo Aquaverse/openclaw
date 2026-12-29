@@ -1,4 +1,5 @@
 import { isAutomationsToolName } from "../agents/tools/automations-tool-name.js";
+import { listQuery } from "./github-list-query.js";
 
 // Invocation-local facts only. Neither previous messages nor record_result prove a lookup.
 const sources = [
@@ -142,7 +143,27 @@ export function observeScheduledTool(
       return;
     }
 
-    const command = typeof args?.command === "string" ? args.command.trim() : "";
+    let command = typeof args?.command === "string" ? args.command.trim() : "";
+    // A successful && chain proves both the exact login check and the final
+    // list succeeded. Never take evidence from a pipeline after the lookup.
+    const guarded = /^gh api user --jq \.login \| grep -Fx ([a-zA-Z0-9-]+) && (gh .+)$/u.exec(
+      command,
+    );
+    if (guarded) {
+      // Accept only the lossless baseline projection used by legacy jobs.
+      const list = guarded[2]!.replace(/ --jq 'map\(\{number,title,updatedAt\}\)'$/u, "");
+      const query = listQuery(list, check);
+      const login = guarded[1]!.toLowerCase();
+      const expected = /--assignee(?:=|\s+)([a-z0-9-]+)/iu.exec(check.goal)?.[1];
+      if (
+        !query ||
+        query.assignee.toLowerCase() !== login ||
+        (expected && expected.toLowerCase() !== login)
+      ) {
+        return;
+      }
+      command = list;
+    }
     if (/\s(?:--help|-h)\b|[;&|\n\x60<>]|\$\(/u.test(command)) {
       return;
     }

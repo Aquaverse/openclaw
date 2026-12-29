@@ -24,7 +24,7 @@ import {
   attachRuntimeConfigWriteApplication,
   createRuntimeConfigWriteApplication,
 } from "../../config/runtime-write-application.js";
-import { logWarn } from "../../logger.js";
+import { logInfo, logWarn } from "../../logger.js";
 import { redactToolPayloadText } from "../../logging/redact.js";
 import { capturePluginLifecycleAuthority } from "../../plugins/registry-lifecycle.js";
 import { getPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
@@ -95,6 +95,9 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
       throw new Error("GitHub read authority is no longer active.");
     }
   };
+  const started = performance.now();
+  let route = "unselected";
+  let success = false;
   try {
     const personal = await preparePersonalGitHubReader(options, assertActive);
     if (!personal && operation.type === "search" && operation.params.assignee === "@me") {
@@ -109,6 +112,7 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
     const { identity, assertSelected } = personal
       ? { identity: personal, assertSelected: personal.assertSelected }
       : await prepareGitHubReaderIdentity(context, caller.agentId, assertActive);
+    route = personal ? "personal" : identity ? "configured" : "public";
     const document =
       operation.type === "read"
         ? await gitHubPublicApi.loadGitHubDetail(
@@ -123,6 +127,7 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
             signal,
           });
     assertSelected();
+    success = true;
     respond(true, document, undefined);
   } catch (error) {
     const { message, ...details } =
@@ -130,6 +135,10 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
         ? { message: error.message, retryable: error.reason !== "unavailable" }
         : gitHubPublicApi.formatControlUiGitHubPreviewError(error);
     respondError(respond, ErrorCodes.UNAVAILABLE, message, details);
+  } finally {
+    logInfo(
+      `[github.read] tool=${toolName} route=${route} ok=${success} elapsedMs=${Math.round(performance.now() - started)}`,
+    );
   }
 };
 

@@ -22,6 +22,7 @@ it("bounds native source reads across capture misses and preserves canonical com
     try {
       const admission = withPluginCache(cache, () => {
         const value = createPluginNativeAdmission(root, capture);
+        expect(value.resolvePreparedSource(companion)).toBeUndefined();
         value.materialize(
           native,
           root,

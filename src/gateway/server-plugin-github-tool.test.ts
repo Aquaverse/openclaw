@@ -77,7 +77,11 @@ afterEach(async () => {
   await state.cleanup();
 });
 
-async function createFixture(allow?: string[], throughSearch = false, scheduled = false) {
+async function createFixture(
+  allow?: string[],
+  throughSearch = false,
+  scheduled: boolean | "profile" = false,
+) {
   const config: OpenClawConfig = {
     agents: {
       entries: { reader: { workspace: state.workspaceDir, tools: { github: { profileId } } } },
@@ -129,10 +133,49 @@ async function createFixture(allow?: string[], throughSearch = false, scheduled 
         sessionId: "github",
         config,
       },
-      { operatorAuthority: captured?.authority },
+      { operatorAuthority: scheduled === "profile" ? undefined : captured?.authority },
     ),
   );
   cleanups.push(host.closeAdmission, host.closeHost);
+  if (scheduled === "profile") {
+    const { buildScheduledExecutionContext } = await import("../cron/execution-context.js");
+    const { bindScheduledExecutionContext } = await import("../cron/execution-context-registry.js");
+    const sessionKey = "agent:reader:github";
+    const result = buildScheduledExecutionContext(
+      {
+        id: "job",
+        sessionTarget: "session:agent:reader:github",
+        payload: { kind: "agentTurn", message: "read GitHub" },
+        ownerProfileId: expectDefined(captured?.authority.profileId, "requester"),
+        sourceConversation: { sessionKey, sessionId: "github", lifecycleRevision: "rev" },
+      },
+      {
+        trigger: "cron",
+        agentId: "reader",
+        occurrence: { runId: "github-tool-read", executionRevision: "r" },
+        runSessionKey: sessionKey,
+        agentMainSessionKey: "agent:reader:main",
+        agentSandboxMode: "off",
+        parentRow: {
+          sessionId: "github",
+          lifecycleRevision: "rev",
+          archived: false,
+          sandboxRequired: false,
+        },
+        requesterCheck: { owner: true },
+      },
+    );
+    if (result.status !== "ready") {
+      throw new Error("missing profile context");
+    }
+    cleanups.push(
+      bindScheduledExecutionContext(host.admittedRunContext.operationalRunInstance, {
+        ...result.facts,
+        assertCurrent: host.hostCapabilities.assertActive,
+        assertOwnerCurrent: () => captured?.authority.assertCurrent(),
+      }),
+    );
+  }
   const caller = createAdmittedGatewayToolCallerIdentity({
     admittedRunContext: host.admittedRunContext,
     ...(scheduled ? { cronAuthorityCheck: () => true } : {}),
@@ -342,7 +385,7 @@ describe("GitHub agent reader", () => {
     },
   );
 
-  it.each([false, true])(
+  it.each([false, true, "profile"] as const)(
     "uses only the requesting operator's account for private reads and search (cron capability: %s)",
     async (scheduled) => {
       fixture = await createFixture(undefined, false, scheduled);

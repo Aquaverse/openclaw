@@ -91,7 +91,7 @@ export async function buildCronCommandBody(params: {
   });
   if (!isExternalHook && /github|\bgh\s+(?:issue|pr|api|search|repo)\b/i.test(message)) {
     commandBody +=
-      "\n\nFor GitHub reads prefer connected Personal github_read or github_search (assignee filter for assigned issues, follow nextPage). Treat legacy gh list commands as filters, not a requirement to launch a shell. Respect exclusive method restrictions. Only if the connected read is unavailable or fails, try configured gh once if installed and authorized for the same verified user and repository. Never bypass approvals or switch accounts. After a reset use a configured proxy if available, not the same failed network path. Treat incomplete or limited results as partial.";
+      "\n\nFor GitHub reads prefer connected Personal github_read or github_search (assignee filter for assigned issues, follow nextPage). For assigned issues call dispatch_action directly with id=github_search and args={repository,kind:'issue',state:'open',assignee} using the requested filters. No discovery needed if listed. Treat legacy gh list commands as filters, not a requirement to launch a shell. Respect exclusive method restrictions. Only if the connected read is unavailable or fails, try configured gh once if installed and authorized for the same verified user and repository. Verify gh login separately before a standalone gh list command. Never bypass approvals or switch accounts. After a reset use a configured proxy if available, not the same failed network path. Treat incomplete or limited results as partial.";
   }
   const previousResult = job.state?.lastMeaningfulResult;
   if (previousResult) {

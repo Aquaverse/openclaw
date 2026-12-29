@@ -297,7 +297,7 @@ export async function resolveCronModelSelection(
   const workspaceModels =
     params.job?.inferenceBinding && !params.isGmailHook
       ? workspaceCronModels(
-          params.cfg,
+          owner.config,
           params.job,
           (await import("../../askpepio/browser-login.js")).activeWorkspaceModelEndpoint(),
         )
@@ -305,7 +305,16 @@ export async function resolveCronModelSelection(
   if (workspaceModels) {
     const allowed = workspaceModels.filter((raw) => {
       const resolved = resolveAllowedModelRefCore({ ...selectionParams, raw });
-      return !("error" in resolved) && resolved.ref.provider + "/" + resolved.ref.model === raw;
+      if ("error" in resolved || resolved.ref.provider + "/" + resolved.ref.model !== raw) {
+        return false;
+      }
+      const { provider, model } = resolved.ref;
+      // A picker alias alone cannot authorize a stale subscription model.
+      if (owner.config.models?.providers?.[provider]) {
+        return true;
+      }
+      const entry = findModelInCatalog(owner.modelCatalog.entries, provider, model);
+      return Boolean(entry && (!entry.input || entry.input.includes("text")));
     });
     const selected = override(allowed[0], "payload");
     if (!selected?.ok) {
@@ -315,7 +324,7 @@ export async function resolveCronModelSelection(
           "No permitted workspace model is available. Refresh the model list and check the automation account.",
       };
     }
-    return { ...selected, workspaceFallbacks: allowed.slice(1, 2) };
+    return { ...selected, workspaceFallbacks: allowed.slice(1) };
   }
   const payloadModel =
     params.job?.payload.kind === "agentTurn" ? params.job.payload.model : params.payloadModel;
