@@ -17,6 +17,10 @@ import { LoadingState } from "../../../components/solid/loading-state.tsx";
 import { PanelLoadingSkeleton } from "../../../components/solid/panel-loading-skeleton.tsx";
 import type { TemplateReference } from "../../../components/template-reference-surface.tsx";
 import { registerChatSessionEnglish } from "../../../i18n/locales/en-chat-session.ts";
+import {
+  sessionPrivacyNotices,
+  subscribePrivacyNotices,
+} from "../../../lib/chat/privacy-notices.ts";
 import { cancelLayout, scheduleLayout } from "../../../lib/layout-frame.ts";
 import {
   anchorFromNavigationEvent,
@@ -250,12 +254,24 @@ function ChatThreadContent(input: ChatThreadInput & { presented: boolean }) {
       return typeof visible === "object" ? visible.isPresented() : visible;
     },
   );
+  const privacy = createMemo(() => {
+    const gateway = input.props.applicationContext?.gateway;
+    const session = input.props.selectedSession;
+    if (!gateway || !session?.piiShowReplacements || !session.sessionId) {
+      return undefined;
+    }
+    return projectSource(gateway, {
+      read: (source) => sessionPrivacyNotices(source, session),
+      subscribe: subscribePrivacyNotices,
+      equality: (a, b) => a?.version === b?.version,
+    });
+  });
   const splitColdRows = !input.props.restoring && splitChatConstruction;
   const started = splitColdRows ? performance.now() : 0;
   const current = createMemo(() => {
     const searchState = search().read();
     const { session } = presentation();
-    const projection = projectChatTranscript(input.props, session, searchState);
+    const projection = projectChatTranscript(input.props, session, searchState, privacy()?.read());
     expansionVersions();
     // Empty shells establish the baseline for first-submission animation.
     if (projection.isEmpty || projection.showLoadingSkeleton) {

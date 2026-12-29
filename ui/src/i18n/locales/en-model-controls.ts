@@ -129,7 +129,7 @@ const enModelControls = {
         attachment: "Redact attachments",
         showReplacements: "Show privacy protection log",
         noticeHelp:
-          "Show replacements below each reply in this chat. The log disappears on reload.",
+          "Show replacements below each reply. This device keeps your last 32 records encrypted. After signing out, sign back in with the same account to view them.",
         notice: "Privacy protection log",
         noticeBody: "Message",
         noticeAttachment: "Attachment",

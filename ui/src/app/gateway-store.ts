@@ -19,7 +19,7 @@ import { CONTROL_UI_BUILD_INFO, controlUiBuildDiffersFrom } from "../build-info.
 import { configuredUiDevGateway, isConfiguredUiDevGateway } from "../dev-gateway.ts";
 import { t } from "../i18n/index.ts";
 import { retireStoredGoalOperations } from "../lib/chat/goal-operation-storage.ts";
-import { consumePrivacyEvent } from "../lib/chat/privacy-notices.ts";
+import { clearPrivacyNotices, consumePrivacyEvent } from "../lib/chat/privacy-notices.ts";
 import { readConnectionAuthReason } from "../lib/connection-hints.ts";
 import { formatUiError, formatUiExternalText } from "../lib/format-error.ts";
 import { resolveSessionKey } from "../lib/sessions/navigation.ts";
@@ -551,6 +551,7 @@ export function createApplicationGateway(
         // any connect rejection (auth, pairing, protocol, build) fails closed.
         const retainPresentation = transient && !nextClient.offlineRecoveryRetired;
         if (!retainPresentation) {
+          clearPrivacyNotices(gateway);
           deferredIntents.discard();
           // A queue-count observer may stop or replace this client during discard.
           if (!isCurrentClient(nextClient)) {
@@ -610,9 +611,8 @@ export function createApplicationGateway(
         isAttached: () => client === nextClient,
         isCurrent: () => isCurrentClient(nextClient),
         project: (event) => {
-          const presenceEvent =
-            !consumePrivacyEvent(nextClient, event) && presenceObserver.receive(event);
-          return presenceEvent ? metadataObserver.receive(presenceEvent, snapshot) : undefined;
+          const frame = !consumePrivacyEvent(gateway, event) && presenceObserver.receive(event);
+          return frame ? metadataObserver.receive(frame, snapshot) : undefined;
         },
         record: recordGatewayEvent,
         listeners: eventListeners,
@@ -682,6 +682,7 @@ export function createApplicationGateway(
         updateAvatarContext(snapshot.hello ?? undefined);
       }
       stopped = true;
+      clearPrivacyNotices(gateway);
       deferredIntents.discard();
       clearOfflineIndicatorTimer();
       setUnavailableDeadline("restartPending");

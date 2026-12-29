@@ -9,6 +9,7 @@ import { GatewayRequestError } from "../api/gateway-connect-errors.ts";
 import type { GatewayHelloOk } from "../api/gateway.ts";
 import { i18n } from "../i18n/lib/translate.ts";
 import { goalOperationScopePrefix } from "../lib/chat/goal-operation-storage.ts";
+import { sessionPrivacyNotices } from "../lib/chat/privacy-notices.ts";
 import {
   readAvatarGatewayContext,
   setAvatarGatewayOrigin,
@@ -437,6 +438,51 @@ describe("createApplicationGateway authentication diagnostics", () => {
       expect(gateway.eventLog).toBe(history);
       expect(gateway.eventLogRevision).toBe(0);
     });
+
+    it.each(["account change", "stop", "credential change", "unscoped hello"])(
+      "keeps private replacements out of diagnostics and retires them on %s",
+      (reason) => {
+        if (reason === "unscoped hello") {
+          accept({ ...HELLO });
+        }
+        const previousLog = gateway.eventLog;
+        const session = { key: "agent:main:main", sessionId: "current", piiShowReplacements: true };
+        const notice = {
+          replacements: [
+            { type: "EMAIL", original: "reader@example.org", surrogate: "alias@example.org" },
+          ],
+        };
+        emit(
+          createGatewayEvent("chat.privacy", {
+            sessionKey: session.key,
+            sessionId: session.sessionId,
+            runId: "turn",
+            notice,
+          }),
+        );
+        const read = () => sessionPrivacyNotices(gateway, session)?.forRun("turn");
+        expect(read()).toEqual(notice);
+        expect(gateway.eventLog).toBe(previousLog);
+        session.piiShowReplacements = false;
+        expect(read()).toBeUndefined();
+        session.piiShowReplacements = true;
+        if (reason === "stop") {
+          gateway.stop();
+          gateway.start();
+        } else if (reason === "credential change") {
+          gateway.connect({ token: "replacement-token" });
+        } else {
+          disconnect();
+        }
+        expect(read()).toBeUndefined();
+        accept(
+          reason === "unscoped hello"
+            ? { ...HELLO }
+            : hello(reason === "account change" ? "account-b" : "account-a"),
+        );
+        expect(read()).toBeUndefined();
+      },
+    );
 
     it("retires an account change at unchanged settings without requiring presence", () => {
       const observed = vi.fn<(events: readonly EventLogEntry[]) => void>();

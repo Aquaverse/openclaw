@@ -4,7 +4,7 @@ import { currentThemeBranding } from "../../../app/theme-branding.ts";
 import { i18n } from "../../../i18n/index.ts";
 import { channelSenderAvatarMemoKey } from "../../../lib/chat/channel-sender-avatar.ts";
 import type { MessageGroup, ToolCard } from "../../../lib/chat/chat-types.ts";
-import { privacyNoticeForRun } from "../../../lib/chat/privacy-notices.ts";
+import type { sessionPrivacyNotices } from "../../../lib/chat/privacy-notices.ts";
 import { localParticipantIdentityKey } from "../../../lib/chat/sender-label.ts";
 import { extractToolCardsCached } from "../../../lib/chat/tool-cards.ts";
 import { parseAgentSessionKey } from "../../../lib/sessions/session-key.ts";
@@ -73,6 +73,7 @@ export function projectChatTranscript(
   props: ChatThreadProps,
   transcript: ChatTranscriptSession,
   search = getTranscriptState(props.paneId).search.snapshot,
+  privacy?: ReturnType<typeof sessionPrivacyNotices>,
 ) {
   const state = getTranscriptState(props.paneId);
   const { actions, dependencies: actionDependencies } = createTranscriptActions(
@@ -156,11 +157,9 @@ export function projectChatTranscript(
         }
       : undefined,
   } satisfies Parameters<typeof buildCachedChatItems>[0];
-  const { snapshot, live, resolveLiveStream } = createTranscriptStreamSource(
-    chatItemsInput,
-    searchFiltering,
-  );
-  const chatItems = snapshot.items;
+  const streamSource = createTranscriptStreamSource(chatItemsInput, searchFiltering);
+  const { live, resolveLiveStream } = streamSource;
+  const { items: chatItems, threadMediaMessages } = streamSource.snapshot;
   const {
     workingIndicator,
     activityRunId,
@@ -345,7 +344,7 @@ export function projectChatTranscript(
       ...sharedMessageRenderOptions,
       pendingSteer: pendingSteerForMessage,
       onSteerNow: actions.onSteerNow,
-      privacyNotice: privacyNoticeForRun(props, item.runId),
+      privacyNotice: privacy?.forRun(item.runId),
       messageReactions: props.messageReactions,
       onReact: props.onReact,
       showReasoning,
@@ -502,7 +501,8 @@ export function projectChatTranscript(
     props.pluginToolIcons,
     threadContextWindow,
     Boolean(props.onSetReply),
-    props.selectedSession?.piiShowReplacements,
+    privacy?.version,
+    privacy?.sessionId,
     props.messageReactions,
     props.onReact,
     Boolean(props.asyncQuestions?.submit),
@@ -647,7 +647,7 @@ export function projectChatTranscript(
     });
   }
   const transcriptRows = projectTranscriptRows(rows, contentRows);
-  state.transcriptRenderContext.threadMediaMessages = snapshot.threadMediaMessages;
+  state.transcriptRenderContext.threadMediaMessages = threadMediaMessages;
   state.transcriptRenderContext.onSetReply = props.onSetReply;
   state.transcriptRenderContext.onOpenReply = (replyToId) => {
     // Search removes rows from the index, not from loaded history. Resolve the

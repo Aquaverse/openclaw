@@ -2,7 +2,11 @@ import { writeFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 import { PRIVACY_BLOCK_NOTICE } from "../../../src/shared/privacy-block.ts";
 import { takeControlUiScreenshotFrame } from "../test-helpers/control-ui-e2e-screenshot.ts";
-import { installMockGateway } from "../test-helpers/control-ui-e2e.ts";
+import {
+  chatSessionListResponse,
+  controlUiSessionUrl,
+  installMockGateway,
+} from "./chat-flow.test-support.ts";
 import { modelSessionList } from "./chat-runtime-fixtures.test-support.ts";
 import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
 
@@ -123,7 +127,7 @@ suite.define(() => {
   });
 
   it.each(["body", "attachment", "both"])(
-    "renders private replacements only in the matching live reply (%s)",
+    "renders private replacements only when the matching reply is present (%s)",
     async (scope) => {
       await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
         const sessionKey = "agent:main:main";
@@ -209,6 +213,106 @@ suite.define(() => {
       });
     },
   );
+
+  it("keeps private replacements with their reply across session switches and page restoration", async () => {
+    await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
+      const sessionKey = "agent:main:session-a";
+      const sessionId = "session:" + sessionKey;
+      const otherKey = "agent:main:session-b";
+      const runId = "private-turn";
+      const prompt = {
+        role: "user",
+        content: "Count these items.",
+        timestamp: 1,
+        __openclaw: { id: "question", seq: 1, idempotencyKey: runId + ":user" },
+      };
+      const reply = {
+        role: "assistant",
+        content: "Seven items",
+        timestamp: 2,
+        __openclaw: { id: "reply", seq: 2, runId },
+      };
+      const scenario = {
+        sessionKey,
+        methodResponses: {
+          "sessions.list": chatSessionListResponse(
+            [sessionKey, otherKey].map((key) => ({
+              key,
+              label: key,
+              kind: "direct",
+              updatedAt: 1,
+              piiShowReplacements: true,
+            })),
+          ),
+        },
+        historyMessages: [prompt],
+        sessionTranscripts: {
+          [otherKey]: { messages: [{ ...reply, content: "Another conversation" }] },
+        },
+      };
+      const gateway = await installMockGateway(page, scenario);
+      await page.goto(controlUiSessionUrl(suite.server.baseUrl, sessionKey));
+      const pane = page.locator('openclaw-chat-pane[aria-hidden="false"]');
+      const log = pane.locator(".chat-privacy-log");
+      await pane.getByText(prompt.content, { exact: true }).waitFor();
+      await gateway.emitGatewayEvent("chat.privacy", {
+        sessionKey,
+        sessionId,
+        runId,
+        notice: {
+          replacements: [
+            { type: "EMAIL", original: "reader@example.org", surrogate: "alias@example.org" },
+          ],
+        },
+      });
+      await gateway.emitChatFinal({ runId, sessionKey, text: reply.content });
+      await log.waitFor();
+      await gateway.setHistoryMessages([prompt, reply]);
+      const select = (key: string) =>
+        page
+          .locator(
+            `.sidebar-recent-session[data-session-key="${key}"] a.sidebar-recent-session__link`,
+          )
+          .click();
+      await select(otherKey);
+      await pane.locator(".chat-text", { hasText: "Another conversation" }).waitFor();
+      expect(await log.count()).toBe(0);
+      await select(sessionKey);
+      await pane.locator(".chat-text", { hasText: reply.content }).waitFor();
+      await expect.poll(() => log.count()).toBe(1);
+      // The fresh history row proves the new client has replaced the live view.
+      const before = (await gateway.getRequests("connect")).length;
+      const next = {
+        role: "user",
+        content: "Count again.",
+        timestamp: 3,
+        __openclaw: { id: "next", seq: 3 },
+      };
+      await gateway.setHistoryMessages([prompt, reply, next]);
+      await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      });
+      await gateway.waitForRequest("connect", { after: before });
+      await pane.locator(".chat-text", { hasText: next.content }).waitFor();
+      const savedReply = pane.locator(".chat-group.assistant", { hasText: reply.content });
+      await savedReply.locator(".chat-privacy-log summary").click();
+      expect(await log.textContent()).toContain("reader@example.org → alias@example.org");
+      // Start a fresh document with only the saved transcript and no privacy event.
+      const context = page.context();
+      await page.close();
+      const reopened = await context.newPage();
+      await installMockGateway(reopened, { ...scenario, historyMessages: [prompt, reply] });
+      await reopened.goto(controlUiSessionUrl(suite.server.baseUrl, sessionKey));
+      const saved = reopened.locator(".chat-group.assistant", { hasText: reply.content });
+      await saved.waitFor();
+      await saved.locator(".chat-privacy-log summary").click({ timeout: 5000 });
+      expect(await saved.locator(".chat-privacy-log").textContent()).toContain(
+        "reader@example.org → alias@example.org",
+      );
+      await reopened.reload();
+      await expect.poll(() => saved.locator(".chat-privacy-log").count()).toBe(1);
+    });
+  });
 
   it("applies the current enterprise privacy policy in a running chat", async () => {
     await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
@@ -407,6 +511,7 @@ suite.define(() => {
       await reopen("all");
       await expectStatus("企业强制脱敏");
       const showLog = panel.getByRole("switch", { name: "显示隐私保护记录" });
+      await panel.getByText(/本机加密保存当前账号最近 32 次记录/).waitFor();
       expect(await toggle.count()).toBe(1);
       expect(await showLog.isChecked()).toBe(false);
       expect(await panel.getByText("企业强制", { exact: true }).count()).toBe(2);

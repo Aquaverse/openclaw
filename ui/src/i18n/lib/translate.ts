@@ -366,7 +366,8 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
     "chat.modelControls.privacy.body": "正文脱敏",
     "chat.modelControls.privacy.attachment": "附件脱敏",
     "chat.modelControls.privacy.showReplacements": "显示隐私保护记录",
-    "chat.modelControls.privacy.noticeHelp": "在本会话的回复下方显示替换明细，刷新后记录消失。",
+    "chat.modelControls.privacy.noticeHelp":
+      "在回复下方显示替换明细。本机加密保存当前账号最近 32 次记录。退出后，只有登录同一账号才能查看。",
     "chat.modelControls.privacy.notice": "隐私保护记录",
     "chat.modelControls.privacy.noticeBody": "正文",
     "chat.modelControls.privacy.noticeAttachment": "附件",
