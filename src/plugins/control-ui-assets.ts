@@ -65,6 +65,7 @@ export async function readPluginControlUiAssets(
   const directory = path.posix.dirname(declaration.entry);
   const assets = new Map<string, PluginControlUiAsset>();
   let bytes = 0;
+  const paths: string[] = [];
   for await (const entry of walkRootDirectory(pluginRoot.rootReal, directory, {
     symlinkPolicy: "skip",
     maxDepth: 8,
@@ -75,17 +76,26 @@ export async function readPluginControlUiAssets(
     if (entry.kind !== "file" || !isPluginControlUiAssetPath(relativePath)) {
       continue;
     }
-    const body = await pluginRoot.readBytes(entry.relativePath);
-    bytes += body.length;
-    if (bytes > CONTROL_UI_PLUGIN_MAX_BUILD_BYTES) {
-      throw new Error("browser build exceeds its byte limit");
+    paths.push(entry.relativePath);
+  }
+  // Read a JS/CSS pair together while preserving deterministic order and
+  // limiting concurrent reads to the size of one browser build.
+  for (let i = 0; i < paths.length; i += 2) {
+    const batch = paths.slice(i, i + 2);
+    const bodies = await Promise.all(batch.map((name) => pluginRoot.readBytes(name)));
+    for (const [index, body] of bodies.entries()) {
+      const relativePath = path.posix.relative(directory, batch[index]!);
+      bytes += body.length;
+      if (bytes > CONTROL_UI_PLUGIN_MAX_BUILD_BYTES) {
+        throw new Error("browser build exceeds its byte limit");
+      }
+      assets.set(relativePath, {
+        body,
+        contentType: relativePath.endsWith(".css")
+          ? "text/css; charset=utf-8"
+          : "text/javascript; charset=utf-8",
+      });
     }
-    assets.set(relativePath, {
-      body,
-      contentType: relativePath.endsWith(".css")
-        ? "text/css; charset=utf-8"
-        : "text/javascript; charset=utf-8",
-    });
   }
   const entryName = path.posix.basename(declaration.entry);
   const styles = (declaration.styles ?? []).map((style) => path.posix.relative(directory, style));

@@ -4,6 +4,7 @@ import { awaitGateBeforeSettlement, createDeferred } from "../../../../test/help
 import { replaceSessionEntry } from "../../../config/sessions/session-accessor.entry.js";
 import { SessionWorkStartInvalidatedError } from "../../../config/sessions/work-start-error.js";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
+import { DEFAULT_PROACTIVE_PROMPT } from "../../../cron/default-proactive-prompt.js";
 import { createScheduledCheck } from "../../../cron/scheduled-query.js";
 import * as automation from "../../../infra/agent-run-registry.automation.js";
 import {
@@ -338,6 +339,9 @@ it.each([
 });
 
 it.each([
+  [DEFAULT_PROACTIVE_PROMPT, true, false],
+  [DEFAULT_PROACTIVE_PROMPT + "\nAutomation scratch (revision 1):\ncheck calendar", true, true],
+  [DEFAULT_PROACTIVE_PROMPT + "\nPending session notices:\ncheck", true, true],
   ["只读，通过 exec 运行 gh issue list", false, false],
   ["只读，通过 exec 运行 gh issue list 并发送邮件", false, true],
   ["只读，通过 exec 运行 gh issue list，使用 MCP", false, true],
@@ -354,6 +358,7 @@ it.each([
     vi.spyOn(automation, "getScheduledCheck").mockReturnValue(createScheduledCheck(goal, false));
     codingTools.mockReturnValue([createStubTool("exec")]);
     await using fixture = await createFixture({
+      prompt: `[cron:job heartbeat-main] ${goal}\nCurrent time: now`,
       toolsAllow: ["*"],
       inputProvenance: {
         kind: "internal_system",

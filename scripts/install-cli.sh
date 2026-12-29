@@ -615,6 +615,16 @@ linked_node_is_usable() {
     return 1
   fi
   candidate_bin="${candidate_node%/*}"
+  if [[ "${RUNTIME_ONLY:-0}" == 1 && "$OSTYPE" == darwin* && -n "${OPENCLAW_PREPARED_PACKAGE_DIR:-}" ]]; then
+    # These probes use the same immutable Node installation. Join both before
+    # making the runtime decision, including when either probe fails.
+    local npm_pid sqlite_ok=0
+    PATH="${candidate_bin}:${PATH}" "$candidate_npm" --version </dev/null >/dev/null 2>&1 &
+    npm_pid=$!
+    node_binary_has_safe_sqlite "$candidate_node" && sqlite_ok=1
+    wait "$npm_pid" && [[ "$sqlite_ok" == 1 ]]
+    return $?
+  fi
   if ! PATH="${candidate_bin}:${PATH}" "$candidate_npm" --version >/dev/null 2>&1; then
     return 1
   fi
@@ -1542,7 +1552,11 @@ main() {
   PATH="$(node_dir)/bin:${PREFIX}/bin:${PATH}"
   export PATH
 
+  local node_start=$SECONDS
   install_node "$(os_detect)" "$(arch_detect)"
+  if [[ "$RUNTIME_ONLY" == 1 ]]; then
+    emit_json step name runtime.node durationSec "$((SECONDS - node_start))"
+  fi
   if [[ "$INSTALL_METHOD" == "git" ]]; then
     install_openclaw_from_git "$GIT_DIR"
   else
@@ -1555,7 +1569,7 @@ main() {
     install_openclaw
   fi
 
-  local installed_version
+  local installed_version wrapper_start=$SECONDS
   if ! installed_version="$("${PREFIX}/bin/openclaw" --version 2>/dev/null | head -n 1 | tr -d '\r')" ||
     [[ -z "$installed_version" ]]; then
     fail "Installed OpenClaw CLI did not return a version successfully from ${PREFIX}/bin/openclaw."
@@ -1569,6 +1583,7 @@ main() {
     unset TMPDIR
   fi
   if [[ "$RUNTIME_ONLY" -eq 1 ]]; then
+    emit_json step name runtime.wrapper durationSec "$((SECONDS - wrapper_start))"
     emit_json step name gateway-service status skip reason runtime-only
   else
     refresh_gateway_service_if_loaded

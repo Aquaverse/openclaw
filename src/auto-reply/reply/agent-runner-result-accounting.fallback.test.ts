@@ -249,7 +249,9 @@ it("treats a before_model_resolve route as the selected model, not a fallback", 
     modelSelectionChangedByHook: true,
   };
 
-  const accounting = await accountAgentTurn(context);
+  const accounting = await fixture.withCompletion((completion) =>
+    accountAgentTurn({ ...context, completion }),
+  );
   expect(accounting.fallbackTransition).toMatchObject({
     fallbackActive: false,
     fallbackTransitioned: false,
@@ -285,7 +287,9 @@ it("still reports a real fallback that happened on top of a hook route", async (
     modelSelectionChangedByHook: true,
   };
 
-  const accounting = await accountAgentTurn(context);
+  const accounting = await fixture.withCompletion((completion) =>
+    accountAgentTurn({ ...context, completion }),
+  );
   expect(accounting.fallbackTransition).toMatchObject({ fallbackActive: true });
   expect(fixture.read()?.fallbackNotice).toMatchObject({
     selectedModel: "litellm-router/adaptive",

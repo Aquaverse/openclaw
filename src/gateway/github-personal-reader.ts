@@ -9,6 +9,7 @@ import {
   getGatewayToolCallerIdentity,
   resolveGatewayPersonalToolParticipant,
 } from "../agents/tools/gateway-caller-context.js";
+import { readScheduledProfileRequester } from "../cron/execution-context-registry.js";
 import { prepareUserGitHubConnection } from "../state/user-github-connections.js";
 import { requestCurrentPersonalGitHubRefresh } from "./github-oauth-lifecycle.js";
 import type { ControlUiGitHubPreviewIdentity } from "./github-public-api.js";
@@ -22,7 +23,8 @@ export async function preparePersonalGitHubReader(
 ): Promise<ControlUiGitHubPreviewIdentity | undefined> {
   const caller = getGatewayToolCallerIdentity();
   const operator = caller?.operatorAuthority;
-  if (!operator || resolveConfiguredGitHubHost(context.getRuntimeConfig()) !== "github.com") {
+  const requester = operator ?? readScheduledProfileRequester(caller?.operationalRunInstance);
+  if (!requester || resolveConfiguredGitHubHost(context.getRuntimeConfig()) !== "github.com") {
     return;
   }
   const grant = client?.internal?.operatorRunAuthority;
@@ -31,18 +33,20 @@ export async function preparePersonalGitHubReader(
     { requireSingleParticipant: true },
   );
   if (
-    (grant && grant.profileId !== operator.profileId) ||
-    (participant && participant.profileId !== operator.profileId)
+    (grant && grant.profileId !== requester.profileId) ||
+    (participant && participant.profileId !== requester.profileId)
   ) {
     throw new GitHubIdentityError("changed");
   }
-  assertAdmittedRunOperatorAuthority(operator);
+  if (operator) {
+    assertAdmittedRunOperatorAuthority(operator);
+  }
   if (grant) {
     assertAdmittedRunOperatorAuthority(grant);
   }
-  return prepareConnectedGitHubReader(operator.profileId, context, () => {
+  return prepareConnectedGitHubReader(requester.profileId, context, () => {
     assertActive();
-    operator.assertCurrent();
+    requester.assertCurrent();
     grant?.assertCurrent();
     participant?.assertCurrent();
   });

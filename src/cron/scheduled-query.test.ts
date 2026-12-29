@@ -215,3 +215,28 @@ it("requires each requested channel but ignores notification destinations", () =
   observeScheduledTool(check, "slack_history", {}, {}, true);
   expect(missingQueries(check)).toEqual([]);
 });
+
+it("accepts only the successful identity-guarded gh list for the requested login and repository", () => {
+  const command =
+    "gh api user --jq .login | grep -Fx alice && gh issue list --repo team/project --state open --assignee alice --limit 1000 --json number,title,url,labels,updatedAt,assignees --jq 'map({number,title,updatedAt})'";
+  const state = createScheduledCheck(
+    "只读 gh issue list --repo team/project --assignee alice",
+    false,
+  );
+  const done = { status: "completed", exitCode: 0 };
+  for (const bad of [
+    command + " || true",
+    command.replace("alice", "bob"),
+    command.replace("project", "other"),
+    command.replace("--assignee alice", "--assignee bob"),
+    command.replace("grep -Fx", "echo"),
+    command + "; echo ok",
+  ]) {
+    observeScheduledTool(state, "exec", { command: bad }, done, true);
+    expect(missingQueries(state)).toEqual(["github"]);
+  }
+  observeScheduledTool(state, "exec", { command }, { ...done, spillTruncated: true }, true);
+  expect(missingQueries(state)).toEqual(["github"]);
+  observeScheduledTool(state, "exec", { command }, done, true);
+  expect(missingQueries(state)).toEqual([]);
+});

@@ -144,6 +144,8 @@ export async function runAgentFallbackCandidates(params: AgentFallbackCycleParam
       }),
     };
   };
+  // A scheduled send or write can succeed even when its tool response is lost.
+  let scheduledToolStarted = false;
   return params.timing.measure("model_fallback", () =>
     runEmbeddedAgentEntry<EmbeddedAgentRunResult>({
       preparedRunAdmission: params.preparedRunAdmission,
@@ -206,6 +208,7 @@ export async function runAgentFallbackCandidates(params: AgentFallbackCycleParam
         kind: "channel-delivery",
         readDeliveryEvidence: () => ({
           hasRetryBlockedDelivery:
+            scheduledToolStarted ||
             turn.blockReplyPipeline?.hasRetryBlockedDelivery() === true ||
             params.directBlockDeliveries.some(hasBlockReplyDeliveryCustody),
           hasDirectlySentBlockReply: params.directBlockDeliveries.some(
@@ -236,6 +239,7 @@ export async function runAgentFallbackCandidates(params: AgentFallbackCycleParam
         });
       },
       runCandidate: async (provider, model, runOptions) => {
+        turn.followupRun.run.scheduledAutomation?.assertCurrent();
         bindReplyFallbackSteeringRoute({
           operation: turn.replyOperation,
           provenance: runOptions.modelRoutingProvenance,
@@ -333,6 +337,9 @@ export async function runAgentFallbackCandidates(params: AgentFallbackCycleParam
               (info.phase === "model_call_started" || info.phase === "process_spawned")
             ) {
               params.state.postCompactionModelAttempted = true;
+            }
+            if (candidateRun.scheduledAutomation && info.phase === "tool_execution_started") {
+              scheduledToolStarted = true;
             }
             runStart.signalExecutionPhaseForTyping(info);
           };

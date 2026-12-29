@@ -251,7 +251,13 @@ export function createPluginNativeAdmission(
       .toSorted(([left], [right]) => right.length - left.length)
       .find(([alias]) => isPathInside(alias, source));
   const resolvePreparedSource = (source: string) => {
-    const file = files.get(path.resolve(source));
+    // Pure JS packages have no native aliases. Do not resolve and sort an
+    // empty namespace for each dependency file. Recheck after each admission.
+    if (selected.size === 0 && files.size === 0) {
+      return undefined;
+    }
+    const absolute = path.resolve(source);
+    const file = files.get(absolute);
     if (file) {
       return {
         path: file.capturedPath,
@@ -269,7 +275,7 @@ export function createPluginNativeAdmission(
         }
       }
     }
-    const found = namespaceFor(path.resolve(source));
+    const found = namespaceFor(absolute);
     return found
       ? {
           path: path.join(
@@ -552,10 +558,11 @@ export function createPluginNativeAdmission(
       boundary: string,
       target: string,
       stat: fs.BigIntStats,
-      logicalSource = sourceForPrepared(source) ?? source,
+      requestedSource?: string,
     ) {
       const recovered = recoveredFiles.get(source);
-      const resolvedSource = sourceForPrepared(source) ?? source;
+      const resolvedSource = selected.size ? (sourceForPrepared(source) ?? source) : source;
+      const logicalSource = requestedSource ?? resolvedSource;
       const known = files.get(logicalSource) ?? state.files.get(logicalSource) ?? recovered;
       const identity = known && pluginSourceStatIdentity(stat);
       if (
