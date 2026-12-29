@@ -796,24 +796,32 @@ extension GatewayLaunchAgentManager {
         } else {
             beforeSpawn = nil
         }
+        let invocation = await self.daemonInvocation(runtime: runtime, installedCLI: selectedCLI)
+        // The pin inspection reads the selected CLI. Staging writes only private clones.
+        // Join both before publication and keep the final custody check below.
+        let shouldInspect = args.first == "install" && invocation.supportsExpectedRuntimePin
+        async let inspection: RuntimeIntent? = shouldInspect
+            ? self.inspectRuntimeIntent(invocation: invocation, timeout: timeout).runtimeIntent
+            : nil
         let prepared: BundledRuntime.PreparedServiceBun?
         do {
-            prepared = if let serviceRuntime, args.first == "install" {
-                try await serviceRuntime.prepareServiceBun()
+            if let serviceRuntime, args.first == "install" {
+                let started = ContinuousClock.now
+                prepared = try await serviceRuntime.prepareServiceBun()
+                await AskPepioLaunchTiming.span("gateway.serviceStage", from: started)
             } else {
-                nil
+                prepared = nil
             }
         } catch {
             return .failure("The Gateway service runtime could not be prepared (\(error.localizedDescription)). " +
                 "Retry, or reinstall OpenClaw.app if it keeps failing.")
         }
         defer { prepared?.discard() }
-        let invocation = await self.daemonInvocation(runtime: runtime, installedCLI: selectedCLI)
-        if args.first == "install", invocation.supportsExpectedRuntimePin {
-            let intent: RuntimeIntent
-            do { intent = try await self.inspectRuntimeIntent(invocation: invocation, timeout: timeout).runtimeIntent } catch {
-                return .failure(error.localizedDescription)
-            }
+        let inspected: RuntimeIntent?
+        do { inspected = try await inspection } catch {
+            return .failure(error.localizedDescription)
+        }
+        if let intent = inspected {
             if intent.status == .known {
                 guard let revision = intent.revision,
                       let expected = try? JSONSerialization.data(withJSONObject: [

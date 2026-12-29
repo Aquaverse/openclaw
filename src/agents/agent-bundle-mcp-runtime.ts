@@ -1,11 +1,11 @@
-import type { Tool } from "@modelcontextprotocol/client";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { stableStringify } from "@openclaw/normalization-core/stable-stringify";
 import { racePromiseWithAbortSignal } from "../infra/abort-signal.js";
 import { withGuardedFetchRequestAuthority } from "../infra/net/fetch-request-authority.js";
-import { logWarn } from "../logger.js";
+import { logInfo, logWarn } from "../logger.js";
 import { monotonicDeadlineAfter, monotonicNow } from "../shared/monotonic-time.js";
 import type { McpToolCatalog, McpToolCatalogDiagnostic } from "./agent-bundle-mcp-catalog.types.js";
+import { listBundleSessionTools } from "./agent-bundle-mcp-list-tools.js";
 import {
   getSessionMcpRequestSignal,
   runWithSessionMcpRequestSignal,
@@ -20,11 +20,7 @@ import type {
   ServerMcpRuntime,
 } from "./agent-bundle-mcp-runtime-shared.js";
 import type { McpRequestOptions, SessionMcpRuntime } from "./agent-bundle-mcp-types.js";
-import {
-  getCatalogListTimeoutMs,
-  listAllMcpTools,
-  listMcpServerItems,
-} from "./mcp-catalog-listing.js";
+import { listMcpServerItems } from "./mcp-catalog-listing.js";
 import { MCP_ELICITATION_TIMEOUT_MS } from "./mcp-client-elicitation.js";
 import { applyMcpConnectionOverride } from "./mcp-connection-resolver.js";
 import { buildMcpClientCapabilities, summarizeServerCapabilities } from "./mcp-metadata.js";
@@ -296,6 +292,7 @@ function createServerMcpRuntime(
       return catalogInFlight;
     }
     const inFlight = (async (): Promise<McpToolCatalog> => {
+      const started = performance.now();
       const {
         client: { Client },
         catalog: { projectBundleMcpServerCatalog },
@@ -307,6 +304,7 @@ function createServerMcpRuntime(
         nativeConnect: { observeNativeMcpProbe },
         nativeClient: { createNativeMcpClientBridge },
       } = await loadBundleMcpRuntimeModules();
+      const modulesAt = performance.now();
       failIfDisposed();
       const rawServer = loaded.mcpServers[serverName]!;
       const override = params.connectionOverrides?.get(serverName);
@@ -524,35 +522,17 @@ function createServerMcpRuntime(
         startupRetryAfterMs = undefined;
         failIfDisposed();
         const capabilities = summarizeServerCapabilities(session.client.getServerCapabilities());
-        let listedTools: Tool[];
-        try {
-          const list = () =>
-            listAllMcpTools(
-              session!.client,
-              getCatalogListTimeoutMs(rawServer, resolved.requestTimeoutMs),
-              lifecycleAbortController.signal,
-            );
-          if (session.nativeBridge && discoveryContext) {
-            const listing = session.nativeBridge.bind(discoveryContext);
-            try {
-              listedTools = await listing.initialize(list);
-            } finally {
-              await listing.detach();
-            }
-          } else {
-            listedTools = await list();
-          }
-        } catch (error) {
-          if (
-            !capabilities.tools &&
-            (capabilities.resources || capabilities.prompts) &&
-            isMcpMethodNotFoundError(error)
-          ) {
-            listedTools = [];
-          } else {
-            throw error;
-          }
-        }
+        const connectedAt = performance.now();
+        const listedTools = await listBundleSessionTools({
+          session,
+          discoveryContext,
+          rawServer,
+          requestTimeoutMs: resolved.requestTimeoutMs,
+          signal: lifecycleAbortController.signal,
+          capabilities,
+          isMcpMethodNotFoundError,
+        });
+        const listedAt = performance.now();
         failIfDisposed();
         const projected = projectBundleMcpServerCatalog({
           serverName,
@@ -570,6 +550,12 @@ function createServerMcpRuntime(
           pluginId: loaded.pluginIdsByServer?.[serverName],
           connection: resolved,
         });
+        const finished = performance.now();
+        if (finished - started >= 250) {
+          logInfo(
+            `[trace:mcp] modulesMs=${Math.round(modulesAt - started)} setupAndConnectMs=${Math.round(connectedAt - modulesAt)} listMs=${Math.round(listedAt - connectedAt)} projectMs=${Math.round(finished - listedAt)} tools=${listedTools.length} reused=${reusedSession}`,
+          );
+        }
         session.toolMetadata = projected.metadata;
         return projected.catalog;
       } catch (error) {

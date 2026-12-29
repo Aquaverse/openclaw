@@ -1,3 +1,5 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { sortUniqueStrings } from "@openclaw/normalization-core/string-normalization";
 import { readBundledDiscoveryModeMemoized } from "./bundled-discovery-state.js";
 import { resolveEnabledBundledManifestContractPlugins } from "./bundled-manifest-contract-plugins.js";
 import { normalizePluginId } from "./config-state.js";
@@ -165,6 +167,30 @@ export function resolveBundledWebFetchProvidersFromPublicArtifacts(
     resolution: params,
     loadExplicit: resolveBundledExplicitWebFetchProvidersFromPublicArtifacts,
   });
+}
+
+// Keep the synchronous SDK path intact. A cold desktop can spend seconds
+// evaluating the full set of provider factories in a single event-loop turn.
+export async function prepareEnabledBundledWebSearchProviders(
+  params: BundledWebProviderPublicArtifactParams & { onlyPluginIds: readonly string[] },
+): Promise<PluginWebSearchProviderEntry[] | null> {
+  const candidates = resolveBundledRuntimeCandidates({ ...params, contract: "webSearchProviders" });
+  if (!candidates) {
+    return null;
+  }
+  const providers: PluginWebSearchProviderEntry[] = [];
+  for (const id of sortUniqueStrings(candidates.onlyPluginIds)) {
+    await nextTurn();
+    const entries = resolveBundledExplicitWebSearchProvidersFromPublicArtifacts({
+      ...candidates,
+      onlyPluginIds: [id],
+    });
+    if (!entries) {
+      return null;
+    }
+    providers.push(...entries);
+  }
+  return providers;
 }
 
 export function resolveEnabledBundledWebSearchProvidersFromPublicArtifacts(

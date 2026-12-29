@@ -438,3 +438,44 @@ it.each([
     }
   },
 );
+
+it.each(["scheduled", "ordinary", "maintenance"] as const)(
+  "projects only old executions of the same job for %s turns",
+  async (mode) => {
+    const fixture = createFixture();
+    mocks.readEntry.mockResolvedValue(undefined);
+    const source = {
+      kind: "internal_system",
+      sourceTool: "cron_execution",
+      jobId: "job",
+      runId: "current",
+    } as const;
+    const turn = (runId: string, jobId = "job") =>
+      ({
+        role: "user",
+        timestamp: 2,
+        content: runId,
+        provenance: { ...source, jobId, runId },
+      }) as const;
+    const first = fixture.messages[0]!;
+    const other = turn("other", "another");
+    const human = { role: "user", timestamp: 3, content: "new instructions" } as const;
+    const retry = turn("current");
+    fixture.messages.push(turn("old"), createAssistantOutput(model), other, human);
+    for (let i = 1; i < 9; i++) {
+      fixture.messages.push(turn(String(i)), createAssistantOutput(model));
+    }
+    fixture.messages.push(retry);
+    const original = fixture.messages.slice();
+    if (mode !== "ordinary") {
+      Object.assign(fixture.input.attempt, {
+        inputProvenance: { ...source, maintenance: mode === "maintenance" },
+      });
+    }
+    await prepareEmbeddedAttemptHistory(fixture.input, fixture.assertActive);
+    expect(fixture.messages).toEqual(original);
+    expect(fixture.agent.state.messages).toEqual(
+      mode === "scheduled" ? [first, other, human, ...original.slice(-11)] : original,
+    );
+  },
+);

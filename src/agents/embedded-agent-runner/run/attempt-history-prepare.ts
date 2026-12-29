@@ -17,6 +17,7 @@ import { OPENCLAW_EMBEDDED_CONTEXT_ENGINE_HOST } from "../../../context-engine/h
 import { freezeJsonSnapshot } from "../../../shared/immutable-data.js";
 import { shouldMergeConsecutiveTurns } from "../../embedded-agent-helpers/turns.js";
 import { prepareHarnessContextEnginePrompt } from "../../harness/context-engine-lifecycle.js";
+import { projectCronHistory } from "../cron-history.js";
 import { getHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { log } from "../logger.js";
 import { sanitizeSessionHistory, validateReplayTurns } from "../replay-history.js";
@@ -105,12 +106,21 @@ export async function prepareEmbeddedAttemptHistory(
       sessionId: attempt.sessionId,
       policy: transcriptPolicy,
     });
+    const historyStart = performance.now();
+    const history = isSettledTurnFinalization
+      ? activeSession.messages
+      : projectCronHistory(activeSession.messages, attempt.inputProvenance);
+    if (history !== activeSession.messages) {
+      log.info(
+        `[trace:cron] historyMessages=${activeSession.messages.length} retained=${history.length} projectionMs=${Math.round(performance.now() - historyStart)}`,
+      );
+    }
     const prior = await sanitizeSessionHistory({
       ...replayContext(),
       messages: bindToolResultPromptProjectionKeys(
         isSettledTurnFinalization && attempt.settledTurnFinalizationMessages
           ? boundSettledFinalizationMessages(attempt)
-          : activeSession.messages,
+          : history,
         input.prepared.sessionRuntime.toolResultPromptProjectionState,
       ),
       allowedToolNames: replayAllowedToolNames,

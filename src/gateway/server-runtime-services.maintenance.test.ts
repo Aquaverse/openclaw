@@ -121,6 +121,31 @@ describe("post-ready maintenance scheduling", () => {
     },
   );
 
+  it("warms desktop MCP code within six idle seconds without opening a server", async () => {
+    vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+    warmMcp.mockClear();
+    const memory = vi.spyOn(hostMemory, "isConstrainedProcessLowOnMemory").mockReturnValue(false);
+    const clock = createGatewaySchedulerClock();
+    const scheduler = createTestGatewayScheduler(clock.clock);
+    try {
+      scheduleGatewayPostReadyMaintenance({
+        ...createPostReadyMaintenanceScheduleParams({ scheduler }),
+        cronConfig: {
+          gateway: { controlUi: { enabled: false } },
+          mcp: { servers: { demo: { command: "demo" } } },
+        },
+      });
+      await clock.advanceBy(1);
+      await clock.advanceBy(5000);
+      await clock.advanceBy(1000);
+      expect(warmMcp).toHaveBeenCalledOnce();
+    } finally {
+      memory.mockRestore();
+      vi.unstubAllEnvs();
+      await scheduler.stop();
+    }
+  });
+
   it("runs optional maintenance with an unbounded process memory limit", async () => {
     const constrainedMemory = vi.spyOn(process, "constrainedMemory").mockReturnValue(2 ** 64);
     const availableMemory = vi.spyOn(process, "availableMemory").mockReturnValue(128 * 1024 ** 2);

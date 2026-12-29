@@ -62,6 +62,11 @@ export type WebProviderRuntimeResolution<TEntry> = {
       "config" | "workspaceDir" | "env" | "onlyPluginIds" | "manifestRecords"
     >,
   ) => TEntry[] | null;
+  prepareBundledRuntimeArtifactProviders?: (
+    params: Parameters<
+      NonNullable<WebProviderRuntimeResolution<TEntry>["resolveBundledRuntimeArtifactProviders"]>
+    >[0],
+  ) => Promise<TEntry[] | null>;
   resolveBundledRuntimeArtifactProviders?: (
     params: Pick<
       ResolvePluginWebProvidersParams,
@@ -260,88 +265,102 @@ export function resolvePluginWebProviders<TEntry>(
   if (hasExplicitEmptyScope) {
     return [];
   }
-  if (candidatePluginIds && deps.resolveBundledRuntimeArtifactProviders) {
-    const bundledArtifactProviders = deps.resolveBundledRuntimeArtifactProviders({
+  if (
+    candidatePluginIds &&
+    (deps.resolveBundledRuntimeArtifactProviders ||
+      (cooperative && deps.prepareBundledRuntimeArtifactProviders))
+  ) {
+    const options = {
       config,
       workspaceDir,
       env,
       onlyPluginIds: candidatePluginIds,
       ...(manifestRecords ? { manifestRecords } : {}),
-    });
-    if (bundledArtifactProviders) {
-      return bundledArtifactProviders;
+    };
+    if (cooperative && deps.prepareBundledRuntimeArtifactProviders) {
+      return deps.prepareBundledRuntimeArtifactProviders(options).then((providers) => {
+        current?.inspection.assertCurrent();
+        return providers ?? inspectRegistry();
+      });
+    }
+    const providers = deps.resolveBundledRuntimeArtifactProviders?.(options);
+    if (providers) {
+      return providers;
     }
   }
-  const inspectedManifests = manifestRecords ?? current?.loadContext.manifestRegistry?.plugins;
-  if (current && inspectedManifests) {
-    const candidates = candidatePluginIds && new Set(candidatePluginIds);
-    const retainedPluginIds = new Set(
-      inspectedManifests
-        .filter(
-          (manifest) =>
-            (!candidates || candidates.has(manifest.id)) &&
-            samePluginToolSource(current.inspection.manifests.get(manifest.id), manifest),
-        )
-        .map((manifest) => manifest.id),
-    );
-    // Undefined candidates retain legacy discovery, including undeclared external providers.
-    const missingPluginIds = (
-      candidatePluginIds ?? inspectedManifests.map((manifest) => manifest.id)
-    ).filter((id) => !retainedPluginIds.has(id));
-    const supplementalOptions: PluginLoadOptions = {
-      ...loadOptions,
-      onlyPluginIds: missingPluginIds,
-      manifestRegistry: {
-        plugins: [...inspectedManifests],
-        diagnostics: current.loadContext.manifestRegistry?.diagnostics ?? [],
-      },
-      installRecords: current.loadContext.installRecords,
-      preferBuiltPluginArtifacts: current.loadContext.preferBuiltPluginArtifacts,
-      expectedSourceDigests: current.loadContext.expectedSourceDigests,
-    };
-    const supplemental = missingPluginIds.length
-      ? current.inspection.withSupplementalCache(() =>
-          isPluginRegistryLoadInFlight(supplementalOptions)
-            ? undefined
-            : cooperative
-              ? loadOpenClawPluginsAsync(supplementalOptions)
-              : loadOpenClawPlugins(supplementalOptions),
-        )
-      : undefined;
-    const merge = (loaded: PluginRegistry | undefined) => {
-      current.inspection.assertCurrent();
-      // Registration order, not inspection selection order, decides duplicate provider ids.
-      const registry: PluginRegistry = {
-        ...current.registry,
-        plugins: [
-          ...current.registry.plugins.filter((plugin) => retainedPluginIds.has(plugin.id)),
-          ...(loaded?.plugins ?? []),
-        ],
-        webSearchProviders: mergeInspectedProviderEntries(
-          inspectedManifests,
-          retainedPluginIds,
-          current.registry.webSearchProviders,
-          loaded?.webSearchProviders ?? [],
-        ),
-        webFetchProviders: mergeInspectedProviderEntries(
-          inspectedManifests,
-          retainedPluginIds,
-          current.registry.webFetchProviders,
-          loaded?.webFetchProviders ?? [],
-        ),
+  return inspectRegistry();
+  function inspectRegistry(): TEntry[] | Promise<TEntry[]> {
+    const inspectedManifests = manifestRecords ?? current?.loadContext.manifestRegistry?.plugins;
+    if (current && inspectedManifests) {
+      const candidates = candidatePluginIds && new Set(candidatePluginIds);
+      const retainedPluginIds = new Set(
+        inspectedManifests
+          .filter(
+            (manifest) =>
+              (!candidates || candidates.has(manifest.id)) &&
+              samePluginToolSource(current.inspection.manifests.get(manifest.id), manifest),
+          )
+          .map((manifest) => manifest.id),
+      );
+      // Undefined candidates retain legacy discovery, including undeclared external providers.
+      const missingPluginIds = (
+        candidatePluginIds ?? inspectedManifests.map((manifest) => manifest.id)
+      ).filter((id) => !retainedPluginIds.has(id));
+      const supplementalOptions: PluginLoadOptions = {
+        ...loadOptions,
+        onlyPluginIds: missingPluginIds,
+        manifestRegistry: {
+          plugins: [...inspectedManifests],
+          diagnostics: current.loadContext.manifestRegistry?.diagnostics ?? [],
+        },
+        installRecords: current.loadContext.installRecords,
+        preferBuiltPluginArtifacts: current.loadContext.preferBuiltPluginArtifacts,
+        expectedSourceDigests: current.loadContext.expectedSourceDigests,
       };
-      return deps.mapRegistryProviders({ registry, onlyPluginIds });
-    };
-    return supplemental instanceof Promise ? supplemental.then(merge) : merge(supplemental);
+      const supplemental = missingPluginIds.length
+        ? current.inspection.withSupplementalCache(() =>
+            isPluginRegistryLoadInFlight(supplementalOptions)
+              ? undefined
+              : cooperative
+                ? loadOpenClawPluginsAsync(supplementalOptions)
+                : loadOpenClawPlugins(supplementalOptions),
+          )
+        : undefined;
+      const merge = (loaded: PluginRegistry | undefined) => {
+        current.inspection.assertCurrent();
+        // Registration order, not inspection selection order, decides duplicate provider ids.
+        const registry: PluginRegistry = {
+          ...current.registry,
+          plugins: [
+            ...current.registry.plugins.filter((plugin) => retainedPluginIds.has(plugin.id)),
+            ...(loaded?.plugins ?? []),
+          ],
+          webSearchProviders: mergeInspectedProviderEntries(
+            inspectedManifests,
+            retainedPluginIds,
+            current.registry.webSearchProviders,
+            loaded?.webSearchProviders ?? [],
+          ),
+          webFetchProviders: mergeInspectedProviderEntries(
+            inspectedManifests,
+            retainedPluginIds,
+            current.registry.webFetchProviders,
+            loaded?.webFetchProviders ?? [],
+          ),
+        };
+        return deps.mapRegistryProviders({ registry, onlyPluginIds });
+      };
+      return supplemental instanceof Promise ? supplemental.then(merge) : merge(supplemental);
+    }
+    if (cooperative) {
+      return loadOpenClawPluginsAsync(loadOptions).then((registry) =>
+        deps.mapRegistryProviders({ registry, onlyPluginIds }),
+      );
+    }
+    const registry = loadOpenClawPlugins(loadOptions);
+    return deps.mapRegistryProviders({
+      registry,
+      onlyPluginIds,
+    });
   }
-  if (cooperative) {
-    return loadOpenClawPluginsAsync(loadOptions).then((registry) =>
-      deps.mapRegistryProviders({ registry, onlyPluginIds }),
-    );
-  }
-  const registry = loadOpenClawPlugins(loadOptions);
-  return deps.mapRegistryProviders({
-    registry,
-    onlyPluginIds,
-  });
 }

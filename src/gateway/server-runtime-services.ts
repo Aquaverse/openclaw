@@ -14,7 +14,11 @@ import {
 } from "../infra/delivery-queue-sqlite.js";
 import { computeBackoffMs } from "../infra/delivery-recovery.shared.js";
 import type { GatewayScheduler } from "../infra/gateway-scheduler.js";
-import { isConstrainedProcessLowOnMemory, readHostFreeMemoryBytes } from "../infra/host-memory.js";
+import {
+  isConstrainedProcessLowOnMemory,
+  readHostFreeMemoryBytes,
+  readProcessAvailableMemoryBytes,
+} from "../infra/host-memory.js";
 import type { DeliverOutboundPayloadsParams } from "../infra/outbound/deliver.js";
 import {
   schedulePendingSessionDeliveries,
@@ -143,6 +147,11 @@ export function scheduleGatewayPostReadyMaintenance(params: {
     log: params.log,
   };
   if (process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio") {
+    // On large Macs the 20% background reserve can postpone first-paint work
+    // for minutes despite several GiB of reclaimable memory. Keep a hard reserve.
+    const desktopPressure = () =>
+      isConstrainedProcessLowOnMemory() &&
+      (process.platform !== "darwin" || readProcessAvailableMemoryBytes() < 2 * 1024 ** 3);
     // Build only the current registry's browser assets. Scope checks and
     // activation still belong to each authenticated dashboard connection.
     if (params.cronConfig.gateway?.controlUi?.enabled !== false) {
@@ -155,8 +164,7 @@ export function scheduleGatewayPostReadyMaintenance(params: {
         // restart, memory, shutdown and suspension gates of the scheduler.
         delayMs: 0,
         retryDelayMs: 500,
-        isBusy: () =>
-          getQueueSize(CommandLane.RestartRecovery) > 0 || isConstrainedProcessLowOnMemory(),
+        isBusy: () => getQueueSize(CommandLane.RestartRecovery) > 0 || desktopPressure(),
         errorMessage: "AskPepio navigation asset preparation failed",
         run: async (signal) => {
           const started = performance.now();
@@ -171,10 +179,13 @@ export function scheduleGatewayPostReadyMaintenance(params: {
     }
     // Warm only shared code. Credentials, transports and catalogs stay session-owned.
     if (Object.keys(params.cronConfig.mcp?.servers ?? {}).length > 0) {
+      const queuedAt = performance.now();
       scheduleGatewayIdleTask({
         ...idle,
         id: "startup:askpepio-mcp-modules",
-        delayMs: 20000,
+        delayMs: 5000,
+        retryDelayMs: 1000,
+        isBusy: () => isRecovering() || desktopPressure(),
         errorMessage: "AskPepio MCP module preparation failed",
         run: async (signal) => {
           const started = performance.now();
@@ -184,12 +195,12 @@ export function scheduleGatewayPostReadyMaintenance(params: {
           const oauth = Object.values(params.cronConfig.mcp?.servers ?? {}).some(
             (server) => server.auth === "oauth",
           );
-          await Promise.all([
-            loadBundleMcpRuntimeModules(),
-            oauth ? import("../agents/mcp-oauth.js") : undefined,
-          ]);
+          await loadBundleMcpRuntimeModules();
+          if (oauth && !signal.aborted) {
+            await import("../agents/mcp-oauth.js");
+          }
           params.log.info(
-            `[trace:mcp] idleModuleLoadMs=${Math.round(performance.now() - started)} oauth=${oauth}`,
+            `[trace:mcp] idleModuleLoadMs=${Math.round(performance.now() - started)} queueMs=${Math.round(started - queuedAt)} oauth=${oauth}`,
           );
         },
       });

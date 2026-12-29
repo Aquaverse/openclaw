@@ -270,6 +270,49 @@ describe("resolvePluginWebSearchProviders", () => {
     expect(loadOpenClawPluginsMock).toHaveBeenCalledTimes(1);
   });
 
+  it("yields between bundled search owners without loading their execution runtimes", async () => {
+    const { prepareRuntimeWebSearchProviders } = await import("./web-search-providers.runtime.js");
+    loadInstalledPluginManifestRegistryMock.mockReturnValue({
+      plugins: [
+        createWebSearchManifestRecord({ id: "google", providerId: "gemini" }),
+        createWebSearchManifestRecord({ id: "brave", providerId: "brave" }),
+      ],
+      diagnostics: [],
+    });
+    const steps: string[] = [];
+    vi.spyOn(
+      publicArtifacts,
+      "resolveBundledExplicitWebSearchProvidersFromPublicArtifacts",
+    ).mockImplementation(({ onlyPluginIds }) => {
+      const id = onlyPluginIds.join(",");
+      steps.push(id);
+      if (id === "brave") {
+        setImmediate(() => steps.push("tick"));
+      }
+      return [
+        createWebSearchTestProvider({
+          pluginId: id,
+          id,
+          credentialPath: "test",
+          createTool: () => null,
+        }),
+      ];
+    });
+    const providers = await prepareRuntimeWebSearchProviders({
+      config: {
+        plugins: {
+          allow: ["brave", "google"],
+          entries: { brave: { enabled: true }, google: { enabled: true } },
+        },
+      },
+      env: createWebSearchEnv(),
+      workspaceDir: DEFAULT_WEB_SEARCH_WORKSPACE,
+    });
+    expect(steps).toEqual(["brave", "tick", "google"]);
+    expect(providers.map((p) => p.pluginId)).toEqual(["brave", "google"]);
+    expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
+  });
+
   it("loads only the selected runtime when a bundled search tool is created", () => {
     loadInstalledPluginManifestRegistryMock.mockReturnValue({
       plugins: [

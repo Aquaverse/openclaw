@@ -1,6 +1,7 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { selectApplicableRuntimeConfig } from "../config/config.js";
 import { isEmbeddedMode } from "../infra/embedded-mode.js";
+import { logInfo } from "../logger.js";
 import { getActiveSecretsRuntimeConfigSnapshot } from "../secrets/runtime-state.js";
 import { getActiveRuntimeWebToolsMetadataFromState } from "../secrets/runtime-web-tools-state.js";
 import { resolveOpenClawStateSqlitePath } from "../state/openclaw-state-db.paths.js";
@@ -60,10 +61,20 @@ export async function prepareOpenClawTools(
   );
   captured.fsPolicy = resolveCapturedOpenClawToolsFsPolicy(captured, sessionAgentId);
   await checkpoint("session-auth");
+  const parallelStart = performance.now();
+  const recordParallel = <T>(stage: string, result: T) => {
+    const elapsed = Math.round(performance.now() - parallelStart);
+    if (elapsed >= 250) {
+      logInfo(`[trace:tools] ${stage}Ms=${elapsed}`);
+    }
+    return result;
+  };
   const [delegated, webSearchConfigured] = await Promise.all([
     isEmbeddedMode()
       ? []
-      : createOpenClawDelegateToolsForRunAsync({ ...captured, sessionAgentId }, shared),
+      : createOpenClawDelegateToolsForRunAsync({ ...captured, sessionAgentId }, shared).then(
+          (result) => recordParallel("delegate", result),
+        ),
     captured.webSearchEnabled === false || captured.config?.tools?.web?.search?.enabled === false
       ? undefined
       : prepareWebSearchConfiguration({
@@ -74,7 +85,7 @@ export async function prepareOpenClawTools(
             ? { resolveAuthProfileStoreSource: () => captured.authProfileStoreSource === true }
             : {}),
           runtimeWebSearch: getActiveRuntimeWebToolsMetadataFromState()?.search,
-        }),
+        }).then((result) => recordParallel("webSearch", result)),
   ]);
   await checkpoint("delegate-web-search");
   const runtimeSnapshot = getActiveSecretsRuntimeConfigSnapshot();

@@ -1,5 +1,6 @@
 import type { PluginWebSearchProviderEntry } from "./types.js";
 import {
+  prepareEnabledBundledWebSearchProviders,
   resolveBundledWebSearchProvidersFromPublicArtifacts,
   resolveEnabledBundledWebSearchProvidersFromPublicArtifacts,
 } from "./web-provider-public-artifacts.js";
@@ -31,7 +32,15 @@ const providerResolution = {
 function resolveLazyBundledWebSearchProviders(
   params: Parameters<typeof resolveEnabledBundledWebSearchProvidersFromPublicArtifacts>[0],
 ): PluginWebSearchProviderEntry[] | null {
-  const providers = resolveEnabledBundledWebSearchProvidersFromPublicArtifacts(params);
+  return bindRuntimeFactories(
+    params,
+    resolveEnabledBundledWebSearchProvidersFromPublicArtifacts(params),
+  );
+}
+function bindRuntimeFactories(
+  params: Parameters<typeof resolveEnabledBundledWebSearchProvidersFromPublicArtifacts>[0],
+  providers: PluginWebSearchProviderEntry[] | null,
+) {
   return (
     providers?.map((provider) => {
       const lazyProvider = Object.assign({}, provider);
@@ -72,7 +81,8 @@ export async function prepareRuntimeWebSearchProviders(params: ResolveRuntimeWeb
     params,
     {
       ...providerResolution,
-      resolveBundledRuntimeArtifactProviders: resolveLazyBundledWebSearchProviders,
+      prepareBundledRuntimeArtifactProviders: async (options) =>
+        bindRuntimeFactories(options, await prepareEnabledBundledWebSearchProviders(options)),
     },
     true,
   );
