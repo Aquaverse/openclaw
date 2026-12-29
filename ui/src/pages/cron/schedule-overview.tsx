@@ -13,6 +13,7 @@ import { useApplication } from "../../lib/reactive/context.ts";
 import { getLocale, t } from "../../lib/reactive/i18n.ts";
 import { describeClock } from "./schedule-clock.tsx";
 import { scheduleDraft } from "./schedule-draft.ts";
+import { createScheduleProjects } from "./schedule-project.ts";
 import { EnabledSwitch, JobMenu } from "./view-controls.tsx";
 import { checkOutcomeLabel, describeJobNextRun } from "./view-job-status.tsx";
 import type { CronProps } from "./view-types.ts";
@@ -174,8 +175,10 @@ function Compose(props: CronProps) {
     </>
   );
 }
+
 export function ScheduleOverview(props: CronProps) {
   const app = useApplication();
+  const createProjectName = createScheduleProjects(app, () => props.connected);
   const [tab, setTab] = createSignal<Filter>("all");
   const matches = (row: { job: CronJob; status: Filter }, filter: Filter) =>
     filter === "all" || (filter === "active" ? row.job.enabled : row.status === filter);
@@ -258,6 +261,7 @@ export function ScheduleOverview(props: CronProps) {
           <For each={shown()} keyed={(entry) => entry.job.id}>
             {(entry) => {
               const job = () => entry().job;
+              const projectName = createProjectName(job);
               const can = () => props.canManageJob?.(job()) ?? props.canManage;
               const last = () => resolveCronJobLastRunStatus(job());
               const cadence = () => {
@@ -289,6 +293,20 @@ export function ScheduleOverview(props: CronProps) {
                     </span>
                     <span>
                       <strong>{job().displayName || job().name}</strong>
+                      <Show
+                        when={projectName()}
+                        fallback={
+                          projectName() === null ? <small aria-hidden="true">&nbsp;</small> : null
+                        }
+                      >
+                        {(name) => (
+                          <small class="schedule-project" title={name()}>
+                            <Icon name="folder" />
+                            <span class="sr-only">{t("sessionHovercard.projectLabel")} </span>
+                            <bdi>{name()}</bdi>
+                          </small>
+                        )}
+                      </Show>
                       <small>
                         {cadence()} ·{" "}
                         {job().enabled && job().state?.nextRunAtMs && !isCronJobRunning(job())
