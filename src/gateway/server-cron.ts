@@ -323,7 +323,11 @@ export function buildGatewayCronService(params: {
       cronLogger.warn({ error }, "Legacy heartbeat diagnostics could not read automation state");
     }
   };
-  const workspace = createWorkspaceCronLifecycle(params.cfg, storePath);
+  const workspace = createWorkspaceCronLifecycle(
+    params.cfg,
+    storePath,
+    params.resolveGatewayContext,
+  );
   const cron = new CronService({
     logOnlyFailure: workspace.logOnlyFailure,
     env,
@@ -869,11 +873,9 @@ export function buildGatewayCronService(params: {
     if (stopped) {
       return;
     }
-    if (cronEnabled) {
-      await workspace.prepare(cron, () => stopped);
-      if (stopped) {
-        return;
-      }
+    await workspace.prepare(cron, () => stopped, cronEnabled);
+    if (stopped) {
+      return;
     }
     await startCron();
     if (stopped) {
@@ -922,6 +924,7 @@ export function buildGatewayCronService(params: {
       settleExitWatcherHandoff(true, handoff);
     }
     started = true;
+    workspace.started();
   };
   cron.start = async () => {
     if (started) {

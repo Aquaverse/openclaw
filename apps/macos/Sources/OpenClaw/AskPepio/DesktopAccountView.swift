@@ -205,7 +205,6 @@ final class AskPepioLoginWindow {
     static let shared = AskPepioLoginWindow()
     private var window: NSWindow?
     private var source: DispatchSourceFileSystemObject?
-    private var heartbeat: Task<Void, Never>?
 
     func show() {
         if self.window == nil {
@@ -221,8 +220,6 @@ final class AskPepioLoginWindow {
 
     func observeRequests() {
         UserLogUpload.shared.start()
-        self.heartbeat?.cancel()
-        self.heartbeat = Task { await EnterpriseInstance.observe() }
         let directory = DesktopAccount.loginDirectory(.current)
         let descriptor = open(directory.path, O_EVTONLY)
         guard descriptor >= 0 else { return }

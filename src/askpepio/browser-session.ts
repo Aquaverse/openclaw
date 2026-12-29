@@ -9,7 +9,17 @@ export function readBrowserOwner(record: string) {
     return null;
   }
   // DesktopAccount appends purpose-specific grants after the account service URL.
-  return { id, secret, email, accountOrigin, privacyProof: fields[6] };
+  const privacyProof = fields[6];
+  const [proof, instance, language] = fields.slice(8);
+  const reporting =
+    proof &&
+    /^[0-9a-f]{64}$/.test(proof) &&
+    instance &&
+    /^[0-9a-f-]{36}$/.test(instance) &&
+    (language === "zh-CN" || language === "en")
+      ? { proof, instance, language }
+      : undefined;
+  return { id, secret, email, accountOrigin, privacyProof, reporting };
 }
 
 export function browserSessionProof(refreshToken: string, purpose: "share" | "models" | "privacy") {

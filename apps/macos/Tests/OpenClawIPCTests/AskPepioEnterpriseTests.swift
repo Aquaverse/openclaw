@@ -74,34 +74,17 @@ struct AskPepioEnterpriseTests {
         #expect(throws: AskPepioAccounts.Failure.self) { try AskPepioAccounts.deviceID(in: root) }
     }
 
-    @Test func heartbeatRetriesOnlyAuthenticationFailures() {
-        var retries = EnterpriseInstance.HeartbeatRetries()
-        let offline = URLError(.notConnectedToInternet)
-        #expect(retries.delay(after: offline, renewing: false) == 60)
-        #expect(retries.delay(after: AskPepioAccounts.Failure.rejected(401), renewing: false) == 2)
-        #expect(retries.delay(after: offline, renewing: true) == 4)
-        #expect(retries.delay(after: AskPepioAccounts.Failure.rejected(403), renewing: false) == 8)
-        #expect(retries.delay(after: offline, renewing: true) == nil)
-        retries = .init()
-        #expect(retries.delay(after: AskPepioAccounts.Failure.rejected(503), renewing: false) == 60)
-        #expect(retries.delay(after: offline, renewing: true) == 2)
-    }
-
-    @MainActor @Test func onlyUserRunsAreReported() throws {
-        func report(_ action: String, _ user: Bool, _ status: String) -> [String: String]? {
-            EnterpriseInstance.RunEvent(userAutomation: user, jobId: "fixture", action: action,
-                runAtMs: 1750000000123, durationMs: 500, status: status).report()
-        }
-        #expect(report("started", false, "ok") == nil)
-        #expect(report("finished", true, "skipped") == nil)
-        #expect(report("scheduled", true, "ok") == nil)
-        let start = try #require(report("started", true, "ok"))
-        let end = try #require(report("finished", true, "error"))
-        #expect(start["run_id"] == end["run_id"])
-        #expect(start["started_at"] == end["started_at"])
-        #expect(start["status"] == "running")
-        #expect(start["ended_at"] == nil)
-        #expect(end["status"] == "error")
-        #expect(end["ended_at"] != nil)
+    @Test func reportingGrantIsSeparateAndDeviceBound() throws {
+        let origin = try #require(URL(string: "https://accounts.invalid"))
+        let instance = UUID()
+        let base = DesktopAccount.accountGrants(origin: origin, refresh: "fixture-refresh", instanceID: nil)
+        let managed = DesktopAccount.accountGrants(origin: origin, refresh: "fixture-refresh", instanceID: instance)
+        #expect(base.count == 4)
+        #expect(Array(managed.prefix(4)) == base)
+        #expect(managed[4].isEmpty)
+        #expect(managed[5] == "49bdf1b5d4bd61114a50763ccbc7279bfb422539e13a36a867ab3d1376cff86d")
+        #expect(managed[6] == instance.uuidString.lowercased())
+        #expect(["zh-CN", "en"].contains(managed[7]))
+        #expect(!managed.joined().contains("fixture-refresh"))
     }
 }
