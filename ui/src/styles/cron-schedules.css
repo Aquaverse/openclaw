@@ -184,11 +184,27 @@
 .schedule-open > span:last-child {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
 }
 .schedule-open strong {
   font-size: 15px;
   font-weight: 600;
+}
+.schedule-open .schedule-project {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.schedule-project svg {
+  width: 14px;
+  height: 14px;
+}
+.schedule-project bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .schedule-last:before {
   content: "";
