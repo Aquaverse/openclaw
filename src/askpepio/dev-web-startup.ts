@@ -100,6 +100,7 @@ async function activateWorkspace(
         browserSessionProof(login.browser_refresh_token, "share"),
         browserSessionProof(login.browser_refresh_token, "models"),
         browserSessionProof(login.browser_refresh_token, "privacy"),
+        browserSessionProof(login.browser_refresh_token, "directory"),
       );
     }
     await writeFile(owner + ".pending", fields.join("\n"), { mode: 0o600 });

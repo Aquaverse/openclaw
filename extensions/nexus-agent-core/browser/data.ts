@@ -32,7 +32,7 @@ import { EMPTY_MODEL, type NexusModel } from "./actions.ts";
 import type { CleanupInit } from "./cleanup-view.ts";
 import { loadDashboardView } from "./dashboard-data.ts";
 import { DEFAULT_GOAL_PREFS, type GoalPrefs } from "./goal-prefs.ts";
-import { loadPeopleView, type PeopleListInit } from "./people-data.ts";
+import { loadPeopleView, type PeopleDirectory, type PeopleListInit } from "./people-data.ts";
 import { NAV_BASE, type NexusRoute } from "./route.ts";
 import { loadWorksView, type WorkListInit } from "./work-data.ts";
 
@@ -105,6 +105,7 @@ export type LoadOptions = {
   workRows?: number;
   /** The People list keeps at least this many rows on a reload. */
   peopleRows?: number;
+  directory?: PeopleDirectory;
 };
 
 export async function loadView(
@@ -129,6 +130,7 @@ export async function loadView(
       return loadPeopleView(request, route, {
         actions,
         lang,
+        directory: options.directory,
         ...(options.peopleRows ? { rows: options.peopleRows } : {}),
       });
     case "cleanup": {

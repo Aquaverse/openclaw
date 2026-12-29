@@ -7,6 +7,14 @@ export const NEXUS_PEOPLE_CSS = `
 .nx-person-role{color:var(--nx-sub);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nx-person-related{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0;margin-left:auto}
 .nx-person-related-item{padding:3px 8px;border-radius:7px;background:var(--nx-soft);color:var(--nx-sub);font-size:12px;line-height:1.35;white-space:nowrap}
+.nx-directory-row{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,auto);align-items:center;gap:14px;padding:12px 16px}
+.nx-directory-row+.nx-directory-row{border-top:1px solid var(--nx-line)}
+.nx-directory-email{color:var(--nx-sub);font-size:13px;overflow-wrap:anywhere}
+.nx-directory-row .nx-wtt,.nx-directory-row .nx-person-role{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:620px){
+  .nx-directory-row{grid-template-columns:auto minmax(0,1fr);gap:2px 12px}
+  .nx-directory-email{grid-column:2}
+}
 .nx-people-group{margin-top:10px}
 .nx-people-group:first-child{margin-top:0}
 .nx-people-group-head{display:flex;align-items:center;gap:6px;padding:10px 12px 6px;color:var(--nx-sub);font-size:13px;font-weight:650}

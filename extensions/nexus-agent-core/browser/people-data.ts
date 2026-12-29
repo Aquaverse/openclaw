@@ -9,6 +9,7 @@ import type {
   PersonView,
 } from "../src/counterpart/types.js";
 import { DEFAULT_LANG, tr, type Lang } from "../src/i18n.js";
+import type { DirectoryPage } from "../src/organization-directory.js";
 import { PENDING_PAGE_SIZE, pendingMatches } from "../src/people-pending-ui.js";
 import {
   personActionModel,
@@ -28,8 +29,16 @@ const PEOPLE_MAX = 200;
 /** Rows per page of the list pane; the next page loads when the reader scrolls to the end. */
 export const PEOPLE_PAGE_SIZE = 50;
 
+/** Only the unfiltered first page is shared. Searches and later pages stay in their own pane. */
+export type PeopleDirectory = {
+  total?: number;
+  firstPage?: Extract<DirectoryPage, { status: "ok" }>["items"];
+  pending?: Promise<DirectoryPage>;
+};
+
 /** What the list pane needs after a mount to keep loading rows. */
 export type PeopleListInit = {
+  directory: PeopleDirectory | undefined;
   seg: PeopleSeg | undefined;
   q: string;
   total: number;
@@ -114,23 +123,33 @@ const isNotFound = (error: unknown): boolean => {
   return text.includes("nexus_not_found") || text.includes("not found");
 };
 
+export function hasOrganizationDirectory() {
+  return (
+    typeof document !== "undefined" && document.documentElement.dataset.askpepioAccount === "true"
+  );
+}
+
 export async function loadPeopleView(
   request: NexusRequest,
-  route: Extract<NexusRoute, { view: "people" }>,
+  requested: Extract<NexusRoute, { view: "people" }>,
   options: {
     actions: boolean;
+    directory?: PeopleDirectory;
     lang?: Lang;
     /** At least this many rows (a reload keeps the pages already scrolled in). */ rows?: number;
   },
 ): Promise<NexusView> {
   const lang = options.lang ?? DEFAULT_LANG;
-  const q = route.q ?? "";
+  const directory = hasOrganizationDirectory() ? (options.directory ?? {}) : undefined;
+  const route: typeof requested =
+    !directory && requested.seg === "organization" ? { view: "people" } : requested;
+  const onDirectory = route.seg === "organization";
+  const q = onDirectory ? "" : (route.q ?? "");
   const list = { seg: route.seg, q };
   const want = Math.max(PEOPLE_PAGE_SIZE, options.rows ?? 0);
   const [first, whole, pending, dismissed, choices] = await Promise.all([
-    // The rows of the segment shown. The pending segment lists typed names, not people, so it reads no rows (one is read
-    // for the counts, and dropped).
-    route.seg === "pending"
+    // Pending names and the directory only need the personal list's counts.
+    route.seg === "pending" || onDirectory
       ? readPeoplePage(request, { q }, 0, 1).then((page) => ({ ...page, items: [], total: 0 }))
       : readPeoplePage(request, list, 0, Math.min(want, PEOPLE_MAX)),
     // The greeting speaks for the whole account, so a search needs its own read of the unsearched counts.
@@ -143,7 +162,7 @@ export async function loadPeopleView(
         }))
       : Promise.resolve({ items: [] as DismissedName[] }),
     // The people the dialogs can choose from do not depend on the page of the list that is open.
-    readPeopleChoices(request),
+    onDirectory ? undefined : readPeopleChoices(request),
   ]);
   // The segments' numbers follow the search; the greeting does not.
   const counts = first.counts;
@@ -171,9 +190,10 @@ export async function loadPeopleView(
   const matches = onPending ? pendingMatches(groups, q) : [];
   const chosenAt = matches.findIndex(({ item }) => item.key === chosen?.key);
   const pendingRows = Math.max(PENDING_PAGE_SIZE, options.rows ?? 0, chosenAt + 1);
-  const explicit = onPending ? route.typed !== undefined : route.personId !== undefined;
+  const explicit =
+    !onDirectory && (onPending ? route.typed !== undefined : route.personId !== undefined);
   // With no one named, the first row of the list is shown (as the Work page does); the "to confirm" names are chosen by name.
-  const selectedId = onPending ? undefined : (route.personId ?? shown[0]?.id);
+  const selectedId = onPending || onDirectory ? undefined : (route.personId ?? shown[0]?.id);
   let view: PersonView | undefined;
   let missing = false;
   if (selectedId) {
@@ -206,6 +226,7 @@ export async function loadPeopleView(
     title: tr(lang, "pp.title"),
     html: renderPeoplePage(
       {
+        directory,
         items: shown,
         counts,
         relationCounts: first.relationCounts,
@@ -222,11 +243,12 @@ export async function loadPeopleView(
         picked: explicit,
         now,
       },
-      { actions: options.actions, lang, basePath: NAV_BASE },
+      { actions: options.actions && !onDirectory, lang, basePath: NAV_BASE },
     ),
     // The "to confirm" list pages through the names already read (they all come in one answer), the others through the server.
     peopleList: onPending
       ? {
+          directory,
           seg: route.seg,
           q: list.q,
           total: matches.length,
@@ -239,8 +261,9 @@ export async function loadPeopleView(
           dismissed: dismissed.items ?? [],
         }
       : {
+          directory,
           seg: route.seg,
-          q: list.q,
+          q: route.q ?? "",
           total: first.total,
           loaded: shown.length,
           selected: selectedId,

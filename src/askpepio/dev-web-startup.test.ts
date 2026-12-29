@@ -233,6 +233,7 @@ it.each([
         expect.stringMatching(/^[a-f0-9]{64}$/),
         expect.stringMatching(/^[a-f0-9]{64}$/),
         browserSessionProof("fixture", "privacy"),
+        browserSessionProof("fixture", "directory"),
       ]);
       expect(record).not.toContain("fixture");
       expect(service).toHaveBeenCalledTimes(enterprise ? 2 : 1);

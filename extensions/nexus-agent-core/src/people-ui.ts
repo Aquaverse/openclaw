@@ -18,7 +18,7 @@ import { pendingMatches, renderPendingDetail, renderPendingListRows } from "./pe
 import { callout, chip, marker, row, section, shortTime, type Tone } from "./ui-kit.js";
 import { clip, esc } from "./ui-render.js";
 
-export const PEOPLE_SEGS = ["attention", "pending"] as const;
+export const PEOPLE_SEGS = ["attention", "pending", "organization"] as const;
 export type PeopleSeg = (typeof PEOPLE_SEGS)[number];
 export const PERSON_TABS = ["responsible", "related", "history"] as const;
 export type PersonTab = (typeof PERSON_TABS)[number];
@@ -76,6 +76,7 @@ export type PeopleRelationGroup = (typeof PEOPLE_RELATION_GROUPS)[number];
 export type PeopleRelationCounts = Record<PeopleRelationGroup, number>;
 
 export type PeoplePageData = {
+  directory?: { total?: number };
   /** The live people loaded so far, most in need of attention first (the server's order); the attention segment holds only those. */
   items: readonly CounterpartSummary[];
   /** How many people each segment holds for the current search (everyone's when nothing is searched). Absent: counted from `items`. */
@@ -232,20 +233,24 @@ function peopleTotals(data: Pick<PeoplePageData, "items" | "counts">): PeopleCou
 
 /** The pill row of the list pane (what a new search replaces in place, so the numbers follow the search). */
 export function renderPeopleSegs(
-  data: Pick<PeoplePageData, "items" | "counts" | "pending" | "seg" | "q">,
+  data: Pick<PeoplePageData, "items" | "counts" | "pending" | "seg" | "q" | "directory">,
   lang: Lang,
   base: string,
 ): string {
   const total = peopleTotals(data);
-  const q = data.q || undefined;
+  // Keep private contact searches local when switching to the organization.
+  const q = data.seg === "organization" ? undefined : data.q || undefined;
+  // The active directory paints its own search count. Other segments show the unfiltered total.
+  const directoryTotal = data.seg === "organization" ? undefined : data.directory?.total;
   const pill = (to: PeopleSeg | undefined, label: string, count?: number) =>
-    `<a class="${data.seg === to ? "on" : ""}" href="${href(base, undefined, { seg: to, q })}">${esc(label)}` +
+    `<a class="${data.seg === to ? "on" : ""}" href="${href(base, undefined, { seg: to, q: to === "organization" ? undefined : q })}">${esc(label)}` +
     `${count === undefined ? "" : `<span class="nx-n">${count}</span>`}</a>`;
   return (
     `<div class="nx-seg">` +
     pill(undefined, tr(lang, "pp.seg.all"), total.all) +
     pill("attention", tr(lang, "pp.seg.attention"), total.attention) +
     pill("pending", tr(lang, "pp.seg.pending"), pendingMatches(data.pending, data.q).length) +
+    (data.directory ? pill("organization", tr(lang, "pp.seg.organization"), directoryTotal) : "") +
     `</div>`
   );
 }
@@ -305,7 +310,9 @@ function listPane(
       : tr(lang, "pp.hello.none");
   const segs = renderPeopleSegs(data, lang, base);
   let rows: string;
-  if (seg === "pending") {
+  if (seg === "organization") {
+    rows = "";
+  } else if (seg === "pending") {
     rows = renderPendingListRows(data, lang, base);
   } else {
     rows = renderPeopleListRows(data, lang, base, selected);
@@ -313,7 +320,7 @@ function listPane(
   return (
     `<div class="nx-wlist"><div class="nx-lh"><div class="nx-lhr"><h1>${esc(tr(lang, "pp.title"))}</h1>` +
     (withActions ? marker("pp-new", undefined, "nx-btn", esc(tr(lang, "pp.add"))) : "") +
-    `</div><p class="nx-hello">${esc(hello)}</p>` +
+    `</div><p class="nx-hello">${esc(seg === "organization" ? tr(lang, "pp.directory.hint") : hello)}</p>` +
     // The search box is built by the page (it is a form control) and moved into this empty slot after every mount. It stays on
     // every segment so switching segments does not move the layout; on "to confirm" it searches the typed names.
     `<div class="nx-search-slot"></div></div>${segs}` +
@@ -421,6 +428,9 @@ function tabBody(
 }
 
 function detailPane(data: PeoplePageData, lang: Lang, base: string, withActions: boolean): string {
+  if (data.seg === "organization") {
+    return "";
+  }
   if (data.seg === "pending") {
     return renderPendingDetail(data, lang, base, withActions);
   }

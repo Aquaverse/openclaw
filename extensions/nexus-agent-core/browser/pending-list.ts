@@ -108,6 +108,7 @@ export function attachPendingList(options: {
         renderPeopleSegs(
           {
             items: [],
+            directory: init.directory,
             counts: page.counts,
             pending: init.pending,
             seg: "pending",

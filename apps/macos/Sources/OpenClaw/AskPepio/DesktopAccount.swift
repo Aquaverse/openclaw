@@ -292,12 +292,11 @@ enum DesktopAccount {
         }
         var grants = [
             origin.absoluteString, proof("askpepio-share-v1:"), proof("askpepio-models-v1:"),
-            proof("askpepio-privacy-v1:"),
+            proof("askpepio-privacy-v1:"), proof("askpepio-directory-v1:"),
         ]
         // Gateway can report while the app is closed. Renewal stays in Keychain.
         if let instanceID {
             grants += [
-                "", // Keep the directory grant slot empty on installations without directory access.
                 proof("askpepio-instance-v1:"),
                 instanceID.uuidString.lowercased(),
                 AskPepioAccountText.resolvedLanguage(),

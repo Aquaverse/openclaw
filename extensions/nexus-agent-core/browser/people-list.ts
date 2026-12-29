@@ -6,6 +6,7 @@ import type { CounterpartSummary } from "../src/counterpart/types.js";
 import { tr, type Lang } from "../src/i18n.js";
 import { renderPeopleListRows, renderPeopleSegs } from "../src/people-ui.js";
 import type { NexusRequest } from "./data.ts";
+import { attachDirectoryList } from "./directory-list.ts";
 import { attachPendingList } from "./pending-list.ts";
 import { PEOPLE_PAGE_SIZE, readPeoplePage, type PeopleListInit } from "./people-data.ts";
 import { NAV_BASE, type NexusRoute } from "./route.ts";
@@ -36,6 +37,9 @@ export function attachPeopleList(options: {
     return undefined;
   }
   const rows = list;
+  if (init.seg === "organization" && init.directory) {
+    return attachDirectoryList(rows, request, lang, init.q, init.directory);
+  }
   let seg = root.querySelector<HTMLElement>(".nx-seg");
   let q = init.q;
   let items = [...init.items];
@@ -175,6 +179,7 @@ export function attachPeopleList(options: {
         renderPeopleSegs(
           {
             items: people,
+            directory: init.directory,
             counts: page.counts,
             pending: init.pending,
             ...(init.seg ? { seg: init.seg } : {}),

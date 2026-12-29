@@ -17,7 +17,7 @@ import { createFileBar } from "./file-bar.ts";
 import { createFilterBar } from "./filters.ts";
 import { readGoalPrefs, writeGoalPrefs } from "./goal-prefs.ts";
 import { refreshOpenGoalDetail } from "./goals-view.ts";
-import { PEOPLE_PAGE_SIZE } from "./people-data.ts";
+import { hasOrganizationDirectory, PEOPLE_PAGE_SIZE, type PeopleDirectory } from "./people-data.ts";
 import { attachPeopleList, type PeopleList } from "./people-list.ts";
 import { NEXUS_RAIL_PAGE_ID } from "./rail-view.ts";
 import {
@@ -66,6 +66,8 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
   let remembered: TaskFilter = EMPTY_FILTER;
   // The same for the Files tab: tab, name filter, page and page size come back after a visit to another tab.
   let rememberedFiles: FilesRoute = FILES_HOME;
+  // The host retires this activation when the authenticated connection or recovery scope changes.
+  let directory: PeopleDirectory = {};
   return (container, initial) => {
     let context = initial;
     let features: NexusFeatures = {
@@ -473,6 +475,9 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
     async function load(keepNotice = false): Promise<void> {
       const mine = ++sequence;
       let route = settling ?? parseRoute(context.props);
+      if (!context.host.connection.connected || !hasOrganizationDirectory()) {
+        directory = {};
+      }
       if (!keepNotice) {
         showNotice(undefined);
       }
@@ -485,7 +490,12 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
       bar.setLang(lang);
       fileBar.setLang(lang);
       workBar.setLang(lang);
-      peopleBar.setLang(lang);
+      peopleBar.setLang(
+        lang,
+        route.view === "people" && route.seg === "organization" && hasOrganizationDirectory()
+          ? "pp.directory.search"
+          : "pp.search.placeholder",
+      );
       if (route.view === "tasks") {
         remembered = route.filter;
       }
@@ -535,6 +545,7 @@ export function createNexusPage(pageId: string = NEXUS_RAIL_PAGE_ID): ControlUiV
         const dueRead = features.goals === true ? goalsDueCount(context.host.request) : undefined;
         const view = await loadView(context.host.request, route, features, {
           actions: context.host.connection.canWrite,
+          directory,
           lang,
           goalPrefs: readGoalPrefs(),
           ...(keepRows && keepRows > WORK_PAGE_SIZE ? { workRows: keepRows } : {}),
