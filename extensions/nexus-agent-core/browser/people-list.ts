@@ -37,8 +37,8 @@ export function attachPeopleList(options: {
     return undefined;
   }
   const rows = list;
-  if (init.seg === "organization") {
-    return attachDirectoryList(rows, request, lang, init.q);
+  if (init.seg === "organization" && init.directory) {
+    return attachDirectoryList(rows, request, lang, init.q, init.directory);
   }
   let seg = root.querySelector<HTMLElement>(".nx-seg");
   let q = init.q;

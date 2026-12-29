@@ -76,7 +76,7 @@ export type PeopleRelationGroup = (typeof PEOPLE_RELATION_GROUPS)[number];
 export type PeopleRelationCounts = Record<PeopleRelationGroup, number>;
 
 export type PeoplePageData = {
-  directory?: boolean;
+  directory?: { total?: number };
   /** The live people loaded so far, most in need of attention first (the server's order); the attention segment holds only those. */
   items: readonly CounterpartSummary[];
   /** How many people each segment holds for the current search (everyone's when nothing is searched). Absent: counted from `items`. */
@@ -240,6 +240,8 @@ export function renderPeopleSegs(
   const total = peopleTotals(data);
   // Keep private contact searches local when switching to the organization.
   const q = data.seg === "organization" ? undefined : data.q || undefined;
+  // The active directory paints its own search count. Other segments show the unfiltered total.
+  const directoryTotal = data.seg === "organization" ? undefined : data.directory?.total;
   const pill = (to: PeopleSeg | undefined, label: string, count?: number) =>
     `<a class="${data.seg === to ? "on" : ""}" href="${href(base, undefined, { seg: to, q: to === "organization" ? undefined : q })}">${esc(label)}` +
     `${count === undefined ? "" : `<span class="nx-n">${count}</span>`}</a>`;
@@ -248,7 +250,7 @@ export function renderPeopleSegs(
     pill(undefined, tr(lang, "pp.seg.all"), total.all) +
     pill("attention", tr(lang, "pp.seg.attention"), total.attention) +
     pill("pending", tr(lang, "pp.seg.pending"), pendingMatches(data.pending, data.q).length) +
-    (data.directory ? pill("organization", tr(lang, "pp.seg.organization")) : "") +
+    (data.directory ? pill("organization", tr(lang, "pp.seg.organization"), directoryTotal) : "") +
     `</div>`
   );
 }

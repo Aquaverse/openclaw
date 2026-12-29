@@ -1,7 +1,7 @@
 import { tr, type Lang } from "../src/i18n.js";
 import type { DirectoryPage } from "../src/organization-directory.js";
 import type { NexusRequest } from "./data.ts";
-import { PEOPLE_PAGE_SIZE } from "./people-data.ts";
+import { PEOPLE_PAGE_SIZE, type PeopleDirectory } from "./people-data.ts";
 import type { PeopleList } from "./people-list.ts";
 
 export function attachDirectoryList(
@@ -9,6 +9,7 @@ export function attachDirectoryList(
   request: NexusRequest,
   lang: Lang,
   initial: string,
+  directory: PeopleDirectory,
 ): PeopleList {
   const count = document.createElement("span");
   count.className = "nx-n";
@@ -25,24 +26,55 @@ export function attachDirectoryList(
 
   function clear() {
     loaded = 0;
-    count.textContent = "";
+    count.textContent = keyword ? "" : String(directory.total ?? "");
     rows.replaceChildren(footer);
+    // A preview does not advance the server offset, including when retrying a failed refresh.
+    if (!keyword && directory.firstPage) {
+      appendRows(directory.firstPage);
+    }
   }
 
-  async function load() {
-    const mine = ++generation;
-    footer.replaceChildren(tr(lang, "work.more.loading"));
-    const page = await request<DirectoryPage>("nexus.counterpart.directory", {
+  function readPage() {
+    return request<DirectoryPage>("nexus.counterpart.directory", {
       ...(keyword ? { keyword } : {}),
       offset: loaded,
       limit: PEOPLE_PAGE_SIZE,
     }).catch(() => ({ status: "unavailable" as const }));
+  }
+
+  async function load() {
+    const mine = ++generation;
+    const first = !keyword && loaded === 0;
+    const preview = first ? directory.firstPage : undefined;
+    if (preview?.length) {
+      footer.remove();
+    } else {
+      footer.replaceChildren(tr(lang, preview ? "pp.directory.empty" : "work.more.loading"));
+    }
+    const pending = first ? (directory.pending ??= readPage()) : readPage();
+    const page = await pending;
+    // The shared read can finish after its original pane was closed.
+    const shared = directory.pending === pending;
+    if (shared) {
+      delete directory.pending;
+      if (page.status === "ok") {
+        directory.firstPage = page.items;
+        directory.total = page.total;
+      }
+    }
+    if ((shared || mine === generation) && page.status !== "ok" && page.status !== "unavailable") {
+      delete directory.total;
+      delete directory.firstPage;
+      delete directory.pending;
+    }
     if (mine !== generation) {
       return;
     }
     if (page.status !== "ok") {
       if (page.status !== "unavailable") {
         clear();
+      } else if (preview?.length) {
+        rows.append(footer);
       }
       footer.textContent = tr(lang, `pp.directory.${page.status}`);
       if (page.status !== "no-organization") {
@@ -51,8 +83,27 @@ export function attachDirectoryList(
       }
       return;
     }
+    if (!keyword && !first) {
+      directory.total = page.total;
+    }
+    if (preview) {
+      rows.replaceChildren(footer);
+    }
     count.textContent = String(page.total);
-    for (const person of page.items) {
+    appendRows(page.items);
+    loaded += page.items.length;
+    if (!loaded) {
+      footer.textContent = tr(lang, keyword ? "pp.empty.search" : "pp.directory.empty");
+    } else if (page.items.length && loaded < page.total) {
+      button.textContent = tr(lang, "work.more.load", { n: loaded, total: page.total });
+      footer.replaceChildren(button);
+    } else {
+      footer.remove();
+    }
+  }
+
+  function appendRows(items: NonNullable<PeopleDirectory["firstPage"]>) {
+    for (const person of items) {
       const row = document.createElement("div");
       row.className = "nx-directory-row nx-t-blue";
       const avatar = document.createElement("span");
@@ -85,15 +136,6 @@ export function attachDirectoryList(
         row.append(email);
       }
       footer.before(row);
-    }
-    loaded += page.items.length;
-    if (!loaded) {
-      footer.textContent = tr(lang, keyword ? "pp.empty.search" : "pp.directory.empty");
-    } else if (page.items.length && loaded < page.total) {
-      button.textContent = tr(lang, "work.more.load", { n: loaded, total: page.total });
-      footer.replaceChildren(button);
-    } else {
-      footer.remove();
     }
   }
 

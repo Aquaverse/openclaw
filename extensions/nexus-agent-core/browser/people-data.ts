@@ -9,6 +9,7 @@ import type {
   PersonView,
 } from "../src/counterpart/types.js";
 import { DEFAULT_LANG, tr, type Lang } from "../src/i18n.js";
+import type { DirectoryPage } from "../src/organization-directory.js";
 import { PENDING_PAGE_SIZE, pendingMatches } from "../src/people-pending-ui.js";
 import {
   personActionModel,
@@ -28,9 +29,16 @@ const PEOPLE_MAX = 200;
 /** Rows per page of the list pane; the next page loads when the reader scrolls to the end. */
 export const PEOPLE_PAGE_SIZE = 50;
 
+/** Only the unfiltered first page is shared. Searches and later pages stay in their own pane. */
+export type PeopleDirectory = {
+  total?: number;
+  firstPage?: Extract<DirectoryPage, { status: "ok" }>["items"];
+  pending?: Promise<DirectoryPage>;
+};
+
 /** What the list pane needs after a mount to keep loading rows. */
 export type PeopleListInit = {
-  directory: boolean;
+  directory: PeopleDirectory | undefined;
   seg: PeopleSeg | undefined;
   q: string;
   total: number;
@@ -126,12 +134,13 @@ export async function loadPeopleView(
   requested: Extract<NexusRoute, { view: "people" }>,
   options: {
     actions: boolean;
+    directory?: PeopleDirectory;
     lang?: Lang;
     /** At least this many rows (a reload keeps the pages already scrolled in). */ rows?: number;
   },
 ): Promise<NexusView> {
   const lang = options.lang ?? DEFAULT_LANG;
-  const directory = hasOrganizationDirectory();
+  const directory = hasOrganizationDirectory() ? (options.directory ?? {}) : undefined;
   const route: typeof requested =
     !directory && requested.seg === "organization" ? { view: "people" } : requested;
   const onDirectory = route.seg === "organization";

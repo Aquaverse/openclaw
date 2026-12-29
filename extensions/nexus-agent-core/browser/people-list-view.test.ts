@@ -83,6 +83,115 @@ describe("people list: paging", () => {
     assert.match(q(f.container, ".nx-rows")?.textContent ?? "", /sam@example.org/);
   });
 
+  it("shows the last unfiltered first page while a single refresh replaces it across visits", async () => {
+    document.documentElement.dataset.askpepioAccount = "true";
+    const sam = { name: "Sam", jobTitle: "", email: "sam@example.org", isSelf: true };
+    const lee = { ...sam, name: "Lee", email: "lee@example.org", isSelf: false };
+    const refresh = Promise.withResolvers<unknown>();
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "ok", items: [sam], total: 2 })
+      .mockResolvedValueOnce({ status: "ok", items: [lee], total: 2 })
+      .mockReturnValueOnce(refresh.promise);
+    const f = mount(
+      { view: "people", seg: "organization" },
+      { "nexus.counterpart.directory": list },
+    );
+    await flush();
+    click(f.container, ".nx-rows button");
+    await flush();
+    const text = () => q(f.container, ".nx-rows")!.textContent ?? "";
+    assert.match(text(), /Sam.*Lee/);
+    for (let visit = 0; visit < 2; visit++) {
+      click(f.container, ".nx-seg a");
+      await flush();
+      click(f.container, '.nx-seg a[href*="seg=organization"]');
+      await flush();
+      assert.match(text(), /sam@example.org/);
+      assert.doesNotMatch(text(), /正在加载|lee@example.org/);
+    }
+    assert.equal(list.mock.calls.length, 3);
+    assert.deepEqual(list.mock.calls[2]?.[0], { limit: 50, offset: 0 });
+    refresh.resolve({ status: "ok", items: [lee], total: 1 });
+    await flush();
+    assert.equal(f.container.querySelectorAll(".nx-directory-row").length, 1);
+    assert.match(text(), /lee@example.org/);
+    assert.equal(q(f.container, ".nx-seg a.on .nx-n")?.textContent, "1");
+  });
+
+  it("keeps the preview on temporary failure but drops it on access loss", async () => {
+    document.documentElement.dataset.askpepioAccount = "true";
+    const sam = { name: "Sam", jobTitle: "", email: "sam@example.org", isSelf: true };
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "ok", items: [sam], total: 1 })
+      .mockResolvedValueOnce({ status: "ok", items: [], total: 0 })
+      .mockResolvedValueOnce({ status: "unavailable" })
+      .mockResolvedValueOnce({ status: "forbidden" })
+      .mockResolvedValueOnce({ status: "unavailable" });
+    const f = mount(
+      { view: "people", seg: "organization" },
+      { "nexus.counterpart.directory": list },
+    );
+    await flush();
+    const input = q(f.container, ".nx-wsearch input") as HTMLInputElement;
+    for (const keyword of ["unknown", ""]) {
+      input.value = keyword;
+      input.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+      await flush();
+    }
+    const text = () => q(f.container, ".nx-rows")!.textContent ?? "";
+    assert.match(text(), /sam@example.org.*重试/);
+    click(f.container, ".nx-rows button");
+    await flush();
+    assert.deepEqual(list.mock.calls[3]?.[0], { limit: 50, offset: 0 });
+    assert.doesNotMatch(text(), /sam@example.org/);
+    click(f.container, ".nx-rows button");
+    await flush();
+    assert.doesNotMatch(text(), /sam@example.org/);
+  });
+
+  it("keeps the directory total across segments until a new directory read replaces or clears it", async () => {
+    document.documentElement.dataset.askpepioAccount = "true";
+    const person = { name: "Sam", jobTitle: "", email: "sam@example.org", isSelf: true };
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "ok", items: [person], total: 1 })
+      .mockResolvedValueOnce({ status: "ok", items: [], total: 0 })
+      .mockResolvedValueOnce({ status: "sign-in" });
+    const f = mount(
+      { view: "people", seg: "organization" },
+      { "nexus.counterpart.directory": list },
+    );
+    await flush();
+    const organization = '.nx-seg a[href*="seg=organization"]';
+    const count = () => q(f.container, `${organization} .nx-n`)?.textContent;
+    const select = async (target: string) => {
+      click(f.container, target);
+      await flush();
+    };
+    for (const target of [
+      ".nx-seg a",
+      '.nx-seg a[href*="seg=attention"]',
+      '.nx-seg a[href*="seg=pending"]',
+    ]) {
+      await select(target);
+      assert.equal(count(), "1");
+      const input = q(f.container, ".nx-wsearch input") as HTMLInputElement;
+      input.value = input.value ? "" : "钱经理";
+      input.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+      await flush();
+      assert.equal(count(), "1");
+    }
+    assert.equal(list.mock.calls.length, 1);
+    await select(organization);
+    await select(".nx-seg a");
+    assert.equal(count(), "0");
+    await select(organization);
+    await select(".nx-seg a");
+    assert.equal(count(), undefined);
+  });
+
   it("loads the organization over RPC on demand and lets the reader retry, page and search independently", async () => {
     document.documentElement.dataset.askpepioAccount = "true";
     const method = "nexus.counterpart.directory";
@@ -119,9 +228,12 @@ describe("people list: paging", () => {
     await flush();
     assert.deepEqual(list.mock.calls[3]?.[0], { keyword: "unknown", limit: 50, offset: 0 });
     assert.match(pane.textContent ?? "", /没有找到匹配/);
+    assert.equal(q(f.container, ".nx-seg a.on .nx-n")?.textContent, "0");
     click(f.container, ".nx-seg a");
     await flush();
     assert.match(q(f.container, ".nx-rows")?.textContent ?? "", /钱经理/);
+    assert.equal(q(f.container, '.nx-seg a[href*="seg=organization"] .nx-n')?.textContent, "2");
+    assert.equal(list.mock.calls.length, 4);
     assert.equal(
       f.calls.some((call) => call.method === "nexus.counterpart.create"),
       false,
