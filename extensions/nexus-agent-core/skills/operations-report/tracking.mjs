@@ -58,3 +58,55 @@ export function trackFeedback({ feedback = [], issues = [], checkedProjects = []
   }
   return [...rows.values()];
 }
+
+const nonblank = (value) => typeof value === "string" && value.trim().length > 0;
+export function metricEvidence(metrics) {
+  return metrics.map(({ name, definition, period, source, value, reason, impact, alternative }) => {
+    const documented = [name, definition, period, source].every(nonblank);
+    const known = Number.isFinite(value) && documented;
+    return {
+      name,
+      definition,
+      period,
+      source,
+      value: known ? value : null,
+      reason: known ? "—" : !documented ? "缺少指标定义、周期或来源" : reason || "未取得数据",
+      impact: known ? "—" : impact || "无法核算该指标",
+      alternative: known ? "—" : alternative || "请提供同周期授权导出",
+    };
+  });
+}
+export function releaseEvidence(changes) {
+  const link = (value) => nonblank(value) && /^https:\/\/[^\s/]+(?:\/[^\s]*)?$/i.test(value);
+  return changes.map(
+    ({
+      baseline,
+      version,
+      actual,
+      source,
+      releaseUrl,
+      pageEvidence,
+      testedVersion,
+      verified,
+      published,
+    }) => {
+      const matched =
+        verified === true &&
+        [baseline, version, actual, pageEvidence].every(nonblank) &&
+        baseline.trim() !== version.trim() &&
+        testedVersion === version &&
+        link(source) &&
+        link(releaseUrl);
+      return {
+        baseline,
+        version,
+        actual,
+        source,
+        releaseUrl,
+        pageEvidence,
+        testedVersion,
+        status: published === false ? "未发布" : matched ? "已核实" : "证据不足",
+      };
+    },
+  );
+}

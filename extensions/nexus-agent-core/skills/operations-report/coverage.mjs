@@ -28,8 +28,11 @@ export function collectPages(accounts, captures, date, localDay, review) {
     const tabs = pages.get(name) ?? new Map();
     pages.set(name, tabs);
     const tab = match[2] ? "replies" : "posts";
-    tabs.set(tab, page.coverage ?? "partial");
-    if (["403", "login", "blocked"].includes(page.coverage)) {
+    tabs.set(tab, {
+      coverage: String(page.coverage ?? "partial"),
+      source: page.source.split(/[?#]/)[0],
+    });
+    if (["403", "login", "blocked"].includes(String(page.coverage))) {
       continue;
     }
     for (const card of page.cards ?? []) {
@@ -51,14 +54,27 @@ export function collectPages(accounts, captures, date, localDay, review) {
     }
     if (captures) {
       const tabs = pages.get(name);
-      const missing = ["posts", "replies"].filter((tab) => tabs?.get(tab) !== "complete");
+      const missing = ["posts", "replies"].filter((tab) => tabs?.get(tab)?.coverage !== "complete");
       const failure = missing
-        .map((tab) => tabs?.get(tab))
+        .map((tab) => tabs?.get(tab)?.coverage)
         .find((v) => ["403", "login", "blocked"].includes(v));
       accounts.set(name, {
         ...account,
         coverage: failure ?? (missing.length ? "partial" : "complete"),
         missing,
+        gaps: missing.map((tab) => {
+          const observed = tabs?.get(tab);
+          const source =
+            observed?.source ?? "https://x.com/" + name + (tab === "posts" ? "" : "/with_replies");
+          const reason =
+            new Map([
+              ["403", "访问受限（403），具体原因未确认"],
+              ["blocked", "访问受限"],
+              ["login", "需要登录"],
+              ["partial", "分页未完成"],
+            ]).get(observed?.coverage) ?? "未核实覆盖范围";
+          return { source, reason: (tab === "posts" ? "帖子" : "回复") + " · " + reason };
+        }),
       });
     }
   }

@@ -308,3 +308,90 @@ test("missing views queue the original post and suspend KPI until an exact readi
   assert.equal(filled.summary[0].views, 0);
   assert.deepEqual(filled.retry, []);
 });
+
+test("report both denied pages separately and retain verified posts without inventing zero activity", () => {
+  const base = { handle: "a", date, source: "https://x.com/a", coverage: "403", cards: [] };
+  const denied = { ...base, source: base.source + "/with_replies", coverage: "login" };
+  const input = { date, accounts: [{ handle: "a" }], captures: [base, denied] };
+  const result = report(input);
+  assert.equal(result.summary[0].publish, null);
+  assert.equal(result.retry[0].date, date);
+  assert.match(result.retry[0].reason, /403/);
+  assert.match(result.retry[0].reason, /登录/);
+  assert.ok(result.retry[0].source.includes(denied.source));
+  const partial = report({
+    ...input,
+    captures: [
+      base,
+      denied,
+      { ...base, coverage: "complete", cards: [post("a", 82, "original", 0)] },
+    ],
+  });
+  assert.equal(partial.detail[0].url, "https://x.com/a/status/82");
+  assert.equal(partial.retry[0].coverage, "login");
+  assert.equal(partial.summary[0].publishGap, null);
+});
+test("keep historical follower counts out of today's totals and retain their date", () => {
+  const prior = {
+    handle: "a",
+    coverage: "complete",
+    followers: 120,
+    snapshotAt: "2026-12-19T10:00:00Z",
+  };
+  const result = report({ accounts: [prior], date });
+  assert.equal(result.summary[0].followers, null);
+  assert.equal(result.summary[0].snapshotAt, prior.snapshotAt);
+  assert.ok(result.review.some((r) => r.reason.includes("120")));
+  assert.equal(
+    report({ date, accounts: [{ ...prior, followers: 0, snapshotAt: "2026-12-19T16:00:00Z" }] })
+      .summary[0].followers,
+    0,
+  );
+});
+test("carry the entire metric dictionary and separate release evidence from merged code", () => {
+  const metrics = Array.from({ length: 34 }, (_, i) => ({
+    name: "metric-" + i,
+    definition: "daily count",
+    period: date,
+    source: "analytics",
+    value: i === 0 ? 0 : null,
+    reason: "权限不足",
+    impact: "缺少归因",
+    alternative: "待导出",
+  }));
+  const change = {
+    version: "2",
+    baseline: "1",
+    actual: "Login",
+    source: "https://example.org/commit/1",
+  };
+  const released = {
+    ...change,
+    releaseUrl: "https://example.org/releases/2",
+    pageEvidence: "capture.png",
+    testedVersion: "2",
+    verified: true,
+  };
+  const result = report({
+    date,
+    accounts: [],
+    metrics,
+    changes: [
+      { ...change, published: false },
+      change,
+      { ...released, testedVersion: "1" },
+      released,
+    ],
+  });
+  assert.equal(result.metrics.length, 34);
+  assert.equal(result.metrics[0].value, 0);
+  assert.equal(result.metrics[1].value, null);
+  assert.equal(result.metrics[1].alternative, "待导出");
+  assert.deepEqual(
+    result.changes.map((c) => c.status),
+    ["未发布", "证据不足", "证据不足", "已核实"],
+  );
+  assert.match(html(result), /metric-33/);
+  assert.match(html(result), /capture.png/);
+  assert.match(csv(result.metrics), /权限不足/);
+});

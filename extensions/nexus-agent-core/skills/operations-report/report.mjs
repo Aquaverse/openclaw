@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { collectPages, handle } from "./coverage.mjs";
-import { trackFeedback } from "./tracking.mjs";
+import { trackFeedback, metricEvidence, releaseEvidence } from "./tracking.mjs";
 import { weekly } from "./weekly.mjs";
 function localDay(stamp) {
   if (!/(?:Z|[+-]\d\d:\d\d)$/.test(stamp) || !Number.isFinite(Date.parse(stamp))) {
@@ -24,6 +24,8 @@ export function report({
   captures,
   targets = {},
   funnel = [],
+  metrics = [],
+  changes = [],
   interactions = [],
   analysis = "",
 }) {
@@ -125,6 +127,19 @@ export function report({
     const known = own.filter((p) => p.views !== null);
     const publish = items.filter((p) => ["original", "quote"].includes(p.type)).length;
     const comment = items.filter((p) => p.type === "comment").length;
+    const datedFollowers = localDay(a.snapshotAt) === date;
+    if (number(a.followers) !== null && !datedFollowers) {
+      review.push({
+        handle: name,
+        url: a.source,
+        reason:
+          "粉丝数 " +
+          a.followers +
+          " 的快照时间 " +
+          (a.snapshotAt || "未知") +
+          " 不属于已核实的报告日，请补采",
+      });
+    }
     const complete = a.coverage === "complete" && !review.some((r) => r.handle === name);
     const passed = known.filter((p) => p.views >= (number(targets.views) ?? 100)).length;
     const ratio = known.length === own.length && complete ? rate(passed, own.length) : null;
@@ -134,7 +149,8 @@ export function report({
     const comparable =
       number(a.followers) !== null &&
       number(a.previousFollowers) !== null &&
-      localDay(a.snapshotAt) === date &&
+      datedFollowers &&
+      localDay(a.previousAt) &&
       Date.parse(a.snapshotAt) - Date.parse(a.previousAt) === 86400000;
     summary.push({
       handle: name,
@@ -151,7 +167,7 @@ export function report({
       previousAt: comparable ? a.previousAt : null,
       snapshotAt: a.snapshotAt,
       previousFollowers: comparable ? a.previousFollowers : null,
-      followers: number(a.followers),
+      followers: datedFollowers ? number(a.followers) : null,
       change: comparable ? a.followers - a.previousFollowers : null,
       publish: complete || publish ? publish : null,
       comment: complete || comment ? comment : null,
@@ -238,6 +254,21 @@ export function report({
       .map((row) => ({
         handle: row.handle,
         coverage: row.coverage,
+        date,
+        source:
+          byHandle
+            .get(row.handle)
+            .gaps?.map((g) => g.source)
+            .join("\n") ||
+          row.source ||
+          "https://x.com/" + row.handle,
+        reason:
+          byHandle
+            .get(row.handle)
+            .gaps?.map((g) => g.reason)
+            .join("\n") ||
+          coverageLabels.get(row.coverage) ||
+          "需核实原始来源",
         tabs:
           byHandle
             .get(row.handle)
@@ -260,6 +291,8 @@ export function report({
     conversion,
     analysis,
     relations,
+    metrics: metricEvidence(metrics),
+    changes: releaseEvidence(changes),
     tracking: trackFeedback({ feedback, issues, checkedProjects }),
   };
 }
@@ -282,6 +315,15 @@ export function csv(rows) {
     .join("\r\n");
 }
 const labels = {
+  name: "指标",
+  definition: "定义",
+  period: "周期",
+  value: "数值",
+  alternative: "替代证据",
+  baseline: "基线版本",
+  releaseUrl: "发布记录",
+  pageEvidence: "页面证据",
+  testedVersion: "实测版本",
   project: "项目",
   step: "步骤",
   symptom: "现象",
@@ -366,6 +408,8 @@ export function html(
     analysis,
     retry = [],
     tracking = [],
+    metrics = [],
+    changes = [],
     relations = [],
     week = [],
   },
@@ -406,7 +450,7 @@ ${section(
   "官方账号",
   summary.filter((a) => a.group === "official"),
 )}
-${section("自然周复核", week)}${section("内容明细", detail)}${section("外部互动", relations)}${section("转化漏斗（%）", conversion)}${section("反馈与复测", tracking)}${section("待核记录", review)}${
+${section("自然周复核", week)}${section("内容明细", detail)}${section("外部互动", relations)}${section("转化漏斗（%）", conversion)}${section("产品指标", metrics)}${section("版本变化核验", changes)}${section("反馈与复测", tracking)}${section("待核记录", review)}${
     editable
       ? `<footer style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:24px;padding:20px;background:white;border-radius:14px">
 <button type="button" style="padding:10px 16px;background:#164b50;color:white;border:0;border-radius:8px">导出修订版 HTML</button> 点击复盘区或表格文字可编辑。修改仅在本地生效，请导出保存。指标不会自动重算。<label style="display:flex;align-items:center;gap:12px">审核意见 <textarea style="padding:8px;border-radius:6px"></textarea></label><select style="padding:8px;border-radius:6px" aria-label="审核状态"><option>待审核</option><option>退回修改</option><option>已审核</option></select>
@@ -444,6 +488,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     "conversion",
     "relations",
     "tracking",
+    ...(result.metrics.length ? ["metrics"] : []),
+    ...(result.changes.length ? ["changes"] : []),
   ]) {
     writeFileSync(key + ".csv", "\uFEFF" + csv(result[key]), { flag: "wx" });
   }
