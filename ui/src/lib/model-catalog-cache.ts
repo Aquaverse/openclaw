@@ -164,6 +164,14 @@ export function modelCatalogKey(params: ModelsListParams): string {
   );
 }
 
+export function modelCatalogExpiresAt(
+  client: ModelCatalogClient,
+  scope: ModelCatalogReadScope,
+): number | undefined {
+  const key = modelCatalogKey(modelCatalogParams(scope));
+  return modelCatalogCache.get(client)?.entries.get(key)?.expiresAt;
+}
+
 export function publishModelCatalogResult(
   read: ModelCatalogRead,
   params: ModelsListParams,

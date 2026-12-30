@@ -218,3 +218,48 @@ it.each(["document", "presentation"] as const)(
     expect(onRead).toHaveBeenCalledOnce();
   },
 );
+
+it("rechecks a retained cooldown on reveal and stops after an expired denial or retirement", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  let visible = true;
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockImplementation(() => (visible ? "visible" : "hidden"));
+  onTestFinished(() => {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  });
+  const { reader, gateway, current, client, publish } = fixture({ recheckOnExpiry: () => true });
+  const request = current().request;
+  const reads = () => request.mock.calls.filter(([method]) => method === "models.list");
+  const cooling = (unavailableUntil: number): ModelCatalogResult => ({
+    models: [
+      { ...first.models[0]!, available: false, unavailableReason: "cooldown", unavailableUntil },
+    ],
+  });
+  publish(main, cooling(Date.now() + 1_000));
+  invalidateModelCatalogCache(client, main);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(reads()).toHaveLength(0);
+
+  publish(main, cooling(Date.now() + 1_000));
+  reader.clear();
+  await vi.advanceTimersByTimeAsync(500);
+  reader.bind(gateway, main);
+  visible = false;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(reads()).toHaveLength(0);
+  request.mockResolvedValue(cooling(Date.now() + 2_000));
+  visible = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(1_999);
+  expect(reads()).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(reads()).toHaveLength(2);
+  expect(reader.snapshot.models[0]?.available).toBe(false);
+
+  publish(main, cooling(Date.now() + 1_000));
+  reader.clear();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(reads()).toHaveLength(2);
+});

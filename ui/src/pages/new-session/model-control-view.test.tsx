@@ -67,6 +67,49 @@ it("keeps the /new PII choice visible through model-control resets", async () =>
   }
 });
 
+it("rechecks a cooled /new model before enabling PII without reopening the picker", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const control = new NewSessionModelControl(() => undefined);
+  onTestFinished(() => {
+    control.reset();
+    vi.useRealTimers();
+  });
+  const model = {
+    id: "demo",
+    provider: "fixture",
+    name: "Demo",
+    supportsPiiReplace: true,
+    agentRuntime: { id: "openclaw", source: "model" as const },
+  };
+  const { context, request } = contextWith([
+    {
+      ...model,
+      available: false,
+      unavailableReason: "cooldown",
+      unavailableUntil: Date.now() + 30_000,
+    },
+  ]);
+  const agent = { id: "main", model: { primary: "fixture/demo" } };
+  const options = { agent, agentId: agent.id, context, sending: false };
+  control.load(context, agent.id, true, { agent });
+  await control.metadataRead;
+  const view = mountSolid(() => <NewSessionModelControlView control={control} options={options} />);
+  const toggle = () => view.container.querySelector<HTMLButtonElement>("[data-pii-replace]");
+  const pending = deferred<ModelCatalogResult>();
+  request.mockReturnValueOnce(pending.promise);
+  await vi.advanceTimersByTimeAsync(29_999);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(toggle()?.disabled).toBe(true);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(request.mock.calls.map(([method]) => method)).toEqual(["models.list", "models.list"]);
+  expect(toggle()?.disabled).toBe(true);
+  pending.resolve({ models: [{ ...model, available: true }] });
+  await control.metadataRead;
+  flush();
+  expect(toggle()?.disabled).toBe(false);
+  expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
+});
+
 it("keeps one mounted model view live without depending on draft revisions", async () => {
   installModelPickerLayout();
   const model = { id: "gpt-5.5", name: "GPT 5.5", provider: "openai", reasoning: true };

@@ -2,6 +2,7 @@ import type { GatewayProtocolRequestOptions } from "@openclaw/gateway-client/bro
 import type { ModelCatalogResult } from "../api/types.ts";
 import type { ApplicationGateway } from "../app/context.ts";
 import {
+  modelCatalogExpiresAt,
   modelCatalogKey,
   modelCatalogParams,
   type ModelCatalogReadScope,
@@ -37,6 +38,7 @@ export class ModelCatalogReader {
       onRead?: (read: Promise<ModelCatalogResult | undefined>) => void;
       onError?: (error: unknown) => void;
       isPresented?: () => boolean;
+      recheckOnExpiry?: () => boolean;
     } = {},
   ) {}
 
@@ -71,12 +73,34 @@ export class ModelCatalogReader {
       scope,
     };
     this.binding = binding;
+    let expiryTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+    const scheduleExpiry = () => {
+      const recheck = this.options.recheckOnExpiry;
+      if (!recheck) {
+        return;
+      }
+      globalThis.clearTimeout(expiryTimer);
+      const delay = (modelCatalogExpiresAt(client, scope) ?? 0) - Date.now();
+      // Only the Gateway can confirm recovery. Never poll an already expired receipt.
+      if (delay > 0 && Number.isFinite(delay)) {
+        expiryTimer = globalThis.setTimeout(
+          () => {
+            if (this.owns(binding) && !this.pending && recheck()) {
+              void this.read();
+            }
+          },
+          Math.min(delay, 2_147_483_647),
+        );
+      }
+    };
+    scheduleExpiry();
     const unwatchCache = subscribeModelCatalogCache(
       client,
       () => {
         if (!this.owns(binding)) {
           return;
         }
+        scheduleExpiry();
         if (this.failed && peekModelCatalog(client, scope)) {
           this.failed = false;
         }
@@ -97,6 +121,7 @@ export class ModelCatalogReader {
     );
     const stopVisibility = listen(document, "visibilitychange", () => this.resume());
     this.unsubscribe = () => {
+      globalThis.clearTimeout(expiryTimer);
       unwatchCache();
       unwatchEvents();
       stopVisibility();
