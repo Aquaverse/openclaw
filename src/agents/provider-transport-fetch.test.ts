@@ -385,6 +385,58 @@ describe("buildGuardedModelFetch", () => {
     },
   );
 
+  it.each([
+    [503, "reflected-id"],
+    [504, "embedded-token"],
+    [408, "type-parameter"],
+    [504, "untrusted-type"],
+  ] as const)("keeps reflected values out of %i transport logs (%s)", async (status, kind) =>
+    withTestDir({ prefix: "provider-trace-log-" }, async (dir) => {
+      const file = `${dir}/provider.log`;
+      setLoggerOverride({ level: "info", consoleLevel: "silent", file });
+      try {
+        const secret = kind === "embedded-token" ? "synthetic-only" : crypto.randomUUID();
+        const mediaType = kind === "untrusted-type" ? `text/${secret}` : "application/json";
+        const contentType = `${mediaType}; private=${secret}`;
+        const id =
+          kind === "reflected-id"
+            ? secret
+            : kind === "embedded-token"
+              ? `req_${secret}`
+              : "req_3010";
+        const callId = "30000000-0000-4000-8000-000000000001";
+        mockResponse(
+          new Response("timeout", {
+            status,
+            headers: {
+              "content-type": contentType,
+              "x-request-id": id,
+              "x-litellm-call-id": callId,
+            },
+          }),
+        );
+        const response = await request({
+          headers: {
+            Authorization: `Bearer ${secret}`,
+            "X-Stainless-Retry-Count": "0",
+            "X-Stainless-Timeout": "30",
+          },
+        });
+        expect(response.headers.get("content-type")).toBe(contentType);
+        expect(response.headers.get("x-request-id")).toBe(id);
+        await expect(response.text()).resolves.toBe("timeout");
+        await loggerTestApi.flushFileLogQueueForTests();
+        const logs = await readFile(file, "utf8");
+        expect(logs).not.toContain(secret);
+        expect(logs).toContain(`litellmCallId=${callId}`);
+        expect(logs).toContain(`httpRequestId=${id === "req_3010" ? id : "unknown"}`);
+        expect(logs).toContain(`contentType=${kind === "untrusted-type" ? "unknown" : mediaType} `);
+      } finally {
+        setLoggerOverride(null);
+      }
+    }),
+  );
+
   it.each(["stalled", "oversized", "HTML"])(
     "preserves HTTP errors when their diagnostic body is %s",
     async (kind) => {
