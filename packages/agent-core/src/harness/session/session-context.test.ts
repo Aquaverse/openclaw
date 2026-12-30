@@ -393,6 +393,100 @@ it("omits blocked turns from model history without changing the transcript or lo
   expect(entries).toHaveLength(9);
 });
 
+it("omits rejected tool images when the compaction window starts after the user request", () => {
+  const context = buildSessionContext([
+    user("a", null, "read the image"),
+    toolCall("b", "a", "call-1"),
+    messageEntry(
+      "c",
+      "b",
+      resultMessage([{ type: "image", mimeType: "image/png", data: "aW1hZ2U=" }]),
+    ),
+    messageEntry(
+      "d",
+      "c",
+      assistantMessage([], { stopReason: "error", errorMessage: "422 attachment_credential" }),
+    ),
+    user("e", "d", "safe follow-up"),
+    compaction("f", "e", "b", "earlier summary", 2_000),
+  ]);
+  expectTranscript(context.messages, [
+    ["compactionSummary", "earlier summary"],
+    ["user", "safe follow-up"],
+  ]);
+});
+
+it("keeps steering input in the rejected tool turn while preserving completed and earlier input", () => {
+  const accepted = [
+    user("a", null, "earlier request"),
+    toolCall("b", "a", "prior"),
+    toolResult("c", "b", "prior", "accepted data"),
+    assistant("d", "c", "done"),
+    user("e", "d", "separate input"),
+  ];
+  const next = user("k", "j", "safe follow-up");
+  const context = buildSessionContext([
+    ...accepted,
+    user("f", "e", "read the image"),
+    toolCall("g", "f", "read"),
+    toolResult("h", "g", "read", "blocked OCR text"),
+    user("i", "h", "also check the caption"),
+    messageEntry(
+      "j",
+      "i",
+      assistantMessage([], { stopReason: "error", errorMessage: "422 attachment_credential" }),
+    ),
+    next,
+  ]);
+  expect(context.messages).toEqual([...accepted, next].map((entry) => entry.message));
+});
+
+it.each([true, false])(
+  "identifies steering at the compaction cut using the preceding tool state (pending: %s)",
+  (pending) => {
+    const first = user("e", pending ? "c" : "d", "additional input");
+    const context = buildSessionContext([
+      user("a", null, "read the image"),
+      toolCall("b", "a", "read"),
+      toolResult("c", "b", "read", "image text"),
+      ...(pending ? [] : [assistant("d", "c", "done")]),
+      first,
+      user("f", "e", "also check the caption"),
+      messageEntry(
+        "g",
+        "f",
+        assistantMessage([], { stopReason: "error", errorMessage: "422 attachment_credential" }),
+      ),
+      compaction("h", "g", "e", "earlier summary", 2_000),
+      user("i", "h", "next"),
+    ]);
+    expect(context.messages).toEqual([
+      expect.objectContaining({ role: "compactionSummary", summary: "earlier summary" }),
+      ...(pending ? [] : [first.message]),
+      expect.objectContaining({ role: "user", content: "next" }),
+    ]);
+  },
+);
+
+it("keeps explicitly retained tool history when the new turn after a reset is denied", () => {
+  const prior = [
+    user("a", null, "read the image"),
+    toolCall("b", "a", "read"),
+    toolResult("c", "b", "read", "prior data"),
+  ];
+  const context = buildSessionContext([
+    ...prior,
+    reset("d", "c", "a"),
+    user("e", "d", "blocked input"),
+    messageEntry(
+      "f",
+      "e",
+      assistantMessage([], { stopReason: "error", errorCode: "privacy_blocked" }),
+    ),
+  ]);
+  expect(context.messages).toEqual(prior.map((entry) => entry.message));
+});
+
 it("keeps ordinary denials and quoted privacy errors in model history", () => {
   const entries = [
     user("a", null, "403 privacy_blocked"),

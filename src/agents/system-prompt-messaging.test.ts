@@ -3,13 +3,15 @@ import { describe, expect, it } from "vitest";
 import { buildAgentSystemPrompt } from "./system-prompt.js";
 
 describe("system prompt messaging routing", () => {
-  it("keeps quantity guidance in ordinary webchat replies below the cache boundary", () => {
+  it("distinguishes brief quantity answers from digits-only formats in ordinary webchat replies", () => {
     const webchat = { workspaceDir: "/tmp/openclaw", runtimeInfo: { channel: "webchat" } };
     const prompt = buildAgentSystemPrompt(webchat);
-    const guidance = "keep the explicitly stated unit when unambiguous";
-    expect(prompt.indexOf(guidance)).toBeGreaterThan(prompt.indexOf(SYSTEM_PROMPT_CACHE_BOUNDARY));
-    expect(prompt).toContain(
-      "Honor requested conversions, units, and formats such as digits only or JSON.",
+    const guidance = "“只写数量”“只报件数”“只给结果”等简答要求只省略解释，答案写成“数字+单位”";
+    const [prefix, suffix] = prompt.split(SYSTEM_PROMPT_CACHE_BOUNDARY);
+    expect(suffix).toContain(guidance);
+    expect(suffix).toContain("keep the explicitly stated unit when unambiguous");
+    expect(suffix).toContain(
+      "Explicit requests for digits only (只要纯数字), JSON, conversions, other units or formats take priority.",
     );
     expect(buildAgentSystemPrompt({ ...webchat, toolNames: ["message"] })).toContain(guidance);
     expect(buildAgentSystemPrompt({ ...webchat, promptMode: "minimal" })).not.toContain(guidance);
@@ -22,9 +24,7 @@ describe("system prompt messaging routing", () => {
     ).not.toContain(guidance);
     const other = buildAgentSystemPrompt({ ...webchat, runtimeInfo: { channel: "telegram" } });
     expect(other).not.toContain(guidance);
-    expect(other.split(SYSTEM_PROMPT_CACHE_BOUNDARY)[0]).toBe(
-      prompt.split(SYSTEM_PROMPT_CACHE_BOUNDARY)[0],
-    );
+    expect(other.split(SYSTEM_PROMPT_CACHE_BOUNDARY)[0]).toBe(prefix);
   });
 
   it("routes local HTML publication through the available current-conversation message tool", () => {

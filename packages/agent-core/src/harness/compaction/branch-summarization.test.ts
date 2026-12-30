@@ -2,7 +2,11 @@ import { assert, describe, expect, it, vi } from "vitest";
 import type { AssistantMessage, Model, StreamFn } from "../../llm.js";
 import type { AgentMessage } from "../../types.js";
 import type { SessionTreeEntry } from "../types.js";
-import { generateBranchSummary, prepareBranchEntries } from "./branch-summarization.js";
+import {
+  collectEntriesForBranchSummaryFromBranches,
+  generateBranchSummary,
+  prepareBranchEntries,
+} from "./branch-summarization.js";
 import { createCompactionModel, createMessageEntry } from "./compaction.test-support.js";
 import {
   assistant,
@@ -371,4 +375,85 @@ it("leaves blocked requests out of branch summaries", () => {
     next,
   ].map(createMessageEntry);
   expect(prepareBranchEntries(entries).messages).toEqual([next]);
+});
+
+it("omits a rejected tool result even when it is the first entry on the branch", () => {
+  const next = user("next");
+  const entries = [
+    toolResult("blocked OCR text"),
+    assistant([], { stopReason: "error", errorCode: "privacy_blocked" }),
+    next,
+  ].map(createMessageEntry);
+  expect(prepareBranchEntries(entries).messages).toEqual([next]);
+});
+
+it("omits tool data across an explicit inference continuation before a privacy denial", () => {
+  const next = user("next");
+  const entries = [
+    toolResult("blocked OCR text"),
+    assistant("checking the result", { stopReason: "stop", endTurn: false }),
+    assistant([], { stopReason: "error", errorCode: "privacy_blocked" }),
+    next,
+  ].map(createMessageEntry);
+  expect(prepareBranchEntries(entries).messages).toEqual([next]);
+});
+
+it("uses visible turn boundaries for privacy filtering in branch summaries", () => {
+  const data = toolResult("tool data");
+  const result = createMessageEntry(data, 0);
+  const next = user("next");
+  const tail = [
+    user("more input"),
+    assistant([], { stopReason: "error", errorCode: "privacy_blocked" }),
+    next,
+  ].map((message, index) => createMessageEntry(message, index + 2));
+  const pending = { ...assistant("pending"), excludeFromContext: true };
+  const hidden = createMessageEntry(pending, 1);
+  const summary: SessionTreeEntry = {
+    type: "branch_summary",
+    id: hidden.id,
+    parentId: result.id,
+    timestamp: hidden.timestamp,
+    fromId: result.id,
+    summary: "prior branch",
+  };
+  expect(prepareBranchEntries([result, hidden, ...tail]).messages).toEqual([next]);
+  expect(prepareBranchEntries([result, summary, ...tail]).messages).toEqual([
+    data,
+    expect.objectContaining({ role: "branchSummary", summary: "prior branch" }),
+    next,
+  ]);
+});
+
+it("preserves the branch cut but excludes every rejected steering input across a copy", () => {
+  const next = user("next");
+  const hidden = { ...assistant("pending"), excludeFromContext: true };
+  const branch = [
+    user("read the image"),
+    assistant([toolCall("read")], { stopReason: "toolUse" }),
+    toolResult("blocked OCR text"),
+    user("first detail"),
+    hidden,
+    user("second detail"),
+    user("third detail"),
+    assistant([], { stopReason: "error", errorCode: "privacy_blocked" }),
+    next,
+  ].map(createMessageEntry);
+  const before = structuredClone(branch);
+  const { entries } = collectEntriesForBranchSummaryFromBranches(branch, branch.slice(0, 4));
+  expect(entries.map((entry) => entry.id)).toEqual(branch.slice(4).map((entry) => entry.id));
+  expect(prepareBranchEntries(structuredClone(entries)).messages).toEqual([next]);
+  expect(branch).toEqual(before);
+});
+
+it("preserves an ordinary earlier user at a fork before a separate denial", () => {
+  const keep = user("accepted input");
+  const branch = [
+    assistant("done"),
+    keep,
+    user("blocked input"),
+    assistant([], { stopReason: "error", errorCode: "privacy_blocked" }),
+  ].map(createMessageEntry);
+  const { entries } = collectEntriesForBranchSummaryFromBranches(branch, branch.slice(0, 1));
+  expect(prepareBranchEntries(entries).messages).toEqual([keep]);
 });

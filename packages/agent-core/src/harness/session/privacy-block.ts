@@ -39,25 +39,41 @@ export function isPrivacyBlockedAssistant(message: AgentMessage): boolean {
   );
 }
 
-function blockedItems<T>(items: readonly T[], read: (item: T) => AgentMessage | undefined) {
+function blockedItems<T>(
+  items: readonly T[],
+  read: (item: T) => AgentMessage | undefined,
+  resetsTurn?: (item: T) => boolean,
+) {
   let blocked: Set<T> | undefined;
-  let start = -1;
+  let start: number | undefined;
+  let continuing = false;
   for (const [index, item] of items.entries()) {
     const message = read(item);
-    if (message?.role === "user") {
+    if (
+      message?.role === "toolResult" ||
+      (message?.role === "assistant" &&
+        (message.stopReason === "toolUse" ||
+          (message.stopReason === "stop" && message.endTurn === false)))
+    ) {
+      // History may start mid-turn. Steering input during a continuation belongs to that turn.
+      start ??= index;
+      continuing = true;
+    } else if (message?.role === "user" && !continuing) {
       start = index;
-    } else if (message?.role === "assistant") {
-      if (isPrivacyBlockedAssistant(message)) {
+    } else if (
+      message?.role === "assistant" ||
+      message?.role === "compactionSummary" ||
+      message?.role === "branchSummary" ||
+      resetsTurn?.(item)
+    ) {
+      if (message && isPrivacyBlockedAssistant(message)) {
         blocked ??= new Set<T>();
-        for (const rejected of items.slice(start < 0 ? index : start, index + 1)) {
+        for (const rejected of items.slice(start ?? index, index + 1)) {
           blocked.add(rejected);
         }
       }
-      if (message.stopReason !== "toolUse") {
-        start = -1;
-      }
-    } else if (message?.role === "compactionSummary" || message?.role === "branchSummary") {
-      start = -1;
+      start = undefined;
+      continuing = false;
     }
   }
   return blocked;
@@ -68,6 +84,13 @@ export function omitPrivacyBlockedTurns(messages: AgentMessage[]): AgentMessage[
   return blocked ? messages.filter((message) => !blocked.has(message)) : messages;
 }
 
-export function privacyBlockedEntries(entries: readonly SessionTreeEntry[]) {
-  return blockedItems(entries, (entry) => (entry.type === "message" ? entry.message : undefined));
+export function privacyBlockedEntries(
+  entries: readonly SessionTreeEntry[],
+  project: (entry: SessionTreeEntry) => AgentMessage | undefined,
+) {
+  return blockedItems(
+    entries,
+    (entry) => (entry.type === "message" ? project(entry) : undefined),
+    (entry) => entry.type === "reset" || entry.type === "branch_summary",
+  );
 }

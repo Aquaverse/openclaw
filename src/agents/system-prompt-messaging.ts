@@ -25,7 +25,7 @@ export function buildAssistantOutputDirectivesSection(params: {
       : [
           ...(params.runtimeChannel === "webchat"
             ? [
-                "- Even in short quantity answers, keep the explicitly stated unit when unambiguous. Honor requested conversions, units, and formats such as digits only or JSON.",
+                "- For quantity answers, keep the explicitly stated unit when unambiguous. “只写数量”“只报件数”“只给结果”等简答要求只省略解释，答案写成“数字+单位”。Explicit requests for digits only (只要纯数字), JSON, conversions, other units or formats take priority.",
               ]
             : []),
           "- Media attachment: own line `MEDIA:<path-or-url>` per item; path is not prose.",
