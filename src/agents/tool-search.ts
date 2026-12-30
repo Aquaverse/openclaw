@@ -7,6 +7,7 @@ import {
   copyInternalToolResultState,
 } from "../../packages/agent-core/src/internal-hooks.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { classifyAgentToolSource } from "../plugins/tool-metadata.js";
 import { bindGatewayToolPolicyControl, copyAgentToolMetadata } from "./agent-tool-metadata.js";
 import type { HookContext } from "./agent-tools.before-tool-call.js";
 import type { AgentToolResult, AgentToolUpdateCallback } from "./runtime/index.js";
@@ -247,7 +248,21 @@ export function applyToolSearchCatalog(params: {
     enabled: config.enabled,
     selection: config,
     isVisibleControlTool: (tool) => shouldExposeControlTool(tool.name, config.mode),
-    isVisibleCatalogTool: (tool) => isDirectVisibleCatalogTool(tool, directToolNames),
+    isVisibleCatalogTool: (tool) => {
+      // Keep both admitted readers searchable for historical dispatch_action calls.
+      // Stable across prompts so a GitHub question doesn't invalidate the tool prefix.
+      if (
+        config.include === undefined &&
+        config.exclude === undefined &&
+        (tool.name === "github_read" || tool.name === "github_search")
+      ) {
+        const owner = classifyAgentToolSource(tool);
+        if (owner.source === "openclaw" && owner.sourceName === "github") {
+          return true;
+        }
+      }
+      return isDirectVisibleCatalogTool(tool, directToolNames);
+    },
   });
   const catalog = result.catalogRegistered ? params.catalogRef?.current : undefined;
   const directory = catalog ? buildMcpToolSearchDirectory(catalog) : "";

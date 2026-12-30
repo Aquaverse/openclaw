@@ -23,7 +23,11 @@ metadata:
 
 # GitHub
 
-Prefer connected Personal `github_read` and `github_search` for reads unless the user requested another method first. On failure, use the other authorized method once (including configured `gh`) for the same user and scope unless prohibited. Do not repeat a failed route or bypass approvals. Use `git` for local commits/branches/push/pull. Use code-reading tools for deep reviews.
+Prefer connected Personal `github_read` and `github_search` unless the user requested another method first. Respect exclusive methods, including in scheduled work. For Personal-only requests set `personalOnly: true` and never probe other credentials or tools.
+
+On organization OAuth denial the Gateway handles the same-account GitHub CLI fallback. If still blocked, explain in the user's language that an organization owner must approve the OAuth App. Do not repeat the CLI attempt, ask for a new login, or report an empty list. For other failures, try an authorized alternative once for the same verified account and scope. Never switch accounts or bypass approvals.
+
+For Git data only, if allowed, use the existing Git SSH remote for the requested repository after confirming the SSH identity matches the requesting user's GitHub login. Use read-only operations such as `git ls-remote` for refs. Do not change SSH configuration or accept unknown host keys. SSH cannot search issues, read PR reviews, or confirm workflow status. Use code-reading tools for deep reviews.
 
 ## Auth
 

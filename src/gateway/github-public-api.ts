@@ -89,6 +89,7 @@ type GitHubPublicApi = {
     message: string,
     options?: { retryAtMs?: number; upstreamStatus?: number; retryable?: boolean },
   ) => ControlUiGitHubError;
+  GitHubOrganizationRestriction: new () => ControlUiGitHubError;
   GitHubGraphQLUnavailableError: new (upstreamStatus: number) => GitHubGraphQLUnavailableError;
   formatControlUiGitHubPreviewError: (error: unknown) => {
     message: string;

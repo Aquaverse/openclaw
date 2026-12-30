@@ -182,12 +182,13 @@ export async function readNativeGitHubToken(
   env: NodeJS.ProcessEnv,
   requireAbsentProof = false,
   githubHost = resolveGitHubHost(),
+  selectedLogin?: string,
 ): Promise<string | undefined> {
   // Match child-process overlay semantics: an explicit undefined must keep a
   // preview or other owner's inherited credential scrubbed, including on Windows.
   const effectiveEnv = mergeProcessEnv([process.env, env]);
   const { token } = ambientGitHubCredential(effectiveEnv, githubHost);
-  if (token) {
+  if (selectedLogin === undefined && token) {
     return normalizeGitHubToken(token);
   }
   // gh also accepts public ambient tokens for ghe.com tenants. Native lookup
@@ -202,7 +203,14 @@ export async function readNativeGitHubToken(
   };
   const startedAt = performance.now();
   const result = await runGitHubIdentityCommand(
-    ["gh", "auth", "token", "--hostname", githubHost],
+    [
+      "gh",
+      "auth",
+      "token",
+      "--hostname",
+      githubHost,
+      ...(selectedLogin === undefined ? [] : ["--user", selectedLogin]),
+    ],
     commandEnv,
   );
   try {

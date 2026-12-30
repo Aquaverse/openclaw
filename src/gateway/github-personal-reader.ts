@@ -16,6 +16,7 @@ import type { ControlUiGitHubPreviewIdentity } from "./github-public-api.js";
 import type { GatewayRequestHandlerOptions } from "./server-methods/types.js";
 
 type PersonalReader = ControlUiGitHubPreviewIdentity & {
+  personalAccountId: number;
   renewRejectedRead: () => Promise<string | undefined>;
 };
 
@@ -138,6 +139,7 @@ export async function prepareConnectedGitHubReader(
     renewRejectedRead,
     personalRepositoryAccess: true,
     personalLogin: initial.selection.login,
+    personalAccountId: accountId,
     cacheScope: JSON.stringify(["personal", owner, profileId, accountId, initial.generation]),
     assertSelected,
     revalidate: async () => assertSelected(),
