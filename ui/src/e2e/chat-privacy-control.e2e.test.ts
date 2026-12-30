@@ -129,12 +129,19 @@ suite.define(() => {
   it.each(["body", "attachment", "both"])(
     "renders private replacements only when the matching reply is present (%s)",
     async (scope) => {
-      await suite.withPage({ viewport: { width: 1280, height: 900 } }, async ({ page }) => {
+      const viewport =
+        scope === "body" ? { width: 400, height: 760 } : { width: 1280, height: 900 };
+      await suite.withPage({ viewport }, async ({ page }) => {
         const sessionKey = "agent:main:main";
         await page.addInitScript(() => localStorage.setItem("openclaw.i18n.locale", "zh-CN"));
         const sessionId = "session:" + sessionKey;
         const gateway = await installMockGateway(page, {
+          presenceUsers: [{ id: "reader", name: "Reader", self: true }],
           methodResponses: {
+            "users.prefs.get": {
+              status: "ok",
+              entries: scope === "attachment" ? { "ui.fontChat": "system" } : {},
+            },
             "sessions.list": modelSessionList(
               {
                 key: sessionKey,
@@ -160,14 +167,14 @@ suite.define(() => {
               {
                 source: "body",
                 type: "EMAIL",
-                original: "reader@example.org",
+                original: "design-workshop-registration-contact@example.org",
                 surrogate: "alias@example.org",
               },
               {
                 source: "attachment",
-                type: "EMAIL",
-                original: "file@example.org",
-                surrogate: "other-file@example.org",
+                type: "ORGANIZATION",
+                original: "青禾设计学院",
+                surrogate: "星河艺术学院",
               },
             ].filter((row) => scope === "both" || row.source === scope),
           },
@@ -188,24 +195,32 @@ suite.define(() => {
           runId: "other",
           notice: other,
         });
-        await gateway.emitChatFinal({ runId, text: "Seven items" });
-        await page.getByText("Seven items", { exact: true }).first().waitFor();
+        const text = "明天上午 9:30 有一场设计分享会，请提前准备好演示材料。";
+        await gateway.emitChatFinal({ runId, text });
+        const reply = page.locator(".chat-text").filter({ hasText: text });
+        await reply.waitFor();
         const log = page.locator(".chat-privacy-log");
         await log.locator("summary").click({ timeout: 5000 });
         const rows = log.locator("div");
         expect(await rows.count()).toBe(scope === "both" ? 2 : 1);
+        const font = (el: Element) => getComputedStyle(el).fontFamily;
+        const chatFont = await reply.evaluate(font);
+        if (scope === "attachment") {
+          expect(chatFont).not.toBe(await page.locator("body").evaluate(font));
+        }
+        const bubbles = (await page.locator(".chat-bubble").allTextContents()).join("");
+        expect(bubbles).not.toContain("@example.org");
         for (const row of payload.notice.replacements) {
           const label = row.source === "attachment" ? "附件" : "正文";
           const line = rows.filter({ has: page.getByText(label, { exact: true }) });
-          expect(await line.locator("code").allTextContents()).toEqual([
-            row.original,
-            row.surrogate,
-          ]);
+          expect(await line.textContent()).toBe(`${label} ${row.original} → ${row.surrogate}`);
+          for (const value of [row.original, row.surrogate]) {
+            expect(await line.getByText(value, { exact: true }).evaluate(font)).toBe(chatFont);
+            expect(bubbles).not.toContain(value);
+          }
         }
         expect(await log.textContent()).not.toContain("different@example.org");
-        expect((await page.locator(".chat-bubble").allTextContents()).join("")).not.toContain(
-          "@example.org",
-        );
+        expect(await log.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
         await log.screenshot({ path: suite.artifactDir + "/privacy-log.png" });
         await page.reload();
         await page.getByText("Example", { exact: true }).first().waitFor();

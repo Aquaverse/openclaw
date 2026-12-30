@@ -1,12 +1,15 @@
+import { isSettingsTakeover } from "../app-navigation.ts";
 import type { AppSidebarElement } from "../components/app-sidebar.tsx";
 import { isCommandPaletteShortcut } from "../components/command-palette-contract.ts";
 import { activeElement, tabbableElements } from "../components/focus-navigation.ts";
-import { containsComposed } from "../components/overlay-registry.ts";
+import { containsComposed, registryFor } from "../components/overlay-registry.ts";
 import { isTerminalPanelShortcut } from "../components/panel-toggle-contract.ts";
 import {
   KEYBOARD_SHORTCUT_COMBOS,
   matchesShortcutCombo,
 } from "../lib/keyboard-shortcut-contract.ts";
+import type { ShellChromeHost } from "./app-shell-chrome.ts";
+import { isMobileNavLayout } from "./mobile-nav-layout.ts";
 import type { RouteElements } from "./route-elements.ts";
 
 export const NAVIGATION_RAIL_WIDTH = 52;
@@ -98,6 +101,73 @@ export function handleNavDrawerKeydown(
   ) {
     event.preventDefault();
     event.stopImmediatePropagation();
+  }
+}
+
+// Only connected overlays and editable controls own Escape before Settings.
+function shouldIgnoreSettingsEscape(host: ShellChromeHost, event: KeyboardEvent): boolean {
+  const overlaySnapshot = host.context?.overlays.snapshot;
+  if (
+    (host.elements.commandPalette?.isConnected && host.elements.commandPalette.isOpen) ||
+    (host.elements.keyboardShortcuts?.isConnected && host.elements.keyboardShortcuts.isOpen) ||
+    overlaySnapshot?.devicePairSetupOpen ||
+    (host.elements.approvalOverlay?.isConnected &&
+      host.elements.approvalOverlay.dialogOpen === true) ||
+    document.openClawModalLayers?.size ||
+    registryFor(document).stack.at(-1)?.open
+  ) {
+    return true;
+  }
+  const target = event.target;
+  const control =
+    target instanceof Element
+      ? target.closest(
+          "input, textarea, select, [contenteditable], dialog, [role='dialog'], [role='menu'], [role='listbox']",
+        )
+      : null;
+  // The drawer owns Escape; its own dialog role is not a nested modal.
+  return control !== null && control !== host.navDrawerElement;
+}
+
+export function handleUnhandledNavigationKeydown(
+  host: ShellChromeHost,
+  event: KeyboardEvent,
+): void {
+  if (event.defaultPrevented) {
+    return;
+  }
+  // WebKit maps Mac Delete and Shift+Delete outside editors to Back and Forward.
+  if (event.key === "Backspace") {
+    const target = event.composedPath()[0];
+    if (
+      !event.isComposing &&
+      event.keyCode !== 229 &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !(target instanceof Element && target.matches(":read-write, select"))
+    ) {
+      event.preventDefault();
+    }
+    return;
+  }
+  if (!matchesShortcutCombo(KEYBOARD_SHORTCUT_COMBOS.escape, event)) {
+    return;
+  }
+  if (host.navDrawerOpen && isMobileNavLayout() && !shouldIgnoreSettingsEscape(host, event)) {
+    event.preventDefault();
+    host.closeNavDrawer({ restoreFocus: true });
+  } else if (
+    isSettingsTakeover(
+      host.routeState.routeId,
+      host.context?.gateway.snapshot.hello?.controlUiTabs,
+      host.routeState.location,
+      host.context?.basePath,
+    ) &&
+    !shouldIgnoreSettingsEscape(host, event)
+  ) {
+    event.preventDefault();
+    host.shellNavigation.leaveSettingsLevel();
   }
 }
 

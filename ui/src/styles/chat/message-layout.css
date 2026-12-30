@@ -7,16 +7,31 @@
 .chat-privacy-log {
   margin-block-start: 8px;
   color: var(--muted);
-  font-size: 0.875em;
+  font-family: var(--font-chat);
+  font-size: calc(13px * var(--control-ui-text-scale));
+  line-height: 1.65;
   overflow-wrap: anywhere;
   user-select: text;
 }
 
 .chat-privacy-log summary {
   cursor: default;
+  font-weight: 500;
 }
 
-.chat-privacy-log code {
+.chat-privacy-log > div {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 8px;
+  margin-block-start: 3px;
+}
+
+.chat-privacy-log strong {
+  font-weight: 500;
+}
+
+.chat-privacy-log bdi {
+  color: var(--chat-text);
   white-space: pre-wrap;
 }
 

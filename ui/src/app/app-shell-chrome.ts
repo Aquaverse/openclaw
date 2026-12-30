@@ -10,7 +10,6 @@ import {
   type CommandPaletteTargetDetail,
 } from "../components/command-palette-contract.ts";
 import { tabbableElements } from "../components/focus-navigation.ts";
-import { registryFor } from "../components/overlay-registry.ts";
 import {
   BROWSER_PANEL_TOGGLE_EVENT,
   LINK_READER_PANEL_TOGGLE_EVENT,
@@ -72,6 +71,7 @@ import {
   NAVIGATION_RAIL_WIDTH,
   dismissNavigationTransientSurfaces,
   handleNavDrawerKeydown,
+  handleUnhandledNavigationKeydown,
   setToastInNavDrawer,
   visibleNavDrawerToggle,
   type NavDrawerCloseOptions,
@@ -134,7 +134,7 @@ export class ShellChromeOwner {
     this.listeners = [
       listen(host.element, COMMAND_PALETTE_TARGET_EVENT, this.handleCommandPaletteTarget),
       listen(document, "keydown", this.handleDocumentKeydown, { capture: true }),
-      listen(document, "keydown", this.handleDocumentKeydownBubble),
+      listen(document, "keydown", (event) => handleUnhandledNavigationKeydown(host, event)),
       listen(window, "dragover", this.handleUnhandledFileDrag),
       listen(window, "drop", this.handleUnhandledFileDrag),
     ];
@@ -401,28 +401,6 @@ export class ShellChromeOwner {
 
   dismissSidebarTransientMenus = (): boolean => dismissNavigationTransientSurfaces(this.host);
 
-  private readonly handleDocumentKeydownBubble = (event: KeyboardEvent): void => {
-    const host = this.host;
-    if (event.defaultPrevented || !matchesShortcutCombo(KEYBOARD_SHORTCUT_COMBOS.escape, event)) {
-      return;
-    }
-    if (host.navDrawerOpen && isMobileNavLayout() && !this.shouldIgnoreSettingsEscape(event)) {
-      event.preventDefault();
-      host.closeNavDrawer({ restoreFocus: true });
-    } else if (
-      isSettingsTakeover(
-        host.routeState.routeId,
-        host.context?.gateway.snapshot.hello?.controlUiTabs,
-        host.routeState.location,
-        host.context?.basePath,
-      ) &&
-      !this.shouldIgnoreSettingsEscape(event)
-    ) {
-      event.preventDefault();
-      host.shellNavigation.leaveSettingsLevel();
-    }
-  };
-
   readonly handleDocumentKeydown = (event: KeyboardEvent): void => {
     const host = this.host;
     if (
@@ -596,32 +574,6 @@ export class ShellChromeOwner {
     }
     this.requestShellComponent("shortcuts", descriptor);
   };
-
-  // Only connected overlays and editable controls own Escape before Settings.
-  shouldIgnoreSettingsEscape(event: KeyboardEvent): boolean {
-    const host = this.host;
-    const overlaySnapshot = host.context?.overlays.snapshot;
-    if (
-      (host.elements.commandPalette?.isConnected && host.elements.commandPalette.isOpen) ||
-      (host.elements.keyboardShortcuts?.isConnected && host.elements.keyboardShortcuts.isOpen) ||
-      overlaySnapshot?.devicePairSetupOpen ||
-      (host.elements.approvalOverlay?.isConnected &&
-        host.elements.approvalOverlay.dialogOpen === true) ||
-      document.openClawModalLayers?.size ||
-      registryFor(document).stack.at(-1)?.open
-    ) {
-      return true;
-    }
-    const target = event.target;
-    const control =
-      target instanceof Element
-        ? target.closest(
-            "input, textarea, select, [contenteditable], dialog, [role='dialog'], [role='menu'], [role='listbox']",
-          )
-        : null;
-    // The drawer owns Escape; its own dialog role is not a nested modal.
-    return control !== null && control !== host.navDrawerElement;
-  }
 
   get commandPaletteLoading() {
     return this.palette.loading;

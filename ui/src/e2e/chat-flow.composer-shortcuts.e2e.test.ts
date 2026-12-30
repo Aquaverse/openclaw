@@ -42,6 +42,33 @@ function quotedChat(role: string, quote: string, id: string) {
 }
 
 suite.define(() => {
+  it("keeps Mac Delete from navigating history after clicking the transcript", async () => {
+    const message = "Click this message to leave the composer.";
+    const { page, pane, composer } = await quotedChat("assistant", message, "delete-key");
+    await composer.fill("xy");
+    await composer.press("Backspace");
+    expect(await composer.inputValue()).toBe("x");
+    await pane.getByText(message, { exact: true }).click();
+    expect(await composer.evaluate((el) => el.matches(":focus"))).toBe(false);
+
+    // Chromium doesn't navigate on Backspace. Check what WebKit sees after bubbling.
+    const prevented = await page.evaluateHandle(() => {
+      const results: boolean[] = [];
+      window.addEventListener("keydown", (event) => {
+        if (event.key === "Backspace") {
+          results.push(event.defaultPrevented);
+        }
+      });
+      return results;
+    });
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Shift+Backspace");
+    expect(await prevented.jsonValue()).toEqual([true, true]);
+    expect(await composer.inputValue()).toBe("x");
+    await composer.press("Backspace");
+    expect(await composer.inputValue()).toBe("");
+  });
+
   it("persists the chat send shortcut and keeps multiline and IME input safe", async () => {
     const { page, gateway, composer } = await openChat();
     const expectUnsent = async (text: string) => {

@@ -14,7 +14,9 @@ export function ChatPrivacyLog(props: { notice: PrivacyNotice }) {
                 ? t("chat.modelControls.privacy.noticeAttachment")
                 : t("chat.modelControls.privacy.noticeBody")}
             </strong>{" "}
-            <code>{item.original}</code> → <code>{item.surrogate}</code>
+            <span>
+              <bdi>{item.original}</bdi> → <bdi>{item.surrogate}</bdi>
+            </span>
           </div>
         )}
       </For>
