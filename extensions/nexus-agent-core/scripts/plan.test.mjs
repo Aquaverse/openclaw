@@ -255,3 +255,31 @@ test("reject a mismatched field mapping and preserve delivery details in the fir
   assert.match(result.summary, /P1/);
   assert.deepEqual(plan({ events: events.toReversed() }).deliveries, result.deliveries);
 });
+
+test("prepare one personal action with its actual deadline; never assign helpers or other owners", () => {
+  const deadline = "2026-12-24T18:00:00+08:00";
+  const own = { ...base, title: "办公任务全链路复验", owner: "Sia", due: deadline };
+  const other = { ...own, owner: "Amelia", title: "其他复验", id: "other" };
+  const input = { events: [own, other], workbenchOwner: "Sia" };
+  assert.equal(plan(input).workbench.length, 1);
+  const sparse = { ...own, status: undefined, priority: undefined, next: undefined };
+  assert.equal(plan({ ...input, events: [sparse] }).workbench[0].goal.text, own.title);
+  const [draft] = plan(input).workbench;
+  assert.equal(draft.goal.deadline, deadline);
+  assert.equal(draft.title, own.title);
+  assert.equal(draft.entities.sourceId, base.id);
+  assert.deepEqual(plan({ ...input, workbenchOwner: "Louis" }).workbench, []);
+  assert.deepEqual(plan({ ...input, readback: [] }).workbench, []);
+  const shared = { ...input, events: [{ ...own, owner: "Sia 本人；Louis 协调修复" }] };
+  assert.equal(plan(shared).workbench[0].goal.deadline, deadline);
+  assert.deepEqual(plan({ ...shared, workbenchOwner: "Louis" }).workbench, []);
+  assert.deepEqual(plan({ ...shared, workbenchOwner: "Si" }).workbench, []);
+  assert.equal(
+    plan({ ...input, events: [base], workbenchOwner: "A" }).workbench[0].goal.deadline,
+    undefined,
+  );
+  assert.deepEqual(
+    plan({ ...input, events: [{ ...own, status: "已完成", evidence: "test" }] }).workbench,
+    [],
+  );
+});

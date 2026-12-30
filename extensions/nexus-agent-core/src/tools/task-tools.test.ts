@@ -337,6 +337,30 @@ describe("task tools", () => {
       "no_principal",
     );
   });
+  it("keeps a reserved personal follow-up in its own workbench with its exact deadline on replay", async () => {
+    const principal = { ownerId: "personal-reviewer" };
+    const call = make("agent:main:review", principal, true);
+    const kind = "project_follow_up";
+    const { operationToken } = await call("nexus_task_reserve", { kind });
+    const input = {
+      kind,
+      operationToken,
+      title: "办公任务全链路复验",
+      goal: { text: "完成复验", deadline: "2026-12-24T18:00:00+08:00" },
+      entities: { sourceId: "review#1", owner: "Reviewer 本人；Helper 协调修复" },
+    };
+    const created = await call("nexus_task_create", input);
+    assert.equal(created.created, true);
+    assert.equal((await call("nexus_task_create", input)).taskId, created.taskId);
+    const workId = created.workId;
+    assert.ok(typeof workId === "string");
+    const view = kernel.workGet({ principal, workId, now: clock, eventLimit: 10 });
+    assert.ok(view);
+    assert.equal(view.tasks.length, 1);
+    assert.equal(view.tasks[0]?.title, input.title);
+    assert.equal(deadlineOf(view, []), Date.UTC(2026, 11, 24, 10));
+    assert.ok(!kernel.workGet({ principal: owner, workId, now: clock, eventLimit: 10 }));
+  });
   it("projects dated tasks, explicit blockers and result notes without executing goal.steps", async () => {
     const call = make("agent:main:work", owner, true);
     const kind = "review_plan";

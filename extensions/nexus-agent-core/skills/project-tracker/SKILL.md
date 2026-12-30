@@ -1,6 +1,6 @@
 ---
 name: project-tracker
-description: "跨渠道项目跟踪、需求去重、Google Sheets 周计划、催办和回复写回。Use for source-linked project trackers, weekly plans, follow-up and reply reconciliation."
+description: "需求分析和拆解、个人任务工作台、跨渠道项目跟踪、需求去重、Google Sheets 周计划、催办和回复写回。Use for source-linked project trackers, weekly plans, follow-up and reply reconciliation."
 ---
 
 # Cross-channel project tracking
@@ -28,6 +28,10 @@ Keep the plan in the authorized workspace with the spreadsheet ID, tab and run t
 Use existing immutable IDs, e.g. repository and issue number, or a message ID plus item number. Merge sources only with an explicit link or confirmed mapping. Include source locators, actual event timestamps with timezone and changed fields only. Flag conflicting claims for human review. Only use 已完成 with a verified evidence link in evidence. For replies use reply:true and match the original thread and task ID. Never create a task from an ambiguous reply.
 
 Show review, missingChannels and weekly plan grouped by priority, owner, deadline and blockers. For authorized updates re-read affected rows, recompute on change, then apply writes then reviewWrites via google_sheets_values_update on the selected tab, prefixing each range with the explicit tab name. Pass each planner values and expectedValues unchanged, including null skips, empty snapshots and USER_ENTERED literal prefixes. Never clear or use structural edits to bypass a conflict. Stop on any mismatch, re-read the full board and recompute once by ID. If still blocked, report affected IDs and leave the last verified baseline intact. Read the same A:M again and rerun the same original input with the fresh FORMULA matrix in readback. This second pass is verification only. Never apply its writes. Require verified:true before reporting success, updating the linked AskPepio task or sending a reminder. On mismatch or interruption, read current rows and recompute. Do not replay old ranges. Only pass resolved:true on a newer, explicitly confirmed correction to a disputed task. Preserve unrelated progress.
+
+When breaking down requirements for the user's personal workbench, pass workbenchOwner only after confirming the current user's exact identity. Extract the primary assignee separately from helpers. Include each concrete action and its ISO deadline with confirmed timezone. Do not invent a time for a date-only deadline. For analysis without a spreadsheet use the local planner only. When updating a sheet, wait for verified readback.
+
+For authorized personal tracking, reconcile each workbench draft against nexus_task_search by source and title under the current account. Check the current owner again before writing. Never switch accounts to register another person's work. For each confirmed new action call nexus_task_reserve with its kind, then nexus_task_create with the draft and that operationToken. Reuse the same token on retries. Respect duplicate confirmation. Read back each task with nexus_task_get and verify title and deadlineAt. Report the task IDs and separately list missing, ambiguous or unregistered actions. Do not claim that a table or goal.steps created tasks. A draft is not permission to perform the action.
 
 For a linked task, use nexus_task_get with the previously confirmed task ID. Check pending decisions and completed executions. Use nexus_task_update on that ID with the verified progress and row link, only when changed. Never infer completion from a reply or create another task. If the link is ambiguous, keep the row for review.
 

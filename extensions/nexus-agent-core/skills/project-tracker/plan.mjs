@@ -34,6 +34,7 @@ export function plan({
   channels = {},
   receipts = [],
   followUp = [],
+  workbenchOwner,
 }) {
   if (!Array.isArray(events) || !Array.isArray(values)) {
     throw new Error("Expected events and sheet rows");
@@ -285,6 +286,35 @@ export function plan({
             (_, col) => (readback[i]?.[col] ?? "") === (row[col] ?? ""),
           ),
         );
+  // Drafts only. Never select a collaborator by substring or treat an owner as a login.
+  const owner = text(workbenchOwner);
+  const workbench = [];
+  if (owner && verified !== false) {
+    for (const task of weekly) {
+      const record = rows.get(task.id).row;
+      const lead = task.owner.split(/[;；]/u)[0].trim();
+      const personal = task.owner === owner || lead === owner + " 本人";
+      if (
+        !personal ||
+        !groups.has(task.id) ||
+        review.some((item) => item.id === task.id && !item.reason.startsWith("缺少字段：")) ||
+        !["", "进行中", "未开始", "阻塞", "待处理"].includes(record[5])
+      ) {
+        continue;
+      }
+      const deadline =
+        /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/u.test(task.due) &&
+        Number.isFinite(Date.parse(task.due))
+          ? task.due
+          : undefined;
+      workbench.push({
+        kind: "project_follow_up",
+        title: task.title,
+        goal: { text: record[8] || task.title, ...(deadline ? { deadline } : {}) },
+        entities: { sourceId: task.id, sources: task.sources, owner: task.owner, due: task.due },
+      });
+    }
+  }
   const drafts = [];
   for (const id of new Set(followUp)) {
     const task = weekly.find((t) => t.id === id);
@@ -340,6 +370,7 @@ export function plan({
   return {
     verified,
     restore,
+    ...(owner ? { workbench } : {}),
     deliveries,
     writes: readback !== undefined ? [] : writes,
     reviewWrites: readback !== undefined ? [] : reviewWrites,
