@@ -33,6 +33,11 @@ it("keeps a stable small schema prefix from the first repeat and preserves live 
   expect(projectCronHistory(rows, source, "task")).toEqual(projected);
   const lookup = { ...schema, toolName: "github_search" };
   const retained = [user("old"), lookup, user("live"), schema];
+  const baseline = "task\nAutomation scratch (revision 4):\ncomplete";
+  const compact = projectCronHistory(retained, source, baseline, true);
+  expect(compact[1]).not.toBe(lookup);
+  expect(compact.slice(2)).toEqual(retained.slice(2));
+  expect(projectCronHistory(retained, source, baseline)).toBe(retained);
   expect(projectCronHistory(retained, source, "task")).toBe(retained);
   expect(projectCronHistory(rows, { ...source, maintenance: true }, "task")).toBe(rows);
   expect(projectCronHistory(rows, undefined, "task")).toBe(rows);
@@ -84,7 +89,9 @@ it("bounds completed lookups only before a newer baseline and keeps live effects
   expect(projected[1]).not.toBe(result);
   const legacy = [{ role: "user" as const, content: "legacy", timestamp: 0 }, ...rows.slice(1)];
   expect(projectCronHistory(legacy, source, baseline, true)[1]).toBe(result);
-  expect(projected.slice(2)).toEqual(rows.slice(4));
+  expect(projected[2]).toBe(rows[4]);
+  expect(projected[3]).not.toBe(result);
+  expect(projected.slice(4)).toEqual(rows.slice(6));
   expect(rows[1]).toBe(result);
   expect(projectCronHistory(rows, source, baseline)).toBe(rows);
   expect(

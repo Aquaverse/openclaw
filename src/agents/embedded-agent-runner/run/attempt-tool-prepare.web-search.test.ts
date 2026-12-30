@@ -389,6 +389,11 @@ it.each([
   ["查询 GitHub issue，使用 MCP", true],
   ["查询 GitHub issue 并写入表格", true],
   ["继续上次的工作", true],
+  ["请只回复「对话正常」，不要调用工具。", false],
+  ["hello!", false],
+  ["hello!", true, "heartbeat"],
+  ["hello, check Slack", true],
+  ["请只回复邮件，不要调用工具以外的服务", true],
   ["List GitHub issues for org/repo", true, "heartbeat"],
   ["List GitHub issues for org/repo", true, "missing"],
 ] as const)("selects chat MCP discovery for %s (full %s, %s)", async (prompt, full, mode) => {

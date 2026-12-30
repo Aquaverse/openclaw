@@ -5,6 +5,15 @@ import Testing
 
 extension GatewayEndpointStoreTests {
     @MainActor
+    @Test func immediateDashboardPreservesLocalRouteRevision() async throws {
+        try await self.withLocalGatewayConfig(Data("{}".utf8)) { _, _ in
+            let revision = GatewayEndpointStore.shared.routeRevision
+            let endpoint = try #require(DashboardManager.immediateDashboardEndpoint(mode: .local))
+            #expect(endpoint.revision == revision)
+        }
+    }
+
+    @MainActor
     private func withLocalGatewayConfig(
         _ data: Data,
         operation: (URL, GatewayEndpointStore) async throws -> Void) async throws

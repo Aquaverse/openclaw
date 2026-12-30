@@ -150,15 +150,14 @@ extension BundledRuntime {
             }
         }
 
-        let staged: URL
+        let staged: URL?
         let target: URL
         let backup: URL?
         let previous: Identity?
         let replacement: Identity
-        let matchesPrevious: Bool
 
         func discard() {
-            try? FileManager.default.removeItem(at: self.staged)
+            if let staged { try? FileManager.default.removeItem(at: staged) }
             if let backup { try? FileManager.default.removeItem(at: backup) }
         }
 
@@ -168,8 +167,8 @@ extension BundledRuntime {
             guard try Identity.read(self.target) == self.previous else {
                 throw GatewayHostingError(message: "The Gateway service executable changed before installation; retry.")
             }
-            if self.matchesPrevious { return { _ in } }
-            guard rename(self.staged.path, self.target.path) == 0 else {
+            guard let staged else { return { _ in } }
+            guard rename(staged.path, self.target.path) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
             return { published in
@@ -192,6 +191,16 @@ extension BundledRuntime {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let staged = directory.appendingPathComponent(".bun-\(UUID().uuidString)")
         let previous = try PreparedServiceBun.Identity.read(target)
+        // The bundled CLI often changes without a Bun update. Compare once before
+        // cloning either executable. publish() still checks the live target inode.
+        if let previous,
+           let info = try? target.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+           info.isRegularFile == true, info.isSymbolicLink == false,
+           fileManager.isExecutableFile(atPath: target.path),
+           fileManager.contentsEqual(atPath: target.path, andPath: self.bun.path) {
+            return PreparedServiceBun(
+                staged: nil, target: target, backup: nil, previous: previous, replacement: previous)
+        }
         let backup = previous.map { _ in directory.appendingPathComponent(".bun-previous-\(UUID().uuidString)") }
         do {
             try Self.cloneRuntimeTree(from: self.bun, to: staged)
@@ -199,16 +208,12 @@ extension BundledRuntime {
             guard let replacement = try PreparedServiceBun.Identity.read(staged) else {
                 throw POSIXError(.ENOENT)
             }
-            let matchesPrevious = backup.map {
-                fileManager.contentsEqual(atPath: $0.path, andPath: staged.path)
-            } ?? false
             return PreparedServiceBun(
                 staged: staged,
                 target: target,
                 backup: backup,
                 previous: previous,
-                replacement: replacement,
-                matchesPrevious: matchesPrevious)
+                replacement: replacement)
         } catch {
             try? fileManager.removeItem(at: staged)
             if let backup { try? fileManager.removeItem(at: backup) }

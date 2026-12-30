@@ -80,7 +80,7 @@ export function projectCronHistory(
     result.push(messages[i]!);
   }
   // The original chat and old restart turns can contain large command outputs.
-  // Bound only successful text payloads preceding the retained execution. Keep
+  // With a full baseline, bound successful text payloads through the previous execution. Keep
   // instructions, final answers, errors, other jobs and live retries verbatim.
   const lastExecution = compact ? result.indexOf(messages[ranges[0]![0]]!) : -1;
   let staleLookup = false;
@@ -90,9 +90,12 @@ export function projectCronHistory(
     if (row.role === "user") {
       const source = normalizeInputProvenance("provenance" in row ? row.provenance : undefined);
       staleLookup =
-        index < lastExecution &&
-        (source?.kind === "external_user" ||
-          (source?.kind === "internal_system" && source.sourceTool === "restart" && !source.jobId));
+        (index === lastExecution && compact) ||
+        (index < lastExecution &&
+          (source?.kind === "external_user" ||
+            (source?.kind === "internal_system" &&
+              source.sourceTool === "restart" &&
+              !source.jobId)));
       eligible =
         (hasBaseline && (!source || source.kind === "external_user")) ||
         (isCronExecutionInputProvenance(source) &&

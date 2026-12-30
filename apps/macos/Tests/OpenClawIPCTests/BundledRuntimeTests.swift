@@ -811,6 +811,13 @@ struct BundledRuntimeTests {
         #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: service.path)) == nil)
         #expect(FileManager.default.isExecutableFile(atPath: service.path))
 
+        let unchanged = try await old.prepareServiceBun()
+        defer { unchanged.discard() }
+        #expect(unchanged.staged == nil)
+        #expect(unchanged.backup == nil)
+        try unchanged.publish()(true)
+        #expect(try leftovers().isEmpty)
+
         try await stage(new, published: false)
         #expect(serviceMatches(old))
         #expect(try leftovers().isEmpty)

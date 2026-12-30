@@ -66,6 +66,11 @@ vi.mock("./server-methods/core-handlers.js", async () => {
     }),
   };
 });
+vi.mock("../auto-reply/reply/get-reply-run-helpers.js", () => ({
+  loadEmbeddedAgentRuntime: async () => mocks.events.push("embedded"),
+  loadAgentRunnerRuntime: async () => mocks.events.push("runner"),
+  loadSessionUpdatesRuntime: async () => mocks.events.push("updates"),
+}));
 vi.mock("../agents/context.js", () => ({
   prewarmContextWindowCacheAfterReady: mocks.prewarmContextWindowCacheAfterReady,
 }));
@@ -438,3 +443,19 @@ it.skipIf(process.platform !== "darwin")(
     }
   },
 );
+
+it("stages desktop reply code only during idle time without running a turn", async () => {
+  vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+  try {
+    const busy = foreground();
+    schedule();
+    await vi.advanceTimersByTimeAsync(31000);
+    expect(mocks.events).not.toContain("embedded");
+    busy.release();
+    await drainPrewarm();
+    expect(mocks.events.slice(-3)).toEqual(["embedded", "runner", "updates"]);
+    expect(mocks.executeRequest).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

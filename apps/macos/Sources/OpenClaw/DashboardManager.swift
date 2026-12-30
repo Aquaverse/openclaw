@@ -361,10 +361,13 @@ final class DashboardManager {
             let key = ObjectIdentifier(controller)
             let previousRoute = self.displayedPrimaryRoutes[key]
             let revisionChanged = (previousRoute?.revision).map { $0 != routeRevision } ?? (routeRevision > 0)
-            let routeChanged = revisionChanged || controller.documentHost.tlsParams != configuration.tlsParams ||
+            let transportChanged = controller.documentHost.tlsParams != configuration.tlsParams ||
                 controller.auth.gatewayUrl != auth.gatewayUrl
             let credentialChanged = !controller.auth.hasSameDocumentIdentity(as: auth)
+            let routeChanged = revisionChanged || transportChanged
             if routeChanged || credentialChanged {
+                traceLog("[dashboard] replacing endpoint revisionChanged=\(revisionChanged) " +
+                    "credentialChanged=\(credentialChanged) transportChanged=\(transportChanged)")
                 guard auth.hasCredential || auth.hasAcceptedNativeBinding || auth.usesBrowserIdentity else {
                     self.replaceWithRouteFailure(controller)
                     continue
@@ -465,7 +468,7 @@ final class DashboardManager {
         guard self.mainTarget == .primary, self.controller == nil,
               AppStateStore.shared.onboardingSeen
         else { return nil }
-        guard let (configuration, _) = immediateWindowConfiguration() else {
+        guard let (configuration, endpoint) = immediateWindowConfiguration() else {
             if prepareOnly { return nil }
             // Remote dashboards learn their sign-in route from hello, so their
             // preload waits for the authenticated control channel instead.
@@ -478,6 +481,8 @@ final class DashboardManager {
             windowAutosaveName: self.mainWindowAutosaveName,
             auxiliary: false)
         self.installMainController(controller)
+        // Record the hidden document's route without starting a visible-window observer.
+        self.displayedPrimaryRoutes[ObjectIdentifier(controller)] = (endpoint.revision, endpoint.routeAuthority)
         if !prepareOnly { controller.update(url: configuration.url, auth: configuration.auth) }
         return nil
     }

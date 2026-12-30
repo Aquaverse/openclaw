@@ -16,6 +16,7 @@ export function createConnectionsInventory(options: {
   let pending: Promise<unknown> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let revealed = false;
+  let verifying: Promise<void> | undefined;
   function reveal() {
     clearTimeout(deadline);
     revealed = true;
@@ -23,12 +24,20 @@ export function createConnectionsInventory(options: {
   }
   function invalidate() {
     pending = undefined;
+    verifying = undefined;
     clearTimeout(deadline);
   }
   function refresh(verification: Promise<void> | void) {
     // GitHub has its own card and independent request ownership. A slow probe
     // must not gate the display of mail accounts or connected channels.
-    void verification?.catch(() => {});
+    verifying = verification ?? undefined;
+    void verification
+      ?.catch(() => {})
+      .finally(() => {
+        if (verifying === verification) {
+          verifying = undefined;
+        }
+      });
     const reads = Promise.allSettled(options.read());
     pending = reads;
     void reads.then(() => {
@@ -74,7 +83,7 @@ export function createConnectionsInventory(options: {
     userId = nextUser;
     if (!revealed) {
       if (phase === "connected") {
-        deadline = setTimeout(reveal, 120);
+        deadline = setTimeout(reveal, 600);
       } else {
         reveal();
       }
@@ -85,8 +94,7 @@ export function createConnectionsInventory(options: {
     apply,
     dispose: invalidate,
     present() {
-      // GitHub joins its own in-flight check and may already have cached status.
-      const verification = options.verify();
+      const verification = verifying ?? options.verify();
       if (!pending) {
         refresh(verification);
       }

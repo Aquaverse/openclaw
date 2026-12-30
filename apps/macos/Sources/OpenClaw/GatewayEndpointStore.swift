@@ -1101,7 +1101,8 @@ extension GatewayEndpointStore {
 extension GatewayEndpointStore {
     static func localEndpoint(
         hostingBesideRemotePrimary: Bool,
-        root: [String: Any] = OpenClawConfigFile.loadDict()) throws -> GatewayConnection.EndpointSnapshot
+        root: [String: Any] = OpenClawConfigFile.loadDict(),
+        revision: UInt64? = nil) throws -> GatewayConnection.EndpointSnapshot
     {
         let port = GatewayEnvironment.gatewayPort(root: root)
         var conflict = GatewayEnvironment.profileGatewayPortConflict()
@@ -1124,7 +1125,8 @@ extension GatewayEndpointStore {
                 launchdSnapshot: GatewayLaunchAgentManager.launchdConfigSnapshot(),
                 tailscaleIP: TailscaleNetwork.detectTailnetIPv4(),
                 port: port),
-            deviceAuthGatewayID: GatewayDiscoveryPreferences.deviceAuthGatewayID(root: root, connectionMode: .local))
+            deviceAuthGatewayID: GatewayDiscoveryPreferences.deviceAuthGatewayID(root: root, connectionMode: .local),
+            revision: revision)
     }
 
     private static func localEndpoint(

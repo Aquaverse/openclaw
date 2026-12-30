@@ -90,3 +90,43 @@ describe("gateway startup plan under bundledDiscovery compat", () => {
     }
   });
 });
+
+it("skips desktop channel placeholders but keeps configured accounts and standalone gateways", () => {
+  for (const id of ["signal", "slack"]) {
+    for (const origin of ["bundled", "global"] as const) {
+      const manifestRegistry: PluginManifestRegistry = {
+        plugins: [
+          createPluginManifestRecordFixture({
+            id,
+            channels: [id],
+            origin,
+            packageName: "@openclaw/" + id,
+          }),
+        ],
+        diagnostics: [],
+      };
+      const plan = (desktop: boolean, configured: boolean) =>
+        resolveGatewayStartupPluginPlanFromRegistry({
+          config: {
+            channels: {
+              [id]: {
+                enabled: true,
+                ...(configured ? { accounts: { default: { enabled: true } } } : {}),
+              },
+            },
+            plugins: { entries: { [id]: { enabled: true } } },
+          },
+          index: createInstalledPluginIndexFixture(manifestRegistry),
+          env: desktop ? { OPENCLAW_LAUNCHD_LABEL: "ai.pepio" } : {},
+          manifestRegistry,
+        }).pluginIds;
+      expect(plan(true, false)).not.toContain(id);
+      expect(plan(true, true)).toContain(id);
+      expect(plan(false, false)).toContain(id);
+      if (origin === "global") {
+        manifestRegistry.plugins[0]!.packageName = "custom-channel";
+        expect(plan(true, false)).toContain(id);
+      }
+    }
+  }
+});

@@ -486,14 +486,26 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     ...(attempt.permissionChange?.baseExecOverrides ?? attempt.execOverrides),
   };
   const toolPreparationStart = performance.now();
-  const chatLookup =
+  const standaloneChat =
     !narrowDiscovery &&
     !scheduledCheck &&
     !forceDirectMessageTool &&
     !attempt.continuation &&
     !toolPolicyRestrictsTools({ allow: attempt.toolsAllow }) &&
-    resolveModelCallUrgency(attempt) === "foreground" &&
-    isChatGitHubLookup(attempt.prompt ?? "");
+    resolveModelCallUrgency(attempt) === "foreground";
+  const prompt = attempt.prompt?.trim() ?? "";
+  // Self-contained greetings and explicit text-only turns need no connector handshake.
+  const textOnly =
+    standaloneChat &&
+    attempt.inputProvenance?.kind === "external_user" &&
+    prompt.length <= 512 &&
+    /^(?:(?:hi|hello|hey|你好|您好|嗨|在吗)[!！?？。.,，\s]*|[^\n]*(?:不要调用(?:任何)?工具|无需调用工具|do not (?:use|call) (?:any )?tools)[。.!！]?)$/iu.test(
+      prompt,
+    );
+  const chatLookup = standaloneChat && !textOnly && isChatGitHubLookup(prompt);
+  if (textOnly) {
+    log.info("[trace:mcp] discovery=chat-text-only mcp=skipped");
+  }
   const discover = (skipMcp: boolean) =>
     startAttemptMcpDiscovery({
       skipMcp,
@@ -506,7 +518,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     });
   // Preserve parallel startup for all other turns. A name alone does not
   // establish that both bundled readers are present for this account.
-  let mcpDiscovery = chatLookup ? undefined : discover(narrowDiscovery);
+  let mcpDiscovery = chatLookup ? undefined : discover(narrowDiscovery || textOnly);
   const releaseTools = async (reason: string) => {
     toolAbortController.abort();
     // Retained cancellation signals must not keep this run's lazy stack frames alive.

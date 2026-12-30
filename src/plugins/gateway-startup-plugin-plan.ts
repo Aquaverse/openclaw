@@ -167,6 +167,26 @@ export function resolveGatewayStartupPluginPlanFromRegistry(params: {
     const policyId = normalizePluginPolicyId(plugin.pluginId);
     const manifest = manifestLookup.get(plugin.pluginId);
     const manifestChannelIds = manifest?.channels ?? [];
+    // AskPepio installs empty channel switches to expose setup. Only skip the
+    // official placeholder, never an account, an environment grant or a custom owner.
+    if (
+      params.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" &&
+      (plugin.pluginId === "signal" || plugin.pluginId === "slack") &&
+      (plugin.origin === "bundled" || manifest?.packageName === `@openclaw/${plugin.pluginId}`) &&
+      pluginsConfig.entries[policyId]?.config === undefined
+    ) {
+      const id = plugin.pluginId;
+      const channel = params.config.channels?.[id];
+      if (
+        channel?.enabled === true &&
+        Object.keys(channel).length === 1 &&
+        !Object.keys(params.env).some(
+          (key) => key.startsWith(id.toUpperCase() + "_") && params.env[key],
+        )
+      ) {
+        continue;
+      }
+    }
     const hasEnabledManifestChannel =
       manifest?.channels?.some((channelId) => {
         const normalizedChannelId = normalizeOptionalLowercaseString(channelId);

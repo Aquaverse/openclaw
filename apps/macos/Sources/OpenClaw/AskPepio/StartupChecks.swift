@@ -20,9 +20,9 @@ enum AskPepioStartupChecks {
               AppDistribution.current.identityPrefix == "ai.pepio" else { return }
         self.scheduledCleanup = true
         let backups = AppProfile.current.stateDirectoryURL().appendingPathComponent("backups")
-        Task.detached(priority: .background) {
-            // Let the first transcript finish. A quit leaves the retired tree for the next launch.
-            try? await Task.sleep(for: .seconds(5))
+        Task.detached(priority: .utility) {
+            // Keep bulk filesystem work outside the first transcript and plugin warmup. A quit leaves the retired tree for the next launch.
+            try? await Task.sleep(for: .seconds(45))
             let start = ContinuousClock.now
             let result = self.cleanRetiredPackages(in: backups)
             await AskPepioLaunchTiming.span("background.pkgCleanup", from: start, result)

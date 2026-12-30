@@ -76,6 +76,9 @@ extension DashboardManager {
     static func immediateDashboardEndpoint(
         mode: AppState.ConnectionMode) -> GatewayConnection.EndpointSnapshot?
     {
+        // Capture before reading config. A concurrent route change still retires this
+        // document, but the first matching endpoint publication must not recreate it.
+        let revision = mode == .local ? GatewayEndpointStore.shared.routeRevision : nil
         let root = OpenClawConfigFile.loadDict()
         let resolution = GatewayRemoteConfig.resolveTransportResolution(root: root)
         // An OpenClaw ID claw resolves through the endpoint store, which owns its tunnel route.
@@ -97,7 +100,8 @@ extension DashboardManager {
         }
 
         if mode == .local {
-            return try? GatewayEndpointStore.localEndpoint(hostingBesideRemotePrimary: false)
+            return try? GatewayEndpointStore.localEndpoint(
+                hostingBesideRemotePrimary: false, root: root, revision: revision)
         }
 
         return nil
