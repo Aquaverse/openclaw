@@ -215,9 +215,9 @@ export function createWorkFacts(c: WorkCommon) {
         owner,
         ids,
         (m) =>
-          "SELECT l.work_id, c.id, c.lifecycle, c.resolution_basis, c.verification FROM work_links l JOIN commitments c " +
+          "SELECT l.work_id, l.role, c.id, c.requirement_text, c.resolved_at, c.lifecycle, c.resolution_basis, c.verification FROM work_links l JOIN commitments c " +
           `ON c.owner_id = l.owner_id AND c.id = l.target_id WHERE l.owner_id = ? AND l.work_id IN (${m}) ` +
-          "AND l.role = 'required' AND l.target_kind = 'commitment' AND l.ended_at IS NULL",
+          "AND l.role IN ('required', 'reference') AND l.target_kind = 'commitment' AND l.ended_at IS NULL",
       ),
       "work_id",
     );
@@ -235,15 +235,35 @@ export function createWorkFacts(c: WorkCommon) {
       const taskFacts: TaskFact[] = [];
       const workControls = controls.get(work.id) ?? [];
       const workPaused = workControls.some((row) => row.scope_kind === "work");
+      const links = commitmentRows.get(work.id) ?? [];
+      const reference = links.length === 1 && links[0]?.role === "reference" ? links[0] : undefined;
       for (const row of owners.get(work.id) ?? []) {
         const taskId = String(row.id);
         const x = ext.get(taskId);
         const taskPaused =
           workPaused ||
           workControls.some((ctl) => ctl.scope_kind === "task" && ctl.scope_id === taskId);
+        let summary = typeof row.summary === "string" ? row.summary : null;
+        // Older clarification prompts have no commitment ID. Only retire a single close
+        // request for the sole linked reference. Keep the stored prompt intact for reopen.
+        if (
+          row.status === "clarifying" &&
+          summary &&
+          reference?.lifecycle === "resolved" &&
+          reference.resolution_basis === "manual_override" &&
+          Number(reference.resolved_at) >= Number(row.updated_at)
+        ) {
+          const request =
+            /^(?:请)?在本工作页(?:核对([^，。！？；、\n]{1,60})后)?(?:手动结案|注明原因结案)[。！]?$/u.exec(
+              summary.trim(),
+            );
+          if (request && (!request[1] || String(reference.requirement_text).includes(request[1]))) {
+            summary = null;
+          }
+        }
         const phase = taskPhase({
           status: String(row.status),
-          summary: typeof row.summary === "string" ? row.summary : null,
+          summary,
           endKind: x && x.end_kind === "partial" ? "partial" : null,
           blockedSince:
             x && x.blocked_since !== null && x.blocked_since !== undefined
@@ -271,9 +291,9 @@ export function createWorkFacts(c: WorkCommon) {
             ? { handled: true }
             : {}),
           updatedAt: Number(row.updated_at),
-          question: phase.phase === "waiting_input" ? String(row.summary).trim() : null,
+          question: phase.phase === "waiting_input" ? (summary?.trim() ?? null) : null,
           superseded: isSuperseded,
-          summary: typeof row.summary === "string" ? row.summary : null,
+          summary,
         });
         const fact: TaskFact = { id: taskId, phase: phase.phase, required: !isSuperseded };
         if (phase.blockedReason) {
@@ -352,21 +372,23 @@ export function createWorkFacts(c: WorkCommon) {
         affectsRequired: true,
       }));
 
-      const commitmentFacts: CommitmentFact[] = (commitmentRows.get(work.id) ?? []).map((row) => {
-        const lifecycle = String(row.lifecycle);
-        const open = lifecycle === "open" || lifecycle === "waiting";
-        return {
-          id: String(row.id),
-          // No longer an open obligation to chase: closed one way or the other. Whether that closing fulfils the Work is the
-          // outcome event's business (a manual close or a cancel never does), shown to the user through `needsUser` below.
-          resolved: !open,
-          needsUser:
-            lifecycle === "cancelled" ||
-            (lifecycle === "resolved" && String(row.resolution_basis) === "manual_override") ||
-            (open &&
-              ["verified_exception", "conflicting_evidence"].includes(String(row.verification))),
-        };
-      });
+      const commitmentFacts: CommitmentFact[] = links
+        .filter((link) => link.role === "required")
+        .map((row) => {
+          const lifecycle = String(row.lifecycle);
+          const open = lifecycle === "open" || lifecycle === "waiting";
+          return {
+            id: String(row.id),
+            // No longer an open obligation to chase: closed one way or the other. Whether that closing fulfils the Work is the
+            // outcome event's business (a manual close or a cancel never does), shown to the user through `needsUser` below.
+            resolved: !open,
+            needsUser:
+              lifecycle === "cancelled" ||
+              (lifecycle === "resolved" && String(row.resolution_basis) === "manual_override") ||
+              (open &&
+                ["verified_exception", "conflicting_evidence"].includes(String(row.verification))),
+          };
+        });
       const facts: WorkFacts = {
         work: { id: work.id, lifecycle: work.lifecycle === "archived" ? "archived" : "live" },
         // The contract engine is not wired yet: every Work runs on the implicit default contract (version 1).

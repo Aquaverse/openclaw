@@ -773,6 +773,50 @@ describe("commitments and the Works that cite them", () => {
     assert.equal(live.c, 1);
   });
 
+  it("retires a manual closure prompt only while its sole reference is manually resolved", () => {
+    const t = k.create({
+      principal: A,
+      id: "Tclose",
+      kind: "errand",
+      title: "t",
+      goal: { text: "g" },
+      entities: null,
+      idempotencyKey: "op_close",
+      fingerprint: requestFingerprint({
+        kind: "errand",
+        entities: null,
+        goal: { key: "op_close" },
+      }),
+      sessionKey: "agent:main:main",
+      now: now(),
+      work: { title: "参考不阻断 task work", origin: "agent" },
+    });
+    assert.equal(t.outcome, "created");
+    const taskWork = (t as { workId: string }).workId;
+    const ref = make("模拟交付");
+    assert.equal(link(taskWork, ref.id, "reference").outcome, "linked");
+    const ask = "请在本工作页核对模拟交付后手动结案";
+    const update = db.prepare(
+      "UPDATE nexus_tasks SET status = 'clarifying', summary = ?, updated_at = ? WHERE owner_id = ? AND id = 'Tclose'",
+    );
+    const read = () =>
+      k.workGet({ principal: A, workId: taskWork, now: now(), eventLimit: 20 })?.tasks[0];
+    const before = now();
+    update.run(ask, before, A.ownerId);
+    assert.equal(read()?.question, ask);
+    k.commitmentResolve({ principal: A, commitmentId: ref.id, reason: "已核对", now: now() });
+    assert.equal(read()?.question, null);
+    assert.equal(read()?.summary, null);
+    assert.notEqual(workState(taskWork).primary, "done");
+    update.run(ask + "，并确认收货地址", before, A.ownerId);
+    assert.ok(read()?.question?.includes("地址"));
+    update.run(ask, now(), A.ownerId);
+    assert.equal(read()?.question, ask);
+    update.run(ask, before, A.ownerId);
+    k.commitmentReopen({ principal: A, commitmentId: ref.id, now: now() });
+    assert.equal(read()?.question, ask);
+  });
+
   it("a reference commitment never blocks; linking a new required one takes a finished Work back", () => {
     const wid = newWork("参考不阻断");
     const t = k.create({
