@@ -416,6 +416,31 @@ it("omits rejected tool images when the compaction window starts after the user 
   ]);
 });
 
+it("keeps steering input in the rejected tool turn while preserving completed and earlier input", () => {
+  const accepted = [
+    user("a", null, "earlier request"),
+    toolCall("b", "a", "prior"),
+    toolResult("c", "b", "prior", "accepted data"),
+    assistant("d", "c", "done"),
+    user("e", "d", "separate input"),
+  ];
+  const next = user("k", "j", "safe follow-up");
+  const context = buildSessionContext([
+    ...accepted,
+    user("f", "e", "read the image"),
+    toolCall("g", "f", "read"),
+    toolResult("h", "g", "read", "blocked OCR text"),
+    user("i", "h", "also check the caption"),
+    messageEntry(
+      "j",
+      "i",
+      assistantMessage([], { stopReason: "error", errorMessage: "422 attachment_credential" }),
+    ),
+    next,
+  ]);
+  expect(context.messages).toEqual([...accepted, next].map((entry) => entry.message));
+});
+
 it("keeps ordinary denials and quoted privacy errors in model history", () => {
   const entries = [
     user("a", null, "403 privacy_blocked"),

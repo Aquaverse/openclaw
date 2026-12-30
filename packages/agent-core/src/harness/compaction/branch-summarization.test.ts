@@ -382,3 +382,14 @@ it("omits a rejected tool result even when it is the first entry on the branch",
   ].map(createMessageEntry);
   expect(prepareBranchEntries(entries).messages).toEqual([next]);
 });
+
+it("omits tool data across an explicit inference continuation before a privacy denial", () => {
+  const next = user("next");
+  const entries = [
+    toolResult("blocked OCR text"),
+    assistant("checking the result", { stopReason: "stop", endTurn: false }),
+    assistant([], { stopReason: "error", errorCode: "privacy_blocked" }),
+    next,
+  ].map(createMessageEntry);
+  expect(prepareBranchEntries(entries).messages).toEqual([next]);
+});

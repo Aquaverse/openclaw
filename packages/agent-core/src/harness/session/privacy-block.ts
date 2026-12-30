@@ -41,27 +41,34 @@ export function isPrivacyBlockedAssistant(message: AgentMessage): boolean {
 
 function blockedItems<T>(items: readonly T[], read: (item: T) => AgentMessage | undefined) {
   let blocked: Set<T> | undefined;
-  let start = -1;
+  let start: number | undefined;
+  let continuing = false;
   for (const [index, item] of items.entries()) {
     const message = read(item);
-    // Compaction or a branch fork can leave only the tool steps of a rejected turn.
-    const toolStep =
+    if (
       message?.role === "toolResult" ||
-      (message?.role === "assistant" && message.stopReason === "toolUse");
-    if (message?.role === "user" || (start < 0 && toolStep)) {
+      (message?.role === "assistant" &&
+        (message.stopReason === "toolUse" ||
+          (message.stopReason === "stop" && message.endTurn === false)))
+    ) {
+      // History may start mid-turn. Steering input during a continuation belongs to that turn.
+      start ??= index;
+      continuing = true;
+    } else if (message?.role === "user" && !continuing) {
       start = index;
-    } else if (message?.role === "assistant") {
+    } else if (
+      message?.role === "assistant" ||
+      message?.role === "compactionSummary" ||
+      message?.role === "branchSummary"
+    ) {
       if (isPrivacyBlockedAssistant(message)) {
         blocked ??= new Set<T>();
-        for (const rejected of items.slice(start < 0 ? index : start, index + 1)) {
+        for (const rejected of items.slice(start ?? index, index + 1)) {
           blocked.add(rejected);
         }
       }
-      if (message.stopReason !== "toolUse") {
-        start = -1;
-      }
-    } else if (message?.role === "compactionSummary" || message?.role === "branchSummary") {
-      start = -1;
+      start = undefined;
+      continuing = false;
     }
   }
   return blocked;
