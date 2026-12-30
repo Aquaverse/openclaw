@@ -44,7 +44,11 @@ function blockedItems<T>(items: readonly T[], read: (item: T) => AgentMessage | 
   let start = -1;
   for (const [index, item] of items.entries()) {
     const message = read(item);
-    if (message?.role === "user") {
+    // Compaction or a branch fork can leave only the tool steps of a rejected turn.
+    const toolStep =
+      message?.role === "toolResult" ||
+      (message?.role === "assistant" && message.stopReason === "toolUse");
+    if (message?.role === "user" || (start < 0 && toolStep)) {
       start = index;
     } else if (message?.role === "assistant") {
       if (isPrivacyBlockedAssistant(message)) {

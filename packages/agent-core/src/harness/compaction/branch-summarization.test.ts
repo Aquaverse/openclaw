@@ -372,3 +372,13 @@ it("leaves blocked requests out of branch summaries", () => {
   ].map(createMessageEntry);
   expect(prepareBranchEntries(entries).messages).toEqual([next]);
 });
+
+it("omits a rejected tool result even when it is the first entry on the branch", () => {
+  const next = user("next");
+  const entries = [
+    toolResult("blocked OCR text"),
+    assistant([], { stopReason: "error", errorCode: "privacy_blocked" }),
+    next,
+  ].map(createMessageEntry);
+  expect(prepareBranchEntries(entries).messages).toEqual([next]);
+});

@@ -393,6 +393,29 @@ it("omits blocked turns from model history without changing the transcript or lo
   expect(entries).toHaveLength(9);
 });
 
+it("omits rejected tool images when the compaction window starts after the user request", () => {
+  const context = buildSessionContext([
+    user("a", null, "read the image"),
+    toolCall("b", "a", "call-1"),
+    messageEntry(
+      "c",
+      "b",
+      resultMessage([{ type: "image", mimeType: "image/png", data: "aW1hZ2U=" }]),
+    ),
+    messageEntry(
+      "d",
+      "c",
+      assistantMessage([], { stopReason: "error", errorMessage: "422 attachment_credential" }),
+    ),
+    user("e", "d", "safe follow-up"),
+    compaction("f", "e", "b", "earlier summary", 2_000),
+  ]);
+  expectTranscript(context.messages, [
+    ["compactionSummary", "earlier summary"],
+    ["user", "safe follow-up"],
+  ]);
+});
+
 it("keeps ordinary denials and quoted privacy errors in model history", () => {
   const entries = [
     user("a", null, "403 privacy_blocked"),
