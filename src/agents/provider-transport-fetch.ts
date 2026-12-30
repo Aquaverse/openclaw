@@ -9,6 +9,8 @@ import {
   clampPositiveTimerTimeoutMs,
   parseStrictFiniteNumber,
 } from "@openclaw/normalization-core/number-coercion";
+import { asOptionalObjectRecord } from "@openclaw/normalization-core/record-coerce";
+import { sleepWithAbort } from "../infra/backoff.js";
 import { withTrustedEnvProxyGuardedFetchMode } from "../infra/net/fetch-guard.js";
 import { wrapGuardedBodyStream } from "../infra/net/guarded-body-stream.js";
 import { shouldUseEnvHttpProxyForUrl } from "../infra/net/proxy-env.js";
@@ -292,6 +294,7 @@ export function buildGuardedModelFetch(
   const requestTimeoutMs = resolveModelRequestTimeoutMs(model, timeoutMs);
   return async (input, init) => {
     assertAuthCurrent?.();
+    const transport = getModelTransportContext();
     const diagnosticContext = formatModelTransportContext();
     let localServiceLease: ProviderLocalServiceLease | undefined;
     const request = input instanceof Request ? new Request(input, init) : undefined;
@@ -338,6 +341,8 @@ export function buildGuardedModelFetch(
       baseSignal && timeoutSignal
         ? AbortSignal.any([baseSignal, timeoutSignal])
         : (baseSignal ?? timeoutSignal);
+    let dispatches = 0;
+    let dispatchAt = 0;
     const guardedFetchOptions = {
       url,
       init: baseInit,
@@ -355,7 +360,11 @@ export function buildGuardedModelFetch(
       // replays unsafe request bodies across cross-origin redirects.
       allowCrossOriginUnsafeRedirectReplay: false,
       // Local service preparation, DNS and capture admission may outlive the credential owner.
-      beforeRequest: assertAuthCurrent,
+      beforeRequest: () => {
+        assertAuthCurrent?.();
+        dispatches++;
+        dispatchAt = Date.now();
+      },
       ...(policy ? { policy } : {}),
     };
     let result: Awaited<ReturnType<typeof fetchWithProviderHttpGuard>>;
@@ -378,11 +387,54 @@ export function buildGuardedModelFetch(
       const guarded = useEnvProxy
         ? withTrustedEnvProxyGuardedFetchMode(guardedFetchOptions)
         : guardedFetchOptions;
-      const scheduled = getModelTransportContext()?.scheduled;
+      const scheduled = transport?.scheduled;
       if (scheduled) {
         scheduled.check.modelTimeout = undefined;
       }
-      result = await fetchWithProviderHttpGuard(guarded);
+      try {
+        result = await fetchWithProviderHttpGuard(guarded);
+      } catch (error) {
+        // Only a failed connection establishment proves this attempt sent no payload.
+        // Resets, redirects, body/headers timeouts and ambiguous writes stay with the
+        // existing failure policy. Never restart the turn or invoke a tool here.
+        const code =
+          asOptionalObjectRecord(asOptionalObjectRecord(error)?.cause)?.code ??
+          asOptionalObjectRecord(error)?.code;
+        const elapsedMs = Date.now() - fetchStartedAt;
+        if (
+          (code !== "UND_ERR_CONNECT_TIMEOUT" && code !== "EAI_AGAIN") ||
+          !transport?.runId ||
+          transport.disableConnectRetry ||
+          transport.connectRetried ||
+          dispatches > 1 ||
+          (!assertAuthCurrent && !scheduled) ||
+          localServiceSignal?.aborted ||
+          model.provider !== "vllm" ||
+          model.api !== "openai-completions" ||
+          baseInit?.method?.toUpperCase() !== "POST" ||
+          !URL.parse(url)?.pathname.endsWith("/chat/completions") ||
+          !(typeof baseInit.body === "string" || baseInit.body instanceof Uint8Array) ||
+          (requestTimeoutMs !== undefined && requestTimeoutMs - elapsedMs < 1500)
+        ) {
+          throw error;
+        }
+        transport.connectRetried = true;
+        log.warn(
+          `[model-fetch] reconnect=1 code=${code} elapsedMs=${elapsedMs}${diagnosticContext}`,
+        );
+        await sleepWithAbort(350, localServiceSignal);
+        localServiceSignal?.throwIfAborted();
+        scheduled?.assertCurrent();
+        assertAuthCurrent?.();
+        result = await fetchWithProviderHttpGuard({
+          ...guarded,
+          signal: localServiceSignal,
+          beforeRequest: () => {
+            scheduled?.assertCurrent();
+            guardedFetchOptions.beforeRequest();
+          },
+        });
+      }
       if (scheduled && result.response.status === 504) {
         result = await retryScheduledCompletion({
           scheduled,
@@ -406,7 +458,7 @@ export function buildGuardedModelFetch(
         log,
         "model-fetch",
         `provider=${model.provider} api=${model.api} model=${model.id} ` +
-          `elapsedMs=${Date.now() - fetchStartedAt} ${summarizeProviderTransportError(remediatedError)}${diagnosticContext}`,
+          `elapsedMs=${Date.now() - fetchStartedAt} dispatches=${dispatches} dispatchDelayMs=${dispatchAt ? dispatchAt - fetchStartedAt : -1} ${summarizeProviderTransportError(remediatedError)}${diagnosticContext}`,
         baseSignal,
       );
       localServiceLease?.release();
@@ -422,6 +474,18 @@ export function buildGuardedModelFetch(
       );
     }
     const elapsedMs = Date.now() - fetchStartedAt;
+    if (transport && (model.provider === "vllm" || elapsedMs >= 5000)) {
+      const body = baseInit?.body;
+      const bytes =
+        typeof body === "string"
+          ? Buffer.byteLength(body)
+          : body instanceof Uint8Array
+            ? body.byteLength
+            : -1;
+      log.info(
+        `[model-timing] requestId=${transport.requestId} requestBytes=${bytes} beforeFetchMs=${transport.startedAtMs === undefined ? -1 : fetchStartedAt - transport.startedAtMs} dispatchDelayMs=${dispatchAt ? dispatchAt - fetchStartedAt : -1} headersMs=${dispatchAt ? Date.now() - dispatchAt : -1} status=${response.status} reused=${result.dispatcherReused === true}`,
+      );
+    }
     const responseMessage =
       `[model-fetch] response provider=${model.provider} api=${model.api} model=${model.id} ` +
       `status=${response.status} elapsedMs=${elapsedMs} ` +

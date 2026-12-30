@@ -1,6 +1,9 @@
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { Model } from "../../../llm/types.js";
-import { getProviderRequestAuth } from "../../../plugins/provider-auth-authority.js";
+import {
+  getProviderAuthAuthority,
+  getProviderRequestAuth,
+} from "../../../plugins/provider-auth-authority.js";
 import { createDeferredCore } from "../../../shared/deferred.js";
 import { makeProviderModelFixture } from "../../test-helpers/provider-model-fixture.js";
 import { createEmbeddedRunAuthController, type EmbeddedRunAuthState } from "./auth-controller.js";
@@ -29,15 +32,19 @@ vi.mock("../../auth-profiles/authorization.js", async (importOriginal) => ({
 
 beforeEach(() => vi.clearAllMocks());
 
-it.each([false, true])(
-  "observes canonical ownership after credential resolution (replaced: %s)",
-  async (replaced) => {
+it.each([
+  ["openai", false],
+  ["openai", true],
+  ["vllm", false],
+] as const)(
+  "observes canonical ownership after %s credential resolution (replaced: %s)",
+  async (provider, replaced) => {
     const events: string[] = [];
     const model: Model = makeProviderModelFixture({
       id: "gpt-4.1",
       name: "Synthetic admission",
-      provider: "openai",
-      api: "openai-responses",
+      provider,
+      api: provider === "vllm" ? "openai-completions" : "openai-responses",
       baseUrl: "https://api.openai.com/v1",
       maxTokens: 1024,
     });
@@ -55,7 +62,7 @@ it.each([false, true])(
       return {
         apiKey: "synthetic-resolved-key",
         mode: "api-key",
-        profileId: "openai:bound",
+        profileId: `${provider}:bound`,
         source: "profile",
       };
     });
@@ -77,18 +84,18 @@ it.each([false, true])(
       authStore: { version: 1, profiles: {} },
       authStorage: { setRuntimeApiKey: install },
       authProfileBinding: {
-        profileId: "openai:bound",
+        profileId: `${provider}:bound`,
         authRequirement: "api-key",
         assertCurrent() {},
         revalidate,
       },
-      profileCandidates: ["openai:bound"],
-      lockedProfileId: "openai:bound",
+      profileCandidates: [`${provider}:bound`],
+      lockedProfileId: `${provider}:bound`,
       initialThinkLevel: "off",
       attemptedThinking: new Set(),
       fallbackConfigured: false,
       allowTransientCooldownProbe: false,
-      provider: "openai",
+      provider,
       modelId: model.id,
       state,
       log: { debug() {}, info() {}, warn() {} },
@@ -103,7 +110,14 @@ it.each([false, true])(
     } else {
       await controller.initializeAuthProfile();
       expect(events).toEqual(["credential", "canonical-owner", "exchange", "install"]);
-      expect(state.lastProfileId).toBe("openai:bound");
+      expect(state.lastProfileId).toBe(`${provider}:bound`);
+      if (provider === "vllm") {
+        const guard = getProviderAuthAuthority(state.models.runtime);
+        expect(guard).toBeDefined();
+        guard?.();
+        controller.close();
+        expect(() => guard?.()).toThrow();
+      }
     }
     expect(revalidate).toHaveBeenCalledOnce();
   },

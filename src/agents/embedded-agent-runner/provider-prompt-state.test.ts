@@ -16,6 +16,7 @@ import { prepareProviderPrompt } from "./provider-prompt-serialization.js";
 import {
   clearProviderPromptState,
   getProviderPromptState,
+  preparePromptCacheHistory,
   markLastProviderPromptContextRejected,
   type PromptPreparationResult,
   type PromptPreparationTask,
@@ -384,4 +385,27 @@ describe("provider prompt state", () => {
     endResultStream(stream, "stop");
     await result.result();
   });
+});
+
+it("avoids worker round trips for a small sealed tail after a long history", async () => {
+  const pool = resolveGlobalSingleton<
+    WorkerTaskPool<PromptPreparationTask, PromptPreparationResult>
+  >(Symbol.for("openclaw.providerPromptHashPool"), () => {
+    throw new Error("missing pool");
+  });
+  const worker = vi.spyOn(pool, "run");
+  try {
+    const messages = Array.from({ length: 200 }, (_, timestamp) =>
+      Object.freeze({ role: "user" as const, content: "x".repeat(2048), timestamp }),
+    );
+    await preparePromptCacheHistory(messages);
+    expect(worker).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 5; i++) {
+      messages.push(Object.freeze({ role: "user" as const, content: "next", timestamp: 200 + i }));
+      await preparePromptCacheHistory(messages);
+    }
+    expect(worker).toHaveBeenCalledTimes(2);
+  } finally {
+    worker.mockRestore();
+  }
 });

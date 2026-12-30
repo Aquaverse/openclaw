@@ -339,15 +339,28 @@ export async function preparePromptCacheHistory(
   if (missing.length === 0) {
     return;
   }
+  // A small append (usually one assistant/tool pair) should not queue behind
+  // full-history hashing. fingerprintMessage memoizes only sealed publications.
+  const tailStart = messages.length - missing.length;
+  if (
+    missing.length <= 4 &&
+    promptHistoryInputBytes(missing) <= 32 * 1024 &&
+    tailStart > 0 &&
+    messageFingerprints.has(messages[tailStart - 1]!) &&
+    missing.every((message, index) => messages[tailStart + index] === message)
+  ) {
+    for (const message of missing) {
+      fingerprintMessage(message);
+    }
+    return;
+  }
   // Bound structured-clone and reply installation work on the Gateway thread.
   for (let start = 0; start < missing.length; start += 128) {
     const batch = missing.slice(start, start + 128);
+    const inputBytes = promptHistoryInputBytes(batch);
     let fingerprints: PromptHistoryFingerprint[];
     try {
-      const result = await promptHashPool.run(
-        { history: batch },
-        { signal, inputBytes: promptHistoryInputBytes(batch) },
-      );
+      const result = await promptHashPool.run({ history: batch }, { signal, inputBytes });
       if (result.kind !== "history") {
         throw new Error("Unexpected history preparation result");
       }

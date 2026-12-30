@@ -115,7 +115,7 @@ export function buildBackgroundExecFollowUp(
     .join(" ");
 }
 export const EXEC_TIMEOUT_RETRY_GUIDANCE =
-  "The command was terminated, but external side effects may already have completed. Verify the resulting state before retrying. Do not automatically rerun commands unless repeating them is safe. Use a higher timeout only when the command is known to be safe to retry.";
+  "The command was terminated, but external side effects may already have completed. Verify the resulting state before retrying. Reuse confirmed results and resume only missing work in smaller batches. If a write or send is uncertain, report it and do not repeat it. Do not automatically rerun commands unless repeating them is safe. Use a higher timeout only when the command is known to be safe to retry.";
 
 // Irreversible loss leads model-visible output so later head-preserving caps retain it.
 const EXEC_RETENTION_CAP_NOTE =
@@ -275,7 +275,11 @@ export function buildExecExitOutcome(params: {
     failureKind,
     oomScoreWrapperSelected: params.exit.oomScoreWrapperSelected,
     message: reason,
-    reason: joinExecFailureOutput(params.aggregated, reason),
+    // A bounded history view may omit the terminal diagnostic after lengthy output.
+    reason:
+      params.exit.timedOut && params.aggregated
+        ? `Command timed out. Partial output follows. Verify writes and sends before continuing.\n\n${joinExecFailureOutput(params.aggregated, reason)}`
+        : joinExecFailureOutput(params.aggregated, reason),
   };
 }
 

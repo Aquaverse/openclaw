@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createScheduledCheck } from "../cron/scheduled-query.js";
 import { withModelTransportContext } from "../llm/model-transport-context.js";
+import { attachProviderAuthAuthority } from "../plugins/provider-auth-authority.js";
 import {
   buildGuardedModelFetch,
   fetchWithSsrFGuardMock,
@@ -124,3 +125,97 @@ it("cancels during backoff without reopening a request", async () => {
   await pending;
   expect(fetchWithSsrFGuardMock).toHaveBeenCalledOnce();
 });
+
+const connectFailure = () =>
+  new TypeError("fetch failed", {
+    cause: Object.assign(new Error("connection timeout"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+  });
+
+it.each(["interactive", "scheduled"])(
+  "reconnects only the buffered continuation in %s after a slow tool",
+  async (mode) => {
+    vi.useFakeTimers();
+    const check = createScheduledCheck("fetch updates", false);
+    check.calls = 3;
+    check.replayUnsafe = true;
+    const assertCurrent = vi.fn();
+    const run = buildGuardedModelFetch(attachProviderAuthAuthority(model, assertCurrent), 120000);
+    fetchWithSsrFGuardMock.mockRejectedValueOnce(connectFailure()).mockResolvedValueOnce({
+      response: new Response("data: [DONE]\n\n", {
+        headers: { "content-type": "text/event-stream" },
+      }),
+      finalUrl: url,
+      release: async () => {},
+    });
+    const context = {
+      runId: "long-turn",
+      requestId: "long-turn:model:10",
+      scheduled: mode === "scheduled" ? { check, assertCurrent } : undefined,
+    };
+    await vi.advanceTimersByTimeAsync(900000);
+    const pending = withModelTransportContext(context, () => run(url, { method: "POST", body }));
+    await vi.advanceTimersByTimeAsync(1500);
+    expect((await pending).status).toBe(200);
+    expect(fetchWithSsrFGuardMock.mock.calls.map(([opts]) => opts.init.body)).toEqual([body, body]);
+    expect(check.replayUnsafe).toBe(true);
+    expect(assertCurrent.mock.calls.length).toBeGreaterThan(1);
+  },
+);
+
+it("stops the pending reconnect on account change", async () => {
+  vi.useFakeTimers();
+  const assertCurrent = vi.fn();
+  const run = buildGuardedModelFetch(attachProviderAuthAuthority(model, assertCurrent), 120000);
+  fetchWithSsrFGuardMock.mockRejectedValueOnce(connectFailure());
+  const pending = withModelTransportContext({ runId: "switch", requestId: "switch:model:2" }, () =>
+    run(url, { method: "POST", body }),
+  );
+  const rejected = expect(pending).rejects.toThrow("account changed");
+  await vi.advanceTimersByTimeAsync(1);
+  assertCurrent.mockImplementation(() => {
+    throw new Error("account changed");
+  });
+  await vi.advanceTimersByTimeAsync(1500);
+  await rejected;
+  expect(fetchWithSsrFGuardMock).toHaveBeenCalledOnce();
+});
+
+it.each(["reset", "aborted", "unowned", "exhausted", "disabled", "redirected"])(
+  "does not reopen a %s request",
+  async (kind) => {
+    vi.useFakeTimers();
+    const abort = new AbortController();
+    const run = buildGuardedModelFetch(
+      kind === "unowned" ? model : attachProviderAuthAuthority(model, vi.fn()),
+      120000,
+    );
+    const failure =
+      kind === "reset"
+        ? Object.assign(new Error("reset"), { code: "ECONNRESET" })
+        : connectFailure();
+    fetchWithSsrFGuardMock.mockImplementationOnce(async (opts) => {
+      opts.beforeRequest();
+      if (kind === "redirected") {
+        opts.beforeRequest();
+      }
+      throw failure;
+    });
+    const pending = withModelTransportContext(
+      {
+        runId: "attempt",
+        requestId: "attempt:model:2",
+        disableConnectRetry: kind === "disabled",
+        connectRetried: kind === "exhausted",
+      },
+      () => run(url, { method: "POST", body, signal: abort.signal }),
+    );
+    const rejected = expect(pending).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(1);
+    if (kind === "aborted") {
+      abort.abort();
+    }
+    await vi.advanceTimersByTimeAsync(2000);
+    await rejected;
+    expect(fetchWithSsrFGuardMock).toHaveBeenCalledOnce();
+  },
+);

@@ -9,6 +9,10 @@ type ModelTransportContext = {
   sessionKey?: string;
   runId?: string;
   requestId: string;
+  startedAtMs?: number;
+  /** Shared by SDK attempts of this logical call only. */
+  connectRetried?: boolean;
+  disableConnectRetry?: boolean;
   scheduled?: ScheduledModelRequest;
   priority?: "interactive" | "background";
   onRateLimitWait?: (retryAt: number) => () => void;

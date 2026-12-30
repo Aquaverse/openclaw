@@ -443,6 +443,8 @@ export function installEmbeddedAttemptStreamGuards(
       : {}),
     trace: input.diagnostics.runTrace,
     contentCapture: resolveDiagnosticModelContentCapturePolicy(attempt.config),
+    disableConnectRetry:
+      attempt.retryConnectionErrors === false || attempt.retryTransientErrors === false,
     nextCallId: () => `${attempt.runId}:model:${(modelCallSequence.value += 1)}`,
     ownerGeneration: callbacks.diagnosticOwner.generation,
     diagnosticOwner: callbacks.diagnosticOwner,
@@ -472,6 +474,7 @@ export function installEmbeddedAttemptStreamGuards(
     },
     suppressPluginHooks: attempt.operation === "settled-tool-finalization",
   });
+  let lastModelEnd: number | undefined;
   return {
     normalizeToolCallIds,
     /** Returns the measured predecessor that may anchor this exact request's pressure. */
@@ -481,8 +484,10 @@ export function installEmbeddedAttemptStreamGuards(
         fixedTokenPressure?: FixedRequestTokenPressure,
       ]
     ) => {
+      const prepareStart = Date.now();
       const previous = cacheObserver.getContextUsage();
       const request = await cacheObserver.onModelRequest(args[0], args[1], args[2]);
+      const historyReady = Date.now();
       const previousRequest =
         previous?.requestIndex === request.requestIndex - 1 &&
         request.prefixUnchanged &&
@@ -499,6 +504,12 @@ export function installEmbeddedAttemptStreamGuards(
           previous?.requestIndex === request.requestIndex - 1 ? previous.contextTokens : undefined,
         boundarySafe: callbacks.isToolBoundarySafe,
       });
+      const ready = Date.now();
+      if (attempt.provider === "vllm" || ready - prepareStart >= 1000) {
+        log.info(
+          `[model-prepare] runId=${attempt.runId} request=${request.requestIndex} messages=${args[1].messages.length} sinceLastUsageMs=${lastModelEnd === undefined ? -1 : prepareStart - lastModelEnd} historyMs=${historyReady - prepareStart} guardMs=${ready - historyReady}`,
+        );
+      }
       if (args[0].api === "openai-completions") {
         measuredRequestPressure.set(
           args[0],
@@ -515,6 +526,7 @@ export function installEmbeddedAttemptStreamGuards(
       // Async-tool fragments also end messages. result() marks the terminal
       // response before core commits its final fragment with normalized usage.
       if (modelResponseTerminal) {
+        lastModelEnd = Date.now();
         modelResponseTerminal = false;
         cacheObserver.onModelUsage(usage, providerPromptState.lastAttempt, identity);
       }

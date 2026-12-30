@@ -71,6 +71,7 @@ export type ModelCallDiagnosticContext = Omit<PluginHookModelCallStartedEvent, "
   agentId?: string;
   trace: DiagnosticTraceContext;
   contentCapture?: DiagnosticModelContentCapturePolicy;
+  disableConnectRetry?: boolean;
   nextCallId: () => string;
   ownerGeneration?: CoreModelRequestOwnerGeneration;
   diagnosticOwner?: DiagnosticEmbeddedRunOwner;
@@ -212,6 +213,7 @@ export function createModelLifecycle(params: {
     sessionKey: params.ctx.sessionKey,
     runId: params.ctx.runId,
     requestId: callId,
+    ...(params.ctx.disableConnectRetry && { disableConnectRetry: true }),
     ...(entry?.[1].scheduledCheck && entry[1].assertCurrent && !entry[1].closed
       ? {
           scheduled: {
@@ -268,6 +270,7 @@ export function createModelLifecycle(params: {
     dispatchModelCallHook(eventBase);
   }
   const startedAt = Date.now();
+  transportContext.startedAtMs = startedAt;
   emitDiagnosticsTimelineEvent(
     {
       type: "mark",

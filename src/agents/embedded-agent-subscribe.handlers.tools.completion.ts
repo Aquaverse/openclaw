@@ -433,6 +433,12 @@ export async function prepareToolExecutionEnd(
       : undefined;
   const endedAt = Date.now();
   const execDetails = readExecToolDetails(sanitizedResult);
+  const durationMs = startData?.startTime != null ? endedAt - startData.startTime : undefined;
+  if (durationMs !== undefined && (durationMs >= 1000 || isToolError || isExecToolName(toolName))) {
+    ctx.log.info(
+      `[tool-timing] runId=${runId} tool=${toolName} durationMs=${durationMs} error=${isToolError} timedOut=${execDetails && "timedOut" in execDetails && execDetails.timedOut === true ? 1 : 0}`,
+    );
+  }
   // A routine check has no activity bubble, but errors and approval requests still surface.
   const hideFromChannelProgress =
     explicitHideFromChannelProgress ||
@@ -473,7 +479,6 @@ export async function prepareToolExecutionEnd(
   // Run after_tool_call plugin hook (fire-and-forget)
   const hookRunnerAfter = ctx.hookRunner ?? (await loadHookRunnerGlobal()).getGlobalHookRunner();
   if (hookRunnerAfter?.hasHooks("after_tool_call")) {
-    const durationMs = startData?.startTime != null ? Date.now() - startData.startTime : undefined;
     const hookEvent: PluginHookAfterToolCallEvent = {
       toolName,
       params: adjustedArgs === undefined ? startArgs : structuredClone(startArgs),

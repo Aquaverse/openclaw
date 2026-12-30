@@ -42,13 +42,18 @@ function expectSpawn(input: Partial<SpawnInput>) {
   expect(supervisorMock.spawn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(input));
 }
 
-function mockSpawn(exit: Partial<RunExit> = {}) {
+function mockSpawn(exit: Partial<RunExit> = {}, stdout?: string) {
   supervisorMock.spawn.mockImplementationOnce(async (input: SpawnInput) => ({
     activity: { resultSettled: true, lastOutputAtMs: Date.now() },
     runId: input.runId ?? "call",
     pid: 1234,
     startedAtMs: Date.now(),
-    wait: vi.fn(async () => createRunExit(exit)),
+    wait: vi.fn(async () => {
+      if (stdout) {
+        input.onStdout?.(stdout);
+      }
+      return createRunExit(exit);
+    }),
     cancel: vi.fn(),
   }));
 }
@@ -115,6 +120,25 @@ describe("exec foreground failures", () => {
     tempDirs.cleanup();
   });
 
+  it("marks partial output before a long timeout result and retains completed work", async () => {
+    const partial = "confirmed item\n".repeat(1200);
+    mockSpawn(
+      { reason: "overall-timeout", exitCode: null, exitSignal: "SIGKILL", timedOut: true },
+      partial,
+    );
+    const result = await fullExec().execute("partial", {
+      command: "echo fixture",
+      host: "gateway",
+    });
+    expect(requireTextContent(result)).toMatch(/^Command timed out.*partial output/i);
+    expect(requireTextContent(result)).toContain(partial.trim());
+    expect(result.details).toMatchObject({
+      status: "failed",
+      timedOut: true,
+      aggregated: partial.trim(),
+    });
+  });
+
   it("returns a failed text result when the default timeout is exceeded", async () => {
     const tool = fullExec({ timeoutSec: 1, backgroundMs: 10 });
     mockSpawn({
@@ -137,6 +161,7 @@ describe("exec foreground failures", () => {
     expect(text).toContain("Verify the resulting state before retrying");
     expect(text).toContain("Do not automatically rerun commands unless repeating them is safe");
     expect(text).toContain("known to be safe to retry");
+    expect(text).toContain("resume only missing work");
     expect(text).not.toMatch(/process|background|yieldMs|poll|trailing &/i);
     expect(text).not.toContain("OOM-score wrapper");
     expect(text).not.toContain("OPENCLAW_CHILD_OOM_SCORE_ADJ");

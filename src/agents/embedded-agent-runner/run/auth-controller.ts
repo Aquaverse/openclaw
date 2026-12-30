@@ -622,8 +622,14 @@ export function createEmbeddedRunAuthController(params: EmbeddedRunAuthControlle
             },
           }
         : undefined;
-    state.models.runtime = attachProviderRequestAuth(state.models.runtime, requestAuth);
-    state.models.effective = attachProviderRequestAuth(state.models.effective, requestAuth);
+    // A virtual key without a plugin credential owner still belongs to this selection.
+    for (const key of ["runtime", "effective"] as const) {
+      const model = attachProviderRequestAuth(state.models[key], requestAuth);
+      state.models[key] =
+        runtimeModel.provider === "vllm" && !authAuthority
+          ? attachProviderAuthAuthority(model, assertSelectionCurrent)
+          : model;
+    }
   };
 
   const advanceAuthProfile = async (): Promise<boolean> => {
