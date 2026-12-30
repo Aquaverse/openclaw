@@ -14,6 +14,8 @@ import {
 } from "../../../config/sessions/session-source-authority.js";
 import { isOwnedTranscriptPayload } from "../../../config/sessions/transcript-json.js";
 import { OPENCLAW_EMBEDDED_CONTEXT_ENGINE_HOST } from "../../../context-engine/host-compat.js";
+import { getScheduledCheck } from "../../../infra/agent-run-registry.automation.js";
+import { isCronExecutionInputProvenance } from "../../../sessions/input-provenance.js";
 import { freezeJsonSnapshot } from "../../../shared/immutable-data.js";
 import { shouldMergeConsecutiveTurns } from "../../embedded-agent-helpers/turns.js";
 import { prepareHarnessContextEnginePrompt } from "../../harness/context-engine-lifecycle.js";
@@ -25,6 +27,7 @@ import { bindToolResultPromptProjectionKeys } from "../tool-result-projection-ke
 import type { EmbeddedAttemptExecutionPhaseInput } from "./attempt-execution-types.js";
 import { loadAttemptSessionEntryAfterQuotaMaintenance } from "./attempt-transcript-helpers.js";
 import type { EmbeddedRunAttemptInternalParams } from "./internal-params.js";
+import { isScheduledGitHubLookup } from "./scheduled-tool-plan.js";
 import { resolveEmbeddedSessionContextLimits } from "./session-context-limits.js";
 
 function boundSettledFinalizationMessages(attempt: EmbeddedRunAttemptInternalParams) {
@@ -107,12 +110,21 @@ export async function prepareEmbeddedAttemptHistory(
       policy: transcriptPolicy,
     });
     const historyStart = performance.now();
+    const freshLookup =
+      !attempt.continuation &&
+      isCronExecutionInputProvenance(attempt.inputProvenance) &&
+      isScheduledGitHubLookup(attempt.inputProvenance, getScheduledCheck(attempt.runId));
     const history = isSettledTurnFinalization
       ? activeSession.messages
-      : projectCronHistory(activeSession.messages, attempt.inputProvenance, attempt.prompt);
+      : projectCronHistory(
+          activeSession.messages,
+          attempt.inputProvenance,
+          attempt.prompt,
+          freshLookup,
+        );
     if (history !== activeSession.messages) {
       log.info(
-        `[trace:cron] historyMessages=${activeSession.messages.length} retained=${history.length} projectionMs=${Math.round(performance.now() - historyStart)}`,
+        `[trace:cron] historyMessages=${activeSession.messages.length} retained=${history.length} freshLookup=${freshLookup} projectionMs=${Math.round(performance.now() - historyStart)}`,
       );
     }
     const prior = await sanitizeSessionHistory({

@@ -10,7 +10,7 @@ import {
 } from "../../../logging/code-mode-diagnostic.js";
 import { resolveStagedInputMediaPaths } from "../../../media/staged-inputs.js";
 import { extractModelCompat } from "../../../plugins/provider-model-compat.js";
-import { getPluginToolMeta } from "../../../plugins/tool-metadata.js";
+import { classifyAgentToolSource, getPluginToolMeta } from "../../../plugins/tool-metadata.js";
 import { isSubagentSessionKey } from "../../../routing/session-key.js";
 import { getReplyOperationSessionReader } from "../../../sessions/session-controller.session-reader.js";
 import {
@@ -37,6 +37,7 @@ import { resolveModelAuthModeAsync } from "../../model-auth.js";
 import { supportsModelTools } from "../../model-tool-support.js";
 import { resolveNativeWebSearchRoute } from "../../native-web-search.js";
 import { recordAgentCleanupFailure, runOwnedAgentCleanup } from "../../run-cleanup-timeout.js";
+import { resolveModelCallUrgency } from "../../run-trigger.js";
 import { resolveSessionPlacementComputer } from "../../session-placement-computer.js";
 import {
   resolveSessionPermissionExecMode,
@@ -65,7 +66,11 @@ import {
 } from "./attempt-tool-construction-plan.js";
 import { buildEmbeddedAttemptToolRunContext } from "./attempt-tool-run-context.js";
 import type { EmbeddedRunAttemptInternalParams } from "./internal-params.js";
-import { isEmptyMaintenance, isScheduledGitHubLookup } from "./scheduled-tool-plan.js";
+import {
+  isChatGitHubLookup,
+  isEmptyMaintenance,
+  isScheduledGitHubLookup,
+} from "./scheduled-tool-plan.js";
 import type { EmbeddedRunAttemptParams } from "./types.js";
 
 type OpenClawCodingToolsOptions = NonNullable<
@@ -480,21 +485,34 @@ export async function prepareEmbeddedAttemptToolBase(params: {
   const baseExecOverrides = {
     ...(attempt.permissionChange?.baseExecOverrides ?? attempt.execOverrides),
   };
-  const mcpDiscovery = startAttemptMcpDiscovery({
-    skipMcp: narrowDiscovery,
-    agentDir: params.agentDir,
-    attempt,
-    setup: params.setup,
-    isRawModelRun,
-    toolsEnabled,
-    runtimeCapabilityProfile,
-  });
+  const toolPreparationStart = performance.now();
+  const chatLookup =
+    !narrowDiscovery &&
+    !scheduledCheck &&
+    !forceDirectMessageTool &&
+    !attempt.continuation &&
+    !toolPolicyRestrictsTools({ allow: attempt.toolsAllow }) &&
+    resolveModelCallUrgency(attempt) === "foreground" &&
+    isChatGitHubLookup(attempt.prompt ?? "");
+  const discover = (skipMcp: boolean) =>
+    startAttemptMcpDiscovery({
+      skipMcp,
+      agentDir: params.agentDir,
+      attempt,
+      setup: params.setup,
+      isRawModelRun,
+      toolsEnabled,
+      runtimeCapabilityProfile,
+    });
+  // Preserve parallel startup for all other turns. A name alone does not
+  // establish that both bundled readers are present for this account.
+  let mcpDiscovery = chatLookup ? undefined : discover(narrowDiscovery);
   const releaseTools = async (reason: string) => {
     toolAbortController.abort();
     // Retained cancellation signals must not keep this run's lazy stack frames alive.
     materializeErrorStack(toolAbortController.signal.reason);
     retireToolGeneration(reason);
-    await Promise.all([...retiringGenerations, mcpDiscovery.dispose()]);
+    await Promise.all([...retiringGenerations, mcpDiscovery?.dispose()]);
     if (retiredCleanupFailed) {
       recordAgentCleanupFailure();
     }
@@ -503,6 +521,21 @@ export async function prepareEmbeddedAttemptToolBase(params: {
   // Until preparation returns, the attempt cannot own these registered resources.
   try {
     const toolsRaw = await constructTools(params.setup.sessionPermissionPolicy, toolAbortSignal);
+    if (!mcpDiscovery) {
+      const skip = ["github_read", "github_search"].every((name) =>
+        toolsRaw.some((tool) => {
+          if (tool.name !== name) {
+            return false;
+          }
+          const owner = classifyAgentToolSource(tool);
+          return owner.source === "openclaw" && owner.sourceName === "github";
+        }),
+      );
+      mcpDiscovery = discover(skip);
+      log.info(
+        `[trace:mcp] discovery=chat-github-read mcp=${skip ? "skipped" : "enabled"} toolPreparationMs=${Math.round(performance.now() - toolPreparationStart)}`,
+      );
+    }
     return {
       bindRunAbortDeadline: (source: () => number | undefined) => {
         getRunAbortDeadlineAtMs = source;

@@ -18,7 +18,7 @@ export function checkOutcomeLabel(status: string): string | undefined {
         : "Check blocked";
   }
   if (status === "needs_attention") {
-    return lang.startsWith("zh") ? "待处理" : lang === "de" ? "Handlungsbedarf" : "Needs attention";
+    return `${t("cron.runs.runStatusOk")} · ${t("chat.sessionDetails.automationAttention")}`;
   }
   return undefined;
 }

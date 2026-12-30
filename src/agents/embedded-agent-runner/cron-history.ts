@@ -11,6 +11,7 @@ export function projectCronHistory(
   messages: AgentMessage[],
   input?: InputProvenance,
   prompt = "",
+  readOnlyLookup = false,
 ): AgentMessage[] {
   if (
     !isCronExecutionInputProvenance(input) ||
@@ -50,11 +51,16 @@ export function projectCronHistory(
   if (!hasBaseline && !ranges.length) {
     return messages;
   }
-  const keep = hasBaseline
-    ? 2 + (ranges.length % 2)
-    : ranges.length <= 8
-      ? ranges.length
-      : 5 + ((ranges.length - 5) % 4);
+  // For a fresh read-only lookup the current scratch and most recent execution
+  // carry the comparison baseline. Recovery and mixed jobs use the longer window.
+  const compact = readOnlyLookup && hasBaseline && ranges.length > 0;
+  const keep = compact
+    ? 1
+    : hasBaseline
+      ? 2 + (ranges.length % 2)
+      : ranges.length <= 8
+        ? ranges.length
+        : 5 + ((ranges.length - 5) % 4);
   const result: AgentMessage[] = [];
   let from = 0;
   for (let i = ranges.length - 1; i >= keep; i--) {
@@ -73,11 +79,20 @@ export function projectCronHistory(
   for (let i = from; i < messages.length; i++) {
     result.push(messages[i]!);
   }
-  // Prior schema dumps are stale. Preserve call pairing and all actual lookup/write results.
+  // The original chat and old restart turns can contain large command outputs.
+  // Bound only successful text payloads preceding the retained execution. Keep
+  // instructions, final answers, errors, other jobs and live retries verbatim.
+  const lastExecution = compact ? result.indexOf(messages[ranges[0]![0]]!) : -1;
+  let staleLookup = false;
+  // Keep the original call/result pairing for provider replay.
   let eligible = false;
   for (const [index, row] of result.entries()) {
     if (row.role === "user") {
       const source = normalizeInputProvenance("provenance" in row ? row.provenance : undefined);
+      staleLookup =
+        index < lastExecution &&
+        (source?.kind === "external_user" ||
+          (source?.kind === "internal_system" && source.sourceTool === "restart" && !source.jobId));
       eligible =
         (hasBaseline && (!source || source.kind === "external_user")) ||
         (isCronExecutionInputProvenance(source) &&
@@ -85,6 +100,29 @@ export function projectCronHistory(
           source?.jobId === input.jobId &&
           Boolean(source?.runId) &&
           source?.runId !== input.runId);
+    } else if (
+      staleLookup &&
+      row.role === "toolResult" &&
+      !row.isError &&
+      ["exec", "dispatch_action", "github_read", "github_search"].includes(row.toolName) &&
+      row.content.every((part) => part.type === "text") &&
+      row.content.some((part) => part.type === "text" && part.text.length > 4096)
+    ) {
+      result[index] = {
+        ...row,
+        details: undefined,
+        content: row.content.map((part) =>
+          part.type === "text" && part.text.length > 4096
+            ? {
+                ...part,
+                text:
+                  part.text.slice(0, 512) +
+                  "\n[Earlier output shortened. Use the automation scratch for comparison.]\n" +
+                  part.text.slice(-512),
+              }
+            : part,
+        ),
+      };
     } else if (
       eligible &&
       row.role === "toolResult" &&

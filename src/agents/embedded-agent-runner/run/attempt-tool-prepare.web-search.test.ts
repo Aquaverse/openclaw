@@ -7,6 +7,7 @@ import type { OpenClawConfig } from "../../../config/types.openclaw.js";
 import { DEFAULT_PROACTIVE_PROMPT } from "../../../cron/default-proactive-prompt.js";
 import { createScheduledCheck } from "../../../cron/scheduled-query.js";
 import * as automation from "../../../infra/agent-run-registry.automation.js";
+import { setPluginToolMeta } from "../../../plugins/tool-metadata.js";
 import {
   createOpenClawTestState,
   type OpenClawTestState,
@@ -377,3 +378,40 @@ it.each([
     expect(fixture.result.toolsRaw.length).toBeGreaterThan(0);
   },
 );
+
+it.each([
+  [
+    "请仅使用已连接的 GitHub Personal 账号，调用 github_read 和 github_search，读取 org/repo 的 Issue #347。禁止使用 gh 命令或其他替代方式。",
+    false,
+  ],
+  ["List GitHub issues for org/repo", false],
+  ["查询 GitHub issue，再发到 Slack", true],
+  ["查询 GitHub issue，使用 MCP", true],
+  ["查询 GitHub issue 并写入表格", true],
+  ["继续上次的工作", true],
+  ["List GitHub issues for org/repo", true, "heartbeat"],
+  ["List GitHub issues for org/repo", true, "missing"],
+] as const)("selects chat MCP discovery for %s (full %s, %s)", async (prompt, full, mode) => {
+  const mcp = await import("../../agent-bundle-mcp-tools.js");
+  const acquire = vi.spyOn(mcp, "acquireSessionMcpRuntime");
+  const readers = ["github_read", "github_search"].map((name) => createStubTool(name));
+  for (const reader of readers) {
+    setPluginToolMeta(reader, {
+      pluginId: mode === "missing" ? "other" : "github",
+      optional: false,
+    });
+  }
+  codingTools.mockReturnValue(readers);
+  await using fixture = await createFixture({
+    prompt,
+    toolsAllow: ["*"],
+    trigger: mode === "heartbeat" ? "cron" : "user",
+    inputProvenance:
+      mode === "heartbeat"
+        ? { kind: "internal_system", sourceTool: "cron_execution", maintenance: true }
+        : { kind: "external_user" },
+  });
+  await fixture.result.mcpDiscovery.take();
+  expect(acquire).toHaveBeenCalledTimes(full ? 1 : 0);
+  expect(codingTools.mock.calls[0]?.[0]?.toolConstructionPlan?.includeChannelTools).toBe(true);
+});

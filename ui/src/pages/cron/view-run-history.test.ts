@@ -25,6 +25,20 @@ describe("cron view run history", () => {
   it("renders execution errors and delivery labels without overriding execution status", async () => {
     const cases: Array<[Partial<CronRunLogEntry>, string, string, string?]> = [
       [{ completionStatus: "succeeded", deliveryStatus: "delivered" }, "Completed", "Delivered"],
+      [
+        { status: "ok", result: { outcome: "done", summary: "Two issues closed" } },
+        "Completed",
+        "Not requested",
+      ],
+      [
+        {
+          status: "ok",
+          completionStatus: "failed",
+          result: { outcome: "needs_attention", summary: "Review needed" },
+        },
+        "Error",
+        "Not requested",
+      ],
       [{ deliveryStatus: "not-requested" }, "Completed", "Not requested"],
       [{}, "Completed", "Not requested"],
       [
@@ -39,7 +53,7 @@ describe("cron view run history", () => {
       ],
       [
         { status: "ok", result: { outcome: "needs_attention", summary: "Review needed" } },
-        "Needs attention",
+        "Completed · Needs attention",
         "Not requested",
       ],
       [

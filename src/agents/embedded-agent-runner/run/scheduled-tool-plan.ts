@@ -24,8 +24,31 @@ export function isScheduledGitHubLookup(input?: InputProvenance, check?: Schedul
     /\bgithub_(?:search|read)\b|github.{0,80}(?:issues?\b|prs?\b|pull requests?|待办|议题|拉取请求)|\bgh\s+(?:(?:issue|pr|run)\s+(?:list|view)|search\s+(?:issues|prs))\b/iu.test(
       check.goal,
     ) &&
-    !/mcp|__|插件|工具链|邮件|邮箱|发送|投递|推送|写入|表格|日历|网页|联网|机器人|https?:(?!\/\/github\.com\/)|\b(?:plugin|send|post|email|mail|notify|calendar|sheets?|web|slack|telegram|whatsapp|discord|signal|notion|jira)\b/iu.test(
-      check.goal,
+    !requiresOtherTools(check.goal)
+  );
+}
+
+function requiresOtherTools(goal: string) {
+  return /mcp|__|插件|工具链|邮件|邮箱|发送|投递|推送|写入|表格|日历|网页|联网|机器人|https?:(?!\/\/github\.com\/)|\b(?:plugin|send|post|email|mail|notify|calendar|sheets?|web|slack|telegram|whatsapp|discord|signal|notion|jira)\b/iu.test(
+    goal,
+  );
+}
+
+// Only skip auxiliary discovery for a self-contained, direct GitHub read.
+// A continuation can depend on arbitrary tools from the previous turn.
+export function isChatGitHubLookup(goal: string) {
+  return (
+    goal.length <= 1000 &&
+    /github/iu.test(goal) &&
+    /github_(?:read|search)|issues?\b|prs?\b|pull requests?|待办|议题|拉取请求|仓库|repositor(?:y|ies)/iu.test(
+      goal,
+    ) &&
+    /查询|检索|查看|看看|读取|查一下|搜索|列出|有哪些|\b(?:list|search|read|check|show|find|fetch|look up)\b/iu.test(
+      goal,
+    ) &&
+    !requiresOtherTools(goal) &&
+    !/继续|上次|之前|然后|接着|同步|创建|修改|提交|更新到|关闭这些|通知|文件|飞书|钉钉|微信|(?:^|\s)(?:and then|then|continue|create|write|update|close|sync|upload|drive|linear|teams|outlook|gmail|google|confluence|zendesk)\b/iu.test(
+      goal,
     )
   );
 }

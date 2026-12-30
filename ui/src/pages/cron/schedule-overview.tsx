@@ -60,7 +60,7 @@ const labels = () => ({
   paused: t("cron.tabs.paused"),
   done: t("cron.runs.runStatusOk"),
   skipped: t("cron.runs.runStatusSkipped"),
-  attention: copy("待处理", "Needs attention", "Handlungsbedarf"),
+  attention: t("chat.sessionDetails.automationAttention"),
 });
 function Compose(props: CronProps) {
   const [input, setInput] = createSignal("");
