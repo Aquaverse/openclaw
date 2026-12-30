@@ -3,7 +3,7 @@ import { createMemo, createSignal, createUniqueId, For, onSettled, Show } from "
 import { cronRunEntryMatchesLink } from "../../../../src/cron/run-link.js";
 import type { CronRunLogEntry, CronDeliveryStatus, CronRunsStatusValue } from "../../api/types.ts";
 import { toSanitizedMarkdownHtml } from "../../components/markdown.ts";
-import { formatRunFailure, serviceFailure } from "../../components/service-failure.ts";
+import { formatRunFailure, scheduledFailure } from "../../components/service-failure.ts";
 import { iconButtonClass } from "../../components/solid/icon-button.tsx";
 import { Icon } from "../../components/solid/icon.tsx";
 import { Menu } from "../../components/solid/menu.tsx";
@@ -528,7 +528,7 @@ function Run(props: {
     if (raw.trim() === props.entry.error?.trim()) {
       return "";
     }
-    const failure = serviceFailure(raw, getLocale());
+    const failure = scheduledFailure(raw, getLocale());
     const text = failure.kind === "other" ? raw : failure.detail;
     return text === error() ? "" : text;
   });

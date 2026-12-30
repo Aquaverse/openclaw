@@ -36,3 +36,21 @@ it.each<{
     unmount();
   }
 });
+
+it("renders an idle timeout once across the run, summary and delivery diagnostic", () => {
+  const error = "The model did not produce a response before the model idle timeout.";
+  const entry = createCronViewRun({
+    status: "error",
+    error,
+    summary: "model idle timeout",
+    deliveryError: error,
+  });
+  const props = createCronViewProps({ runs: [entry] });
+  const { container, unmount } = mountSolid(() => <RunsSection {...props} />);
+  try {
+    expect(container.textContent?.match(/model idle timeout/gi)).toHaveLength(1);
+    expect(container.textContent).toContain("Check completed actions");
+  } finally {
+    unmount();
+  }
+});

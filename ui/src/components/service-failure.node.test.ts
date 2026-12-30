@@ -29,3 +29,23 @@ it("distinguishes skipped and exhausted requests and keeps historical 504s actio
   expect(formatRunFailure("HTTP 504 Gateway Timeout", "zh")).toContain("504");
   expect(formatRunFailure("Automation not found", "zh")).toContain("创建任务的对话");
 });
+
+it("distinguishes interrupted, idle, and uncertain runs without discarding recorded budgets", () => {
+  expect(formatRunFailure("cron: job interrupted by gateway restart", "zh-CN")).toContain("重启");
+  expect(formatRunFailure("cron: job execution timed out", "zh")).toContain("执行超时");
+  expect(
+    formatRunFailure("cron: isolated agent setup timed out before runner start", "de"),
+  ).toContain("Vorbereitung");
+  expect(formatRunFailure("LLM idle timeout (900s): no model progress", "zh")).toContain("900 秒");
+  expect(
+    formatRunFailure(
+      "Tool execution timed out with an unknown outcome. Check the current state before repeating the operation.",
+      "zh",
+    ),
+  ).toContain("结果未知");
+  expect(
+    formatRunFailure("cron: job execution timed out (last phase: agent-turn)", "zh"),
+  ).toContain("agent-turn");
+  const normal = "Report: model idle timeout was resolved yesterday";
+  expect(formatRunFailure(normal, "en")).toBe(normal);
+});

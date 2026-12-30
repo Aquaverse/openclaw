@@ -1,3 +1,9 @@
+import {
+  STARTUP_INTERRUPTED_ERROR,
+  CRON_SETUP_TIMEOUT_ERROR,
+  CRON_PRE_EXECUTION_TIMEOUT_ERROR,
+  CRON_JOB_EXECUTION_TIMEOUT_ERROR,
+} from "../../../src/cron/execution-error-constants.js";
 import { cronModelTimeout } from "../../../src/shared/cron-model-timeout.js";
 import {
   IMAGE_REJECTION_NOTICES,
@@ -180,8 +186,89 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
   return { kind: "other", detail: productErrorText(display, locale) };
 }
 
+/** Translate only known runtime diagnostics. Preserve business summaries and recorded phases. */
+export function scheduledFailure(text: string, locale: string) {
+  const zh = locale.startsWith("zh"),
+    de = locale.startsWith("de");
+  const idle = /^LLM idle timeout \((\d+)s\): (?:no model progress|no response from model)$/iu.exec(
+    text,
+  );
+  const phase = / \(last phase: ([^)]+)\)$/u.exec(text);
+  const base = phase ? text.slice(0, phase.index) : text;
+  const stages = [
+    [
+      STARTUP_INTERRUPTED_ERROR,
+      "服务重启中断了任务",
+      "Aufgabe durch Neustart unterbrochen",
+      "Gateway restart interrupted the task",
+    ],
+    [
+      CRON_SETUP_TIMEOUT_ERROR,
+      "任务准备超时",
+      "Zeitüberschreitung bei der Vorbereitung",
+      "Task setup timed out",
+    ],
+    [
+      CRON_PRE_EXECUTION_TIMEOUT_ERROR,
+      "任务执行前停滞",
+      "Aufgabe vor der Ausführung blockiert",
+      "Task stalled before execution",
+    ],
+    [
+      CRON_JOB_EXECUTION_TIMEOUT_ERROR,
+      "任务执行超时",
+      "Zeitüberschreitung bei der Ausführung",
+      "Task execution timed out",
+    ],
+    [
+      "Tool execution timed out with an unknown outcome. Check the current state before repeating the operation.",
+      "工具执行超时，结果未知",
+      "Zeitüberschreitung beim Werkzeug, Ergebnis unbekannt",
+      "Tool timed out with an unknown outcome",
+    ],
+  ];
+  const stage = stages.find((row) => row[0] === base);
+  const modelIdle =
+    idle ||
+    /^model idle timeout\.?$/iu.test(text) ||
+    text === "The model did not produce a response before the model idle timeout." ||
+    text.startsWith(
+      "The model did not produce a response before the model idle timeout. Please try again, or increase `models.providers.",
+    );
+  if (!stage && !modelIdle) {
+    return serviceFailure(text, locale);
+  }
+  const label =
+    stage?.[zh ? 1 : de ? 2 : 3] ??
+    (zh
+      ? "模型长时间未返回新结果"
+      : de
+        ? "Zeitüberschreitung ohne Modellfortschritt"
+        : "Model idle timeout");
+  const duration = idle ? (zh ? "（" + idle[1] + " 秒）" : " (" + idle[1] + "s)") : "";
+  const last = phase
+    ? zh
+      ? "（最后阶段为 " + phase[1] + "）"
+      : de
+        ? " (letzte Phase " + phase[1] + ")"
+        : phase[0]
+    : "";
+  return {
+    kind: "scheduled",
+    detail:
+      label +
+      duration +
+      last +
+      (zh
+        ? "。请先核对运行记录和已完成的操作，避免重复发送或写入。"
+        : de
+          ? ". Vor einem erneuten Versuch den Verlauf und bereits ausgeführte Aktionen prüfen."
+          : ". Check completed actions and run history before retrying."),
+  };
+}
+
 /** Saved diagnostics still need the normal external-text redaction before display. */
 export function formatRunFailure(value: string | null | undefined, locale: string, fallback = "") {
   const text = formatUiExternalText(value);
-  return text ? serviceFailure(text, locale).detail : fallback;
+  return text ? scheduledFailure(text, locale).detail : fallback;
 }
