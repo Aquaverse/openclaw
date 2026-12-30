@@ -475,12 +475,14 @@ it("alerts once per failed user run and only confirms recovery after required de
     finish(1, "error", "failed", false);
     expect(toast).not.toHaveBeenCalled();
     finish(2, "error", "failed");
+    receiveCronInventoryEvent(client, changed);
     finish(2, "error", "failed");
     expect(toast).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ severity: "error" }));
     receiveCronInventoryEvent(client, runtime(fullJob.id, "started", 3));
     finish(3, "ok", "failed");
     expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ severity: "warning" }));
+    receiveCronInventoryEvent(client, changed);
     finish(4, "ok", "succeeded");
     expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ severity: "success" }));
     finish(3, "error", "failed");

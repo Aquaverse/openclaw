@@ -16,6 +16,7 @@ import {
 } from "./compat/conversation-read-tools.js";
 import { applyTestPluginDefaults, normalizePluginsConfig } from "./config-state.js";
 import type { PluginMetadataSnapshotScopeRunner } from "./current-plugin-metadata-snapshot.js";
+import { shouldDiscoverDesktopChannelTools } from "./desktop-channel-tools.js";
 import { createInstalledPluginEnabledPredicate } from "./installed-plugin-index.js";
 import {
   acquirePluginRegistryForInspection,
@@ -162,7 +163,14 @@ function resolvePluginToolLoadState(params: {
         config: availabilityConfig,
         env,
         hasAuthForProvider: params.hasAuthForProvider,
-      })
+      }) &&
+      shouldDiscoverDesktopChannelTools(
+        plugin,
+        availabilityConfig,
+        env,
+        params.context.messageChannel,
+        params.toolAllowlist,
+      )
     ) {
       selected.push(plugin.id);
     }

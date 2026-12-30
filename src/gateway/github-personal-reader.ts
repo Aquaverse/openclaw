@@ -15,17 +15,21 @@ import { requestCurrentPersonalGitHubRefresh } from "./github-oauth-lifecycle.js
 import type { ControlUiGitHubPreviewIdentity } from "./github-public-api.js";
 import type { GatewayRequestHandlerOptions } from "./server-methods/types.js";
 
+type PersonalReader = ControlUiGitHubPreviewIdentity & {
+  renewRejectedRead: () => Promise<string | undefined>;
+};
+
 // Tools require an admitted chat or scheduled run. Never infer a person
 // from the repository, agent, session owner, or model-supplied arguments.
 export async function preparePersonalGitHubReader(
   { client, context }: GatewayRequestHandlerOptions,
   assertActive: () => void,
-): Promise<ControlUiGitHubPreviewIdentity | undefined> {
+): Promise<PersonalReader | undefined> {
   const caller = getGatewayToolCallerIdentity();
   const operator = caller?.operatorAuthority;
   const requester = operator ?? readScheduledProfileRequester(caller?.operationalRunInstance);
   if (!requester || resolveConfiguredGitHubHost(context.getRuntimeConfig()) !== "github.com") {
-    return;
+    return undefined;
   }
   const grant = client?.internal?.operatorRunAuthority;
   const participant = resolveGatewayPersonalToolParticipant(
@@ -57,7 +61,7 @@ export async function prepareConnectedGitHubReader(
   owner: string,
   context: GatewayRequestHandlerOptions["context"],
   assertActive: () => void,
-): Promise<ControlUiGitHubPreviewIdentity | undefined> {
+): Promise<PersonalReader | undefined> {
   const assertOwner = () => {
     assertActive();
     if (resolveConfiguredGitHubHost(context.getRuntimeConfig()) !== "github.com") {
@@ -68,7 +72,7 @@ export async function prepareConnectedGitHubReader(
   const initial = (await prepareUserGitHubConnection(owner)).read();
   assertOwner();
   if (initial?.selection.kind !== "connected") {
-    return;
+    return undefined;
   }
   const { profileId, accountId } = initial.selection;
   await requestCurrentPersonalGitHubRefresh(owner);
@@ -97,26 +101,41 @@ export async function prepareConnectedGitHubReader(
       accountId,
       assertCurrent: assertSelected,
     });
-  const token = await readToken().catch(async (error: unknown) => {
-    if (!(error instanceof PersonalGitHubCredentialRejected)) {
-      throw error;
-    }
+  assertSelected();
+  const selection = prepared.read()?.selection;
+  if (selection?.kind !== "connected") {
+    throw new GitHubIdentityError("changed");
+  }
+  // A successful /user probe can race token rotation before a repository read.
+  // Bind rejection to the original expiry, never rotate a newer credential.
+  let attempted = false;
+  const renewRejectedRead = async () => {
     assertSelected();
-    const selected = prepared.read()?.selection;
-    if (selected?.kind !== "connected" || selected.refreshFailure || selected.refresh) {
-      throw error;
+    if (attempted || selection.refreshFailure || selection.refresh) {
+      return undefined;
     }
+    attempted = true;
     await requestCurrentPersonalGitHubRefresh(owner, {
       profileId,
-      accessExpiresAtMs: selected.accessExpiresAtMs,
+      accessExpiresAtMs: selection.accessExpiresAtMs,
       assertCurrent: assertSelected,
     });
     prepared = await prepareUserGitHubConnection(owner);
     assertSelected();
     return readToken();
+  };
+  const token = await readToken().catch(async (error: unknown) => {
+    if (error instanceof PersonalGitHubCredentialRejected) {
+      const replacement = await renewRejectedRead();
+      if (replacement) {
+        return replacement;
+      }
+    }
+    throw error;
   });
   return {
     token,
+    renewRejectedRead,
     personalRepositoryAccess: true,
     personalLogin: initial.selection.login,
     cacheScope: JSON.stringify(["personal", owner, profileId, accountId, initial.generation]),

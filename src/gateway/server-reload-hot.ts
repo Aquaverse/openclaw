@@ -1,3 +1,4 @@
+import { setImmediate as yieldToGateway } from "node:timers/promises";
 import { reloadSessionMcpRuntimes } from "../agents/agent-bundle-mcp-tools.js";
 import { listAgentIds } from "../agents/agent-roster.js";
 import { tryResolveConfiguredAgentWorkspaceDir } from "../agents/agent-scope-config.js";
@@ -690,7 +691,15 @@ export function createGatewayReloadHandlers(
 
       if (modelRuntime.refreshContextWindows) {
         try {
+          const started = performance.now();
+          if (process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio") {
+            await yieldToGateway();
+          }
           await refreshContextWindowCache(nextConfig);
+          const elapsed = Math.round(performance.now() - started);
+          if (elapsed >= 250) {
+            params.logReload.info(`[trace:reload] contextWindowsMs=${elapsed}`);
+          }
         } catch (err) {
           scheduleRecoveryRestart("context window cache reload", err);
         }

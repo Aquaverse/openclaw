@@ -46,11 +46,11 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
   const { params, respond, context, client, req } = options;
   const searching = req.method === "tools.github.search";
   const toolName = searching ? "github_search" : "github_read";
-  const operation = searching
+  const { type: operationType, params: target } = searching
     ? ({ type: "search", params: gitHubPublicApi.parseGitHubSearchParams(params) } as const)
     : ({ type: "read", params: gitHubPublicApi.parseGitHubReadTarget(params) } as const);
   if (
-    !operation.params ||
+    !target ||
     params.agentId !== undefined ||
     params.sessionKey !== undefined ||
     (params.refresh !== undefined && typeof params.refresh !== "boolean")
@@ -100,7 +100,7 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
   let success = false;
   try {
     const personal = await preparePersonalGitHubReader(options, assertActive);
-    if (!personal && operation.type === "search" && operation.params.assignee === "@me") {
+    if (!personal && operationType === "search" && target.assignee === "@me") {
       respondError(
         respond,
         ErrorCodes.UNAVAILABLE,
@@ -113,19 +113,33 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
       ? { identity: personal, assertSelected: personal.assertSelected }
       : await prepareGitHubReaderIdentity(context, caller.agentId, assertActive);
     route = personal ? "personal" : identity ? "configured" : "public";
-    const document =
-      operation.type === "read"
-        ? await gitHubPublicApi.loadGitHubDetail(
-            operation.params,
-            identity,
-            undefined,
-            params.refresh === true,
-            { assertActive: assertSelected, signal },
-          )
-        : await gitHubPublicApi.searchPublicGitHubItems(operation.params, identity, undefined, {
+    const read = (reader: typeof identity, refresh: boolean) =>
+      operationType === "read"
+        ? gitHubPublicApi.loadGitHubDetail(target, reader, undefined, refresh, {
+            assertActive: assertSelected,
+            signal,
+          })
+        : gitHubPublicApi.searchPublicGitHubItems(target, reader, undefined, {
             assertActive: assertSelected,
             signal,
           });
+    const document = await read(identity, params.refresh === true).catch(async (error: unknown) => {
+      if (
+        !personal ||
+        !(error instanceof gitHubPublicApi.ControlUiGitHubError) ||
+        error.statusCode !== 401 ||
+        error.upstreamStatus !== 401
+      ) {
+        throw error;
+      }
+      const token = await personal.renewRejectedRead();
+      assertSelected();
+      if (!token || token === personal.token) {
+        throw error;
+      }
+      route = "personal-renewed";
+      return read({ ...personal, token }, true);
+    });
     assertSelected();
     success = true;
     respond(true, document, undefined);

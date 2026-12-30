@@ -20,6 +20,7 @@ import { ensureProfileForEmail } from "../state/user-profiles.js";
 import { loadBundledPluginFacade } from "../test-utils/bundled-plugin-public-surface.js";
 import { createOpenClawTestState } from "../test-utils/openclaw-test-state.js";
 import * as lifecycle from "./github-oauth-lifecycle.js";
+import { prepareConnectedGitHubReader } from "./github-personal-reader.js";
 import { createGatewayMethodRegistry } from "./methods/registry.js";
 import { controlUiHandlers } from "./server-methods/control-ui.js";
 import type { GatewayRequestHandlerOptions, RespondFn } from "./server-methods/types.js";
@@ -154,7 +155,7 @@ function fixture(method: "preview" | "detail", privateRepo = false) {
       },
       client,
     );
-  return { fetchMock, client, harness, readResponse, entered, release, dispatch };
+  return { context, fetchMock, client, harness, readResponse, entered, release, dispatch };
 }
 
 describe("registered GitHub readers", () => {
@@ -188,6 +189,27 @@ describe("registered GitHub readers", () => {
       .mockResolvedValue(undefined);
     return { owner, refresh };
   }
+  it("bounds rejected reads to one renewal of the original Personal account", async () => {
+    const f = fixture("detail", true);
+    const { owner, refresh } = await connectViewer(f);
+    const reader = expectDefined(
+      await prepareConnectedGitHubReader(owner, f.context, () => {}),
+      "reader",
+    );
+    await reader.renewRejectedRead();
+    expect(refresh).toHaveBeenLastCalledWith(
+      owner,
+      expect.objectContaining({
+        profileId: "ghp_33333333333333333333333333333333",
+        accessExpiresAtMs: expect.any(Number),
+      }),
+    );
+    expect(await reader.renewRejectedRead()).toBeUndefined();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    disconnectUserGitHubConnectionSync(owner, () => {});
+    await expect(reader.renewRejectedRead()).rejects.toThrow();
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
   it.each(["preview", "detail"] as const)(
     "uses only the signed-in viewer's existing personal connection for private %s",
     async (method) => {

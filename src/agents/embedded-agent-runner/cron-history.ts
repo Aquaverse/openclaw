@@ -47,10 +47,14 @@ export function projectCronHistory(
   const hasBaseline =
     /\nAutomation scratch \(revision \d+\):\n\S/u.test(prompt) &&
     !prompt.includes("[Scratch shortened for this prompt;");
-  if (!hasBaseline && ranges.length <= 8) {
+  if (!hasBaseline && !ranges.length) {
     return messages;
   }
-  const keep = hasBaseline ? 2 + (ranges.length % 2) : 5 + ((ranges.length - 5) % 4);
+  const keep = hasBaseline
+    ? 2 + (ranges.length % 2)
+    : ranges.length <= 8
+      ? ranges.length
+      : 5 + ((ranges.length - 5) % 4);
   const result: AgentMessage[] = [];
   let from = 0;
   for (let i = ranges.length - 1; i >= keep; i--) {
@@ -69,39 +73,38 @@ export function projectCronHistory(
   for (let i = from; i < messages.length; i++) {
     result.push(messages[i]!);
   }
-  if (hasBaseline) {
-    // Prior schema dumps are stale. Preserve call pairing and all actual lookup/write results.
-    let eligible = false;
-    for (const [index, row] of result.entries()) {
-      if (row.role === "user") {
-        const source = normalizeInputProvenance("provenance" in row ? row.provenance : undefined);
-        eligible =
-          !source ||
-          source.kind === "external_user" ||
-          (isCronExecutionInputProvenance(source) &&
-            !source?.maintenance &&
-            source?.jobId === input.jobId &&
-            Boolean(source?.runId) &&
-            source?.runId !== input.runId);
-      } else if (
-        eligible &&
-        row.role === "toolResult" &&
-        row.toolName === "tool_describe" &&
-        !row.isError &&
-        row.content.some((part) => part.type === "text" && part.text.length > 4096)
-      ) {
-        result[index] = {
-          ...row,
-          details: undefined,
-          content: [
-            {
-              type: "text",
-              text: "[Historical tool schema omitted. Use tool_describe for the current schema.]",
-            },
-          ],
-        };
-      }
+  // Prior schema dumps are stale. Preserve call pairing and all actual lookup/write results.
+  let eligible = false;
+  for (const [index, row] of result.entries()) {
+    if (row.role === "user") {
+      const source = normalizeInputProvenance("provenance" in row ? row.provenance : undefined);
+      eligible =
+        (hasBaseline && (!source || source.kind === "external_user")) ||
+        (isCronExecutionInputProvenance(source) &&
+          !source?.maintenance &&
+          source?.jobId === input.jobId &&
+          Boolean(source?.runId) &&
+          source?.runId !== input.runId);
+    } else if (
+      eligible &&
+      row.role === "toolResult" &&
+      row.toolName === "tool_describe" &&
+      !row.isError &&
+      row.content.some((part) => part.type === "text" && part.text.length > 1024)
+    ) {
+      result[index] = {
+        ...row,
+        details: undefined,
+        content: [
+          {
+            type: "text",
+            text: "[Historical tool schema omitted. Use tool_describe for the current schema.]",
+          },
+        ],
+      };
     }
   }
-  return result;
+  return result.length === messages.length && result.every((row, i) => row === messages[i])
+    ? messages
+    : result;
 }

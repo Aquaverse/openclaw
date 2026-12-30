@@ -1443,21 +1443,29 @@ if [[ -f "$NEXUS_PRESET_SCRIPT" ]]; then
 fi
 
 GOOGLE_WORKSPACE_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-google-workspace-preset.sh"
-PRESET_START=$SECONDS
-if [[ -f "$GOOGLE_WORKSPACE_PRESET_SCRIPT" ]]; then
-  run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
-      OPENCLAW_MAC_PKG_POSTINSTALL=1 ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$GOOGLE_WORKSPACE_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
-    || log "WARN: Google Workspace preset script failed (non-fatal)"
-  log "[install] phase=preset.googleWorkspace durationSec=$((SECONDS - PRESET_START))"
-fi
+MAIL_CHECK_START=$SECONDS
+if [[ "$ONBOARDING_ALREADY_COMPLETED" == 1 && -x "$PREFIX/tools/node/bin/node" ]] &&
+  run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" "$PREFIX/tools/node/bin/node" \
+    "$APP_PATH/Contents/Resources/mac-preset-current.mjs" "$PREFIX" mail-presets "$APP_PATH/Contents/Resources" >>"$LOG_FILE" 2>&1; then
+  log "[install] phase=preset.mailCheck mode=current durationSec=$((SECONDS - MAIL_CHECK_START))"
+else
+  log "[install] phase=preset.mailCheck mode=individual durationSec=$((SECONDS - MAIL_CHECK_START))"
+  PRESET_START=$SECONDS
+  if [[ -f "$GOOGLE_WORKSPACE_PRESET_SCRIPT" ]]; then
+    run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
+        OPENCLAW_MAC_PKG_POSTINSTALL=1 ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$GOOGLE_WORKSPACE_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
+      || log "WARN: Google Workspace preset script failed (non-fatal)"
+    log "[install] phase=preset.googleWorkspace durationSec=$((SECONDS - PRESET_START))"
+  fi
 
-OUTLOOK_MAIL_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-outlook-mail-preset.sh"
-PRESET_START=$SECONDS
-if [[ -f "$OUTLOOK_MAIL_PRESET_SCRIPT" ]]; then
-  run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
-      OPENCLAW_MAC_PKG_POSTINSTALL=1 ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$OUTLOOK_MAIL_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
-    || log "WARN: Outlook Mail preset script failed (non-fatal)"
-  log "[install] phase=preset.outlookMail durationSec=$((SECONDS - PRESET_START))"
+  OUTLOOK_MAIL_PRESET_SCRIPT="$APP_PATH/Contents/Resources/mac-outlook-mail-preset.sh"
+  PRESET_START=$SECONDS
+  if [[ -f "$OUTLOOK_MAIL_PRESET_SCRIPT" ]]; then
+    run_as_console_user /usr/bin/env HOME="$CONSOLE_HOME" \
+        OPENCLAW_MAC_PKG_POSTINSTALL=1 ASKPEPIO_DEFER_GATEWAY="$DEFER_ACCOUNT_GATEWAY" /bin/bash "$OUTLOOK_MAIL_PRESET_SCRIPT" --app-path "$APP_PATH" --prefix "$PREFIX" >>"$LOG_FILE" 2>&1 \
+      || log "WARN: Outlook Mail preset script failed (non-fatal)"
+    log "[install] phase=preset.outlookMail durationSec=$((SECONDS - PRESET_START))"
+  fi
 fi
 log "[install] phase=presets durationSec=$((SECONDS - PRESETS_START))"
 

@@ -6,6 +6,7 @@ import {
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { GatewayScheduler } from "../infra/gateway-scheduler.js";
 import {
+  getActiveGatewayRootWorkCount,
   isGatewayWorkAdmissionClosed,
   runWithGatewayDetachedWorkAdmission,
 } from "../process/gateway-work-admission.js";
@@ -117,6 +118,7 @@ export function startSessionColdStorageMaintenance(params: {
     },
   };
   owners.set(params.getRuntimeConfig, owner);
+  let deferred = false;
   scheduler.schedule({
     id: "maintenance:session-cold-storage",
     delayMs: 0,
@@ -130,6 +132,12 @@ export function startSessionColdStorageMaintenance(params: {
       ) {
         return undefined;
       }
+      // Yield one automatic sweep to active RPCs. Bound deferral on busy Gateways.
+      if (!deferred && getActiveGatewayRootWorkCount({ excludeCurrent: true }) > 0) {
+        deferred = true;
+        return undefined;
+      }
+      deferred = false;
       return owner.run().catch((error: unknown) => params.onError(String(error)));
     },
   });

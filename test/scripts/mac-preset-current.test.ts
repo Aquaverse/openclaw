@@ -66,6 +66,17 @@ it("skips CLI only for matching local presets and rechecks each account and secr
         }),
       );
     }
+    const check = (prefix: string) =>
+      execFileSync(
+        process.execPath,
+        [join(resources, "mac-preset-current.mjs"), prefix, "mail-presets", resources],
+        { env: { HOME: root } },
+      );
+    expect(() => check(a)).not.toThrow();
+    expect(() => check(b)).toThrow();
+    writeFileSync(join(resources, "outlook-mail.env"), "ASK_PEPIO_OUTLOOK_OAUTH_CLIENT_ID=changed");
+    expect(() => check(a)).toThrow();
+    rmSync(join(resources, "outlook-mail.env"));
     for (const name of ["google-workspace", "outlook-mail", "nexus"]) {
       run(a, name);
     }

@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createDeferred } from "../../test/helpers/promise.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { GatewayScheduler } from "../infra/gateway-scheduler.js";
-import { resetGatewayWorkAdmission } from "../process/gateway-work-admission.js";
+import {
+  resetGatewayWorkAdmission,
+  tryBeginGatewayRootWorkAdmission,
+} from "../process/gateway-work-admission.js";
 import {
   createGatewaySchedulerClock,
   createTestGatewayScheduler,
@@ -220,3 +223,16 @@ it.each(["sessions.storage.status", "sessions.storage.run"] as const)(
     expect(sweep).not.toHaveBeenCalled();
   },
 );
+
+it("gives active work one sweep interval without starving maintenance", async () => {
+  const busy = tryBeginGatewayRootWorkAdmission("chat");
+  expect(busy).not.toBeNull();
+  try {
+    await clock.advanceBy(1);
+    expect(sweep).not.toHaveBeenCalled();
+    await clock.advanceBy(60000);
+    expect(sweep).toHaveBeenCalledTimes(1);
+  } finally {
+    busy?.release();
+  }
+});

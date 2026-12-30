@@ -7,7 +7,7 @@ const INVENTORY_CHANGED = "cron.inventory.changed";
 const inventories = new WeakMap<GatewayBrowserClient, Inventory>();
 export type Runtime = {
   revision: number;
-  notice?: { at: number; failed: boolean };
+
   userAutomation?: boolean;
   status?: string;
   runAtMs?: number;
@@ -37,6 +37,7 @@ export type Inventory = {
   version: number;
   compact: Map<string, Entry<CronCompactJob>>;
   full: Map<string, Entry<CronJob>>;
+  notices: Map<string, { at: number; failed: boolean }>;
   runtime: Map<string, Runtime>;
   runtimeRevision: number;
   debounce?: { promise: Promise<void>; resolve: () => void; timer: ReturnType<typeof setTimeout> };
@@ -83,6 +84,7 @@ export function bindCronInventory(client: GatewayBrowserClient, hello: GatewayHe
     version: 0,
     compact: new Map(),
     full: new Map(),
+    notices: new Map(),
     runtime: new Map(),
     runtimeRevision: 0,
   });
@@ -145,7 +147,15 @@ export function receiveCronInventoryEvent(client: GatewayBrowserClient, event: G
     if (previous && previous.job.updatedAtMs > runtime.job.updatedAtMs) {
       return;
     }
-    runtime.notice = notifyCronResult(runtime, previous);
+    // Inventory refreshes invalidate rows, not delivery history for this authenticated connection.
+    const notice = notifyCronResult(runtime, owner.notices.get(runtime.jobId));
+    if (notice) {
+      owner.notices.delete(runtime.jobId);
+      owner.notices.set(runtime.jobId, notice);
+      if (owner.notices.size > 512) {
+        owner.notices.delete(owner.notices.keys().next().value!);
+      }
+    }
     owner.runtime.delete(runtime.jobId);
     owner.runtime.set(runtime.jobId, runtime);
     // Keep only recent run facts for responses crossing an event; definitions retire them.
