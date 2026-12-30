@@ -1,4 +1,4 @@
-import { createSignal, onSettled, Show, untrack } from "solid-js";
+import { createSignal, onSettled, Show } from "solid-js";
 import { requestUserLogs, type UserLogAction } from "../../app/native-device-settings.ts";
 import { SettingsToggle } from "../../components/solid/settings-ui.tsx";
 import { getLocale } from "../../lib/reactive/i18n.ts";
@@ -12,12 +12,12 @@ export function UserLogControls() {
   const label = () => text("Auto-upload logs", "自动上传日志");
   let disposed = false;
   async function request(action: UserLogAction) {
-    if (disposed || untrack(busy)) {
+    if (disposed || busy()) {
       return;
     }
     setBusy(true);
     try {
-      const status = await requestUserLogs(action, untrack(getLocale));
+      const status = await requestUserLogs(action, getLocale());
       if (disposed) {
         return;
       }

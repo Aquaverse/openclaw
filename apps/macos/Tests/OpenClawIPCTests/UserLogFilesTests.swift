@@ -3,6 +3,26 @@ import Testing
 @testable import OpenClaw
 
 struct UserLogFilesTests {
+    @Test func defaultsOnOnlyForUnconfiguredAccounts() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let user = UUID()
+        let preference = UserLogPreference(user: user, defaults: defaults)
+        #expect(preference.enabled)
+        #expect(!preference.isConfigured)
+
+        // Existing settings and the disable/delete choice survive a relaunch.
+        let legacyKey = "AskPepio.userLogs.\(user.uuidString)"
+        defaults.set(true, forKey: legacyKey)
+        #expect(preference.isConfigured)
+        #expect(preference.enabled)
+        preference.enabled = false
+        #expect(!UserLogPreference(user: user, defaults: defaults).enabled)
+        #expect(UserLogPreference(user: UUID(), defaults: defaults).enabled)
+        #expect(defaults.object(forKey: legacyKey) as? Bool == false)
+    }
+
     @Test func isolatesNewBytesAndHandlesRotation() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let fm = FileManager.default

@@ -71,6 +71,11 @@ const UI_CAPABILITY_BY_CONTRIBUTION = {
 const CONTRIBUTION_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const ACTIVATION_TIMEOUT_MS = 15_000;
 
+// Preload and activation share only host code. Plugin grants still belong to each refresh.
+function loadControlUiHost() {
+  return import("./control-ui-loader.ts");
+}
+
 export class ControlUiPluginRuntime implements ControlUiPluginCapability {
   private readonly inlineLabels = new Map<string, string>();
   private readonly owners = new Map<string, ControlUiPluginOwner>();
@@ -284,7 +289,7 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
       // an outstanding request without disconnecting from the Gateway.
       // Fetch host code alongside bootstrap. Plugin imports still require current grants.
       if (sameOrigin) {
-        void import("./control-ui-loader.ts").catch(() => undefined);
+        void loadControlUiHost().catch(() => undefined);
       }
       if (!this.pendingCatalog) {
         const request = client
@@ -452,7 +457,7 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
     try {
       const styles: HTMLLinkElement[] = [];
       const initialize = async (): Promise<ControlUiPluginOwner | undefined> => {
-        const { initializeControlUiPlugin } = await import("./control-ui-loader.ts");
+        const { initializeControlUiPlugin } = await loadControlUiHost();
         return initializeControlUiPlugin(this.getContext, this, owner, styles, () =>
           this.disposeOwner(owner),
         );

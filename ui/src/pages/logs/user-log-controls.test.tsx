@@ -50,3 +50,30 @@ it("reflects native approval, cancellation and deletion", async () => {
   ]);
   view.unmount();
 });
+
+it("shows the native default without enabling it again and respects a manual opt-out", async () => {
+  let enabled = true;
+  const postMessage = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "disable") {
+      enabled = false;
+    }
+    return { enabled, failed: false, deleted: false, deletionFailed: false };
+  });
+  vi.stubGlobal("webkit", { messageHandlers: { openclawDeviceSettings: { postMessage } } });
+  for (const expected of [true, false]) {
+    const view = mountSolid(() => <UserLogControls />);
+    flush();
+    const toggle = () => view.container.querySelector<HTMLInputElement>("input");
+    await vi.waitFor(() => expect(toggle()?.checked).toBe(expected));
+    if (expected) {
+      toggle()?.click();
+      await vi.waitFor(() => expect(toggle()?.checked).toBe(false));
+    }
+    view.unmount();
+  }
+  expect(postMessage.mock.calls.map(([message]) => message.action)).toEqual([
+    "status",
+    "disable",
+    "status",
+  ]);
+});

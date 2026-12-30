@@ -22,13 +22,9 @@ final class UserLogUpload {
     private var changing = false
     private var failed = false
 
-    private func key(_ user: UUID) -> String {
-        "AskPepio.userLogs.\(user.uuidString)"
-    }
-
     private func save(_ state: UserLogFiles.Checkpoint) throws {
         let data = try PropertyListEncoder().encode(state)
-        UserDefaults.standard.set(data, forKey: self.key(state.owner) + ".progress")
+        UserDefaults.standard.set(data, forKey: UserLogPreference(user: state.owner).key + ".progress")
         self.checkpoint = state
     }
 
@@ -45,7 +41,8 @@ final class UserLogUpload {
         do {
             var files = UserLogFiles(runtime: profile.stateDirectoryURL().appendingPathComponent("logs"),
                                      desktop: AppDistribution.current.logDirectoryURL(), profileName: profile.name)
-            let key = self.key(user)
+            let preference = UserLogPreference(user: user)
+            let key = preference.key
             let previous = defaults.data(forKey: key + ".progress").flatMap {
                 try? PropertyListDecoder().decode(UserLogFiles.Checkpoint.self, from: $0)
             }
@@ -60,10 +57,13 @@ final class UserLogUpload {
                 try files.begin()
                 state = .init(owner: user, floor: files.offsets, confirmed: [:])
                 // Older opt-ins promised new bytes only. Do not backfill without a new confirmation.
-                if defaults.bool(forKey: key) {
+                if preference.isConfigured && preference.enabled {
                     try files.skipExisting()
                     state.confirmed = files.offsets
                 }
+            }
+            if !preference.isConfigured && state.preparedDay == nil {
+                state.enable(at: Date())
             }
             try self.save(state)
             defaults.set(key, forKey: self.activeKey)
@@ -74,7 +74,7 @@ final class UserLogUpload {
 
     func start() {
         guard Self.available, let state = self.checkpoint,
-              UserDefaults.standard.bool(forKey: self.key(state.owner)) else { return }
+              UserLogPreference(user: state.owner).enabled else { return }
         self.run(state)
     }
 
@@ -187,22 +187,21 @@ final class UserLogUpload {
         guard !self.changing else { throw DesktopAccount.Failure.identity }
         self.changing = true
         defer { self.changing = false }
-        let key = self.key(user)
-        let defaults = UserDefaults.standard
+        let preference = UserLogPreference(user: user)
         if self.checkpoint == nil { self.prepareLaunch(user: user, profile: .current) }
         guard var state = self.checkpoint, state.owner == user else { throw DesktopAccount.Failure.identity }
         var deletionFailed = false
         switch action {
         case "status": break
         case "enable":
-            if !defaults.bool(forKey: key) {
+            if !preference.enabled {
                 state.enable(at: Date())
                 try self.save(state)
-                defaults.set(true, forKey: key)
             }
+            preference.enabled = true
             self.run(state)
         case "disable", "delete":
-            defaults.set(false, forKey: key)
+            preference.enabled = false
             let previous = self.worker
             self.stop()
             await previous?.value
@@ -223,6 +222,6 @@ final class UserLogUpload {
             }
         default: throw DesktopAccount.Failure.identity
         }
-        return ["enabled": defaults.bool(forKey: key), "failed": self.failed, "deletionFailed": deletionFailed]
+        return ["enabled": preference.enabled, "failed": self.failed, "deletionFailed": deletionFailed]
     }
 }
