@@ -74,24 +74,33 @@ export class ModelCatalogReader {
     };
     this.binding = binding;
     let expiryTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
-    const scheduleExpiry = () => {
+    const scheduleExpiry = (waking = false) => {
       const recheck = this.options.recheckOnExpiry;
       if (!recheck) {
         return;
       }
       globalThis.clearTimeout(expiryTimer);
-      const delay = (modelCatalogExpiresAt(client, scope) ?? 0) - Date.now();
-      // Only the Gateway can confirm recovery. Never poll an already expired receipt.
-      if (delay > 0 && Number.isFinite(delay)) {
-        expiryTimer = globalThis.setTimeout(
-          () => {
-            if (this.owns(binding) && !this.pending && recheck()) {
-              void this.read();
-            }
-          },
-          Math.min(delay, 2_147_483_647),
-        );
+      const deadline = modelCatalogExpiresAt(client, scope);
+      if (deadline === undefined || !Number.isFinite(deadline)) {
+        return;
       }
+      const delay = deadline - Date.now();
+      if (delay <= 0) {
+        // An active read owns the next publication. Never poll an already expired reply.
+        if (waking && !this.pending) {
+          void this.read();
+        }
+        return;
+      }
+      // A capped timer or wall-clock rollback can wake us before the Gateway deadline.
+      expiryTimer = globalThis.setTimeout(
+        () => {
+          if (this.owns(binding) && recheck()) {
+            scheduleExpiry(true);
+          }
+        },
+        Math.min(delay, 2_147_483_647),
+      );
     };
     scheduleExpiry();
     const unwatchCache = subscribeModelCatalogCache(
