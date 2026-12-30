@@ -14,7 +14,7 @@ const catalog = {
       publishSnapshot: "Share a read-only snapshot?",
       updateSnapshot: "Update snapshot",
       snapshotNotice:
-        "Check the text for private information. Anyone with a personal link can read it. Workspace links require sign-in and active membership in the same workspace. Updating a snapshot invalidates the old link. Attachments and later messages stay private. Revoking a link cannot recall saved copies.",
+        "Anyone with the link can read this snapshot without signing in. Check the text for private information before sharing. Attachments and later messages stay private. Updating the snapshot invalidates the old link. Revoking a link cannot recall saved copies.",
       localOnly: "Turn off the previous local link before creating a public snapshot.",
       snapshotPolicyUnavailable:
         "Sharing is blocked because the privacy policy could not be verified. Reopen sharing and try again.",

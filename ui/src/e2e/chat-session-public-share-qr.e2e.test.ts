@@ -193,6 +193,9 @@ suite.define(() => {
         await dialog.waitFor();
         const markers = /local204|10\.204\.2|private204|synthetic204|attachment204|tool-output204/;
         const preview = await dialog.textContent();
+        expect(preview).toContain(
+          "Anyone with the link can read this snapshot without signing in.",
+        );
         expect(preview).toContain("[redacted]");
         expect(preview).toContain("[attachment]");
         expect(preview).not.toMatch(markers);
