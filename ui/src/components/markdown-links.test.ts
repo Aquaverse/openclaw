@@ -679,3 +679,15 @@ describe("session navigation", () => {
     }
   });
 });
+
+it("keeps sheet navigation in the URL and preserves unrelated identifiers", () => {
+  const href = "https://docs.google.com/spreadsheets/d/example/edit#gid=100";
+  for (const view of renderBoth(
+    `[每人周计划 (gid=100)](${href}) [Other (gid=2)](https://example.org)`,
+  )) {
+    const [sheet, other] = view.querySelectorAll("a");
+    expect(sheet?.textContent).toBe("每人周计划");
+    expect(sheet?.getAttribute("href")).toBe(href);
+    expect(other?.textContent).toBe("Other (gid=2)");
+  }
+});

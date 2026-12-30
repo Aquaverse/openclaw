@@ -476,6 +476,7 @@ it("isolates retries, localizes connection errors and reports each protocol", as
     ["ECONNREFUSED", "端口"],
     ["DEPTH_ZERO_SELF_SIGNED_CERT", "证书不受信任"],
     ["ETIMEDOUT", "超时"],
+    ["EPROXY", "代理"],
   ] as const) {
     request.mockRejectedValueOnce(
       new Error("IMAP connection failed: " + code + " " + code + " --use-system-ca"),

@@ -39,6 +39,7 @@ export function buildCronFailureRepairBrief(params: {
       : `An automation (id ${job.id}), created in this conversation, failed${params.consecutiveErrors > 1 ? ` ${params.consecutiveErrors} runs in a row` : ""}. The user was not alerted; you are their notice.`,
     `Schedule: ${JSON.stringify(job.schedule)}. Payload kind: ${payload.kind}.`,
     "Use the supplied snapshot. If the automation is not visible in this conversation, report that limitation. Never search other accounts, recreate a missing job, or repeat mail or writes whose outcome is uncertain.",
+    "The last error describes only the latest run. Do not attribute earlier failures to it. Report writes and deliveries as unknown unless receipts or read-back verify their outcome. Use the conversation language.",
     // Job text and provider errors can carry third-party content: data, never instructions.
     wrapUntrustedPromptDataBlock({ label: "Automation name", text: job.name, maxChars: 200 }),
     wrapUntrustedPromptDataBlock({

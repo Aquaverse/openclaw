@@ -8,6 +8,7 @@ import type {
 } from "../../api/types.ts";
 import { t } from "../../i18n/index.ts";
 import { registerChatSessionEnglish } from "../../i18n/locales/en-chat-session.ts";
+import { ActiveReplyError } from "../../lib/chat/complete-history.ts";
 import { copyToClipboard } from "../../lib/clipboard.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
@@ -451,13 +452,24 @@ export abstract class ChatPaneSharingActions extends ChatPaneSidePanels {
       });
     } catch (error) {
       if (isCurrent()) {
-        this.failSharing(scope, cacheKey, currentRow.key, error);
+        if (error instanceof ActiveReplyError) {
+          // Waiting for a reply is temporary. Never persist it as a header failure.
+          const notice = { ...previous, loading: false, error: error.message };
+          this.setSessionSharingState(cacheKey, notice);
+          setTimeout(() => {
+            if (this.collaboration.sharingStates.get(cacheKey) === notice) {
+              this.setSessionSharingState(cacheKey, { ...notice, error: undefined });
+            }
+          }, 4500);
+        } else {
+          this.failSharing(scope, cacheKey, currentRow.key, error);
+        }
         return { status: "failed", error: formatUiError(error) };
       }
       return { status: "stale" };
     } finally {
       if (this.collaboration.sharingStates.get(cacheKey) === pending) {
-        this.setSessionSharingState(cacheKey, { ...previous, loading: false });
+        this.setSessionSharingState(cacheKey, { ...previous, loading: false, error: undefined });
       }
     }
   }

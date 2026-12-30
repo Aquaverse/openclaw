@@ -440,6 +440,24 @@ export function createMarkdownParser(): MarkdownItParser {
         }
         const href = String(open.attrGet("href") ?? "");
         const url = parseWebLinkHref(href);
+        if (
+          url?.hostname === "docs.google.com" &&
+          url.pathname.startsWith("/spreadsheets/") &&
+          label?.type === "text" &&
+          end === index + 2
+        ) {
+          const gid =
+            new URLSearchParams(url.hash.slice(1)).get("gid") ?? url.searchParams.get("gid");
+          const suffix = label.content.match(/\s*[(（]gid=(\d+)[)）]\s*$/u);
+          if (
+            suffix &&
+            suffix[1] === gid &&
+            suffix.index &&
+            label.content.slice(0, suffix.index).trim()
+          ) {
+            label.content = label.content.slice(0, suffix.index);
+          }
+        }
         const github = url && isGitHubHost(url.hostname);
         if (url && !github && label && state.env.linkFavicons) {
           const favicon = new state.Token("link_favicon", "img", 0);

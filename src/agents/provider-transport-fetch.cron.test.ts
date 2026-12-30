@@ -253,3 +253,39 @@ it.each(["reset", "aborted", "unowned", "exhausted", "disabled", "redirected"])(
     expect(fetchWithSsrFGuardMock).toHaveBeenCalledOnce();
   },
 );
+
+it.each([false, true])(
+  "limits pre-header socket recovery to safe scheduled requests (unsafe=%s)",
+  async (unsafe) => {
+    vi.useFakeTimers();
+    const check = createScheduledCheck("check sheets", false);
+    check.replayUnsafe = unsafe;
+    const assertCurrent = vi.fn();
+    const failure = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("closed"), { code: "UND_ERR_SOCKET" }),
+    });
+    fetchWithSsrFGuardMock.mockRejectedValueOnce(failure);
+    if (!unsafe) {
+      fetchWithSsrFGuardMock.mockResolvedValueOnce({
+        response: new Response("ok"),
+        finalUrl: url,
+        release: async () => {},
+      });
+    }
+    const pending = withModelTransportContext(
+      { runId: "scheduled", requestId: "scheduled:model:9", scheduled: { check, assertCurrent } },
+      () => buildGuardedModelFetch(model, 120000)(url, { method: "POST", body }),
+    );
+    const result = pending.catch((error) => error);
+    await vi.advanceTimersByTimeAsync(2000);
+    if (unsafe) {
+      expect(await result).toBe(failure);
+    } else {
+      expect((await result).status).toBe(200);
+      expect(assertCurrent).toHaveBeenCalled();
+    }
+    expect(fetchWithSsrFGuardMock.mock.calls.map(([opts]) => opts.init.body)).toEqual(
+      unsafe ? [body] : [body, body],
+    );
+  },
+);

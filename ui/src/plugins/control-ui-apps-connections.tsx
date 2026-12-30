@@ -524,6 +524,9 @@ function AppsConnectionsSurface(
                             ? props.copy.needsAttention
                             : props.copy.connected
                         }
+                        needsAttention={
+                          resolveChannelHealth(channel, props.channels) === "attention"
+                        }
                         meta={connectionMeta()}
                         disconnectAction={props.copy.disconnect}
                         manageAction={props.copy.manage}

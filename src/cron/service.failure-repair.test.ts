@@ -225,6 +225,10 @@ describe("CronService failure repair", () => {
         "failed 3 runs in a row",
       );
 
+      expect(f.runCronFailureRepair.mock.calls[1]?.[0]?.message).toContain(
+        "The last error describes only the latest run",
+      );
+
       // A different failure is news.
       f.runIsolatedAgentJob.mockResolvedValue({ status: "error", error: "wrong model id" });
       await f.cron.run(job.id, "force");

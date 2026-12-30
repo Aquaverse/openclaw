@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { createTransport } from "nodemailer";
@@ -22,10 +23,10 @@ type OutgoingMessage = {
   text: string;
 };
 
-async function openImap(account: ImapAccountConfig, assertCurrent?: () => void) {
+async function openImap(account: ImapAccountConfig, assertCurrent?: () => void, verify = false) {
   let proxy: string | undefined;
-  for (;;) {
-    if (proxy) {
+  for (let attempt = 0; ; attempt++) {
+    if (attempt) {
       assertCurrent?.();
     }
     const start = performance.now();
@@ -46,13 +47,21 @@ async function openImap(account: ImapAccountConfig, assertCurrent?: () => void) 
     } catch (error) {
       client.close();
       logMailAttempt("imap", "connect", proxy, start, mailFailure(error));
-      if (proxy || !canRetryMailConnection(error)) {
+      if (!canRetryMailConnection(error) || attempt >= 2) {
         throw error;
       }
-      proxy = await mailProxy(account.host, account.port);
-      if (!proxy) {
+      // Only verification may make a final direct attempt after a failed tunnel.
+      if (attempt === 0) {
+        proxy = await mailProxy(account.host, account.port);
+        if (proxy) {
+          continue;
+        }
+      }
+      if (!verify || (attempt === 1 && !proxy)) {
         throw error;
       }
+      proxy = undefined;
+      await delay(500);
     }
   }
 }
@@ -154,7 +163,7 @@ export async function testEmailConnection(
   if (protocol !== "smtp") {
     let client: ImapFlow | undefined;
     try {
-      client = await openImap(account, assertCurrent);
+      client = await openImap(account, assertCurrent, true);
       await client.mailboxOpen(account.mailbox, { readOnly: true });
     } catch (cause) {
       throw mailConnectionError("IMAP", account.host, account.port, cause);

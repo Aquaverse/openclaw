@@ -29,7 +29,7 @@ export function mailFailure(error: unknown) {
     return "dns";
   }
   if (
-    /^(ECONNRESET|ECONNREFUSED|ENETDOWN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ETIMEOUT|EPIPE|EConnectionClosed)$/.test(
+    /^(EPROXY|ECONNRESET|ECONNREFUSED|ENETDOWN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ETIMEOUT|EPIPE|EConnectionClosed)$/.test(
       networkCode,
     )
   ) {

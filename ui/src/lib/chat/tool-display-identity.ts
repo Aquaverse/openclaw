@@ -4,6 +4,8 @@ import {
   defaultTitle,
   normalizeToolDisplayName,
 } from "../../../../src/agents/tool-display-name.js";
+import { isAutomationsToolName } from "../../../../src/agents/tools/automations-tool-name.js";
+import { t } from "../../i18n/index.ts";
 import { resolveToolDisplayIcon } from "./tool-display-icon.ts";
 
 const TOOL_MAP: Record<string, ToolDisplaySpec> = SHARED_TOOL_DISPLAY_JSON.tools;
@@ -14,7 +16,9 @@ export function resolveToolDisplayIdentity(toolName?: string) {
   const spec = TOOL_MAP[name.toLowerCase()];
   return {
     name,
-    label: spec?.label ?? spec?.title ?? defaultTitle(name),
+    label: isAutomationsToolName(name.toLowerCase())
+      ? t("tabs.cron")
+      : (spec?.label ?? spec?.title ?? defaultTitle(name)),
     icon: resolveToolDisplayIcon(name),
   };
 }

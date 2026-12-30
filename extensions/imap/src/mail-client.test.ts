@@ -480,3 +480,15 @@ it.each(["EAUTH", "ETLS"])("does not reattempt %s through a proxy", async (code)
   await expect(testEmailConnection(account(), "smtp")).rejects.toThrow();
   expect(smtp.verify).toHaveBeenCalledOnce();
 });
+
+it("recovers a verification after both a direct reset and a failed proxy tunnel", async () => {
+  configureProxy();
+  imap.connect
+    .mockRejectedValueOnce(Object.assign(new Error("reset"), { code: "ECONNRESET" }))
+    .mockRejectedValueOnce(Object.assign(new Error("tunnel"), { code: "EPROXY" }));
+  const current = vi.fn();
+  await expect(testEmailConnection(account(), "imap", current)).resolves.toEqual({ imap: "ok" });
+  expect(imap.connect).toHaveBeenCalledTimes(3);
+  expect(current).toHaveBeenCalledTimes(2);
+  expect(smtp.verify).not.toHaveBeenCalled();
+});

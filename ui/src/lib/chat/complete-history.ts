@@ -6,6 +6,8 @@ import { nativeHistoryMessageIdentity } from "./history-message-identity.ts";
 
 registerSessionOrganizationSharedEnglish();
 
+export class ActiveReplyError extends Error {}
+
 /** Read one coherent conversation independently of the rendered history window. */
 export async function loadCompleteChatHistory({
   client,
@@ -33,7 +35,7 @@ export async function loadCompleteChatHistory({
       offset,
     });
     if (activeRunError && (page.inFlightRun || page.sessionInfo?.hasActiveRun)) {
-      throw new Error(activeRunError);
+      throw new ActiveReplyError(activeRunError);
     }
     return page;
   };

@@ -3,6 +3,7 @@ import type { GatewaySessionRow, SessionVisibility } from "../../api/types.ts";
 import { showConfirmDialog } from "../../components/confirm-dialog.ts";
 import { t } from "../../i18n/index.ts";
 import { registerChatSessionSharingEnglish } from "../../i18n/locales/en-chat-session-sharing.ts";
+import { copyToClipboard } from "../../lib/clipboard.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import { registerEnglishCatalog } from "../../lib/reactive/i18n.ts";
 import { readSessionMethodAccess } from "../../lib/session-method-access.ts";
@@ -78,12 +79,17 @@ export async function setSessionPublicShare(
       publicUrl: snapshot.item?.url,
       result: { ...previous.result, publicShare: snapshot.item ?? undefined },
     });
-    showToast({
-      severity: "success",
-      message: t(
-        enabled ? "chat.sessionSharing.publicEnabled" : "chat.sessionSharing.publicDisabled",
-      ),
-    });
+    if (enabled && snapshot.item?.url) {
+      const copied = await copyToClipboard(snapshot.item.url, callbacks.isCurrent);
+      if (callbacks.isCurrent()) {
+        showToast({
+          severity: copied ? "success" : "warning",
+          message: t(copied ? "common.copied" : "chat.sessionSharing.snapshotCopyFailed"),
+        });
+      }
+    } else if (!enabled) {
+      showToast({ severity: "success", message: t("chat.sessionSharing.publicDisabled") });
+    }
     return { status: "success" };
   }
   if (enabled) {

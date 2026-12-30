@@ -8,7 +8,7 @@ import {
   WIDGET_PROMPT_EVENT,
   type WidgetPromptEventDetail,
 } from "../../../components/mcp-app-security.ts";
-import { t } from "../../../i18n/index.ts";
+import { i18n, t } from "../../../i18n/index.ts";
 import type { ToolCard } from "../../../lib/chat/chat-types.ts";
 import type { DiffLine } from "../../../lib/chat/tool-call-diff.ts";
 import { extractToolCardsCached } from "../../../lib/chat/tool-cards.ts";
@@ -938,4 +938,17 @@ it("opens the original execution receipt without repeating it in the expanded ch
   expect(onOpenSidebar).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "tool-output", card: execution }),
   );
+});
+
+it("localizes the automation label on completed tool cards", async () => {
+  onTestFinished(() => i18n.setLocale("en"));
+  await i18n.setLocale("zh-CN");
+  const container = await mountCard({
+    id: "schedule-check",
+    name: "automations",
+    args: { action: "get" },
+    completed: true,
+    outputText: "ok",
+  });
+  expect(container.textContent).toContain("自动化");
 });

@@ -2,13 +2,14 @@
 /* @vitest-environment-options {"url":"http://chat-pane-sharing.test/"} */
 
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createDeferred } from "../../../../test/helpers/promise.js";
 import type {
   GatewaySessionRow,
   SessionMembersListEvidenceResult,
   SessionVisibility,
 } from "../../api/types.ts";
+import { i18n } from "../../i18n/index.ts";
 import { sessionsResult } from "../../lib/sessions/session-capability.test-support.ts";
 import type { SessionRefreshOutcome } from "../../lib/sessions/session-capability.ts";
 import type { GatewayRequestHandler } from "../../test-helpers/gateway-client.ts";
@@ -292,6 +293,14 @@ describe("public session sharing", () => {
         return true;
       });
       await pane.loadSessionSharing(row);
+      if (scenario === "running") {
+        onTestFinished(() => i18n.setLocale("en"));
+        await i18n.setLocale("zh-CN");
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+      }
       await pane.setSessionPublicShare(row, true);
       expect(confirmPublicShare).toHaveBeenCalledTimes(
         ["offline", "changed", "edited", "allowed"].includes(scenario) ? 1 : 0,
@@ -299,8 +308,13 @@ describe("public session sharing", () => {
       expect(writes).toHaveLength(scenario === "allowed" ? 1 : 0);
       if (scenario === "edited" || scenario === "running") {
         expect(sharingState(pane, row)?.error).toMatch(
-          scenario === "edited" ? /conversation changed/i : /reply.*finish/i,
+          scenario === "edited" ? /conversation changed/i : /助手正在回复，尚未开始分享/,
         );
+      }
+      if (scenario === "running") {
+        vi.advanceTimersByTime(5000);
+        vi.useRealTimers();
+        expect(sharingState(pane, row)?.error).toBeUndefined();
       }
     },
   );
@@ -364,6 +378,10 @@ describe("public session sharing", () => {
     expect(await pane.setSessionPublicShare(row, true)).toEqual({ status: "cancelled" });
     expect(published).toBe(false);
     expect(await pane.setSessionPublicShare(row, true)).toEqual({ status: "success" });
+    expect(confirmPublicShare).toHaveBeenCalledWith(
+      expect.objectContaining({ confirmLabel: "Create and copy link" }),
+    );
+    expect(copyPublicShare).toHaveBeenCalledWith(item.url, expect.any(Function));
     expect(request).toHaveBeenCalledWith(
       "nexus.shares.snapshot",
       expect.objectContaining({

@@ -65,6 +65,7 @@ openclaw-plugin-apps-connections openclaw-channels-page {
 
 .apps-connections__card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 14px;
   min-height: 180px;
@@ -128,22 +129,25 @@ openclaw-plugin-apps-connections openclaw-channels-page {
 }
 
 .apps-connections__card-heading {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
 
+.apps-connections__card-heading .apps-connections__row-copy {
+  flex: 1 1 140px;
+  overflow-wrap: anywhere;
+}
 .apps-connections__card-status {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--ok);
   font-size: var(--control-ui-text-xs);
-  white-space: nowrap;
 }
 
 .apps-connections__card-status--attention {
-  grid-column: 2 / -1;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  flex-basis: 100%;
   color: var(--warn);
 }
 
@@ -156,6 +160,7 @@ openclaw-plugin-apps-connections openclaw-channels-page {
 
 .apps-connections__card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: auto;
@@ -253,9 +258,10 @@ openclaw-plugin-apps-connections openclaw-channels-page {
 }
 
 .apps-connections__row-status {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-size: var(--control-ui-text-xs);
-  white-space: nowrap;
 }
 
 .apps-connections__dialog {
@@ -478,12 +484,8 @@ openclaw-plugin-apps-connections openclaw-channels-page {
     min-height: 0;
   }
 
-  .apps-connections__card-heading {
-    grid-template-columns: 36px minmax(0, 1fr);
-  }
-
   .apps-connections__card-status {
-    grid-column: 2;
+    flex-basis: 100%;
   }
 
   .apps-connections__dialog-body {

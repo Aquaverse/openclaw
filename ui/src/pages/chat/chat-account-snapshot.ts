@@ -124,7 +124,7 @@ export async function previewAccountSnapshot(
     message: t("chat.sessionSharing.snapshotNotice"),
     details,
     confirmLabel: t(
-      update ? "chat.sessionSharing.updateSnapshot" : "chat.sessionSharing.publicConfirmEnable",
+      update ? "chat.sessionSharing.updateAndCopy" : "chat.sessionSharing.createAndCopy",
     ),
     danger: true,
     canConfirm: target.isCurrent,

@@ -284,6 +284,21 @@ class I18nManager {
 // Canonical translations take precedence as soon as the locale refresh supplies them.
 const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
   "zh-CN": {
+    "chat.sessionSharing.localOnly": "请先关闭之前的本地链接，再创建分享链接。",
+    "chat.sessionSharing.publishSnapshot": "创建只读分享链接？",
+    "chat.sessionSharing.updateSnapshot": "更新分享内容",
+    "chat.sessionSharing.createAndCopy": "创建并复制分享链接",
+    "chat.sessionSharing.updateAndCopy": "更新并复制新链接",
+    "chat.sessionSharing.snapshotCopyFailed": "分享链接已生成，请在分享菜单中手动复制。",
+    "chat.sessionSharing.snapshotRunning": "助手正在回复，尚未开始分享。请等回复结束后再试。",
+    "chat.sessionSharing.snapshotNotice":
+      "请检查下方文字是否包含隐私信息。任何持有个人分享链接的人都能阅读。工作区链接仅限已登录的同一工作区有效成员阅读。更新后旧链接失效。附件和之后的消息不会分享，撤销链接无法收回已保存的副本。",
+    "chat.sessionSharing.snapshotChanged": "对话已变化，请重新预览后分享。",
+    "chat.sessionSharing.snapshotPolicyUnavailable":
+      "暂时无法验证隐私策略，请重新打开分享菜单后重试。",
+    "chat.sessionSharing.snapshotRestricted": "工作区策略禁止分享此内容。",
+    "chat.sessionSharing.emptySnapshot": "没有可分享的对话文字。",
+    "chat.sessionSharing.largeSnapshot": "对话超过 20 MB 的分享上限。",
     "chat.attachments.previewAuth": "请重新登录后预览文件。",
     "chat.attachments.previewDenied": "此文件的访问权限受限。",
     "chat.attachments.previewNetwork": "预览加载失败，请检查网络后重试。",
@@ -432,6 +447,21 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
       "将移除此渠道所有账号的本地配置。依赖此渠道的对话操作和定时任务可能失败。外部凭据和令牌可能仍然有效，请在服务商的安全设置中撤销授权。",
   },
   "zh-TW": {
+    "chat.sessionSharing.localOnly": "請先關閉先前的本機連結，再建立分享連結。",
+    "chat.sessionSharing.publishSnapshot": "建立唯讀分享連結？",
+    "chat.sessionSharing.updateSnapshot": "更新分享內容",
+    "chat.sessionSharing.createAndCopy": "建立並複製分享連結",
+    "chat.sessionSharing.updateAndCopy": "更新並複製新連結",
+    "chat.sessionSharing.snapshotCopyFailed": "連結已建立，請在分享選單中手動複製。",
+    "chat.sessionSharing.snapshotRunning": "助理正在回覆，尚未開始分享。請等回覆結束後再試。",
+    "chat.sessionSharing.snapshotNotice":
+      "請檢查下方文字是否包含隱私資訊。任何持有個人分享連結的人都能閱讀。工作區連結僅限已登入的同一工作區有效成員閱讀。更新後舊連結失效。附件和之後的訊息不會分享，撤銷連結無法收回已儲存的副本。",
+    "chat.sessionSharing.snapshotChanged": "對話已變更，請重新預覽後分享。",
+    "chat.sessionSharing.snapshotPolicyUnavailable":
+      "暫時無法驗證隱私權政策，請重新開啟分享選單後再試。",
+    "chat.sessionSharing.snapshotRestricted": "工作區政策禁止分享此內容。",
+    "chat.sessionSharing.emptySnapshot": "沒有可分享的對話文字。",
+    "chat.sessionSharing.largeSnapshot": "對話超過 20 MB 的分享上限。",
     "configForm.channelDescriptions.a2a": "透過 A2A v1.0 通訊協定連線至外部智慧體。",
     "configForm.channelDescriptions.buzz": "將智慧體連線至 Buzz 團隊聊天室。",
     "configForm.channelDescriptions.discord": "目前已提供完善的 Discord 支援。",

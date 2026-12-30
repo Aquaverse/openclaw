@@ -92,7 +92,11 @@ export function mailErrorHint(message: string, protocol: "SMTP" | "IMAP") {
   ) {
     return "authError";
   }
-  if (/ECONNRESET|ENETUNREACH|EHOSTUNREACH|EPIPE|ProxyError/i.test(message)) {
+  if (
+    /ECONNRESET|ENETUNREACH|EHOSTUNREACH|EPIPE|EPROXY|ProxyError|EConnectionClosed|ENETDOWN/i.test(
+      message,
+    )
+  ) {
     return "mailNetworkError";
   }
   return "failed";

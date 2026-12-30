@@ -1,5 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import type { AgentActivityItem } from "../../../../../packages/gateway-protocol/src/schema/logs-chat.js";
+import { isAutomationsToolName } from "../../../../../src/agents/tools/automations-tool-name.ts";
 import { Icon } from "../../../components/solid/icon.tsx";
 import { registerChatToolLabelsEnglish } from "../../../i18n/locales/en-chat-tool-labels.ts";
 import { resolveToolCardOutcome } from "../../../lib/chat/tool-cards.ts";
@@ -90,7 +91,13 @@ export function PreparedActivityRow(props: {
         </span>
         <span class="chat-tool-disclosure__content">
           <span class="chat-tool-row__title">
-            {props.activity.title || resolveToolDisplayIdentity(props.activity.name ?? "").label}
+            {props.activity.title &&
+            !(
+              isAutomationsToolName(props.activity.name ?? "") &&
+              /^(automations|cron)$/i.test(props.activity.title)
+            )
+              ? props.activity.title
+              : resolveToolDisplayIdentity(props.activity.name ?? "").label}
           </span>
         </span>
         <span

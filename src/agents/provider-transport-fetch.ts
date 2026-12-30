@@ -406,15 +406,19 @@ export function buildGuardedModelFetch(
       try {
         result = await fetchWithProviderHttpGuard(guarded);
       } catch (error) {
-        // Only a failed connection establishment proves this attempt sent no payload.
-        // Resets, redirects, body/headers timeouts and ambiguous writes stay with the
-        // existing failure policy. Never restart the turn or invoke a tool here.
+        // A pre-header socket close can follow dispatch. Only retry the same buffered
+        // scheduled inference when no tool side effect or recovery replay is possible.
         const code =
           asOptionalObjectRecord(asOptionalObjectRecord(error)?.cause)?.code ??
           asOptionalObjectRecord(error)?.code;
         const elapsedMs = Date.now() - fetchStartedAt;
+        const retrySocket =
+          code === "UND_ERR_SOCKET" &&
+          scheduled?.check.retry === "available" &&
+          !scheduled.check.replayUnsafe &&
+          !scheduled.check.modelRetried;
         if (
-          (code !== "UND_ERR_CONNECT_TIMEOUT" && code !== "EAI_AGAIN") ||
+          (code !== "UND_ERR_CONNECT_TIMEOUT" && code !== "EAI_AGAIN" && !retrySocket) ||
           !transport?.runId ||
           transport.disableConnectRetry ||
           transport.connectRetried ||
@@ -431,6 +435,9 @@ export function buildGuardedModelFetch(
           throw error;
         }
         transport.connectRetried = true;
+        if (retrySocket) {
+          scheduled.check.modelRetried = true;
+        }
         log.warn(
           `[model-fetch] reconnect=1 code=${code} elapsedMs=${elapsedMs}${diagnosticContext}`,
         );
