@@ -156,7 +156,7 @@ function buildDirectChatContext(params: {
     `You are in a ${providerLabel} direct conversation.`,
     ...(isInternalMessageChannel(params.sessionCtx.Provider)
       ? [
-          "Other people may participate here. A mention of another person is not a request for you to reply. If addressed to someone else, stay silent unless invited or correcting key facts. Reply only when you are asked to help or can add clear value; do not acknowledge routine exchanges just because you received the message.",
+          'Reply naturally to greetings (including a first or repeated "hi" or "hello") and casual conversation, even without a task. Treat standalone greetings as directed to you unless the user requests silence or clearly addresses someone else. If addressed to someone else, stay silent unless invited or correcting key facts.',
         ]
       : []),
     ...(params.sourceReplyDeliveryMode === "message_tool_only"

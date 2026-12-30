@@ -81,6 +81,20 @@ it("keeps prompt helpers off the heavy group runtime", async () => {
   vi.doUnmock("./groups.runtime.js");
 });
 
+it("treats direct WebChat greetings as conversation without inviting group chatter", () => {
+  for (const toolOnly of [false, true]) {
+    const direct = sourceContext("webchat", "direct", toolOnly);
+    expect(direct).toContain("Reply naturally to greetings");
+    expect(direct).toContain("casual conversation");
+    expect(direct).toContain("If addressed to someone else, stay silent");
+    expect(direct).toContain("NO_REPLY");
+    expect(direct).not.toContain("do not acknowledge routine exchanges");
+    expect(sourceContext("webchat", "group", toolOnly)).not.toContain(
+      "Reply naturally to greetings",
+    );
+  }
+});
+
 it("keeps untrusted group labels and members out of trusted guidance", () => {
   const context = groups.buildSourceConversationContext({
     sessionCtx: {
