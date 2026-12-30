@@ -1,4 +1,4 @@
-// Values are the formatted A:K columns from one dedicated worksheet.
+// Values are the literal A:M columns from one dedicated worksheet.
 // No network or credentials: the connected Sheets tools own all reads and writes.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -38,6 +38,14 @@ export function plan({
   if (!Array.isArray(events) || !Array.isArray(values)) {
     throw new Error("Expected events and sheet rows");
   }
+  if (
+    values.some(
+      (row) =>
+        !Array.isArray(row) || row.length > 13 || row.some((cell) => typeof cell !== "string"),
+    )
+  ) {
+    throw new Error("Unknown sheet layout; read literal text columns A:M");
+  }
   const reviewHeader = ["核对状态", "待确认原因"];
   const hasReview = reviewHeader.every((v, i) => values[0]?.[11 + i] === v);
   if (!hasReview && values.some((row) => row.slice(11, 13).some(Boolean))) {
@@ -68,6 +76,9 @@ export function plan({
     });
     target.push({ range, values: [patch], expectedValues: before.length ? [before] : [] });
   };
+  if (!values.length && events.some((event) => event.updateOnly === true)) {
+    throw new Error("Missing tracker; verify the worksheet and task IDs before updating");
+  }
   if (!values.length) {
     change(1, columns);
   } else if (columns.some((v, i) => v !== values[0][i])) {
@@ -78,7 +89,7 @@ export function plan({
       continue;
     }
     const row = columns.map((_, i) => text(cells[i]));
-    if (!row[0] || rows.has(row[0]) || cells.some((v) => typeof v !== "string")) {
+    if (!row[0] || rows.has(row[0])) {
       throw new Error("Invalid or duplicate existing task at row " + (index + 1));
     }
     timestamp(row[10]);
@@ -99,6 +110,19 @@ export function plan({
   }
   for (const [id, group] of groups) {
     const existing = rows.get(id);
+    if (
+      !existing &&
+      (group.some((event) => event.updateOnly === true) ||
+        (values.length > 1 &&
+          !group.some((event) => event.create === true && !event.reply && text(event.title))))
+    ) {
+      review.push({
+        id,
+        reason: "未找到任务标识，请核对原记录或明确新增",
+        sources: group.map((e) => e.source),
+      });
+      continue;
+    }
     const row = existing?.row.slice() ?? columns.map(() => "");
     const sources = new Set(row[9].split("\n").filter(Boolean));
     let conflict = "";
@@ -173,6 +197,7 @@ export function plan({
     rows.set(id, { index: existing?.index ?? next++, row, original: existing?.original });
   }
   const weekly = [];
+  const restore = [];
   for (const { row, index, original } of rows.values()) {
     if (row.some((value, i) => value !== original?.[i])) {
       change(index, row);
@@ -208,15 +233,48 @@ export function plan({
       }
       change(index, reason ? ["待核", reason] : ["", ""], true);
     }
+    // Only existing tasks can be restored. Check the full post-write row, including review cells.
+    if (original && readback === undefined) {
+      const before = values[index - 1],
+        after = expected[index - 1];
+      const undo = Array.from({ length: 13 }, (_, i) => {
+        const prior = before[i] ?? "";
+        if (prior === (after[i] ?? "")) {
+          return null;
+        }
+        return prior ? "'" + prior : "";
+      });
+      if (undo.some((v) => v !== null)) {
+        restore.push({
+          range: "A" + index + ":M" + index,
+          values: [undo],
+          expectedValues: [after],
+        });
+      }
+    }
     weekly.push({ ...task, sources: row[9].split("\n") });
   }
   const missingChannels = ["mail", "github", "fireflies", "wechat"].filter(
     (k) => channels[k] !== "checked",
   );
   weekly.sort(
-    (a, b) => (a.priority || "~").localeCompare(b.priority || "~") || a.due.localeCompare(b.due),
+    (a, b) =>
+      (a.priority || "~").localeCompare(b.priority || "~") ||
+      a.due.localeCompare(b.due) ||
+      a.owner.localeCompare(b.owner) ||
+      a.id.localeCompare(b.id),
   );
-  // Read back formatted A:M. A moved row or a partial Sheets write requires
+  const groupsByDay = new Map();
+  for (const task of weekly) {
+    const key = JSON.stringify([task.owner, task.due]);
+    const group = groupsByDay.get(key) ?? { owner: task.owner, due: task.due, tasks: [] };
+    group.tasks.push(task);
+    groupsByDay.set(key, group);
+  }
+  const deliveries = [...groupsByDay.values()].toSorted(
+    (a, b) => (a.due || "~").localeCompare(b.due || "~") || a.owner.localeCompare(b.owner),
+  );
+  // Read back literal A:M. A moved row or a partial Sheets write requires
   // replanning against the new sheet, never replaying the original ranges.
   const verified =
     readback === undefined
@@ -268,6 +326,7 @@ export function plan({
       [
         t.id,
         t.title,
+        t.priority || "优先级待核",
         t.owner || "负责人待核",
         t.status || "进度待核",
         t.due || "日期待核",
@@ -280,6 +339,8 @@ export function plan({
     .join("\n");
   return {
     verified,
+    restore,
+    deliveries,
     writes: readback !== undefined ? [] : writes,
     reviewWrites: readback !== undefined ? [] : reviewWrites,
     weekly,

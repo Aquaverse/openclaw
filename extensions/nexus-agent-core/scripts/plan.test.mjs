@@ -197,3 +197,61 @@ test("guard new and existing rows using the original snapshot, skipping unchange
   assert.equal(change.values[0][0], null);
   assert.equal(change.values[0][5], "'阻塞");
 });
+
+test("sync never appends a missing update or overwrites a delivery after a sort", () => {
+  const sheet = [
+    ...values,
+    ...["3", "4"].map((n) =>
+      values[1].map((v, i) => (i === 0 ? "repo#" + n : i === 1 ? "Task " + n : v)),
+    ),
+  ];
+  const update = { ...base, at: "2026-12-24T08:00:00Z", status: "阻塞" };
+  const missing = { ...update, id: "missing", title: "Renamed" };
+  assert.throws(() => plan({ events: [{ ...missing, updateOnly: true }] }), /Missing tracker/);
+  const blocked = plan({ values: sheet, events: [missing] });
+  assert.deepEqual(blocked.writes, []);
+  assert.match(blocked.review[0].reason, /标识/);
+  assert.equal(plan({ values: sheet, events: [{ ...missing, create: true }] }).writes.length, 1);
+  const sorted = [sheet[0], sheet[2], sheet[3], sheet[4], sheet[1]];
+  const result = plan({ values: sorted, events: [update] });
+  assert.deepEqual(
+    result.writes.map((w) => w.range),
+    ["A5:K5"],
+  );
+  const copy = structuredClone(sorted);
+  const apply = (w) =>
+    w.values[0].forEach((cell, i) => {
+      if (cell !== null) {
+        copy[4][i] = cell.slice(1);
+      }
+    });
+  apply(result.writes[0]);
+  const [undo] = result.restore;
+  assert.deepEqual(undo.expectedValues, [copy[4]]);
+  assert.equal(undo.values[0][0], null);
+  apply(undo);
+  assert.deepEqual(copy, sorted);
+});
+test("reject a mismatched field mapping and preserve delivery details in the first plan", () => {
+  const bad = structuredClone(values);
+  bad[0][3] = "Other";
+  assert.throws(() => plan({ values: bad, events: [base] }), /layout/);
+  assert.throws(
+    () => plan({ values: [...values, [...values[1], "", "", "custom"]], events: [] }),
+    /layout/,
+  );
+  const events = [
+    { ...base, owner: "B", priority: "P2", due: "2026-12-25" },
+    { ...base, id: "a", title: "Another" },
+  ];
+  const result = plan({ events });
+  assert.deepEqual(
+    result.deliveries.map((x) => [x.owner, x.due, x.tasks.map((t) => t.id)]),
+    [
+      ["A", base.due, ["a"]],
+      ["B", "2026-12-25", [base.id]],
+    ],
+  );
+  assert.match(result.summary, /P1/);
+  assert.deepEqual(plan({ events: events.toReversed() }).deliveries, result.deliveries);
+});
