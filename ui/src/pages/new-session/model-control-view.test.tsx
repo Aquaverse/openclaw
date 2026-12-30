@@ -7,6 +7,7 @@ import { mergeCatalog } from "../../i18n/lib/merge-catalog.ts";
 import { captureI18nStateForTesting } from "../../i18n/lib/translate.test-support.ts";
 import { en } from "../../i18n/locales/en.ts";
 import { invalidateModelCatalogCache } from "../../lib/model-catalog-cache.ts";
+import { loadModelCatalog, readModelCatalog } from "../../lib/model-catalog-store.ts";
 import { registerEnglishCatalog } from "../../lib/reactive/i18n.ts";
 import { installModelPickerLayout } from "../../test-helpers/model-picker-layout.ts";
 import { mountSolid } from "../../test-helpers/mount-solid.ts";
@@ -67,48 +68,70 @@ it("keeps the /new PII choice visible through model-control resets", async () =>
   }
 });
 
-it("rechecks a cooled /new model before enabling PII without reopening the picker", async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-  const control = new NewSessionModelControl(() => undefined);
-  onTestFinished(() => {
-    control.reset();
-    vi.useRealTimers();
-  });
-  const model = {
-    id: "demo",
-    provider: "fixture",
-    name: "Demo",
-    supportsPiiReplace: true,
-    agentRuntime: { id: "openclaw", source: "model" as const },
-  };
-  const { context, request } = contextWith([
-    {
-      ...model,
-      available: false,
-      unavailableReason: "cooldown",
-      unavailableUntil: Date.now() + 30_000,
-    },
-  ]);
-  const agent = { id: "main", model: { primary: "fixture/demo" } };
-  const options = { agent, agentId: agent.id, context, sending: false };
-  control.load(context, agent.id, true, { agent });
-  await control.metadataRead;
-  const view = mountSolid(() => <NewSessionModelControlView control={control} options={options} />);
-  const toggle = () => view.container.querySelector<HTMLButtonElement>("[data-pii-replace]");
-  const pending = deferred<ModelCatalogResult>();
-  request.mockReturnValueOnce(pending.promise);
-  await vi.advanceTimersByTimeAsync(29_999);
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(toggle()?.disabled).toBe(true);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(request.mock.calls.map(([method]) => method)).toEqual(["models.list", "models.list"]);
-  expect(toggle()?.disabled).toBe(true);
-  pending.resolve({ models: [{ ...model, available: true }] });
-  await control.metadataRead;
-  flush();
-  expect(toggle()?.disabled).toBe(false);
-  expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
-});
+it.each(["timer", "display read", "shared refresh"] as const)(
+  "rechecks a cooled /new model once for both drafts after %s before enabling PII",
+  async (trigger) => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const controls = Array.from({ length: 2 }, () => new NewSessionModelControl(() => undefined));
+    onTestFinished(() => {
+      controls.forEach((control) => control.reset());
+      vi.useRealTimers();
+    });
+    const model = {
+      id: "demo",
+      provider: "fixture",
+      name: "Demo",
+      supportsPiiReplace: true,
+      agentRuntime: { id: "openclaw", source: "model" as const },
+    };
+    const { context, request } = contextWith([
+      {
+        ...model,
+        available: false,
+        unavailableReason: "cooldown",
+        unavailableUntil: Date.now() + 30_000,
+      },
+    ]);
+    const agent = { id: "main", model: { primary: "fixture/demo" } };
+    const options = { agent, agentId: agent.id, context, sending: false };
+    for (const control of controls) {
+      control.load(context, agent.id, true, { agent });
+      await control.metadataRead;
+    }
+    const views = controls.map((control) =>
+      mountSolid(() => <NewSessionModelControlView control={control} options={options} />),
+    );
+    const toggles = () =>
+      views.map((view) => view.container.querySelector<HTMLButtonElement>("[data-pii-replace]"));
+    const pending = deferred<ModelCatalogResult>();
+    request.mockReturnValueOnce(pending.promise);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(toggles().map((toggle) => toggle?.disabled)).toEqual([true, true]);
+    const client = context.gateway.snapshot.client!;
+    const scope = { agentId: agent.id };
+    let refresh;
+    if (trigger === "shared refresh") {
+      refresh = loadModelCatalog(client, { ...scope, refresh: true });
+    } else {
+      if (trigger === "display read") {
+        vi.setSystemTime(Date.now() + 1);
+        readModelCatalog(client, scope);
+      }
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(request.mock.calls.map(([method]) => method)).toEqual(["models.list", "models.list"]);
+    expect(toggles().map((toggle) => toggle?.disabled)).toEqual([true, true]);
+    pending.resolve({ models: [{ ...model, available: true }] });
+    await Promise.all([refresh, ...controls.map((control) => control.metadataRead)]);
+    flush();
+    expect(toggles().map((toggle) => toggle?.disabled)).toEqual([false, false]);
+    expect(toggles().map((toggle) => toggle?.getAttribute("aria-pressed"))).toEqual([
+      "false",
+      "false",
+    ]);
+  },
+);
 
 it("keeps one mounted model view live without depending on draft revisions", async () => {
   installModelPickerLayout();

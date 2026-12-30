@@ -80,11 +80,10 @@ export class ModelCatalogReader {
         return;
       }
       globalThis.clearTimeout(expiryTimer);
-      const deadline = modelCatalogExpiresAt(client, scope);
-      if (deadline === undefined || !Number.isFinite(deadline)) {
+      const delay = (modelCatalogExpiresAt(client, scope) ?? 0) - Date.now();
+      if (!Number.isFinite(delay)) {
         return;
       }
-      const delay = deadline - Date.now();
       if (delay <= 0) {
         // An active read owns the next publication. Never poll an already expired reply.
         if (waking && !this.pending) {
@@ -105,11 +104,24 @@ export class ModelCatalogReader {
     scheduleExpiry();
     const unwatchCache = subscribeModelCatalogCache(
       client,
-      () => {
+      (update) => {
         if (!this.owns(binding)) {
           return;
         }
-        scheduleExpiry();
+        // A display read can notice expiry before this timer runs. Keep that wake-up
+        // so every active draft can join the shared request, even without a Gateway event.
+        if (!update.expired) {
+          scheduleExpiry();
+        }
+        if (
+          update.type === "published" &&
+          !this.pending &&
+          this.options.recheckOnExpiry?.() &&
+          peekModelCatalog(client, scope)
+        ) {
+          void this.read();
+          return;
+        }
         if (this.failed && peekModelCatalog(client, scope)) {
           this.failed = false;
         }

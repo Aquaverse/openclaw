@@ -16,7 +16,7 @@ import {
 } from "./gateway-availability.ts";
 import {
   invalidateModelCatalogCache,
-  invalidateModelCatalogEntry,
+  expireModelCatalogEntry,
   isModelCatalogRetired,
   beginModelCatalogRead,
   getModelCatalogCache,
@@ -133,7 +133,7 @@ export function peekModelCatalog(
   const key = modelCatalogKey(modelCatalogParams(options));
   const entry = cache?.get(key);
   if (entry?.expiresAt !== undefined && entry.expiresAt <= Date.now()) {
-    invalidateModelCatalogEntry(client, entry);
+    expireModelCatalogEntry(client, entry);
   }
   if (entry?.invalidated && !allowStale) {
     return undefined;
