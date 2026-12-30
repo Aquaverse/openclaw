@@ -1,7 +1,32 @@
+import { SYSTEM_PROMPT_CACHE_BOUNDARY } from "@openclaw/ai/internal/shared";
 import { describe, expect, it } from "vitest";
 import { buildAgentSystemPrompt } from "./system-prompt.js";
 
 describe("system prompt messaging routing", () => {
+  it("keeps quantity guidance in ordinary webchat replies below the cache boundary", () => {
+    const webchat = { workspaceDir: "/tmp/openclaw", runtimeInfo: { channel: "webchat" } };
+    const prompt = buildAgentSystemPrompt(webchat);
+    const guidance = "keep the explicitly stated unit when unambiguous";
+    expect(prompt.indexOf(guidance)).toBeGreaterThan(prompt.indexOf(SYSTEM_PROMPT_CACHE_BOUNDARY));
+    expect(prompt).toContain(
+      "Honor requested conversions, units, and formats such as digits only or JSON.",
+    );
+    expect(buildAgentSystemPrompt({ ...webchat, toolNames: ["message"] })).toContain(guidance);
+    expect(buildAgentSystemPrompt({ ...webchat, promptMode: "minimal" })).not.toContain(guidance);
+    expect(
+      buildAgentSystemPrompt({
+        ...webchat,
+        toolNames: ["message"],
+        sourceReplyDeliveryMode: "message_tool_only",
+      }),
+    ).not.toContain(guidance);
+    const other = buildAgentSystemPrompt({ ...webchat, runtimeInfo: { channel: "telegram" } });
+    expect(other).not.toContain(guidance);
+    expect(other.split(SYSTEM_PROMPT_CACHE_BOUNDARY)[0]).toBe(
+      prompt.split(SYSTEM_PROMPT_CACHE_BOUNDARY)[0],
+    );
+  });
+
   it("routes local HTML publication through the available current-conversation message tool", () => {
     const prompt = (channel: string, toolNames: string[]) =>
       buildAgentSystemPrompt({
