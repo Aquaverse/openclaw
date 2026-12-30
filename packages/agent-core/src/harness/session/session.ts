@@ -15,7 +15,7 @@ import {
   projectPlacedBackgroundResultMessage,
   readBackgroundResultPlacement,
 } from "./background-result-placement.js";
-import { omitPrivacyBlockedTurns } from "./privacy-block.js";
+import { privacyBlockedEntries } from "./privacy-block.js";
 import { selectResetKeptEntries } from "./tool-result-pairing.js";
 import { isTranscriptArtifactProvider } from "./transcript-model.js";
 
@@ -163,8 +163,12 @@ export function* iterateSessionContextEntries<T extends SessionTreeEntry>(
 export function* iterateSessionContextMessages<T extends SessionTreeEntry>(
   pathEntries: readonly T[],
   readEntry: (entry: T) => SessionTreeEntry = (entry) => entry,
+  blocked?: ReadonlySet<T>,
 ): Generator<AgentMessage> {
   for (const selected of iterateSessionContextEntries(pathEntries)) {
+    if (blocked?.has(selected.entry) && selected.entry.type !== "compaction") {
+      continue;
+    }
     const message = projectSessionContextMessage(selected, readEntry);
     if (message) {
       yield message;
@@ -229,8 +233,10 @@ export function buildSessionContext(pathEntries: SessionTreeEntry[]): SessionCon
       model = { provider: entry.message.provider, modelId: entry.message.model };
     }
   }
+  // A compaction cut can hide the tool step that joins multiple steering inputs to one turn.
+  const blocked = privacyBlockedEntries(pathEntries, projectSessionEntryMessage);
   return {
-    messages: omitPrivacyBlockedTurns(Array.from(iterateSessionContextMessages(pathEntries))),
+    messages: Array.from(iterateSessionContextMessages(pathEntries, undefined, blocked)),
     thinkingLevel,
     model,
   };

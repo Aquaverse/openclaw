@@ -144,7 +144,7 @@ export function prepareCompactionEntries(
     return ok(undefined);
   }
 
-  const blocked = privacyBlockedEntries(pathEntries);
+  const blocked = privacyBlockedEntries(pathEntries, getMessageFromEntryForCompaction);
   const readMessage = (entry: SessionTreeEntry) =>
     blocked?.has(entry) ? undefined : getMessageFromEntryForCompaction(entry);
   const prevBoundaryIndex = pathEntries.findLastIndex(

@@ -2,6 +2,7 @@ import {
   CHARS_PER_TOKEN_ESTIMATE,
   estimateStringChars,
 } from "@openclaw/normalization-core/cjk-chars";
+import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { consumeAgentCoreStream, resolveAgentCoreCompleteFn } from "../../runtime-deps.js";
 import type { AgentMessage } from "../../types.js";
 import { convertToLlm } from "../messages.js";
@@ -66,6 +67,18 @@ export interface CollectBranchPathEntriesResult<TEntry extends BranchPathEntry> 
   commonAncestorId: string | null;
 }
 
+function isSessionEntry<T extends BranchPathEntry>(entry: T): entry is T & SessionTreeEntry {
+  const row = asOptionalRecord(entry);
+  if (typeof row?.timestamp !== "string" || typeof row.type !== "string") {
+    return false;
+  }
+  if (row.type !== "message") {
+    return true;
+  }
+  const message = asOptionalRecord(row.message);
+  return typeof message?.role === "string" && typeof message.timestamp === "number";
+}
+
 /** Collect entries that should be summarized before navigating to a different session tree entry. */
 export function collectEntriesForBranchSummaryFromBranches<TEntry extends BranchPathEntry>(
   oldBranch: readonly TEntry[],
@@ -78,7 +91,22 @@ export function collectEntriesForBranchSummaryFromBranches<TEntry extends Branch
     commonAncestorId === null
       ? 0
       : oldBranch.findIndex((entry) => entry.id === commonAncestorId) + 1;
-  return { entries: oldBranch.slice(firstSummarizedIndex), commonAncestorId };
+  const entries = oldBranch.slice(firstSummarizedIndex);
+  // A fork can separate steering inputs from their tool call. Carry the visibility decision
+  // on copies of just those inputs, keeping path ids and the original transcript intact.
+  if (firstSummarizedIndex > 0 && entries.length && oldBranch.every(isSessionEntry)) {
+    const blocked = privacyBlockedEntries(oldBranch, projectSessionEntryMessage);
+    for (const [index, entry] of entries.entries()) {
+      const source = oldBranch[firstSummarizedIndex + index];
+      if (!source || !blocked?.has(source)) {
+        break;
+      }
+      if (source.type === "message" && source.message.role === "user") {
+        entries[index] = { ...entry, message: { ...source.message, excludeFromContext: true } };
+      }
+    }
+  }
+  return { entries, commonAncestorId };
 }
 
 /** Prepare branch entries for summarization within an optional token budget. */
@@ -95,7 +123,7 @@ export function prepareBranchEntries(
       mergeSummaryFileOperations(fileOps, entry.details as BranchSummaryDetails);
     }
   }
-  const blocked = privacyBlockedEntries(entries);
+  const blocked = privacyBlockedEntries(entries, projectSessionEntryMessage);
   for (const entry of entries.toReversed()) {
     if (blocked?.has(entry)) {
       continue;
@@ -204,7 +232,7 @@ export async function generateBranchSummary(
   const { messages, fileOps } = prepareBranchEntries(entries, tokenBudget);
   const conversationText = serializeConversation(convertToLlm(messages));
   if (!conversationText) {
-    const blocked = privacyBlockedEntries(entries);
+    const blocked = privacyBlockedEntries(entries, projectSessionEntryMessage);
     const hasVisibleHistory = entries.some((entry) => {
       if (blocked?.has(entry)) {
         return false;

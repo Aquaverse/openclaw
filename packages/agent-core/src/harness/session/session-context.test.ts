@@ -441,6 +441,52 @@ it("keeps steering input in the rejected tool turn while preserving completed an
   expect(context.messages).toEqual([...accepted, next].map((entry) => entry.message));
 });
 
+it.each([true, false])(
+  "identifies steering at the compaction cut using the preceding tool state (pending: %s)",
+  (pending) => {
+    const first = user("e", pending ? "c" : "d", "additional input");
+    const context = buildSessionContext([
+      user("a", null, "read the image"),
+      toolCall("b", "a", "read"),
+      toolResult("c", "b", "read", "image text"),
+      ...(pending ? [] : [assistant("d", "c", "done")]),
+      first,
+      user("f", "e", "also check the caption"),
+      messageEntry(
+        "g",
+        "f",
+        assistantMessage([], { stopReason: "error", errorMessage: "422 attachment_credential" }),
+      ),
+      compaction("h", "g", "e", "earlier summary", 2_000),
+      user("i", "h", "next"),
+    ]);
+    expect(context.messages).toEqual([
+      expect.objectContaining({ role: "compactionSummary", summary: "earlier summary" }),
+      ...(pending ? [] : [first.message]),
+      expect.objectContaining({ role: "user", content: "next" }),
+    ]);
+  },
+);
+
+it("keeps explicitly retained tool history when the new turn after a reset is denied", () => {
+  const prior = [
+    user("a", null, "read the image"),
+    toolCall("b", "a", "read"),
+    toolResult("c", "b", "read", "prior data"),
+  ];
+  const context = buildSessionContext([
+    ...prior,
+    reset("d", "c", "a"),
+    user("e", "d", "blocked input"),
+    messageEntry(
+      "f",
+      "e",
+      assistantMessage([], { stopReason: "error", errorCode: "privacy_blocked" }),
+    ),
+  ]);
+  expect(context.messages).toEqual(prior.map((entry) => entry.message));
+});
+
 it("keeps ordinary denials and quoted privacy errors in model history", () => {
   const entries = [
     user("a", null, "403 privacy_blocked"),
