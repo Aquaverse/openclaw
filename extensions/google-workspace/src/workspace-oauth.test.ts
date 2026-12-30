@@ -105,13 +105,16 @@ it.each(["drive", "docs", "sheets"] as const)(
   },
 );
 
+const callback = vi.hoisted(() =>
+  vi.fn(async (): Promise<unknown> => ({ type: "authorization_code", code: "fixture" })),
+);
 // mock-isolation: no real browser, loopback listener or Google account.
 vi.mock("openclaw/plugin-sdk/provider-auth-runtime", () => ({
   buildOAuthCallbackOriginResolver: () => () => true,
   generateOAuthState: () => "fixture-state",
   startProviderOAuthLoopbackCallbackServer: async () => ({
     redirectUrl: "http://127.0.0.1:12345/oauth2/callback",
-    waitForCallback: async () => ({ type: "authorization_code", code: "fixture" }),
+    waitForCallback: callback,
     complete: async () => {},
   }),
 }));
@@ -229,4 +232,17 @@ it("reports a failed refresh only for the affected Gmail search and clears it on
     undefined,
     undefined,
   ]);
+});
+
+it("preserves the Google policy code without forwarding private callback details", async () => {
+  const { api } = workspaceStoreFixture();
+  callback.mockResolvedValueOnce({
+    type: "oauth_error",
+    error: "admin_policy_enforced",
+    errorDescription: "private account details",
+  });
+  const owner = createWorkspaceOAuthOwner(api);
+  const { flowId } = await owner.begin("sheets");
+  await vi.waitFor(() => expect(owner.status(flowId).state).not.toBe("pending"));
+  expect(owner.status(flowId)).toMatchObject({ state: "failed", error: "admin_policy_enforced" });
 });

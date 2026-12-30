@@ -8,6 +8,7 @@ import {
 import {
   buildGoogleAuthorizationUrl,
   exchangeGoogleAuthorizationCode,
+  googleCallbackFailure,
   readGoogleUserInfo,
   refreshGoogleAccessToken,
   resolveGoogleWorkspaceClientId,
@@ -197,7 +198,7 @@ export function createWorkspaceOAuthOwner(api: OpenClawPluginApi) {
       try {
         const callback = await server.waitForCallback();
         if (callback.type !== "authorization_code") {
-          throw new Error(callback.errorDescription ?? callback.error);
+          throw new Error(googleCallbackFailure(callback));
         }
         const token = await exchangeGoogleAuthorizationCode({
           clientId,

@@ -63,6 +63,13 @@ it("distinguishes first connection from a single Sheets grant and allows cancell
       Array.from(view.container.querySelectorAll("button")).filter(
         (b) => b.textContent?.trim() === label,
       );
+    const button = (label: string) => {
+      const [match] = buttons(label);
+      if (!match) {
+        throw new Error(`Missing button: ${label}`);
+      }
+      return match;
+    };
     expect(buttons("Add access")).toHaveLength(1);
     expect(first).toContain("checkbox");
     expect(text()).toContain("same Google account");
@@ -79,22 +86,53 @@ it("distinguishes first connection from a single Sheets grant and allows cancell
       "googleWorkspace.services.authorize.begin",
       expect.anything(),
     );
-    await vi.waitFor(() => expect(buttons("Add access")[0].disabled).toBe(false));
-    buttons("Add access")[0].click();
+    await vi.waitFor(() => expect(button("Add access").disabled).toBe(false));
+    button("Add access").click();
     await vi.waitFor(() => expect(text()).toContain("Waiting for Google"));
-    buttons("Cancel authorization")[0].click();
-    await vi.waitFor(() => expect(buttons("Add access")[0].disabled).toBe(false));
+    button("Cancel authorization").click();
+    await vi.waitFor(() => expect(button("Add access").disabled).toBe(false));
     expect(request).toHaveBeenCalledWith("googleWorkspace.services.authorize.cancel", {
       flowId: "example",
     });
-    buttons("Add access")[0].click();
+    button("Add access").click();
     await vi.waitFor(() => expect(text()).toContain(copy.googleSkipped), { timeout: 3000 });
-    expect(buttons("Add access")[0].disabled).toBe(false);
+    expect(button("Add access").disabled).toBe(false);
     sheets.googleAuthorized = true;
-    buttons("Add access")[0].click();
+    button("Add access").click();
     await vi.waitFor(() => expect(text()).toContain(copy.gmailAuthorized), { timeout: 3000 });
     expect(buttons("Add access")).toHaveLength(0);
     expect(text()).not.toContain(copy.googleSkipped);
+  } finally {
+    controller.dispose();
+    view.unmount();
+  }
+});
+
+it("explains policy rejection without telling users to repeat authorization", async () => {
+  request.mockImplementation(async (method: string) =>
+    method.endsWith(".begin")
+      ? { flowId: "denied", expiresAt: Date.now() + 60000, authorizationUrl: "https://example.org" }
+      : { state: "failed", error: "admin_policy_enforced" },
+  );
+  let controller!: ReturnType<typeof createGoogleWorkspaceConnectionsController>;
+  const view = mountSolid(() => {
+    controller = createGoogleWorkspaceConnectionsController(() => "Offline");
+    return (
+      <GoogleWorkspaceConnectionDialog
+        service="sheets"
+        controller={controller}
+        copy={copy}
+        disconnecting={false}
+        confirmDisconnect={() => Promise.resolve()}
+      />
+    );
+  });
+  try {
+    await controller.authorize("sheets");
+    await vi.waitFor(() =>
+      expect(view.container.textContent).toContain("Google Workspace administrator"),
+    );
+    expect(view.container.textContent).not.toContain("admin_policy_enforced");
   } finally {
     controller.dispose();
     view.unmount();

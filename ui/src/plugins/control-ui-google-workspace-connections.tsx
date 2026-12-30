@@ -12,6 +12,7 @@ import { useApplication } from "../lib/reactive/context.ts";
 import { ConnectedCard, ConnectionRow } from "./control-ui-apps-connections-presentation.tsx";
 import {
   GoogleConsent,
+  googleAuthorizationFailure,
   type GoogleConsentState,
   type GoogleConsentCopy,
 } from "./control-ui-google-consent.tsx";
@@ -268,7 +269,7 @@ export function createGoogleWorkspaceConnectionsController(notConnected: () => s
           continue;
         }
         if (flow.state !== "connected") {
-          throw new Error(flow.error ?? notConnected());
+          throw new Error(googleAuthorizationFailure(flow.error ?? notConnected()));
         }
         pendingFlowId = null;
         setConsent(flow.connection?.googleAuthorized === false ? "missing" : null);

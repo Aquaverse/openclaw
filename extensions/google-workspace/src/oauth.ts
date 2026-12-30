@@ -170,6 +170,19 @@ function codeChallenge(verifier: string): string {
   return createHash("sha256").update(verifier).digest("base64url");
 }
 
+// Google may include account details in error_description. Preserve the actionable code.
+export function googleCallbackFailure(callback: { error: string; errorDescription?: string }) {
+  switch (callback.error) {
+    case "access_denied":
+    case "org_internal":
+    case "admin_policy_enforced":
+    case "restricted_client":
+      return callback.error;
+    default:
+      return callback.errorDescription ?? callback.error;
+  }
+}
+
 export function buildGoogleAuthorizationUrl(params: {
   clientId: string;
   redirectUri: string;
@@ -562,7 +575,7 @@ export function createGmailOAuthOwner(api: OpenClawPluginApi) {
       try {
         const callback = await server.waitForCallback();
         if (callback.type !== "authorization_code") {
-          throw new Error(callback.errorDescription ?? callback.error);
+          throw new Error(googleCallbackFailure(callback));
         }
         const token = await exchangeGoogleAuthorizationCode({
           clientId,
