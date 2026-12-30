@@ -4,6 +4,8 @@ import { escapeRegExp } from "../shared/regexp.js";
 
 const AUTHORIZATION_SECRET_HEADERS = new Set(["authorization", "proxy-authorization"]);
 const REDACTED_SECRET = "***";
+const LITELLM_CALL_ID_RE = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/iu;
+const HTTP_REQUEST_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u;
 
 type SecretRepresentation = [candidate: string, percentEscapesCaseInsensitive: boolean];
 
@@ -147,6 +149,40 @@ export function collectRequestHeaderSecretValues(headers: HeadersInit): string[]
     }
     return values;
   });
+}
+
+export function responseLogIds(
+  response: Response,
+  url: string,
+  requestHeaders?: HeadersInit,
+): string {
+  const requestId = response.headers.get("x-request-id");
+  const callId = response.ok ? null : response.headers.get("x-litellm-call-id");
+  if (!requestId && !callId) {
+    return "httpRequestId=unknown";
+  }
+  const headers = new Headers(requestHeaders);
+  for (const name of ["x-stainless-retry-count", "x-stainless-timeout"]) {
+    if (/^\d+$/u.test(headers.get(name) ?? "")) {
+      headers.delete(name);
+    }
+  }
+  const values = collectRequestHeaderSecretValues(headers).filter(Boolean);
+  const safe = (id: string | null, pattern: RegExp) => {
+    if (!id || !pattern.test(id) || redactToolPayloadText(id) !== id) {
+      return false;
+    }
+    const key = id.toLowerCase();
+    return (
+      !url.toLowerCase().includes(key) &&
+      !values.some((value) => {
+        const secret = value.toLowerCase();
+        return secret.includes(key) || key.includes(secret);
+      })
+    );
+  };
+  const callContext = safe(callId, LITELLM_CALL_ID_RE) ? ` litellmCallId=${callId}` : "";
+  return `httpRequestId=${safe(requestId, HTTP_REQUEST_ID_RE) ? requestId : "unknown"}${callContext}`;
 }
 
 export function redactProviderResponseErrorText(

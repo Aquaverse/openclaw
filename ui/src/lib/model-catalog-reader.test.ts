@@ -7,6 +7,7 @@ import { gatewayHelloForMethods } from "../test-helpers/gateway-methods.ts";
 import {
   clearModelCatalogCache,
   beginModelCatalogRead,
+  beginModelCatalogSnapshot,
   publishModelCatalogResult,
   invalidateModelCatalogCache,
 } from "./model-catalog-cache.ts";
@@ -218,3 +219,101 @@ it.each(["document", "presentation"] as const)(
     expect(onRead).toHaveBeenCalledOnce();
   },
 );
+
+function cooling(unavailableUntil: number): ModelCatalogResult {
+  return {
+    models: [
+      { ...first.models[0]!, available: false, unavailableReason: "cooldown", unavailableUntil },
+    ],
+  };
+}
+
+it.each([
+  { reason: "clock rollback", delay: 1_000, rollback: 500 },
+  { reason: "timer limit", delay: 2_147_483_647 + 500, rollback: 0 },
+])(
+  "rearms an early cooldown wake after $reason and issues only one read",
+  async ({ delay, rollback }) => {
+    const { current, reader, publish } = fixture({ recheckOnExpiry: () => true });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const deadline = Date.now() + delay;
+    const pending = createDeferred<ModelCatalogResult>();
+    const request = current().request;
+    const reads = () => request.mock.calls.filter(([method]) => method === "models.list");
+    publish(main, cooling(deadline));
+    if (rollback) {
+      vi.setSystemTime(Date.now() - rollback);
+    }
+    await vi.advanceTimersByTimeAsync(deadline - Date.now() - 1);
+    expect(reads()).toHaveLength(0);
+    request.mockReturnValueOnce(pending.promise);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(reads()).toHaveLength(1);
+    pending.resolve(second);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reader.snapshot.models).toEqual(second.models);
+  },
+);
+
+it("keeps the pending startup read when a published cooldown expires before startup settles", async () => {
+  const { reader, current, client, publish } = fixture({ recheckOnExpiry: () => true });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  beginModelCatalogSnapshot(client, main);
+  const loading = reader.read();
+  publish(main, cooling(Date.now() + 500));
+  await vi.advanceTimersByTimeAsync(500);
+  const request = current().request;
+  expect(request.mock.calls.some(([method]) => method === "models.list")).toBe(false);
+  request.mockResolvedValueOnce(second);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(await loading).toEqual(second);
+  expect(request.mock.calls.filter(([method]) => method === "models.list")).toHaveLength(1);
+});
+
+it("rechecks a retained cooldown on reveal and stops after an expired denial or retirement", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  let visible = true;
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockImplementation(() => (visible ? "visible" : "hidden"));
+  onTestFinished(() => {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  });
+  const { reader, gateway, current, client, publish } = fixture({ recheckOnExpiry: () => true });
+  const request = current().request;
+  const reads = () => request.mock.calls.filter(([method]) => method === "models.list");
+  publish(main, cooling(Date.now() + 1_000));
+  invalidateModelCatalogCache(client, main);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(reads()).toHaveLength(0);
+
+  publish(main, cooling(Date.now() + 1_000));
+  reader.clear();
+  await vi.advanceTimersByTimeAsync(500);
+  reader.bind(gateway, main);
+  visible = false;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(reads()).toHaveLength(0);
+  request.mockResolvedValue(cooling(Date.now() + 2_000));
+  visible = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(1_999);
+  expect(reads()).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(reads()).toHaveLength(2);
+  expect(reader.snapshot.models[0]?.available).toBe(false);
+
+  publish(main, cooling(Date.now() + 1_000));
+  reader.clear();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(reads()).toHaveLength(2);
+});

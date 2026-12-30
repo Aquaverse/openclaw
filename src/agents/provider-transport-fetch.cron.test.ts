@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createScheduledCheck } from "../cron/scheduled-query.js";
 import { withModelTransportContext } from "../llm/model-transport-context.js";
+import { setLoggerOverride } from "../logging/logger.js";
+import { createDiagnosticLogRecordCapture } from "../logging/test-helpers/diagnostic-log-capture.js";
 import { attachProviderAuthAuthority } from "../plugins/provider-auth-authority.js";
 import {
   buildGuardedModelFetch,
@@ -62,6 +64,38 @@ it("retries only the failed completion after reads, retaining the exact tool res
   expect(assertCurrent).toHaveBeenCalled();
   expect(release).toHaveBeenCalledOnce();
   expect(check.modelTimeout).toBeUndefined();
+});
+it("keeps both safe IDs from the initial 504 when a scheduled retry succeeds", async () => {
+  const capture = createDiagnosticLogRecordCapture();
+  setLoggerOverride({ level: "info", consoleLevel: "silent" });
+  try {
+    vi.useFakeTimers();
+    const requestId = crypto.randomUUID();
+    const callId = crypto.randomUUID();
+    const { run } = setup({ "x-request-id": requestId, "x-litellm-call-id": callId });
+    fetchWithSsrFGuardMock.mockResolvedValueOnce({
+      response: new Response("data: [DONE]\n\n", {
+        headers: { "content-type": "text/event-stream" },
+      }),
+      finalUrl: url,
+      release: async () => {},
+    });
+    const pending = run();
+    await vi.advanceTimersByTimeAsync(3000);
+    const response = await pending;
+    expect(response.status).toBe(200);
+    await response.text();
+    vi.useRealTimers();
+    await capture.flush();
+    const line = capture.records.find((record) =>
+      record.message.includes("[cron-model] status=504"),
+    )?.message;
+    expect(line).toContain(`httpRequestId=${requestId}`);
+    expect(line).toContain(`litellmCallId=${callId}`);
+  } finally {
+    capture.cleanup();
+    setLoggerOverride(null);
+  }
 });
 it("never replays a write, restart or expired invocation", async () => {
   const { check, run } = setup();

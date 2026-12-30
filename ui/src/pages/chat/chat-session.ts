@@ -292,9 +292,8 @@ export function switchChatSetting(
     );
   }
   if (selection.kind === "piiReplace") {
-    if (captured.settings.piiReplace === selection.value) {
-      return Promise.resolve(true);
-    }
+    // A pending write may still change the saved value. Queue every explicit
+    // privacy choice on the same session tail that the next send waits for.
     return applyChatSetting(
       host,
       targetSessionKey,

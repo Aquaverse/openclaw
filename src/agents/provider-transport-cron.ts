@@ -1,6 +1,7 @@
 import { parseRetryAfterHeadersSeconds } from "@openclaw/ai/internal/retry-after";
 import { sleepWithAbort } from "../infra/backoff.js";
 import type { ScheduledModelRequest } from "../llm/model-transport-context.js";
+import { responseLogIds } from "./provider-request-header-redaction.js";
 import { fetchWithProviderHttpGuard } from "./provider-transport-dispatcher-pool.js";
 
 // Retry only a buffered inference request that failed before any model output.
@@ -40,8 +41,9 @@ export async function retryScheduledCompletion(params: {
     delayMs <= 30000 &&
     (guarded.timeoutMs === undefined || guarded.timeoutMs - elapsedMs > delayMs + 1000);
   check.modelTimeout = !safe ? "unsafe" : check.modelRetried ? "exhausted" : "deferred";
+  const ids = responseLogIds(result.response, guarded.url, guarded.init?.headers);
   log.warn(
-    `[cron-model] status=504 elapsedMs=${elapsedMs} calls=${check.calls} retry=${retry ? "request" : check.modelTimeout} delayMs=${retry ? delayMs : 0}${diagnosticContext}`,
+    `[cron-model] status=504 elapsedMs=${elapsedMs} calls=${check.calls} retry=${retry ? "request" : check.modelTimeout} delayMs=${retry ? delayMs : 0} ${ids}${diagnosticContext}`,
   );
   if (!retry) {
     return result;

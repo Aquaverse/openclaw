@@ -20,6 +20,7 @@ type ModelCatalogInvalidationScope = ModelCatalogReadScope & {
 };
 export type ModelCatalogCacheUpdate = {
   type: "published" | "invalidated";
+  expired?: true;
   matches: (scope: ModelsListParams, key: string) => boolean;
 };
 
@@ -164,6 +165,14 @@ export function modelCatalogKey(params: ModelsListParams): string {
   );
 }
 
+export function modelCatalogExpiresAt(
+  client: ModelCatalogClient,
+  scope: ModelCatalogReadScope,
+): number | undefined {
+  const key = modelCatalogKey(modelCatalogParams(scope));
+  return modelCatalogCache.get(client)?.entries.get(key)?.expiresAt;
+}
+
 export function publishModelCatalogResult(
   read: ModelCatalogRead,
   params: ModelsListParams,
@@ -255,7 +264,7 @@ function markModelCatalogInvalid(entry: ModelCatalogEntry): void {
   entry.expiresAt = undefined;
 }
 
-export function invalidateModelCatalogEntry(
+export function expireModelCatalogEntry(
   client: ModelCatalogClient,
   entry: ModelCatalogEntry,
 ): void {
@@ -263,6 +272,7 @@ export function invalidateModelCatalogEntry(
   const key = modelCatalogKey(modelCatalogParams(entry.scope));
   notifyModelCatalogCache(client, {
     type: "invalidated",
+    expired: true,
     matches: (_scope, candidateKey) => candidateKey === key,
   });
 }

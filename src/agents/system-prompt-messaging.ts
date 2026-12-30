@@ -23,6 +23,11 @@ export function buildAssistantOutputDirectivesSection(params: {
           "- No legacy `MEDIA:` here. Explicit native reply: `replyTo`.",
         ]
       : [
+          ...(params.runtimeChannel === "webchat"
+            ? [
+                "- Even in short quantity answers, keep the explicitly stated unit when unambiguous. Honor requested conversions, units, and formats such as digits only or JSON.",
+              ]
+            : []),
           "- Media attachment: own line `MEDIA:<path-or-url>` per item; path is not prose.",
           ...(params.runtimeChannel === "webchat" && params.messageToolAvailable
             ? [

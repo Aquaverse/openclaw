@@ -117,6 +117,8 @@ export class NewSessionModelControl extends NewSessionModelSelection {
       },
       {
         timeoutMs: DEFAULT_GATEWAY_REQUEST_TIMEOUT_MS,
+        // A draft can keep its controls mounted without ever opening the model picker.
+        recheckOnExpiry: () => this.ownsMetadata(),
         onRead: (read) => {
           this.metadataRead = read;
         },

@@ -342,6 +342,101 @@ describe("buildGuardedModelFetch", () => {
       }),
   );
 
+  it.each(["gateway-only", "both", "reflected", "malformed"])(
+    "correlates failed model calls without logging unsafe LiteLLM IDs (%s)",
+    async (kind) => {
+      const capture = createDiagnosticLogRecordCapture();
+      setLoggerOverride({ level: "info", consoleLevel: "silent" });
+      try {
+        const callId = "00000000-0000-4000-8000-000000000001";
+        const requestId = kind === "both" ? crypto.randomUUID() : undefined;
+        const status = requestId ? 503 : 504;
+        const headers = new Headers({
+          "x-litellm-call-id": kind === "malformed" ? `${callId} injected` : callId,
+        });
+        if (requestId) {
+          headers.set("x-request-id", requestId);
+        }
+        mockResponse(new Response("private diagnostic", { status, headers }));
+        const response = await request({
+          method: "POST",
+          headers: {
+            "X-Stainless-Retry-Count": "0",
+            ...(kind === "reflected" && { Authorization: `Bearer ${callId}` }),
+          },
+        });
+        expect(response.status).toBe(status);
+        await expect(response.text()).resolves.toBe("private diagnostic");
+        await capture.flush();
+        const line = capture.records.find((record) =>
+          record.message.includes("[model-fetch] response"),
+        )?.message;
+        expect(line).toContain(`httpRequestId=${requestId ?? "unknown"}`);
+        expect(line).not.toContain("private diagnostic");
+        if (kind === "reflected" || kind === "malformed") {
+          expect(line).not.toContain(callId);
+        } else {
+          expect(line).toContain(`litellmCallId=${callId}`);
+        }
+      } finally {
+        capture.cleanup();
+        setLoggerOverride(null);
+      }
+    },
+  );
+
+  it.each([
+    [503, "reflected-id"],
+    [504, "embedded-token"],
+    [408, "type-parameter"],
+    [504, "untrusted-type"],
+  ] as const)("keeps reflected values out of %i transport logs (%s)", async (status, kind) =>
+    withTestDir({ prefix: "provider-trace-log-" }, async (dir) => {
+      const file = `${dir}/provider.log`;
+      setLoggerOverride({ level: "info", consoleLevel: "silent", file });
+      try {
+        const secret = kind === "embedded-token" ? "synthetic-only" : crypto.randomUUID();
+        const mediaType = kind === "untrusted-type" ? `text/${secret}` : "application/json";
+        const contentType = `${mediaType}; private=${secret}`;
+        const id =
+          kind === "reflected-id"
+            ? secret
+            : kind === "embedded-token"
+              ? `req_${secret}`
+              : "req_3010";
+        const callId = "30000000-0000-4000-8000-000000000001";
+        mockResponse(
+          new Response("timeout", {
+            status,
+            headers: {
+              "content-type": contentType,
+              "x-request-id": id,
+              "x-litellm-call-id": callId,
+            },
+          }),
+        );
+        const response = await request({
+          headers: {
+            Authorization: `Bearer ${secret}`,
+            "X-Stainless-Retry-Count": "0",
+            "X-Stainless-Timeout": "30",
+          },
+        });
+        expect(response.headers.get("content-type")).toBe(contentType);
+        expect(response.headers.get("x-request-id")).toBe(id);
+        await expect(response.text()).resolves.toBe("timeout");
+        await loggerTestApi.flushFileLogQueueForTests();
+        const logs = await readFile(file, "utf8");
+        expect(logs).not.toContain(secret);
+        expect(logs).toContain(`litellmCallId=${callId}`);
+        expect(logs).toContain(`httpRequestId=${id === "req_3010" ? id : "unknown"}`);
+        expect(logs).toContain(`contentType=${kind === "untrusted-type" ? "unknown" : mediaType} `);
+      } finally {
+        setLoggerOverride(null);
+      }
+    }),
+  );
+
   it.each(["stalled", "oversized", "HTML"])(
     "preserves HTTP errors when their diagnostic body is %s",
     async (kind) => {

@@ -2,6 +2,7 @@ import type { GatewayProtocolRequestOptions } from "@openclaw/gateway-client/bro
 import type { ModelCatalogResult } from "../api/types.ts";
 import type { ApplicationGateway } from "../app/context.ts";
 import {
+  modelCatalogExpiresAt,
   modelCatalogKey,
   modelCatalogParams,
   type ModelCatalogReadScope,
@@ -37,6 +38,7 @@ export class ModelCatalogReader {
       onRead?: (read: Promise<ModelCatalogResult | undefined>) => void;
       onError?: (error: unknown) => void;
       isPresented?: () => boolean;
+      recheckOnExpiry?: () => boolean;
     } = {},
   ) {}
 
@@ -71,10 +73,53 @@ export class ModelCatalogReader {
       scope,
     };
     this.binding = binding;
+    let expiryTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+    const scheduleExpiry = (waking = false) => {
+      const recheck = this.options.recheckOnExpiry;
+      if (!recheck) {
+        return;
+      }
+      globalThis.clearTimeout(expiryTimer);
+      const delay = (modelCatalogExpiresAt(client, scope) ?? 0) - Date.now();
+      if (!Number.isFinite(delay)) {
+        return;
+      }
+      if (delay <= 0) {
+        // An active read owns the next publication. Never poll an already expired reply.
+        if (waking && !this.pending) {
+          void this.read();
+        }
+        return;
+      }
+      // A capped timer or wall-clock rollback can wake us before the Gateway deadline.
+      expiryTimer = globalThis.setTimeout(
+        () => {
+          if (this.owns(binding) && recheck()) {
+            scheduleExpiry(true);
+          }
+        },
+        Math.min(delay, 2_147_483_647),
+      );
+    };
+    scheduleExpiry();
     const unwatchCache = subscribeModelCatalogCache(
       client,
-      () => {
+      (update) => {
         if (!this.owns(binding)) {
+          return;
+        }
+        // A display read can notice expiry before this timer runs. Keep that wake-up
+        // so every active draft can join the shared request, even without a Gateway event.
+        if (!update.expired) {
+          scheduleExpiry();
+        }
+        if (
+          update.type === "published" &&
+          !this.pending &&
+          this.options.recheckOnExpiry?.() &&
+          peekModelCatalog(client, scope)
+        ) {
+          void this.read();
           return;
         }
         if (this.failed && peekModelCatalog(client, scope)) {
@@ -97,6 +142,7 @@ export class ModelCatalogReader {
     );
     const stopVisibility = listen(document, "visibilitychange", () => this.resume());
     this.unsubscribe = () => {
+      globalThis.clearTimeout(expiryTimer);
       unwatchCache();
       unwatchEvents();
       stopVisibility();
