@@ -23,6 +23,7 @@ import {
   createSqliteWorkerOperationAdmission,
   type SqliteWorkerOperationAdmission,
 } from "./sqlite-worker-operation-admission.js";
+import type { RetainedWorkerTransactionAdmission } from "./sqlite-worker-operation-settlement.js";
 
 type DevicePairingWorkerOperations = WorkerOperations<typeof devicePairingOperations> &
   WorkerOperations<typeof nodePairingOperations> &
@@ -121,6 +122,7 @@ export function executeDevicePairingMutation<Key extends keyof DevicePairingWork
         : captureDevicePairingPublication(context.admission);
     const mutation = publication?.beginMutation();
     let admission: SqliteWorkerOperationAdmission | undefined;
+    let writer: RetainedWorkerTransactionAdmission | undefined;
     let published = false;
     let cacheCleanup: Promise<boolean> | undefined;
     let publishEnvironment: ReturnType<typeof reserveWorkerEnvironmentNativePublication>;
@@ -179,7 +181,8 @@ export function executeDevicePairingMutation<Key extends keyof DevicePairingWork
         },
         {
           assertCurrent: options.assertCurrent,
-          createAdmission: () => {
+          createAdmission: (retainedWriter) => {
+            writer = retainedWriter;
             let committed = false;
             admission = createSqliteWorkerOperationAdmission((request, grant) => {
               if (committed || (request.stage !== "transaction" && request.stage !== "commit")) {
@@ -210,7 +213,27 @@ export function executeDevicePairingMutation<Key extends keyof DevicePairingWork
       try {
         install();
       } finally {
-        mutation?.finish(!admission || admission.settlement?.kind === "completed");
+        const settled = !admission || admission.settlement?.kind === "completed";
+        mutation?.finish(settled);
+        if (!settled && mutation && writer && !published) {
+          // Delivery failure does not prove the writer has stopped. Only release
+          // this mutation after broker confirmation, leaving reads cold.
+          const started = performance.now();
+          const stopped = writer.nativeStopped;
+          const release = () => {
+            mutation.finish(true);
+            pairingLog.info(
+              `Pairing writer retired after uncertain result operation=${captured.type} waitMs=${Math.round(performance.now() - started)}`,
+            );
+          };
+          void writer.settled.then((result) => {
+            if (result.kind !== "unknown" || result.nativeStopped) {
+              release();
+            } else {
+              void stopped?.then(release);
+            }
+          });
+        }
         removeService?.();
         // Unknown outcomes can have committed; retry discovery without reviving authority.
         if (

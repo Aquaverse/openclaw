@@ -150,6 +150,34 @@ beforeEach(() => {
   );
 });
 
+test("reloads pairing after an uncertain writer stops without reviving cached devices", async () => {
+  await seedOther();
+  const stopped = createDeferredCore();
+  const error = new Error("pairing worker lost its reply");
+  using _ = vi
+    .spyOn(stateWorker, "runOpenClawStateWorkerOperation")
+    .mockImplementationOnce(async (_context, _run, options) => {
+      const { admission } = expectDefined(
+        options?.createAdmission?.({
+          settled: Promise.resolve({ kind: "unknown", error }),
+          nativeStopped: stopped.promise,
+        }),
+        "pairing admission",
+      );
+      await admission.finish();
+      throw error;
+    });
+  await expect(renamePairedNode("node", "new", baseDir)).rejects.toThrow(error.message);
+  expect(() => getPublishedPairedDeviceBinding("other", baseDir)).toThrow();
+  await expect(getPairedDevice("node", baseDir)).rejects.toThrow("publication was replaced");
+  persistNodes({});
+  stopped.resolve();
+  await stopped.promise;
+  await expect(getPairedDevice("node", baseDir)).resolves.toBeNull();
+  await expect(getPairedDevice("other", baseDir)).resolves.toBeNull();
+  expect((await readDevicePairingNodeSnapshot(baseDir)).paired).toHaveLength(0);
+});
+
 test("keeps committed node bindings across bootstrap writes and caller-owned row edits", async () => {
   const snapshot = await readDevicePairingNodeSnapshot(baseDir);
   const read = vi.spyOn(stateReads, "executeExistingOpenClawStateRead");

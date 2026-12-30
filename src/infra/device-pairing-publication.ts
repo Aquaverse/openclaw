@@ -209,7 +209,14 @@ export function captureDevicePairingPublication(admission: OpenClawStateDatabase
             captured.mutation = undefined;
             captured.epoch++;
           } else if (!settled && captured.mutation === mutation) {
+            // An unobserved commit may have revoked any device. A later single
+            // lookup must not make unrelated pre-failure bindings usable again.
             captured.blocked = true;
+            captured.complete = false;
+            captured.revision = undefined;
+            captured.nodes = undefined;
+            captured.rows.clear();
+            captured.devices = Object.create(null);
           }
         },
       };
