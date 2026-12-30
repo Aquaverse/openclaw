@@ -196,6 +196,31 @@ describe("openclaw-router-outlet chat ownership", () => {
       expect(outlet.querySelector('[data-testid="chat-ready"]')?.textContent).toBe("Chat");
     },
   );
+  it.each(["chat", "dashboard"] as const)(
+    "parks %s before the new session module loads",
+    async (id) => {
+      const launcher = createDeferredCore<TestModule>();
+      const router = testRouter(
+        page(id, modules.chat, () => sessionData(sessionKey, id)),
+        page("new-session", launcher.promise),
+      );
+      const outlet = createOutlet(router);
+      await navigate(router, outlet, id);
+      const view = appView(outlet)!;
+      const draft = outlet.querySelector<HTMLTextAreaElement>('[data-testid="route-draft"]')!;
+      draft.value = "Old draft";
+      const navigation = router.navigate("new-session", {});
+      await settleOutlet(outlet);
+      expectParked(outlet, view);
+      await finishNavigation(outlet, navigation, launcher, { renderSolid: () => <p>New chat</p> });
+      expect(outlet.querySelector("p")?.textContent).toBe("New chat");
+      await navigate(router, outlet, id);
+      expect(presentedValue(outlet)).not.toBeNull();
+      expect(outlet.querySelector<HTMLTextAreaElement>('[data-testid="route-draft"]')?.value).toBe(
+        "Old draft",
+      );
+    },
+  );
   it("parks the loaded session on Home and restores its draft on return", async () => {
     const refreshed = createDeferredCore<ChatRouteData>();
     const loader = vi

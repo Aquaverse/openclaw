@@ -24,7 +24,8 @@ export function selectRenderedRouteMatch<TRouteId extends string, TModule, TData
 ): RouteMatch<TRouteId, TModule, TData> | undefined {
   const coldPending =
     pending?.status === "pending" && pending.module === undefined && pending.error === undefined;
-  return coldPending && active ? active : (pending ?? active);
+  // Never leave the previous composer interactive while opening a blank conversation.
+  return coldPending && pending.routeId !== "new-session" && active ? active : (pending ?? active);
 }
 
 /** Presentation timing belongs to this Solid owner; route loading stays with the router. */
