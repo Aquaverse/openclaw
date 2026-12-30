@@ -8,6 +8,7 @@ import {
   validateToolsGitHubConfigureParams,
   validateToolsGitHubStatusParams,
 } from "../../../packages/gateway-protocol/src/index.js";
+import { allowsGitHubNativeRead } from "../../agents/github-read-policy.js";
 import {
   GitHubIdentityError,
   createManagedGitHubProfileId,
@@ -33,8 +34,9 @@ import { getActiveSecretsRuntimeConfigSnapshot } from "../../secrets/runtime-sta
 import { consumeGitHubSetupHandoff } from "../../secrets/store/secret-store.js";
 import { getAsyncWorkSignal } from "../../shared/async-work-scope.js";
 import { GitHubCliUnavailableError } from "../github-cli-preflight.js";
+import { readGitHubOrganization } from "../github-organization-read.js";
 import { preparePersonalGitHubReader } from "../github-personal-reader.js";
-import { gitHubPublicApi } from "../github-public-api.js";
+import { gitHubPublicApi, type ControlUiGitHubPreviewIdentity } from "../github-public-api.js";
 import { prepareGitHubReaderIdentity } from "../github-reader-identity.js";
 import { updateGitHubToolIdentityConfig } from "../github-tool-identity-config.js";
 import { resolveAgentIdOrRespondError } from "./agent-id-shared.js";
@@ -46,11 +48,13 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
   const { params, respond, context, client, req } = options;
   const searching = req.method === "tools.github.search";
   const toolName = searching ? "github_search" : "github_read";
+  const { personalOnly, ...request } = params;
   const { type: operationType, params: target } = searching
-    ? ({ type: "search", params: gitHubPublicApi.parseGitHubSearchParams(params) } as const)
-    : ({ type: "read", params: gitHubPublicApi.parseGitHubReadTarget(params) } as const);
+    ? ({ type: "search", params: gitHubPublicApi.parseGitHubSearchParams(request) } as const)
+    : ({ type: "read", params: gitHubPublicApi.parseGitHubReadTarget(request) } as const);
   if (
     !target ||
+    (personalOnly !== undefined && typeof personalOnly !== "boolean") ||
     params.agentId !== undefined ||
     params.sessionKey !== undefined ||
     (params.refresh !== undefined && typeof params.refresh !== "boolean")
@@ -100,6 +104,15 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
   let success = false;
   try {
     const personal = await preparePersonalGitHubReader(options, assertActive);
+    if (!personal && personalOnly) {
+      respondError(
+        respond,
+        ErrorCodes.UNAVAILABLE,
+        "Connect the requested Personal GitHub account first.",
+        { retryable: false },
+      );
+      return;
+    }
     if (!personal && operationType === "search" && target.assignee === "@me") {
       respondError(
         respond,
@@ -113,7 +126,7 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
       ? { identity: personal, assertSelected: personal.assertSelected }
       : await prepareGitHubReaderIdentity(context, caller.agentId, assertActive);
     route = personal ? "personal" : identity ? "configured" : "public";
-    const read = (reader: typeof identity, refresh: boolean) =>
+    const read = (reader: ControlUiGitHubPreviewIdentity | undefined, refresh: boolean) =>
       operationType === "read"
         ? gitHubPublicApi.loadGitHubDetail(target, reader, undefined, refresh, {
             assertActive: assertSelected,
@@ -123,23 +136,40 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
             assertActive: assertSelected,
             signal,
           });
-    const document = await read(identity, params.refresh === true).catch(async (error: unknown) => {
-      if (
-        !personal ||
-        !(error instanceof gitHubPublicApi.ControlUiGitHubError) ||
-        error.statusCode !== 401 ||
-        error.upstreamStatus !== 401
-      ) {
-        throw error;
-      }
-      const token = await personal.renewRejectedRead();
-      assertSelected();
-      if (!token || token === personal.token) {
-        throw error;
-      }
-      route = "personal-renewed";
-      return read({ ...personal, token }, true);
-    });
+    const readPersonal = () =>
+      read(identity, params.refresh === true).catch(async (error: unknown) => {
+        if (
+          !personal ||
+          !(error instanceof gitHubPublicApi.ControlUiGitHubError) ||
+          error.statusCode !== 401 ||
+          error.upstreamStatus !== 401
+        ) {
+          throw error;
+        }
+        const token = await personal.renewRejectedRead();
+        assertSelected();
+        if (!token || token === personal.token) {
+          throw error;
+        }
+        route = "personal-renewed";
+        return read({ ...personal, token }, true);
+      });
+    const document = personal
+      ? await readGitHubOrganization({
+          personal,
+          owner: operationType === "read" ? target.owner : (target.repository.split("/")[0] ?? ""),
+          signal,
+          canUseGh:
+            !personalOnly &&
+            allowsGitHubNativeRead(caller.operationalRunInstance) &&
+            gitHubPublicApi.GITHUB_API_BASE_URL === "https://api.github.com",
+          readPersonal,
+          readGh: (reader) => {
+            route = "gh";
+            return read(reader, true);
+          },
+        })
+      : await readPersonal();
     assertSelected();
     success = true;
     respond(true, document, undefined);
@@ -148,7 +178,12 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
       error instanceof GitHubIdentityError
         ? { message: error.message, retryable: error.reason !== "unavailable" }
         : gitHubPublicApi.formatControlUiGitHubPreviewError(error);
-    respondError(respond, ErrorCodes.UNAVAILABLE, message, details);
+    const approvalRequired = error instanceof gitHubPublicApi.GitHubOrganizationRestriction;
+    const localized =
+      approvalRequired && client?.connect?.locale?.toLowerCase().startsWith("zh")
+        ? "GitHub 组织限制了 OAuth App 访问（HTTP 403）。请联系组织所有者批准此应用访问该组织。重新登录无法解除限制。"
+        : message;
+    respondError(respond, ErrorCodes.UNAVAILABLE, localized, details);
   } finally {
     logInfo(
       `[github.read] tool=${toolName} route=${route} ok=${success} elapsedMs=${Math.round(performance.now() - started)}`,

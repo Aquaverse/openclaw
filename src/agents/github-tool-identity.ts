@@ -381,7 +381,11 @@ export function matchesPreparedGitHubPublicationIdentity(params: {
 async function prepareSharedGitHubIdentity(
   params: SharedGitHubIdentityPreparation,
   identity: ResolvedGitHubToolIdentity,
-  readNativeToken = readNativeGitHubToken,
+  readNativeToken: (
+    env: NodeJS.ProcessEnv,
+    requireAbsentProof: boolean,
+    host: string,
+  ) => Promise<string | undefined> = readNativeGitHubToken,
   host = resolveGitHubHost(),
   apiBaseUrl = resolveGitHubApiBaseUrl(),
 ) {

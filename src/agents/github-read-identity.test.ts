@@ -674,3 +674,13 @@ describe("prepared GitHub read authority", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 });
+
+it("pins a Personal fallback to the requested gh login and ignores ambient tokens", async () => {
+  vi.stubEnv("GH_TOKEN", "ambient");
+  run.mockResolvedValueOnce(commandResult("selected"));
+  await expect(readNativeGitHubToken({}, false, "github.com", "alice")).resolves.toBe("selected");
+  expect(run).toHaveBeenCalledWith(
+    ["gh", "auth", "token", "--hostname", "github.com", "--user", "alice"],
+    expect.objectContaining({ env: expect.objectContaining({ GH_TOKEN: undefined }) }),
+  );
+});

@@ -25,6 +25,7 @@ import type { CodeModeSkill } from "../../code-mode-skills.js";
 import { loadPairedComputerUseAvailabilityForSurface } from "../../computer-use-node-capabilities.js";
 import { prepareConversationCapabilityProfile } from "../../conversation-capability-profile.js";
 import { projectConversationToolNames } from "../../conversation-tool-policy-pipeline.js";
+import { bindGitHubReadPolicy } from "../../github-read-policy.js";
 import { gateBoundTool } from "../../harness/host-bound-tool.js";
 import { isWorkspaceTool } from "../../harness/host-capability-workspace.js";
 import { createAgentHarnessToolSurfaceRuntimeCore } from "../../harness/tool-surface-bridge.js";
@@ -267,10 +268,18 @@ export async function prepareEmbeddedAttemptToolBase(params: {
       toolNames: [name],
       warn: () => undefined,
     }).length === 1;
+  const scheduledCheck = getScheduledCheck(attempt.runId);
+  bindGitHubReadPolicy(
+    attempt.admittedRunContext.operationalRunInstance,
+    scheduledCheck?.goal ?? attempt.prompt,
+    !params.setup.sandbox?.enabled &&
+      allowsConversationTool("exec") &&
+      !toolPolicyRestrictsTools({ allow: attempt.toolsAllow }),
+  );
   const githubLookup =
     !forceDirectMessageTool &&
     (!attempt.toolsAllow || (attempt.toolsAllow.length === 1 && attempt.toolsAllow[0] === "*")) &&
-    isScheduledGitHubLookup(attempt.inputProvenance, getScheduledCheck(attempt.runId));
+    isScheduledGitHubLookup(attempt.inputProvenance, scheduledCheck);
   const emptyMaintenance =
     !forceDirectMessageTool &&
     !attempt.continuation &&

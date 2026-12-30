@@ -1,4 +1,5 @@
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
+import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { textResult } from "openclaw/plugin-sdk/tool-results";
 import { parseGitHubSearchParams } from "./src/search-params.js";
 import {
@@ -9,9 +10,27 @@ import {
 } from "./src/targets.js";
 
 // Tool factories run per invocation; shared schemas keep host schema caches warm.
+const personalOnlyParameter = {
+  type: "boolean",
+  description:
+    "Set true when the user requires only the connected Personal account or restricts tools or credentials. Disables gh fallback.",
+};
+
+function splitReadOptions(input: unknown) {
+  if (
+    !isRecord(input) ||
+    (input.personalOnly !== undefined && typeof input.personalOnly !== "boolean")
+  ) {
+    throw new Error("Invalid GitHub read options.");
+  }
+  const { personalOnly, ...target } = input;
+  return { target, options: personalOnly === true ? { personalOnly: true } : {} };
+}
+
 const GITHUB_READ_PARAMETERS = {
   type: "object",
   properties: {
+    personalOnly: personalOnlyParameter,
     url: {
       type: "string",
       minLength: 1,
@@ -30,6 +49,7 @@ const GITHUB_READ_PARAMETERS = {
 const GITHUB_SEARCH_PARAMETERS = {
   type: "object",
   properties: {
+    personalOnly: personalOnlyParameter,
     repository: {
       type: "string",
       description: "GitHub.com repository as owner/repo.",
@@ -71,8 +91,8 @@ async function wrappedGitHubResult(
 // from the parsed request, never raw query strings or an upstream error URL.
 function withGitHubLink(error: unknown, url: string): never {
   if (error instanceof Error && /HTTP (?:401|403|404)\b/u.test(error.message)) {
-    const guidance = error.message.includes("organization OAuth App access restricted")
-      ? " Explain the organization approval requirement in the user's language. Only if permitted, try the same read once via the user's configured gh after verifying it is the same account. Never change credentials or treat denial as an empty result."
+    const guidance = error.message.includes("OAuth App")
+      ? " Tell the user in their language to request organization owner approval for the OAuth App. Do not retry via gh, change accounts or treat denial as an empty result. Git SSH can only read Git objects and refs, never issues, PR metadata or reviews."
       : "";
     throw new Error(
       `${error.message}${guidance} If access remains blocked, include this link in the reply in the user's language: ${url}`,
@@ -83,7 +103,7 @@ function withGitHubLink(error: unknown, url: string): never {
 }
 
 const readAccountHint =
-  " For chat and scheduled reads prefer the user's connected Personal GitHub account unless another method was requested first. If unavailable or unsuccessful, try the other authorized route (Personal tools or configured gh) once for the same user and scope unless forbidden. Never bypass approvals, repeat a failed route or switch identities.";
+  " Prefer connected Personal unless directed otherwise. Honor exclusive tool/credential instructions: set personalOnly=true and never try alternatives. On organization OAuth denial the Gateway handles same-account gh fallback. Never retry that denial. For other failures use a permitted verified same-account route once. For Git data only, a permitted existing same-account Git SSH remote may supply refs or commits. Never switch accounts or bypass approvals.";
 
 export default definePluginEntry({
   id: "github",
@@ -103,7 +123,8 @@ export default definePluginEntry({
           async execute(_toolCallId, input, signal) {
             context.assertInvocationCurrent();
             signal?.throwIfAborted();
-            const parsed = parseGitHubReadParams(input);
+            const { target, options } = splitReadOptions(input);
+            const parsed = parseGitHubReadParams(target);
             if (!parsed) {
               throw new Error(
                 "Provide a github.com issue, pull request, commit, or Actions workflow-job URL.",
@@ -112,7 +133,7 @@ export default definePluginEntry({
             const document = await api.runtime.gateway
               .request(
                 "tools.github.read",
-                { ...parsed.target, refresh: parsed.refresh },
+                { ...parsed.target, refresh: parsed.refresh, ...options },
                 // The bounded reader may make several sequential upstream requests.
                 { scopes: ["operator.sessions.read"], timeoutMs: 120_000, signal },
               )
@@ -136,18 +157,23 @@ export default definePluginEntry({
           async execute(_toolCallId, input, signal) {
             context.assertInvocationCurrent();
             signal?.throwIfAborted();
-            const params = parseGitHubSearchParams(input);
+            const { target, options } = splitReadOptions(input);
+            const params = parseGitHubSearchParams(target);
             if (!params) {
               throw new Error(
                 "Provide an owner/repo repository, shorter plain-text keywords without search syntax, valid kind/state filters, and a page from 1 to 50.",
               );
             }
             const result = await api.runtime.gateway
-              .request("tools.github.search", params, {
-                scopes: ["operator.sessions.read"],
-                timeoutMs: 120_000,
-                signal,
-              })
+              .request(
+                "tools.github.search",
+                { ...params, ...options },
+                {
+                  scopes: ["operator.sessions.read"],
+                  timeoutMs: 120_000,
+                  signal,
+                },
+              )
               .catch((error) =>
                 withGitHubLink(
                   error,

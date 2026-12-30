@@ -56,9 +56,14 @@ In chats and scheduled tasks, `github_read` and `github_search` use the requesti
 personal GitHub account first. This includes private repositories that GitHub
 allows the account to access. Results appear in the conversation, so only ask
 for private content where it is appropriate to share. If the connection expires,
-verify it in Apps & connections. The tools do not switch to another credential
-when a personal read fails. If the connection is missing or lacks access, the
-agent can use another authorized read tool such as the user's configured `gh`.
+verify it in Apps & connections. When GitHub explicitly reports an organization OAuth App restriction, ask an
+organization owner to approve the app. Signing in again does not resolve this policy.
+For eligible local runs, the Gateway can retry the read using a stored GitHub CLI
+credential for the same login and verified numeric account ID. It remembers
+the restriction in memory for ten minutes per connection and organization, then
+tries Personal again on the next request. Set `personalOnly: true` for a read
+that must use the connected account exclusively. Other tool restrictions still
+apply. Git SSH can supply Git objects and refs, but cannot query issues or reviews.
 
 Without a personal connection, these tools retain public-only access. Ordinary
 github.com previews and the side reader use the viewer's existing **My GitHub**

@@ -1,5 +1,6 @@
 // Public GitHub transport and preview data for core-owned project/session and
 // compatibility integrations. Importing this barrel never activates the plugin.
+export { GitHubOrganizationRestriction } from "./src/github-api-errors.js";
 export {
   ControlUiGitHubError,
   discardResponse,
