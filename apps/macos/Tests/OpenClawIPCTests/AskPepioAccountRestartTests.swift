@@ -208,7 +208,7 @@ struct AskPepioAccountRestartTests {
             "\(target) = {\n\(running)\n}\n", target: "gui/501/ai.pepio.ap-b") == nil)
     }
 
-    @Test func `pending verification cannot restore another session`() throws {
+    @MainActor @Test func `pending verification cannot restore another session`() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let a = DesktopAccount.Session(user: UUID(), email: "a@example.org", token: "first")
@@ -216,7 +216,9 @@ struct AskPepioAccountRestartTests {
         var renewed = a
         renewed.token = "renewed"
         let owner = directory.appendingPathComponent("browser-owner")
-        for current: DesktopAccount.Session? in [nil, b, renewed] {
+        var rotated = a
+        rotated.refreshToken = "changed"
+        for current: DesktopAccount.Session? in [nil, b, renewed, rotated] {
             #expect(throws: DesktopAccount.Failure.self) {
                 try DesktopAccount.restoreVerifiedWorkspace(in: directory, verified: a, current: current)
             }

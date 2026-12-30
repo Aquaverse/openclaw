@@ -105,10 +105,24 @@ struct AskPepioAccounts {
         self.origin = url
     }
 
-    private struct Identity: Decodable { let apUserId: UUID }
+    struct Identity: Decodable, Sendable {
+        let apUserId: UUID
+        let orgId: String?
+        let instanceId: String?
+    }
 
-    func sessionOwner(_ token: String) async throws -> UUID {
-        try await self.decode(Identity.self, path: "v1/auth/session", fields: [:], token: token).apUserId
+    struct Registration: Decodable {
+        let instanceId: UUID
+        let agentId: UUID
+    }
+
+    func registerDevice(_ token: String) async throws -> Registration {
+        try await self.decode(Registration.self, path: "v1/instances/register",
+                              fields: ["device_id": Self.deviceID()], token: token)
+    }
+
+    func sessionOwner(_ token: String) async throws -> Identity {
+        try await self.decode(Identity.self, path: "v1/auth/session", fields: [:], token: token)
     }
 
     func requestCode(email: String, ticket: String?) async throws -> Challenge {

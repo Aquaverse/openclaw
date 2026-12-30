@@ -119,16 +119,16 @@ extension DesktopAccount {
         return true
     }
 
-    @MainActor static func finishVerification(_ owner: Task<UUID, Error>, session: Session) async {
+    @MainActor static func finishVerification(_ owner: Task<AskPepioAccounts.Identity, Error>, session: Session) async {
         do {
-            if try await owner.value == session.user {
-                try self.restoreVerifiedWorkspace(
-                    in: self.loginDirectory(.current),
-                    verified: session,
-                    current: self.session())
-                AskPepioLaunchTiming.mark("account.verified", "mode=background")
-                return
-            }
+            let identity = try await owner.value
+            let verified = try session.verified(with: identity)
+            try self.restoreVerifiedWorkspace(
+                in: self.loginDirectory(.current),
+                verified: verified,
+                current: self.session(), identity: identity)
+            AskPepioLaunchTiming.mark("account.verified", "mode=background")
+            return
         } catch AskPepioAccounts.Failure.rejected(401), AskPepioAccounts.Failure.rejected(403) {
             // Explicit revocation follows the same local shutdown as desktop logout.
         } catch {

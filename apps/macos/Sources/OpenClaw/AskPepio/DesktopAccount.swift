@@ -25,6 +25,27 @@ enum DesktopAccount {
             return days > 0 && accessExpiresAt - now < Double(days) * 86400
         }
 
+        func needsRegistration(_ identity: AskPepioAccounts.Identity) -> Bool {
+            identity.apUserId == self.user && identity.orgId != nil && identity.instanceId == nil &&
+                self.instanceID == nil && self.refreshToken != nil
+        }
+
+        @MainActor func verified(with identity: AskPepioAccounts.Identity) throws -> Self {
+            guard identity.apUserId == self.user else { throw AskPepioAccounts.Failure.rejected(403) }
+            // Older account servers omit both fields. Never infer an instance from a previous workspace.
+            guard identity.instanceId != nil || identity.orgId != nil else { return self }
+            if self.needsRegistration(identity) { return self }
+            var result = self
+            guard let id = identity.instanceId.flatMap(UUID.init(uuidString:)),
+                  self.instanceID == nil || self.instanceID == id, self.refreshToken != nil else {
+                AskPepioLaunchTiming.mark("instance.reporting.unavailable", "reason=missing-or-conflicting-binding")
+                result.instanceID = nil
+                return result
+            }
+            result.instanceID = id
+            return result
+        }
+
         func renewed(using client: AskPepioAccounts) async throws -> Self {
             guard let refreshToken else { return self }
             let access = try await client.refresh(refreshToken)
@@ -114,7 +135,7 @@ enum DesktopAccount {
                 var verifying = stored
                 do {
                     let client = try AskPepioAccounts()
-                    let session = try await self.authorizedSession(client: client)
+                    let session = try await self.authorizedSession(client: client, duringLaunch: true)
                     AskPepioLaunchTiming.mark("account.token")
                     guard session.user == stored.user else { throw Failure.identity }
                     verifying = session
@@ -144,10 +165,9 @@ enum DesktopAccount {
                                                    now: Date().timeIntervalSince1970)
                     }
                     AskPepioLaunchTiming.mark("account.validation", resume ? "mode=background" : "mode=foreground")
-                    if !resume {
-                        guard try await owner.value == stored.user else {
-                            throw AskPepioAccounts.Failure.rejected(403)
-                        }
+                    let identity = try await (resume ? nil : owner.value)
+                    if let identity {
+                        verifying = try session.verified(with: identity)
                         AskPepioLaunchTiming.mark("account.verified")
                     }
                     // Browser logout can arrive while the account server is checking this session.
@@ -156,8 +176,9 @@ enum DesktopAccount {
                         try await self.endSession(session)
                         return self.signInDestination
                     }
-                    if !resume {
-                        try self.restoreVerifiedWorkspace(in: directory, verified: session, current: self.session())
+                    if let identity {
+                        try self.restoreVerifiedWorkspace(in: directory, verified: verifying, current: self.session(),
+                                                           identity: identity)
                     }
                     AskPepioLaunchTiming.mark("account.binding")
                     await self.prepareNexus(profile: profile, user: session.user, listener: service?.pid)
@@ -230,22 +251,42 @@ enum DesktopAccount {
     @MainActor private static var renewal: (token: String, task: Task<Session, Error>)?
 
     @MainActor static func authorizedSession(
-        client: AskPepioAccounts, rejectedToken: String? = nil) async throws -> Session
+        client: AskPepioAccounts, rejectedToken: String? = nil, duringLaunch: Bool = false) async throws -> Session
     {
         guard let current = try self.session() else { throw Failure.identity }
         guard current.needsRefresh || (current.token == rejectedToken && current.refreshToken != nil) else { return current }
         if let renewal, renewal.token == current.token { return try await renewal.task.value }
         let task = Task { @MainActor in
-            let next = try await current.renewed(using: client)
-            guard try self.session()?.token == current.token else { throw Failure.identity }
-            let update = [kSecValueData as String: try JSONEncoder().encode(next)]
-            let status = SecItemUpdate(self.query("session") as CFDictionary, update as CFDictionary)
-            guard status == errSecSuccess else { throw Failure.keychain(status) }
-            return next
+            var refreshed = try await current.renewed(using: client)
+            guard let latest = try self.session(), latest.user == current.user, latest.token == current.token,
+                  latest.refreshToken == current.refreshToken else { throw Failure.identity }
+            refreshed.instanceID = latest.instanceID
+            refreshed.agentID = latest.agentID
+            try self.updateSession(refreshed)
+            let directory = self.loginDirectory(.current)
+            if !duringLaunch, refreshed.ownsUnlockedWorkspace(in: directory) {
+                let saved = refreshed
+                Task { @MainActor in
+                    do {
+                        let identity = try await client.sessionOwner(saved.token)
+                        try self.restoreVerifiedWorkspace(in: directory, verified: saved.verified(with: identity),
+                                                           current: self.session(), identity: identity)
+                    } catch {
+                        AskPepioLaunchTiming.mark("instance.reporting.unavailable", "reason=refresh-binding")
+                    }
+                }
+            }
+            return refreshed
         }
         self.renewal = (current.token, task)
         defer { if self.renewal?.token == current.token { self.renewal = nil } }
         return try await task.value
+    }
+
+    private static func updateSession(_ next: Session) throws {
+        let update = [kSecValueData as String: try JSONEncoder().encode(next)]
+        let status = SecItemUpdate(self.query("session") as CFDictionary, update as CFDictionary)
+        guard status == errSecSuccess else { throw Failure.keychain(status) }
     }
 
     static func hasClaimedData() throws -> Bool {
@@ -270,8 +311,11 @@ enum DesktopAccount {
     }
 
     // A launch in progress must never restore a grant after sign-out or a session change.
-    static func restoreVerifiedWorkspace(in directory: URL, verified: Session, current: Session?) throws {
-        guard let current, current.user == verified.user, current.token == verified.token else {
+    @MainActor static func restoreVerifiedWorkspace(
+        in directory: URL, verified: Session, current: Session?, identity: AskPepioAccounts.Identity? = nil) throws
+    {
+        guard let current, current.user == verified.user, current.token == verified.token,
+              current.refreshToken == verified.refreshToken else {
             throw Failure.identity
         }
         try self.unlockManagedModel(
@@ -281,6 +325,31 @@ enum DesktopAccount {
             freshLogin: false,
             refresh: verified.refreshToken,
             instanceID: verified.instanceID)
+        if let identity, current.needsRegistration(identity) {
+            // Pre-instance enterprise sessions only. Registration must never delay login or sign out the user.
+            Task { @MainActor in
+                do {
+                    guard let saved = try self.session(), saved.user == current.user, saved.token == current.token,
+                          saved.refreshToken == current.refreshToken, saved.needsRegistration(identity),
+                          saved.ownsUnlockedWorkspace(in: directory) else { return }
+                    let registered = try await AskPepioAccounts().registerDevice(saved.token)
+                    var repaired = saved
+                    repaired.instanceID = registered.instanceId
+                    repaired.agentID = registered.agentId
+                    guard saved.ownsUnlockedWorkspace(in: directory), let latest = try self.session(),
+                          latest.instanceID == nil else { return }
+                    try self.restoreVerifiedWorkspace(in: directory, verified: repaired, current: latest)
+                } catch AskPepioAccounts.Failure.rejected(let status) {
+                    AskPepioLaunchTiming.mark("instance.registration.failed", "status=\(status)")
+                } catch {
+                    AskPepioLaunchTiming.mark("instance.registration.failed", "reason=request-or-binding")
+                }
+            }
+        }
+        if current.instanceID == nil, verified.instanceID != nil {
+            do { try self.updateSession(verified) }
+            catch { AskPepioLaunchTiming.mark("instance.reporting.unavailable", "reason=save-binding") }
+        }
     }
 
     static func accountGrants(origin: URL, refresh: String, instanceID: UUID?) -> [String] {
@@ -331,14 +400,21 @@ enum DesktopAccount {
         }
         var fieldsToWrite = [userID, secret, email]
         if let refresh, let origin = try? AskPepioAccounts().origin {
-            if instanceID != nil {
-                let file = directory.appendingPathComponent("device-id")
-                let device = try Data(AskPepioAccounts.deviceID().utf8)
-                if (try? Data(contentsOf: file)) != device {
-                    try device.write(to: file, options: .atomic)
+            var reportingID = instanceID
+            if reportingID != nil {
+                do {
+                    let file = directory.appendingPathComponent("device-id")
+                    let device = try Data(AskPepioAccounts.deviceID().utf8)
+                    if (try? Data(contentsOf: file)) != device {
+                        try device.write(to: file, options: .atomic)
+                    }
+                } catch {
+                    // A stale device file must never receive a new grant or block other account features.
+                    reportingID = nil
+                    traceLog("[AskPepio] Instance reporting unavailable reason=device-file")
                 }
             }
-            fieldsToWrite += self.accountGrants(origin: origin, refresh: refresh, instanceID: instanceID)
+            fieldsToWrite += self.accountGrants(origin: origin, refresh: refresh, instanceID: reportingID)
         }
         let updated = fieldsToWrite.joined(separator: "\n")
         if updated != previous { try Data(updated.utf8).write(to: owner, options: .atomic) }

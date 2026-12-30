@@ -150,7 +150,7 @@ export function alertPlans(
 }
 
 export async function scheduleSnapshot(
-  cron: CronServiceContract,
+  cron: Pick<CronServiceContract, "list">,
   context: GatewayRequestContext,
   language: string,
 ) {

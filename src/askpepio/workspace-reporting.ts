@@ -35,8 +35,22 @@ async function openDesktopReporter(
     device,
     current,
     snapshot,
-    request: (route, body, signal) =>
-      fetch(new URL("/v1/instances/" + route, accounts), {
+    retryHeartbeat: true,
+    request: async (route, body, signal, retry) => {
+      const url = new URL("/v1/instances/" + route, accounts);
+      let send = fetch;
+      if (retry) {
+        const { resolveSystemHttpsProxy } = await import("../infra/net/connector-proxy.js");
+        const proxy = await resolveSystemHttpsProxy(url.href, signal);
+        if (proxy) {
+          const { makeProxyFetch } = await import("../infra/net/proxy-fetch.js");
+          send = makeProxyFetch(proxy);
+        }
+        if (!current() || signal.aborted) {
+          throw new Error("Reporting stopped");
+        }
+      }
+      return send(url, {
         method: "POST",
         redirect: "error",
         signal,
@@ -45,7 +59,8 @@ async function openDesktopReporter(
           Authorization: "Instance " + grant.instance + ":" + grant.proof,
         },
         body: JSON.stringify(body),
-      }),
+      });
+    },
   });
   function revoked(receipt?: string) {
     // A late response from an old login cannot lock its replacement. Only
@@ -75,7 +90,7 @@ async function openDesktopReporter(
 
 export function bindWorkspaceReporting(
   directory: string,
-  cron: CronServiceContract,
+  cron: Pick<CronServiceContract, "list">,
   getContext: () => GatewayRequestContext | undefined,
   enabled: boolean,
 ) {
@@ -88,6 +103,20 @@ export function bindWorkspaceReporting(
   let started = false;
   let binding: Session["owner"] | undefined;
   let reporter: Reporter | undefined;
+  let retryTimer: NodeJS.Timeout | undefined;
+  let lastWarning: number | undefined;
+
+  function unavailable(reason: string) {
+    if (stopped || !sameLogin() || retryTimer) {
+      return;
+    }
+    const now = Date.now();
+    if (lastWarning == null || now - lastWarning >= 600_000 || now < lastWarning) {
+      console.warn(`[AskPepio] Instance reporting unavailable reason=${reason}`);
+      lastWarning = now;
+    }
+    retryTimer = setTimeout(() => void update(), 30000).unref();
+  }
 
   function sameGrant(left: Session["owner"] | undefined, right: Session["owner"]) {
     return (
@@ -99,15 +128,21 @@ export function bindWorkspaceReporting(
   }
 
   async function refresh() {
-    if (stopped || !sameLogin()) {
-      return;
-    }
-    const session = workspaceCatalogSession();
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+    const session = !stopped && sameLogin() ? workspaceCatalogSession() : undefined;
     if (!session) {
+      reporter?.stop();
+      reporter = undefined;
+      binding = undefined;
       return;
     }
     const { owner } = session;
-    if (sameGrant(binding, owner) && binding?.reporting?.language === owner.reporting?.language) {
+    if (
+      reporter &&
+      sameGrant(binding, owner) &&
+      binding?.reporting?.language === owner.reporting?.language
+    ) {
       return;
     }
     reporter?.stop();
@@ -147,6 +182,17 @@ export function bindWorkspaceReporting(
       next = await openDesktopReporter(directory, session, current, snapshot);
     }
     if (current()) {
+      if (
+        !next &&
+        !dev &&
+        owner.reporting &&
+        owner.accountOrigin === session.accounts &&
+        session.accounts.startsWith("https://")
+      ) {
+        unavailable("missing-device");
+        return;
+      }
+      lastWarning = undefined;
       reporter = next;
       if (started) {
         reporter?.start();
@@ -157,7 +203,7 @@ export function bindWorkspaceReporting(
   }
   const update = () =>
     refresh().catch(() => {
-      console.warn("[AskPepio] Could not start instance reporting.");
+      unavailable("initialization");
     });
   const unsubscribe = onWorkspaceBindingChange(() => void update());
   return {
@@ -176,6 +222,7 @@ export function bindWorkspaceReporting(
     },
     stop() {
       stopped = true;
+      clearTimeout(retryTimer);
       unsubscribe();
       reporter?.stop();
     },

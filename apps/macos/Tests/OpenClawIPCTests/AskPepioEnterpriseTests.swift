@@ -3,6 +3,28 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioEnterpriseTests {
+    @MainActor @Test func legacySessionOnlyRecoversItsOwnVerifiedInstance() throws {
+        let user = UUID(), instance = UUID()
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let identity = try decoder.decode(AskPepioAccounts.Identity.self, from: Data(
+            #"{"ap_user_id":"\#(user)","instance_id":"\#(instance)"}"#.utf8))
+        var old = DesktopAccount.Session(user: user, email: "a@example.com", token: "test", refreshToken: "test")
+        let legacy = AskPepioAccounts.Identity(apUserId: user, orgId: UUID().uuidString, instanceId: nil)
+        #expect(old.needsRegistration(legacy))
+        #expect(!old.needsRegistration(.init(apUserId: user, orgId: nil, instanceId: nil)))
+        #expect(!old.needsRegistration(.init(apUserId: UUID(), orgId: legacy.orgId, instanceId: nil)))
+        let repaired = try old.verified(with: identity)
+        #expect(!repaired.needsRegistration(legacy))
+        #expect(repaired.instanceID == instance)
+        #expect(try repaired.verified(with: .init(apUserId: user, orgId: nil, instanceId: nil)).instanceID == instance)
+        old.instanceID = UUID()
+        #expect(try old.verified(with: identity).instanceID == nil)
+        #expect(throws: AskPepioAccounts.Failure.self) {
+            try old.verified(with: .init(apUserId: UUID(), orgId: nil, instanceId: nil))
+        }
+    }
+
     @Test func localizedDashboardMenus() {
         for (key, chinese) in [
             ("Navigate", "导航"), ("Forward", "前进"), ("Gateways", "网关"), ("Manage Gateways…", "管理网关…"),

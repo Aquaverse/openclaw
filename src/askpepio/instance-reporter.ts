@@ -1,6 +1,7 @@
 import os from "node:os";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import type { CronEvent } from "../cron/types.js";
+import { isConnectorTransportFailure } from "../infra/net/connector-proxy.js";
 import { VERSION } from "../version.js";
 
 type Route = "heartbeat" | "alert-schedules" | "task-runs";
@@ -43,7 +44,8 @@ function runSummary(event: CronEvent): Run | undefined {
 // never delay a heartbeat. Each channel has at most one request in flight.
 export function createInstanceReporter(options: {
   device: string;
-  request: (route: Route, body: object, signal: AbortSignal) => Promise<Response>;
+  request: (route: Route, body: object, signal: AbortSignal, retry?: boolean) => Promise<Response>;
+  retryHeartbeat?: boolean;
   current?: () => boolean;
   snapshot?: InstanceSnapshot;
 }) {
@@ -69,17 +71,64 @@ export function createInstanceReporter(options: {
   function current() {
     return !lifetime.signal.aborted && (options.current?.() ?? true);
   }
+  const failures = new Map<string, number>();
+  function warn(route: string, reason: string, start = Date.now()) {
+    const now = Date.now();
+    const last = failures.get(route);
+    if (last != null && now >= last && now - last < 600_000) {
+      return;
+    }
+    failures.set(route, now);
+    console.warn(`[AskPepio] Instance ${route} failed reason=${reason} elapsedMs=${now - start}`);
+  }
   async function post(route: Route, data: object): Promise<unknown> {
-    if (!current()) {
-      throw new Error("Reporting stopped");
+    const body = { device_id: options.device, ...data };
+    const startedAt = Date.now();
+    let retry = false;
+    for (;;) {
+      if (!current()) {
+        throw new Error("Reporting stopped");
+      }
+      const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(5000)]);
+      let reply: Response | undefined;
+      try {
+        reply = await options.request(route, body, signal, retry);
+        if (!reply.ok) {
+          await reply.body?.cancel();
+          throw new Error("Instance request failed");
+        }
+        const result: unknown = await reply.json();
+        if (
+          route === "heartbeat" &&
+          (!isRecord(result) || (result.state !== "active" && result.state !== "revoked"))
+        ) {
+          throw new Error("Invalid heartbeat response");
+        }
+        failures.delete(route);
+        return result;
+      } catch (error) {
+        if (!current() || error === invalidSession) {
+          throw error;
+        }
+        const transport = signal.aborted || isConnectorTransportFailure(error);
+        const httpError = reply && !reply.ok;
+        // The server counts each sequence once even if the first response was lost.
+        if (!retry && options.retryHeartbeat && route === "heartbeat" && !httpError && transport) {
+          retry = true;
+          continue;
+        }
+        const reason =
+          reply && !reply.ok
+            ? "http-" + reply.status
+            : signal.aborted
+              ? "timeout"
+              : transport
+                ? "network"
+                : "request-or-response";
+        warn(route, reason + (retry ? "-retried" : ""), startedAt);
+        throw error;
+      }
     }
-    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(5000)]);
-    const reply = await options.request(route, { device_id: options.device, ...data }, signal);
-    if (!reply.ok) {
-      await reply.body?.cancel();
-      throw new Error("Instance request failed");
-    }
-    return reply.json();
   }
   function changed() {
     if (!options.snapshot || !active || lifetime.signal.aborted) {
@@ -109,7 +158,7 @@ export function createInstanceReporter(options: {
       }
     } catch {
       if (current()) {
-        console.warn("[AskPepio] Schedule report failed. Retrying on the next heartbeat.");
+        warn("alert-schedules", "snapshot");
       }
     } finally {
       reading = false;
@@ -136,7 +185,7 @@ export function createInstanceReporter(options: {
       }
     } catch {
       if (current()) {
-        console.warn("[AskPepio] Task report failed. Retrying on the next heartbeat.");
+        warn("task-runs", "upload");
       }
     } finally {
       sending = false;
@@ -175,12 +224,22 @@ export function createInstanceReporter(options: {
           stop();
           revoked();
         } else {
-          console.warn("[AskPepio] Instance reporting unavailable.");
+          warn("heartbeat", "unavailable");
         }
       }
     } finally {
       if (current()) {
-        timer = setTimeout(() => void beat(revoked), delay * 1000).unref();
+        // macOS may pause relative timers during sleep. Catch up once, never replay missed beats.
+        const due = Date.now() + delay * 1000;
+        function schedule() {
+          const remaining = due - Date.now();
+          if (remaining <= 0 || remaining > delay * 1000) {
+            void beat(revoked);
+            return;
+          }
+          timer = setTimeout(schedule, Math.min(remaining, 10000)).unref();
+        }
+        schedule();
       }
     }
   }
@@ -206,7 +265,7 @@ export function createInstanceReporter(options: {
         return;
       }
       if (!runs.has(row.run_id) && runs.size >= 1000) {
-        console.warn("[AskPepio] Instance task report queue full.");
+        warn("task-runs", "queue-full");
         return;
       }
       runs.set(row.run_id, row);

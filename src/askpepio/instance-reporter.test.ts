@@ -135,3 +135,36 @@ it("does not lock a replacement login after HTTP denial or late revocation", asy
   reporter.stop();
   expect(request.mock.calls[1]?.[2].aborted).toBe(true);
 });
+
+it("reuses the heartbeat sequence on transport retry and catches up once after sleep", async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const request = vi
+    .fn()
+    .mockRejectedValueOnce(Object.assign(new Error("private"), { code: "ECONNRESET" }))
+    .mockImplementation(active);
+  const reporter = createInstanceReporter({ device: "dev", request, retryHeartbeat: true });
+  reporter.start(vi.fn());
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1]?.[1]).toEqual(request.mock.calls[0]?.[1]);
+  expect(request.mock.calls[1]?.[3]).toBe(true);
+  vi.setSystemTime(Date.now() + 3600000);
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(warn).not.toHaveBeenCalled();
+  reporter.stop();
+});
+
+it("limits failure diagnostics without retrying authorization failures", async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const request = vi.fn(async () => new Response("private", { status: 403 }));
+  const reporter = createInstanceReporter({ device: "dev", request, retryHeartbeat: true });
+  reporter.start(vi.fn());
+  await vi.advanceTimersByTimeAsync(180000);
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("403"));
+  reporter.stop();
+});
