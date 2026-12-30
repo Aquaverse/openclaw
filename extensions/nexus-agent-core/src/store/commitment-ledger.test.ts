@@ -67,7 +67,7 @@ describe("commitment kernel", () => {
       db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
         .all()
-        .map((row) => String((row as { name: string }).name)),
+        .map((row) => (row as { name: string }).name),
     );
     for (const table of [
       "counterparts",
@@ -467,11 +467,13 @@ describe("commitment kernel", () => {
       preview as { impact: { works: { workId: string; role: string }[]; plansToWrapUp: unknown[] } }
     ).impact;
     assert.deepEqual(
-      impact.works.map((w) => [w.workId, w.role]).toSorted(),
+      impact.works
+        .map((w) => [w.workId, w.role])
+        .toSorted((a, b) => String(a).localeCompare(String(b))),
       [
         [w1, "required"],
         [w2, "reference"],
-      ].toSorted(),
+      ].toSorted((a, b) => String(a).localeCompare(String(b))),
     );
     assert.deepEqual(impact.plansToWrapUp, []);
     assert.equal(get(id).commitment.lifecycle, "open", "a dry run changes nothing");
@@ -808,6 +810,13 @@ describe("commitments and the Works that cite them", () => {
     assert.equal(read()?.question, null);
     assert.equal(read()?.summary, null);
     assert.notEqual(workState(taskWork).primary, "done");
+    const observed = "本地测试工作已登记，保留待处理；请在工作页核对模拟交付后手动结案。";
+    update.run(observed, before, A.ownerId);
+    assert.doesNotMatch(read()?.summary ?? "", /手动结案/);
+    assert.equal(read()?.question, null);
+    assert.notEqual(read()?.phase, "waiting_input");
+    update.run("请确认收货地址。" + observed, before, A.ownerId);
+    assert.ok(read()?.question?.includes("地址"));
     update.run(ask + "，并确认收货地址", before, A.ownerId);
     assert.ok(read()?.question?.includes("地址"));
     update.run(ask, now(), A.ownerId);

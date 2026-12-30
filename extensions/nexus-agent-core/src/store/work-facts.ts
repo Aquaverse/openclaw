@@ -253,12 +253,23 @@ export function createWorkFacts(c: WorkCommon) {
           reference.resolution_basis === "manual_override" &&
           Number(reference.resolved_at) >= Number(row.updated_at)
         ) {
-          const request =
-            /^(?:请)?在本工作页(?:核对([^，。！？；、\n]{1,60})后)?(?:手动结案|注明原因结案)[。！]?$/u.exec(
-              summary.trim(),
+          const remaining = summary
+            .trim()
+            .replace(
+              /(^|[。！？；\n])\s*(?:请)?在本?工作页(?:核对([^，。！？；、\n]{1,60})后)?(?:手动结案|注明原因结案)(?:[。！]|(?=[，；\n]|$))/u,
+              (text, boundary: string, subject?: string) =>
+                !subject || String(reference.requirement_text).includes(subject) ? boundary : text,
             );
-          if (request && (!request[1] || String(reference.requirement_text).includes(request[1]))) {
-            summary = null;
+          if (remaining !== summary.trim()) {
+            // A registration acknowledgement alone doesn't require a reply.
+            summary =
+              remaining
+                .replace(/^\s*[，；]\s*并?/u, "")
+                .trim()
+                .replace(
+                  /^(?!.*(?:请|确认|是否))[^，。！？；\n]{0,60}(?:工作|任务)已登记(?:，保留待处理)?[；。]?$/u,
+                  "",
+                ) || null;
           }
         }
         const phase = taskPhase({
