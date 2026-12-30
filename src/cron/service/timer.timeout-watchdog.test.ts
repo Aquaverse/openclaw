@@ -11,6 +11,7 @@ import {
   markCronJobActive,
   requestActiveCronJobCancellation,
 } from "../active-jobs.js";
+import { cronJobReadView } from "../job-read-view.js";
 import { readCronRunRecordsForTests } from "../run-history.test-support.js";
 import { saveCronStore } from "../store.js";
 import { inspectActiveCronRunReceipt } from "../store/run-receipt-store.test-support.js";
@@ -178,6 +179,13 @@ it("does not restart a one-shot after a tool starts and the next model call stal
   const timer = onTimer(state);
   try {
     await runner.started.promise;
+    const running = requireJob(state, job.id);
+    expect(cronJobReadView(running)).toMatchObject({
+      executionPhase: { atMs: running.state.runningAtMs, phase: "model_call_started" },
+    });
+    expect(cronJobReadView({ ...running, state: { runningAtMs: 1 } })).not.toHaveProperty(
+      "executionPhase",
+    );
     await advance(1010);
     await timer;
     expect(jobState().lastErrorReason).toBe("timeout");
@@ -606,7 +614,7 @@ it("records one confirmed delivery when a delayed model finishes inside the job 
   const job = agentJob("in-budget-response", 2);
   job.delivery = { mode: "announce", channel: "telegram", to: "test-channel" };
   const model = createDeferred<string>();
-  const started = createDeferred<void>();
+  const started = createDeferred();
   const channel = vi.fn(async (_target: string | undefined, _text: string) => true);
   const { state, advance, jobState } = await fixture(job, {
     runIsolatedAgentJob: async ({ job: current, onExecutionStarted, abortSignal }) => {

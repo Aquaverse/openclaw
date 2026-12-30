@@ -139,6 +139,7 @@ export type CronJobsState<Row = CronJob> = {
   cronSessionFilter?: { sessionKey: string; sessionAgentId: string };
 };
 
+export type CronDetailJob = CronJob & { executionPhase?: { atMs: number; phase: string } };
 export type CronState<Row = CronJob> = CronJobsState<Row> & {
   // History reads follow the presented surface, independently of scheduler reads.
   canRefreshRuns?: () => boolean;
@@ -158,7 +159,7 @@ export type CronState<Row = CronJob> = CronJobsState<Row> & {
   cronFieldErrors: CronFieldErrors;
   // Exact definition the editor was opened or refreshed against; cronJobs is
   // only the current filtered/paged table cache.
-  cronEditingJob: CronJob | null;
+  cronEditingJob: CronDetailJob | null;
   cronCloningJob: CronJob | null;
   cronRunsError: string | null;
   cronRunsJobId: string | null;

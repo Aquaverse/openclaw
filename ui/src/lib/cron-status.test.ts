@@ -44,3 +44,10 @@ it("only associates a blocked check with the matching execution", () => {
     "skipped",
   );
 });
+
+it("keeps the previous failure in history while a new occurrence runs", () => {
+  const job = failedJob(true);
+  job.state.runningAtMs = 42;
+  expect(isCronJobActiveFailure(job)).toBe(false);
+  expect(resolveCronJobLastRunStatus(job)).toBe("error");
+});

@@ -30,7 +30,7 @@ const stamp = createMsFormatter({
 const filters = ["all", "active", "paused", "done", "skipped", "attention"] as const;
 type Filter = (typeof filters)[number];
 function category(job: CronJob): Filter {
-  if (isCronJobRunning(job)) {
+  if (isCronJobRunning(job) || (job.enabled && job.state?.admissionDeferred)) {
     return "active";
   }
   const status = resolveCronJobLastRunStatus(job);
@@ -312,21 +312,26 @@ export function ScheduleOverview(props: CronProps) {
                       </Show>
                       <small>
                         {cadence()} ·{" "}
-                        {job().enabled && job().state?.nextRunAtMs && !isCronJobRunning(job())
+                        {job().enabled &&
+                        job().state?.nextRunAtMs &&
+                        !isCronJobRunning(job()) &&
+                        !job().state.admissionDeferred
                           ? t("cron.form.nextRunAt", { at: stamp(job().state.nextRunAtMs) })
                           : describeJobNextRun(job())}
                       </small>
-                      <small class="schedule-last" data-result={last()}>
-                        {job().state?.lastRunAtMs ? stamp(job().state.lastRunAtMs) + " · " : ""}
-                        {checkOutcomeLabel(last()) ??
-                          (last() === "unknown"
-                            ? copy("尚无运行记录", "No runs yet", "Noch keine Ausführung")
-                            : last() === "ok"
-                              ? t("cron.runs.runStatusOk")
-                              : last() === "skipped"
-                                ? t("cron.runs.runStatusSkipped")
-                                : t("cron.runs.runStatusError"))}
-                      </small>
+                      <Show when={!isCronJobRunning(job()) && !job().state?.admissionDeferred}>
+                        <small class="schedule-last" data-result={last()}>
+                          {job().state?.lastRunAtMs ? stamp(job().state.lastRunAtMs) + " · " : ""}
+                          {checkOutcomeLabel(last()) ??
+                            (last() === "unknown"
+                              ? copy("尚无运行记录", "No runs yet", "Noch keine Ausführung")
+                              : last() === "ok"
+                                ? t("cron.runs.runStatusOk")
+                                : last() === "skipped"
+                                  ? t("cron.runs.runStatusSkipped")
+                                  : t("cron.runs.runStatusError"))}
+                        </small>
+                      </Show>
                     </span>
                   </button>
                   <Show when={can()}>

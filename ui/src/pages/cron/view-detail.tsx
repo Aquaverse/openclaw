@@ -10,9 +10,10 @@ import {
   resolveCronJobLastRunStatus,
 } from "../../lib/cron-status.ts";
 import { jobToForm } from "../../lib/cron/form.ts";
+import type { CronDetailJob } from "../../lib/cron/types.ts";
 import { formatMs } from "../../lib/format.ts";
 import { formatCronCadence } from "../../lib/presenter.ts";
-import { t } from "../../lib/reactive/i18n.ts";
+import { getLocale, t } from "../../lib/reactive/i18n.ts";
 import { productShellPolicy } from "../../product-shell-policy.ts";
 import { failedRunId } from "./route-model.ts";
 import { describeClock } from "./schedule-clock.tsx";
@@ -177,9 +178,33 @@ export function DetailView(
   );
 }
 // A new occurrence retains the previous outcome until it settles.
-function runNotice(job: CronJob): string | null {
+function runNotice(job: CronDetailJob): string | null {
   if (isCronJobRunning(job)) {
-    return `${t("cron.runs.runStatusRunning")} · ${t("cron.runEntry.runAt")} ${formatMs(job.state.runningAtMs)}`;
+    const started = `${t("cron.runs.runStatusRunning")} · ${t("cron.runEntry.runAt")} ${formatMs(job.state.runningAtMs)}`;
+    const progress = job.executionPhase;
+    if (!progress || progress.atMs !== job.state.runningAtMs) {
+      return started;
+    }
+    const phase = progress.phase;
+    const label =
+      phase === "tool_execution_started"
+        ? ["正在调用工具", "Running a tool", "Werkzeug wird ausgeführt"]
+        : phase === "assistant_output_started"
+          ? ["正在生成回复", "Generating a response", "Antwort wird erstellt"]
+          : ["turn_accepted", "process_spawned", "model_call_started"].includes(phase)
+            ? ["正在等待模型", "Waiting for model", "Warten auf das Modell"]
+            : ["正在准备任务", "Preparing task", "Aufgabe wird vorbereitet"];
+    const locale = getLocale();
+    return started + " · " + label[locale.startsWith("zh") ? 0 : locale === "de" ? 2 : 1];
+  }
+  const waiting = job.state?.admissionDeferred;
+  if (job.enabled && waiting) {
+    const retry = getLocale().startsWith("zh")
+      ? "自动重试时间"
+      : getLocale() === "de"
+        ? "Automatischer Neuversuch"
+        : "Automatic retry";
+    return retry + " · " + formatMs(waiting.retryAtMs);
   }
   const label = checkOutcomeLabel(resolveCronJobLastRunStatus(job));
   return label ? `${label} · ${job.state.lastMeaningfulResult?.summary}` : null;

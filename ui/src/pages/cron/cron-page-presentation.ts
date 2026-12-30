@@ -2,6 +2,7 @@ import { action, createMemo, createOptimistic, createSignal } from "solid-js";
 import type { CronJob } from "../../api/types.ts";
 import type { ApplicationContext } from "../../app/context.ts";
 import { buildQualifiedChatModelValue } from "../../lib/chat/model-ref.ts";
+import { loadCronStatus } from "../../lib/cron/state.ts";
 import type { CronState } from "../../lib/cron/types.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import { isGatewayAvailable } from "../../lib/gateway-availability.ts";
@@ -12,6 +13,7 @@ import {
   readAgentModelCatalog,
   subscribeModelCatalogCache,
 } from "../../lib/model-catalog-store.ts";
+import { useVisiblePoll } from "../../lib/reactive/visible-poll.ts";
 import { productShellPolicy } from "../../product-shell-policy.ts";
 import { resolveCronDetailTab } from "./route-model.ts";
 
@@ -97,6 +99,22 @@ export function createCronPresentation(deps: CronPresentationDeps) {
       publish(cronState);
     }
   }
+
+  // Refresh only the visible occurrence. Normal inventory and run history stay event-driven.
+  useVisiblePoll(
+    5000,
+    () => {
+      const current = deps.currentState();
+      if (
+        deps.active() &&
+        !current.cronBusy &&
+        current.cronEditingJob?.state?.runningAtMs != null
+      ) {
+        void runCronTask((state) => loadCronStatus(state, { coalesce: true }), publishRefresh);
+      }
+    },
+    { enabled: () => deps.readState().cronEditingJob?.state?.runningAtMs != null },
+  );
 
   const presentMutation = action(function* (
     view: ReturnType<typeof presentation>,

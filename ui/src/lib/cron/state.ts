@@ -9,7 +9,7 @@ import {
 } from "../gateway-errors.ts";
 import { cronDetailParams } from "./detail-params.ts";
 import { cronLookupMessage } from "./run-feedback.ts";
-import type { CronFormState, CronState } from "./types.ts";
+import type { CronDetailJob, CronFormState, CronState } from "./types.ts";
 
 export const DEFAULT_CRON_FORM: CronFormState = {
   name: "",
@@ -190,12 +190,13 @@ export async function loadCronStatus(
   const ownsSelectedJob = () =>
     isCurrent() && request.selectedJob === selectedJob && state.cronEditingJob === selectedJob;
   const selectedJobRead = selectedJob
-    ? client.request<CronJob>("cron.get", cronDetailParams(selectedJob.id)).then(
+    ? client.request<CronDetailJob>("cron.get", cronDetailParams(selectedJob.id)).then(
         (fresh) => {
           if (ownsSelectedJob() && fresh.id === selectedJob.id) {
             // Runtime refresh must not replace the editor's saved definition or dirty form.
             selectedJob.enabled = fresh.enabled;
             selectedJob.state = fresh.state;
+            selectedJob.executionPhase = fresh.executionPhase;
           }
         },
         (error: unknown) => {

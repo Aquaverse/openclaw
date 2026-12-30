@@ -84,3 +84,27 @@ it.each(["error", "ok"] as const)(
     ).toBe(true);
   },
 );
+
+it("shows the deferred retry instead of the previous failure", async () => {
+  const job = createJob("waiting", {
+    state: {
+      lastRunStatus: "error",
+      lastRunAtMs: 3,
+      nextRunAtMs: 8,
+      admissionDeferred: { reason: "Agent is busy", attempts: 2, sinceMs: 9, retryAtMs: 10000 },
+    },
+  });
+  const view = await renderView({ editingJob: job, detailTab: "history" });
+  expect(view.querySelector(".cron-failure-details")).toBeNull();
+  expect(view.querySelector('.callout[role="status"]')?.textContent).toContain("Automatic retry");
+});
+it.each([10, 5])("shows only the matching execution phase at %i", async (atMs) => {
+  const job = createJob("phase", { state: { runningAtMs: 10 } });
+  const view = await renderView({
+    editingJob: { ...job, executionPhase: { atMs, phase: "tool_execution_started" } },
+    detailTab: "history",
+  });
+  expect(
+    view.querySelector('.callout[role="status"]')?.textContent?.includes("Running a tool"),
+  ).toBe(atMs === 10);
+});

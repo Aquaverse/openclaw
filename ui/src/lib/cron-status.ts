@@ -8,6 +8,7 @@ type CronStatusJob = {
     | "lastRunStatus"
     | "lastStatus"
     | "runningAtMs"
+    | "admissionDeferred"
     | "autoDisabled"
     | "lastRunAtMs"
     | "lastDurationMs"
@@ -52,5 +53,10 @@ export function isCronJobActiveFailure(job: CronStatusJob): boolean {
   if (job.state?.autoDisabled) {
     return true;
   }
-  return job.enabled && resolveCronJobLastRunStatus(job) === "error";
+  return (
+    job.enabled &&
+    !isCronJobRunning(job) &&
+    !job.state?.admissionDeferred &&
+    resolveCronJobLastRunStatus(job) === "error"
+  );
 }

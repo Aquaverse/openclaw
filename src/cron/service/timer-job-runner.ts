@@ -386,6 +386,9 @@ async function executeJobCoreWithTimeoutUnfinalized(
       watchdog?.noteLaneWait();
     };
     const noteRunnerStarted = (info?: CronAgentExecutionStarted) => {
+      if (info?.phase && opts?.activeJobMarker) {
+        opts.activeJobMarker.executionPhase = info.phase;
+      }
       if (watchdog) {
         watchdog.noteRunnerStarted(info);
       } else {
@@ -407,6 +410,9 @@ async function executeJobCoreWithTimeoutUnfinalized(
         ? (info) => {
             // A watchdog can win before the tool returns a receipt. A later model phase
             // must not erase the evidence that a tool could already have written.
+            if (opts?.activeJobMarker) {
+              opts.activeJobMarker.executionPhase = info.phase;
+            }
             toolStarted ||= info.phase === "tool_execution_started";
             (watchdog?.notePhase ?? accumulateExecution)(info);
           }

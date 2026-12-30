@@ -13,6 +13,7 @@ import { notifyGatewayWorkMetricsChanged } from "../infra/gateway-work-metrics-e
 import type { ReplyOperationObservation } from "../sessions/reply-operation-state.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { CronStandingGrantAuthority } from "./standing-grant-authority.types.js";
+import type { CronAgentExecutionPhase } from "./types.js";
 
 type CronActiveJobState = {
   activeJobs: Map<string, CronActiveJobMarker>;
@@ -224,6 +225,7 @@ export function bindCronSelfRemovalCommitGuard(
 export type CronActiveJobMarker = {
   jobId: string;
   standingGrantAuthority?: CronStandingGrantAuthority;
+  executionPhase?: CronAgentExecutionPhase;
   agentId?: string;
   sessionKey?: string;
   stateIdentityKey?: string;
@@ -288,6 +290,21 @@ function getCurrentCronActiveJobMarker(jobId: string): CronActiveJobMarker | und
   const state = getCronActiveJobState();
   const marker = state.activeJobs.get(jobId);
   return marker && isMarkerActiveInGeneration(marker, state.generation) ? marker : undefined;
+}
+
+/** Project only a phase name for the live occurrence. Never expose tool arguments or IDs. */
+export function currentCronExecutionPhase(jobId: string, atMs: number) {
+  const marker = getCurrentCronActiveJobMarker(jobId);
+  const authority = marker?.standingGrantAuthority;
+  if (!marker?.executionPhase || marker.jobRemoved || authority?.handle.startedAtMs !== atMs) {
+    return undefined;
+  }
+  try {
+    authority.assertCurrent();
+    return { atMs, phase: marker.executionPhase };
+  } catch {
+    return undefined;
+  }
 }
 
 function notifyActiveCronJobWaitersIfEmpty(state: CronActiveJobState) {

@@ -1,11 +1,19 @@
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import type { GatewayBrowserClient, GatewayEventFrame, GatewayHelloOk } from "../../api/gateway.ts";
 import type { CronCompactJob, CronJob, CronJobsListResult } from "../../api/types.ts";
+import { notifyCronResult } from "./run-notice.ts";
 
 const INVENTORY_CHANGED = "cron.inventory.changed";
 const inventories = new WeakMap<GatewayBrowserClient, Inventory>();
 export type Runtime = {
   revision: number;
+  notice?: { at: number; failed: boolean };
+  userAutomation?: boolean;
+  status?: string;
+  runAtMs?: number;
+  completionStatus?: string;
+  result?: { outcome?: string };
+  deliverySuppressionReason?: string;
   jobId: string;
   action: "started" | "finished" | "scheduled";
   job: Pick<CronJob, "id" | "name" | "agentId" | "enabled" | "updatedAtMs" | "state">;
@@ -133,6 +141,11 @@ export function receiveCronInventoryEvent(client: GatewayBrowserClient, event: G
       ...(payload as Omit<Runtime, "revision">),
       revision: ++owner.runtimeRevision,
     };
+    const previous = owner.runtime.get(runtime.jobId);
+    if (previous && previous.job.updatedAtMs > runtime.job.updatedAtMs) {
+      return;
+    }
+    runtime.notice = notifyCronResult(runtime, previous);
     owner.runtime.delete(runtime.jobId);
     owner.runtime.set(runtime.jobId, runtime);
     // Keep only recent run facts for responses crossing an event; definitions retire them.

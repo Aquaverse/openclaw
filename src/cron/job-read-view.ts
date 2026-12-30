@@ -1,3 +1,4 @@
+import { currentCronExecutionPhase } from "./active-jobs.js";
 import { resolveCronJobConfigRevision } from "./config-revision.js";
 import { toPublicCronJob } from "./public-job.js";
 import type { CronDeliveryPreview, CronJob } from "./types.js";
@@ -37,8 +38,13 @@ export function cronAddResultReadView(params: {
 
 export function cronJobReadView(job: CronJob) {
   const publicJob = toPublicCronJob(job);
+  const executionPhase =
+    job.state.runningAtMs == null
+      ? undefined
+      : currentCronExecutionPhase(job.id, job.state.runningAtMs);
   return {
     ...publicJob,
+    ...(executionPhase ? { executionPhase } : {}),
     configRevision: resolveCronJobConfigRevision(job),
     nextRunAtMs: job.state.nextRunAtMs,
     lastRunAtMs: job.state.lastRunAtMs,
@@ -60,6 +66,7 @@ export function cronJobDefinitionFromReadView(
   view: Partial<ReturnType<typeof cronJobReadView>> & { effectiveAgentId?: string | null },
 ) {
   const {
+    executionPhase: _executionPhase,
     effectiveAgentId: _effectiveAgentId,
     configRevision: _configRevision,
     streamExecutionHost: _streamExecutionHost,

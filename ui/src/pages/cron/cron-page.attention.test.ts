@@ -132,3 +132,22 @@ it("opens an attention job without a recorded run id on its history, leaving it 
     page.remove();
   }
 });
+
+it("refreshes a running detail after re-entry without dispatching another run", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const job = createCronViewJob("reading", { state: { runningAtMs: 100 } });
+  let phase = "model_call_started";
+  const request = cronRpc({ "cron.get": () => ({ ...job, executionPhase: { atMs: 100, phase } }) });
+  const { page } = mountCronPage(request);
+  try {
+    page.routeSearch = "?job=reading";
+    await waitForCronPage(() => expect(page.textContent).toContain("Waiting for model"));
+    phase = "tool_execution_started";
+    await vi.advanceTimersByTimeAsync(5000);
+    await waitForCronPage(() => expect(page.textContent).toContain("Running a tool"));
+    expect(request.mock.calls.map(([method]) => method)).not.toContain("cron.run");
+  } finally {
+    page.remove();
+    vi.useRealTimers();
+  }
+});

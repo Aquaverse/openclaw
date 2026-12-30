@@ -15,6 +15,7 @@ import {
   createGatewayRequestMock,
   createTestGatewayClient,
 } from "../../test-helpers/gateway-client.ts";
+import * as toasts from "../toast.ts";
 import {
   bindCronInventory,
   clearCronInventory,
@@ -442,4 +443,54 @@ it("retains uncached reads and legacy palette invalidation on unadvertised Gatew
   receiveCronInventoryEvent(client, runtime("unknown", "started", 1));
   await readCronInventory(client, query, { legacyCache: true });
   expect(request).toHaveBeenCalledTimes(4);
+});
+
+it("alerts once per failed user run and only confirms recovery after required delivery", () => {
+  const toast = vi.spyOn(toasts, "showToast").mockReturnValue(true);
+  try {
+    const { client } = fixture();
+    const finish = (
+      runAtMs: number,
+      status: string,
+      completionStatus: string,
+      userAutomation = true,
+    ) =>
+      receiveCronInventoryEvent(client, {
+        type: "event",
+        event: "cron",
+        payload: {
+          action: "finished",
+          userAutomation,
+          jobId: fullJob.id,
+          status,
+          completionStatus,
+          runAtMs,
+          job: {
+            ...fullJob,
+            updatedAtMs: runAtMs,
+            state: { lastRunAtMs: runAtMs, lastRunStatus: status },
+          },
+        },
+      });
+    finish(1, "error", "failed", false);
+    expect(toast).not.toHaveBeenCalled();
+    finish(2, "error", "failed");
+    finish(2, "error", "failed");
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ severity: "error" }));
+    receiveCronInventoryEvent(client, runtime(fullJob.id, "started", 3));
+    finish(3, "ok", "failed");
+    expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ severity: "warning" }));
+    finish(4, "ok", "succeeded");
+    expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ severity: "success" }));
+    finish(3, "error", "failed");
+    finish(5, "ok", "succeeded");
+    expect(toast).toHaveBeenCalledTimes(3);
+    finish(6, "error", "failed");
+    bindCronInventory(client, { ...hello });
+    finish(7, "ok", "succeeded");
+    expect(toast).toHaveBeenCalledTimes(4);
+  } finally {
+    toast.mockRestore();
+  }
 });
