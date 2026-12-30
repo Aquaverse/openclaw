@@ -631,6 +631,23 @@ describe("OpenClaw shell keyboard shortcuts", () => {
     }
   });
 
+  it("limits temporary conversation expansion to the current workspace", () => {
+    const shell = createShellOwner();
+    const workspace = (id: string) => ({
+      routeId: "plugin" as const,
+      location: { pathname: "/plugin", search: "?plugin=nexus-agent-core&id=" + id, hash: "" },
+    });
+    shell.routeState = workspace("nexus-rail&p.view=works");
+    shell.desktopNavigationExpanded = true;
+    shell.routeState = workspace("nexus-rail&p.view=works");
+    expect(shell.desktopNavigationExpanded).toBe(true);
+    shell.routeState = workspace("nexus-connections");
+    expect(shell.desktopNavigationExpanded).toBe(false);
+    shell.desktopNavigationExpanded = true;
+    shell.routeState = { routeId: "cron" };
+    expect(shell.desktopNavigationExpanded).toBe(false);
+  });
+
   it("closes an open navigation drawer before moving its sidebar into desktop layout", async () => {
     await import("../components/app-sidebar.tsx");
     vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));

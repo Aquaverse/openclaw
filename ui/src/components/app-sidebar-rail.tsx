@@ -17,7 +17,6 @@ import {
   type SidebarZoneEntry,
 } from "../app-navigation.ts";
 import { isMobileNavLayout } from "../app/mobile-nav-layout.ts";
-import { observeDesktopRail } from "../app/native-gateway-recovery.ts";
 import { beginNativeWindowDragFromTopInset } from "../app/native-window-drag.ts";
 import { handleContextMenuEvent } from "../lib/keyboard-shortcuts.ts";
 import { handleNavigationClick } from "../lib/navigation-click.ts";
@@ -26,7 +25,6 @@ import { projectGateway } from "../lib/reactive/application.ts";
 import { useApplication } from "../lib/reactive/context.ts";
 import { elementRef } from "../lib/reactive/element-ref.ts";
 import { t } from "../lib/reactive/i18n.ts";
-import { listen } from "../lib/reactive/listener.ts";
 import { forgetSectionLocation } from "../lib/section-navigation.ts";
 import { nativeListener } from "../lib/solid-native-listener.ts";
 import { navigationItemCurrent } from "../plugins/navigation-sections.ts";
@@ -34,6 +32,7 @@ import { productShellPolicy } from "../product-shell-policy.ts";
 import { isSidebarRouteActive } from "./app-sidebar-nav-menus.tsx";
 import { SidebarPeopleRailButton } from "./app-sidebar-people-rail.tsx";
 import { createRailDestinations } from "./app-sidebar-personal-navigation.ts";
+import { attachRailPeek } from "./app-sidebar-rail-peek.ts";
 import {
   sidebarCollapsedByChoice,
   renderSidebarAgentCard,
@@ -82,108 +81,6 @@ function revealDestination(host: AppSidebarRenderHost, entry: SidebarZoneEntry) 
   if (!isMobileNavLayout() && sidebarCollapsedByChoice(host)) {
     host.onToggleSidebar?.();
   }
-}
-
-const PEEK_DELAY_MS = 300;
-
-/**
- * With the sidebar closed, resting the pointer on a rail item that has a section shows that
- * section's sidebar floating beside the rail without changing the page. Leaving the sidebar
- * or choosing a link in it puts the previous view back; opening the sidebar keeps the section.
- */
-function attachRailPeek(host: AppSidebarRenderHost, rail: HTMLElement): () => void {
-  // The rail is not attached yet when its ref runs; bind the sidebar on first hover.
-  let sidebar: Element | null = null;
-  const removeListeners: Array<() => void> = [];
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let previous: AppSidebarRenderHost["navigationView"] | undefined;
-  const end = (restore: boolean) => {
-    clearTimeout(timer);
-    if (previous === undefined) {
-      return;
-    }
-    sidebar?.removeAttribute("data-peek");
-    if (restore) {
-      host.navigationView = previous;
-    }
-    previous = undefined;
-    host.invalidate();
-  };
-  const sectionAt = (target: EventTarget | null) => {
-    const item =
-      target instanceof Element
-        ? target.closest("[data-navigation-view], [data-sidebar-entry]")
-        : null;
-    const view = item?.getAttribute("data-navigation-view");
-    if (view === "sessions" || view === "online") {
-      return view;
-    }
-    const entry = parseSidebarEntry(item?.getAttribute("data-sidebar-entry"));
-    const section = entry?.type === "route" ? sidebarSectionForRoute(entry.route) : undefined;
-    if (entry && !section) {
-      end(true);
-    }
-    return section;
-  };
-  const over = (event: PointerEvent) => {
-    if (!sidebar) {
-      sidebar = rail.closest("openclaw-app-sidebar");
-      if (sidebar) {
-        removeListeners.push(
-          listen(sidebar, "pointerleave", leave),
-          listen(sidebar, "click", click),
-        );
-      }
-    }
-    clearTimeout(timer);
-    const section = sectionAt(event.target);
-    if (
-      !section ||
-      event.pointerType === "touch" ||
-      !host.navigationCollapsed ||
-      host.onExitSettings ||
-      isMobileNavLayout()
-    ) {
-      return;
-    }
-    const show = () => {
-      previous ??= host.navigationView;
-      host.navigationView = section;
-      sidebar?.setAttribute("data-peek", "");
-      host.invalidate();
-    };
-    // Moving between section items while peeking switches at once.
-    if (previous === undefined) {
-      timer = setTimeout(show, PEEK_DELAY_MS);
-    } else {
-      show();
-    }
-  };
-  function leave() {
-    end(true);
-  }
-  function click(event: Event) {
-    if (previous === undefined) {
-      clearTimeout(timer);
-    } else if (!host.navigationCollapsed) {
-      end(false);
-    } else if (
-      event.composedPath().some((target) => target instanceof Element && target.matches("a[href]"))
-    ) {
-      end(true);
-    }
-  }
-  removeListeners.push(listen(rail, "pointerover", over));
-  const stopTiming = observeDesktopRail(window, rail);
-  if (stopTiming) {
-    removeListeners.push(stopTiming);
-  }
-  return () => {
-    clearTimeout(timer);
-    for (const remove of removeListeners) {
-      remove();
-    }
-  };
 }
 
 export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
@@ -304,21 +201,24 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
               <div
                 class="sidebar-rail__pin sidebar-rail__navigation"
                 data-rail-navigation={key}
-                onClick={(event) => {
-                  // These destinations bring their own list, so the conversation panel steps aside (it
-                  // never opens a closed panel; the Sessions avatar above expands it again).
-                  if (
-                    !isMobileNavLayout() &&
-                    !host.navigationCollapsed &&
-                    event.button === 0 &&
-                    !event.metaKey &&
-                    !event.ctrlKey &&
-                    !event.shiftKey &&
-                    !event.altKey
-                  ) {
-                    host.onToggleSidebar?.();
-                  }
-                }}
+                ref={nativeListener(
+                  "click",
+                  (event) => {
+                    // Run before the plugin consumes the click or changes the active route.
+                    if (
+                      !isMobileNavLayout() &&
+                      !host.navigationCollapsed &&
+                      event.button === 0 &&
+                      !event.metaKey &&
+                      !event.ctrlKey &&
+                      !event.shiftKey &&
+                      !event.altKey
+                    ) {
+                      host.onToggleSidebar?.();
+                    }
+                  },
+                  true,
+                )}
               >
                 <openclaw-plugin-contributions
                   prop:kind={"navigation"}

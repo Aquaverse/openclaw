@@ -338,8 +338,13 @@ describe("Pages navigation identity", () => {
     sidebar.onToggleSidebar = toggle;
     const item = sidebar.querySelector<HTMLElement>("[data-rail-navigation='fleet/work']")!;
     expect(item).not.toBeNull();
+    const link = item.querySelector("a")!;
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
     sidebar.navigationCollapsed = false;
-    item.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    link.click();
     expect(toggle).toHaveBeenCalledTimes(1);
     item.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0, metaKey: true }));
     expect(toggle).toHaveBeenCalledTimes(1);

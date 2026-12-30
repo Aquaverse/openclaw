@@ -3,6 +3,7 @@ import type { GatewayStatusProps } from "../components/gateway-status.ts";
 import type { ShellRouteState } from "./app-host-route-state.ts";
 import type { ShellView } from "./app-shell-view-state.ts";
 import { readNativeHistoryState } from "./native-web-chrome.ts";
+import { pluginRouteFoldsNavigation } from "./plugin-nav-fold.ts";
 
 /** Synchronous shell state publishes revisions; Solid commits settle its DOM waiters. */
 export abstract class ShellPresentation {
@@ -75,6 +76,18 @@ export abstract class ShellPresentation {
   set routeState(value: ShellRouteState) {
     if (Object.is(this.currentRouteState, value)) {
       return;
+    }
+    const previous = this.currentRouteState;
+    // A temporary expansion belongs to one workspace, including when two
+    // destinations use the same plugin route. Refreshing that page keeps it.
+    if (
+      this.currentDesktopNavigationExpanded &&
+      (value.routeId === "cron" || pluginRouteFoldsNavigation(value, "")) &&
+      (previous.routeId !== value.routeId ||
+        previous.location?.pathname !== value.location?.pathname ||
+        previous.location?.search !== value.location?.search)
+    ) {
+      this.currentDesktopNavigationExpanded = false;
     }
     this.currentRouteState = value;
     this.invalidate();

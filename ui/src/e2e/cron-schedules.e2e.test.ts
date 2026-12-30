@@ -17,6 +17,45 @@ const suite = createControlUiE2eSuite({
   unavailableMessage: () => "Chromium required",
 });
 suite.define(() => {
+  it("dismisses the session panel across desktop workspaces and automations", async () => {
+    await suite.withPage(
+      { locale: "zh-CN", viewport: { width: 1280, height: 820 } },
+      async ({ page }) => {
+        await installNativePluginMockGateway(page, {
+          nativePlugins: [
+            {
+              pluginId: "nexus-agent-core",
+              rootDir: path.resolve("extensions/nexus-agent-core"),
+              source: "./browser/index.ts",
+            },
+          ],
+          featureMethods: [...cronSidebarFeatureMethods],
+        });
+        await page.goto(suite.server.baseUrl + "new");
+        const sidebar = page.locator("openclaw-app-sidebar .sidebar-shell");
+        await sidebar.waitFor({ state: "visible" });
+        for (const key of [
+          "connections",
+          "dashboard",
+          "work",
+          "people",
+          "library",
+          "connections",
+        ]) {
+          const link = page.locator(`[data-rail-navigation="nexus-agent-core/${key}"] a`);
+          const href = await link.getAttribute("href");
+          await link.click();
+          await expect.poll(() => page.url()).toBe(new URL(href!, page.url()).href);
+          await sidebar.waitFor({ state: "hidden" });
+          expect(await page.locator("openclaw-app-sidebar[data-peek]").count()).toBe(0);
+        }
+        await page.locator('[data-sidebar-entry="route:cron"] a').click();
+        await page.locator("openclaw-cron-page").waitFor();
+        await sidebar.waitFor({ state: "hidden" });
+      },
+    );
+  });
+
   it("resumes an automation link on a suspended hello without running it", async () => {
     const dir = createControlUiE2eArtifactDir("automation-resume");
     await suite.withPage(
