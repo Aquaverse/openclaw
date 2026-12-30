@@ -229,3 +229,13 @@ it.each([undefined, "agent:roboclaw:guest-chat"])(
     expect(picker.canConfigure).toBe(false);
   },
 );
+
+it("leaves the Gateway catalog cold on native dictation until the picker opens", () => {
+  vi.stubGlobal("webkit", { messageHandlers: { askPepioDictation: { postMessage: vi.fn() } } });
+  const request = vi.fn(async () => ({}));
+  connect(request, vi.fn(), "main");
+  window.dispatchEvent(new Event("focus"));
+  expect(request).not.toHaveBeenCalled();
+  picker.handleOpen();
+  expect(request).toHaveBeenCalledWith("talk.catalog", { sessionKey: "main" });
+});

@@ -226,7 +226,9 @@ export function createPluginGenerationFileCapture({
     const real =
       selected?.real ??
       (ordinary
-        ? path.join(realParent!, path.basename(input))
+        ? path.dirname(input) === realParent
+          ? input
+          : path.join(realParent!, path.basename(input))
         : acquirePluginSource(() => fs.realpathSync(input), !prepared));
     const retainedNative = nativeAdmission.isRetainedReference(source, real);
     if (!isPathInside(inputBoundary, real) && !retainedNative) {
@@ -295,7 +297,8 @@ export function createPluginGenerationFileCapture({
       // Register before copying or admission can fail: known aliases must remain
       // rejected by the acquisition owner even when the first attempt is incomplete.
       additions.add(target);
-      const retainedFile = retained?.files.get(path.relative(directory, target));
+      const relative = path.relative(directory, target);
+      const retainedFile = retained?.files.get(relative);
       const retainedReference = retained?.source.native?.references.has(target);
       if (
         metrics &&
@@ -331,7 +334,6 @@ export function createPluginGenerationFileCapture({
           },
         );
       }
-      const relative = path.relative(directory, target);
       const compiledSource =
         !sourceOnly && /\.(?:[cm]?tsx?|jsx)$/u.test(target) && !/\.d\.[cm]?ts$/u.test(target);
       receipt.file(
@@ -347,7 +349,7 @@ export function createPluginGenerationFileCapture({
           prepared: native?.content ?? copiedContent,
           onContent: (content) => {
             native?.record(content);
-            sourceFacts?.set(path.relative(directory, target), {
+            sourceFacts?.set(relative, {
               ...content,
               mode: 0o600 | Number(stat.mode & 0o100n),
             });

@@ -146,6 +146,7 @@ it("shares a pending catalog when storage becomes ready for the same authenticat
   const request = vi.fn().mockReturnValue(pending.promise);
   const client = { ...clientFor(request), recoveryScope: "a", recoveryScopeReady: false };
   const context = connectedContext(client);
+  const refresh = vi.spyOn(context.config, "refresh");
   Object.assign(context.gateway.snapshot.hello!.auth!, { recoveryScope: "a" });
   let sync: Parameters<ApplicationContext["gateway"]["subscribe"]>[0] = () => {};
   context.gateway.subscribe = (listener) => {
@@ -157,9 +158,11 @@ it("shares a pending catalog when storage becomes ready for the same authenticat
   client.recoveryScopeReady = true;
   sync(context.gateway.snapshot);
   expect(request).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenLastCalledWith(expect.objectContaining({ ifNeeded: true }));
   client.recoveryScope = "b";
   sync(context.gateway.snapshot);
   expect(request).toHaveBeenCalledTimes(2);
+  expect(refresh).toHaveBeenLastCalledWith(expect.objectContaining({ ifNeeded: false }));
   pending.resolve(catalog([]));
   await runtime.refresh();
 });

@@ -930,7 +930,9 @@ if [[ ( "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PLUGIN_REPAIR_REQUIRED" 
   DOCTOR_REQUIRED="$ASKPEPIO_PLUGIN_REPAIR_REQUIRED"
   log "==> Checking whether existing OpenClaw data needs Doctor migration..."
   PREFLIGHT_START=$SECONDS
-  DOCTOR_PREFLIGHT_FILE="$(run_as_console_user /usr/bin/mktemp /tmp/openclaw-doctor-preflight.XXXXXX 2>/dev/null || true)"
+  # The installer redirects stdout before dropping privileges. Keep the result
+  # private to the installer and avoid a separate launchctl/sudo for mktemp.
+  DOCTOR_PREFLIGHT_FILE="$(/usr/bin/mktemp /private/tmp/openclaw-doctor-preflight.XXXXXX 2>/dev/null || true)"
   if [[ -z "$DOCTOR_PREFLIGHT_FILE" ]]; then
     log "WARN: Doctor preflight could not create its result file -- skipping automatic Doctor; Gateway startup will perform supported database upgrades."
   else

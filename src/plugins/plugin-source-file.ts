@@ -123,7 +123,7 @@ export const pluginSourceIdentityChangedOnlyByCtime = (
 function withPluginSourceFile<T>(
   source: string,
   boundary: string,
-  read: (fd: number) => T,
+  read: (fd: number, size: number) => T,
   openFile = openRootFileSync,
   originalSource = false,
 ): T {
@@ -142,7 +142,7 @@ function withPluginSourceFile<T>(
     throw originalSource ? markPluginSourceAcquisitionError(error) : error;
   }
   try {
-    return acquirePluginSource(() => read(opened.fd), false);
+    return acquirePluginSource(() => read(opened.fd, opened.stat.size), false);
   } finally {
     acquirePluginSource(() => fs.closeSync(opened.fd), false);
   }
@@ -357,7 +357,7 @@ export function hashPluginSourceFile(
   return withPluginSourceFile(
     source,
     boundary,
-    (fd) => hashPluginSourceDescriptor(fd, receipt, prepared, onChunk),
+    (fd, size) => hashPluginSourceDescriptor(fd, receipt, prepared, onChunk, size),
     openFile,
   );
 }
@@ -367,9 +367,10 @@ function hashPluginSourceDescriptor(
   receipt?: Hash,
   prepared?: { contentHash: string; sizeBytes: number },
   onChunk?: (chunk: Buffer) => void,
+  admittedSize?: number,
 ) {
   const content = prepared ? undefined : createHash("sha256");
-  const sizeBytes = prepared?.sizeBytes ?? fs.fstatSync(fd).size;
+  const sizeBytes = prepared?.sizeBytes ?? admittedSize ?? fs.fstatSync(fd).size;
   receipt?.update(String(sizeBytes)).update("\0");
   let position = 0;
   for (;;) {

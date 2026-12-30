@@ -1,6 +1,7 @@
 import type { TalkCatalogResult, TalkConfigResult } from "@openclaw/gateway-protocol";
 import { roleScopesAllow } from "../../../../src/shared/operator-scope-compat.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
+import { webKitHostWindow } from "../../app/native-webkit-bridge.ts";
 import { hasOperatorReadAccess } from "../../app/operator-access.ts";
 import { listen } from "../../lib/reactive/listener.ts";
 import {
@@ -83,6 +84,10 @@ export class ComposerMicrophoneOwner extends EventTarget {
     this.realtimeStatus = canRead ? "unknown" : "unavailable";
     this.dictationStatus = canRead || canDictate ? "unknown" : "unavailable";
     if (!client || !catalogConnected) {
+      return;
+    }
+    // Native dictation works without Gateway voice services. Only the picker needs them.
+    if (webKitHostWindow()?.webkit?.messageHandlers?.askPepioDictation && !this.open) {
       return;
     }
     this.stopFocus = listen(window, "focus", this.refreshOnFocus);

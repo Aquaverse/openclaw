@@ -130,3 +130,40 @@ it("skips desktop channel placeholders but keeps configured accounts and standal
     }
   }
 });
+
+it("skips a desktop Signal switch after channel policy defaults have been materialized", () => {
+  const manifestRegistry: PluginManifestRegistry = {
+    plugins: [
+      createPluginManifestRecordFixture({
+        id: "signal",
+        channels: ["signal"],
+        origin: "global",
+        packageName: "@openclaw/signal",
+      }),
+    ],
+    diagnostics: [],
+  };
+  const plan = (account?: string) =>
+    resolveGatewayStartupPluginPlanFromRegistry({
+      config: {
+        channels: {
+          signal: {
+            enabled: true,
+            dmPolicy: "pairing",
+            groupPolicy: "allowlist",
+            ...(account ? { account } : {}),
+          },
+        },
+        plugins: { entries: { signal: { enabled: true } } },
+      },
+      activationSourceConfig: {
+        channels: { signal: { enabled: true } },
+        plugins: { entries: { signal: { enabled: true } } },
+      },
+      env: { OPENCLAW_LAUNCHD_LABEL: "ai.pepio" },
+      index: createInstalledPluginIndexFixture(manifestRegistry),
+      manifestRegistry,
+    }).pluginIds;
+  expect(plan()).not.toContain("signal");
+  expect(plan("+12025550100")).toContain("signal");
+});

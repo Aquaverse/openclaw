@@ -22,6 +22,7 @@ import type {
 import type { GatewayBrowserClient } from "../api/gateway.ts";
 import { readOfflineStorageScope } from "../app/boot-record.ts";
 import type { ApplicationContext } from "../app/context.ts";
+import { webKitHostWindow } from "../app/native-webkit-bridge.ts";
 import { hasSameOriginGatewayTransport } from "../dev-gateway.ts";
 import { i18n } from "../i18n/lib/translate.ts";
 import { formatUiError } from "../lib/format-error.ts";
@@ -203,6 +204,11 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
 
   start(): void {
     const context = this.getContext();
+    // Warm only the local host module during the native handshake. Plugin code
+    // still waits for the authenticated catalog and current asset grants.
+    if (webKitHostWindow()?.webkit?.messageHandlers?.openclawCommands) {
+      void loadControlUiHost().catch(() => undefined);
+    }
     const preload = () =>
       this.preloads.sync(context.config.current, context.resourceBasePath, (id, error) =>
         this.reportError(id, error),
@@ -258,7 +264,7 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
     this.catalogStatus = snapshot.phase === "connected" && !client ? "complete" : "pending";
     this.publish();
     if (client) {
-      const reuseBootstrap = this.firstConnection;
+      const reuseBootstrap = this.firstConnection || preserveRequest;
       this.firstConnection = false;
       void this.refresh(reuseBootstrap);
     }

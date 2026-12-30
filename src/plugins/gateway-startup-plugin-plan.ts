@@ -172,14 +172,24 @@ export function resolveGatewayStartupPluginPlanFromRegistry(params: {
     if (
       params.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" &&
       (plugin.pluginId === "signal" || plugin.pluginId === "slack") &&
-      (plugin.origin === "bundled" || manifest?.packageName === `@openclaw/${plugin.pluginId}`) &&
-      pluginsConfig.entries[policyId]?.config === undefined
+      (plugin.origin === "bundled" ||
+        (manifest?.packageName ?? plugin.packageName) === `@openclaw/${plugin.pluginId}`) &&
+      Object.keys(pluginsConfig.entries[policyId]?.config ?? {}).length === 0
     ) {
       const id = plugin.pluginId;
       const channel = params.config.channels?.[id];
       if (
         channel?.enabled === true &&
-        Object.keys(channel).length === 1 &&
+        // Signal schema parsing fills these policies even on an untouched switch.
+        [channel, activationSourceConfig.channels?.[id]].every((entry) =>
+          Object.entries(entry ?? {}).every(
+            ([key, value]) =>
+              (key === "enabled" && value === true) ||
+              (id === "signal" &&
+                ((key === "dmPolicy" && value === "pairing") ||
+                  (key === "groupPolicy" && value === "allowlist"))),
+          ),
+        ) &&
         !Object.keys(params.env).some(
           (key) => key.startsWith(id.toUpperCase() + "_") && params.env[key],
         )

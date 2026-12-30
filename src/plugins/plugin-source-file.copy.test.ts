@@ -5,7 +5,11 @@ import * as fsSafe from "@openclaw/fs-safe/advanced";
 import { FsSafeError } from "@openclaw/fs-safe/errors";
 import { afterEach, expect, it, vi } from "vitest";
 import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
-import { copyPluginSourceFile, pluginSourceStatIdentity } from "./plugin-source-file.js";
+import {
+  copyPluginSourceFile,
+  hashPluginSourceFile,
+  pluginSourceStatIdentity,
+} from "./plugin-source-file.js";
 
 vi.mock("@openclaw/fs-safe/advanced", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openclaw/fs-safe/advanced")>()),
@@ -129,4 +133,26 @@ it("admits Windows copies through the native spelling of an aliased root", () =>
     absolutePath: source,
   });
   fs.unlinkSync(alias);
+});
+
+it("hashes the admitted file without restatting it and still detects growth", () => {
+  const { source, root, bytes } = fixture();
+  const stat = vi.spyOn(fs, "fstatSync");
+  const open: typeof fsSafe.openRootFileSync = (params) => {
+    const opened = fsSafe.openRootFileSync(params);
+    stat.mockClear();
+    return opened;
+  };
+  expect(hashPluginSourceFile(source, root, undefined, undefined, open)).toEqual({
+    sizeBytes: bytes.length,
+    contentHash: createHash("sha256").update(bytes).digest("hex"),
+  });
+  expect(stat).not.toHaveBeenCalled();
+  expect(() =>
+    hashPluginSourceFile(source, root, undefined, undefined, (params) => {
+      const opened = open(params);
+      fs.appendFileSync(source, "more");
+      return opened;
+    }),
+  ).toThrow("Plugin source changed");
 });
