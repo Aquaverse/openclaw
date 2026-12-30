@@ -459,6 +459,30 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt.match(/Ask who I am\./g)).toHaveLength(1);
   });
 
+  it("keeps quantity guidance in ordinary webchat replies below the cache boundary", () => {
+    const webchat = { runtimeInfo: { channel: "webchat" } };
+    const prompt = renderPrompt(webchat);
+    const guidance = "keep the explicitly stated unit when unambiguous";
+    expect(prompt.indexOf(guidance)).toBeGreaterThan(prompt.indexOf(SYSTEM_PROMPT_CACHE_BOUNDARY));
+    expect(prompt).toContain(
+      "Honor requested conversions, units, and formats such as digits only or JSON.",
+    );
+    expect(renderPrompt({ ...webchat, toolNames: ["message"] })).toContain(guidance);
+    expect(renderPrompt({ ...webchat, promptMode: "minimal" })).not.toContain(guidance);
+    expect(
+      renderPrompt({
+        ...webchat,
+        toolNames: ["message"],
+        sourceReplyDeliveryMode: "message_tool_only",
+      }),
+    ).not.toContain(guidance);
+    const other = renderPrompt({ runtimeInfo: { channel: "telegram" } });
+    expect(other).not.toContain(guidance);
+    expect(other.split(SYSTEM_PROMPT_CACHE_BOUNDARY)[0]).toBe(
+      prompt.split(SYSTEM_PROMPT_CACHE_BOUNDARY)[0],
+    );
+  });
+
   it("preserves the cached prefix when source delivery modes alternate", () => {
     const prompts = (["automatic", "message_tool_only", "automatic"] as const).map(
       (sourceReplyDeliveryMode) =>

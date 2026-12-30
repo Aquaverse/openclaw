@@ -342,6 +342,49 @@ describe("buildGuardedModelFetch", () => {
       }),
   );
 
+  it.each(["gateway-only", "both", "reflected", "malformed"])(
+    "correlates failed model calls without logging unsafe LiteLLM IDs (%s)",
+    async (kind) => {
+      const capture = createDiagnosticLogRecordCapture();
+      setLoggerOverride({ level: "info", consoleLevel: "silent" });
+      try {
+        const callId = "00000000-0000-4000-8000-000000000001";
+        const requestId = kind === "both" ? crypto.randomUUID() : undefined;
+        const status = requestId ? 503 : 504;
+        const headers = new Headers({
+          "x-litellm-call-id": kind === "malformed" ? `${callId} injected` : callId,
+        });
+        if (requestId) {
+          headers.set("x-request-id", requestId);
+        }
+        mockResponse(new Response("private diagnostic", { status, headers }));
+        const response = await request({
+          method: "POST",
+          headers: {
+            "X-Stainless-Retry-Count": "0",
+            ...(kind === "reflected" && { Authorization: `Bearer ${callId}` }),
+          },
+        });
+        expect(response.status).toBe(status);
+        await expect(response.text()).resolves.toBe("private diagnostic");
+        await capture.flush();
+        const line = capture.records.find((record) =>
+          record.message.includes("[model-fetch] response"),
+        )?.message;
+        expect(line).toContain(`httpRequestId=${requestId ?? "unknown"}`);
+        expect(line).not.toContain("private diagnostic");
+        if (kind === "reflected" || kind === "malformed") {
+          expect(line).not.toContain(callId);
+        } else {
+          expect(line).toContain(`litellmCallId=${callId}`);
+        }
+      } finally {
+        capture.cleanup();
+        setLoggerOverride(null);
+      }
+    },
+  );
+
   it.each(["stalled", "oversized", "HTML"])(
     "preserves HTTP errors when their diagnostic body is %s",
     async (kind) => {

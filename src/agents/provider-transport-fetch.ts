@@ -19,6 +19,7 @@ import {
   getModelTransportContext,
 } from "../llm/model-transport-context.js";
 import type { Model } from "../llm/types.js";
+import { redactToolPayloadText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getProviderAuthAuthority } from "../plugins/provider-auth-authority.js";
 import { resolveDebugProxySettings } from "../proxy-capture/env.js";
@@ -48,7 +49,10 @@ import {
   mergeModelProviderRequestOverrides,
   resolveProviderRequestPolicyConfig,
 } from "./provider-request-config.js";
-import { redactProviderResponseErrorText } from "./provider-request-header-redaction.js";
+import {
+  collectRequestHeaderSecretValues,
+  redactProviderResponseErrorText,
+} from "./provider-request-header-redaction.js";
 import { retryScheduledCompletion } from "./provider-transport-cron.js";
 import { fetchWithProviderHttpGuard } from "./provider-transport-dispatcher-pool.js";
 import { requestBodyHasStreamTrue } from "./provider-transport-request-body.js";
@@ -66,6 +70,7 @@ const OPENAI_SDK_STREAM_CONTENT_SNIFF_BYTES = 2 * 1024;
 const log = createSubsystemLogger("provider-transport-fetch");
 
 const PLAIN_DECIMAL_NUMBER_RE = /^\d+(?:\.\d+)?$/;
+const LITELLM_CALL_ID_RE = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/iu;
 
 function shouldSanitizeOpenAISdkSseResponse(model: Model): boolean {
   return (
@@ -486,12 +491,23 @@ export function buildGuardedModelFetch(
         `[model-timing] requestId=${transport.requestId} requestBytes=${bytes} beforeFetchMs=${transport.startedAtMs === undefined ? -1 : fetchStartedAt - transport.startedAtMs} dispatchDelayMs=${dispatchAt ? dispatchAt - fetchStartedAt : -1} headersMs=${dispatchAt ? Date.now() - dispatchAt : -1} status=${response.status} reused=${result.dispatcherReused === true}`,
       );
     }
+    const callId = response.ok ? null : response.headers.get("x-litellm-call-id");
+    const callContext =
+      callId &&
+      LITELLM_CALL_ID_RE.test(callId) &&
+      redactToolPayloadText(callId) === callId &&
+      !url.toLowerCase().includes(callId.toLowerCase()) &&
+      !collectRequestHeaderSecretValues(swappedEgress.headers ?? rawHeaders ?? {}).some((value) =>
+        value.toLowerCase().includes(callId.toLowerCase()),
+      )
+        ? ` litellmCallId=${callId}`
+        : "";
     const responseMessage =
       `[model-fetch] response provider=${model.provider} api=${model.api} model=${model.id} ` +
       `status=${response.status} elapsedMs=${elapsedMs} ` +
       `dispatcher=${result.dispatcherReused ? "reused" : "new"} ` +
       `contentType=${response.headers.get("content-type") ?? ""} ` +
-      `httpRequestId=${response.headers.get("x-request-id") ?? "unknown"}${diagnosticContext}`;
+      `httpRequestId=${response.headers.get("x-request-id") ?? "unknown"}${callContext}${diagnosticContext}`;
     if (!response.ok) {
       // Diagnose rejected payloads without consuming the SDK body or logging echoed requests.
       const errorDetail =
