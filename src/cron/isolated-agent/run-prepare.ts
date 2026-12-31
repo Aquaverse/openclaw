@@ -47,7 +47,7 @@ import {
   createCronToolsAllowPreflightDiagnostics,
   resolveCronDeliveryContext,
 } from "./run-delivery-trace.js";
-import { resolveCronPreflight } from "./run-fallback-policy.js";
+import { createCronModelTrace, resolveCronPreflight } from "./run-fallback-policy.js";
 import {
   resolveCronAuthSelection,
   createCronSessionRowWriter,
@@ -601,11 +601,8 @@ async function resolveCronRunPreparation(params: CronRunPreparationParams) {
             : undefined;
         const authSelection = input.job.runtimeAuthority
           ? undefined
-          : recordedBinding
-            ? {
-                profileId: recordedBinding.profileId,
-                source: recordedBinding.source,
-              }
+          : recordedBinding || resolvedModelSelection.workspaceFallbacks
+            ? recordedBinding
             : await resolveCronAuthSelection({
                 agentId,
                 cfg: admittedConfig,
@@ -692,7 +689,7 @@ async function resolveCronRunPreparation(params: CronRunPreparationParams) {
             persistSessionEntry,
             preRunSessionPersisted,
             runContinuationSession,
-            withRunSession,
+            ...createCronModelTrace(resolvedModelSelection, preflight, withRunSession),
             agentPayload,
             deliveryPlan,
             resolvedDelivery,

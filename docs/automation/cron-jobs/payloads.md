@@ -334,6 +334,8 @@ Model-selection precedence for isolated jobs, highest first:
 3. User-selected stored automation-session model override
 4. Agent/default model selection
 
+**AskPepio managed workspaces:** An isolated job bound to the active workspace's Virtual Key uses a different order, except for Gmail hooks. It tries the job's `model`, then the client's default (`agents.defaults.model`), then the remaining Virtual Key models in server order, then other configured custom models. Either of the first two choices can be a custom model. Only permitted models with a configured authentication route qualify. If a choice is no longer available, the run skips it without rewriting the saved settings. Run diagnostics explain model switches.
+
 A user-selected stored session model is an exact selection, as described in [selection source policy](/concepts/model-failover#selection-source-policy): if it fails, the run reports the failure instead of answering from configured fallbacks. The same applies to an agent turn in a main or custom (`session:<key>`) session and to a main-session system event when the session's model was selected by the user. Per-job `--fallbacks` still apply.
 
 Fast mode follows the resolved live selection. Isolated automation resolves it in this order: stored session `fastMode`, per-agent `agents.entries.*.fastModeDefault`, global `agents.defaults.fastModeDefault`, then selected-model `params.fastMode`. Auto mode uses the model's `params.fastAutoOnSeconds` cutoff, defaulting to 60 seconds.

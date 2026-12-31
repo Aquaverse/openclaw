@@ -28,8 +28,6 @@ export function workspaceCronModels(
   ) {
     return undefined;
   }
-  // The virtual-key response is ordered. Neither a chat selection nor a legacy
-  // job pin should reorder it. Never infer a credential from the global catalog.
   const refs = new Set<string>();
   for (const row of provider.models) {
     if (

@@ -5,6 +5,7 @@ import type { CronJob, CronStoredJob } from "../types.js";
 import { resolveCronModelSelection } from "./model-selection.js";
 import { createCronAttemptGuard } from "./run-attempt-guard.js";
 import {
+  createCronModelTrace,
   prepareCronModelResolveInput,
   resolveCronFallbacksOverride,
   resolveCronPreflightCandidates,
@@ -249,7 +250,67 @@ it("plans the full configured candidate chain for cron preflight", () => {
   ]);
 });
 
-it("uses server order before saved pins and only current configured custom models", async () => {
+it("keeps skipped candidates separate from failed requests and respects runtime identity", () => {
+  const primary = { provider: "managed", model: "first" };
+  const trace = createCronModelTrace(
+    { ...primary, workspaceFallbacks: ["other/cold", "cli/last"] },
+    primary,
+    (result) => result,
+  );
+  trace.onModelPhase?.(primary, { phase: "model_call_started" });
+  trace.onFallbackStep?.({
+    fallbackStepType: "fallback_step",
+    fallbackStepFromModel: "managed/first",
+    fallbackStepToModel: "other/cold",
+    fallbackStepFromFailureReason: "timeout",
+    fallbackStepFinalOutcome: "next_fallback",
+  });
+  trace.onFallbackStep?.({
+    fallbackStepType: "fallback_step",
+    fallbackStepFromModel: "other/cold",
+    fallbackStepToModel: "cli/last",
+    fallbackStepFromFailureReason: "auth",
+    fallbackStepFinalOutcome: "next_fallback",
+  });
+  trace.onModelPhase?.(
+    { provider: "cli", model: "last" },
+    {
+      phase: "model_call_started",
+      provider: "cli",
+      model: "runtime",
+    },
+  );
+  trace.onModelPhase?.(primary, { phase: "process_spawned" });
+  const result = trace.withRunSession({ status: "error", ...primary });
+  expect(result).toMatchObject({ provider: "cli", model: "runtime" });
+  expect(result.diagnostics?.entries.map((entry) => entry.message)).toEqual([
+    "managed/first (timeout) → other/cold.",
+    "Skipped other/cold (auth) → cli/last.",
+    "cli/last routed to cli/runtime.",
+  ]);
+  expect(trace.withRunSession({ status: "error", provider: "cli", model: "terminal" }).model).toBe(
+    "terminal",
+  );
+});
+
+it("explains rate-limit reordering even if only the winning step is reported", () => {
+  const primary = { provider: "managed", model: "first" };
+  const trace = createCronModelTrace(
+    { ...primary, workspaceFallbacks: ["managed/next"] },
+    primary,
+    (result) => result,
+  );
+  trace.onFallbackStep?.({
+    fallbackStepType: "fallback_step",
+    fallbackStepFromModel: "managed/first",
+    fallbackStepToModel: "managed/next",
+    fallbackStepFromFailureReason: "rate_limit",
+    fallbackStepFinalOutcome: "succeeded",
+  });
+  expect(trace.withRunSession({ status: "ok" }).diagnostics?.summary).toContain("rate_limit");
+});
+
+it("prioritizes the job and client default within permitted workspace and custom models", async () => {
   const job: CronStoredJob = makeJob({ model: "vllm/removed" });
   job.inferenceBinding = {
     version: 1,
@@ -314,8 +375,15 @@ it("uses server order before saved pins and only current configured custom model
   job.payload.model = "vllm/third";
   expect(await select()).toMatchObject({
     ok: true,
+    model: "third",
+    modelSource: "payload",
+    workspaceFallbacks: ["vllm/current", "vllm/second"],
+  });
+  job.payload.model = "vllm/third@vllm:other";
+  expect(await select()).toMatchObject({
     model: "current",
-    workspaceFallbacks: ["vllm/second", "vllm/third"],
+    modelSource: "default",
+    skippedPreferences: ["Task model vllm/third does not match the recorded account"],
   });
   job.payload.model = "vllm/removed";
   const refs = workspaceCronModels(cfg, job, endpoint);
@@ -368,11 +436,36 @@ it("uses server order before saved pins and only current configured custom model
   });
   defaults.models = { ...defaults.models, "vllm/second": {}, "vllm/third": {} };
   expect(await select()).toMatchObject({
-    model: "second",
-    workspaceFallbacks: ["vllm/third", "custom/local"],
+    model: "third",
+    modelSource: "default",
+    workspaceFallbacks: ["vllm/second", "custom/local"],
+  });
+  job.payload.model = "custom/local";
+  expect(await select()).toMatchObject({
+    provider: "custom",
+    model: "local",
+    modelSource: "payload",
+    workspaceFallbacks: ["vllm/third", "vllm/second"],
+  });
+  defaults.model = { primary: "custom/local" };
+  expect(await select()).toMatchObject({
+    model: "local",
+    workspaceFallbacks: ["vllm/second", "vllm/third"],
+  });
+  delete job.payload.model;
+  expect(await select()).toMatchObject({
+    provider: "custom",
+    model: "local",
+    modelSource: "default",
+    workspaceFallbacks: ["vllm/second", "vllm/third"],
   });
   delete cfg.auth.profiles!["custom:manual"];
   expect(workspaceCronModels(cfg, job, endpoint)).toEqual(["vllm/second", "vllm/third"]);
+  expect(await select()).toMatchObject({
+    provider: "vllm",
+    model: "second",
+    workspaceFallbacks: ["vllm/third"],
+  });
   cfg.models?.providers?.vllm?.models.splice(0);
   expect(await select()).toMatchObject({ ok: false });
   job.inferenceBinding.profileId = "vllm:other";

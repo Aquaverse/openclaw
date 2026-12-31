@@ -24,9 +24,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each([false, true])(
-  "continues one cron user turn when the primary times out after provider dispatch (workspace=%s)",
-  (workspace) =>
+it.each([
+  { workspace: false, pin: undefined, clientDefault: "mock-openai/primary" },
+  { workspace: true, pin: "mock-openai/removed", clientDefault: "mock-openai/primary" },
+  { workspace: true, pin: "mock-openai/primary", clientDefault: "mock-openai/backup" },
+  { workspace: true, pin: "personal/primary", clientDefault: "mock-openai/backup" },
+  { workspace: true, pin: "personal/primary", clientDefault: "personal/primary@removed" },
+  { workspace: true, pin: undefined, clientDefault: "personal/primary" },
+])(
+  "routes one cron turn through provider failures (workspace=$workspace, pin=$pin, default=$clientDefault)",
+  ({ workspace, pin, clientDefault }) =>
     withOpenClawTestState({ label: "cron-fallback-transcript" }, async (state) => {
       await mkdir(state.agentDir(), { recursive: true });
       await writeFile(
@@ -40,18 +47,35 @@ it.each([false, true])(
           "activeWorkspaceModelEndpoint",
         ).mockReturnValue("http://127.0.0.1:44080/v1");
       }
-      const config = createEmbeddedAgentRunnerOpenAiConfig(["primary", "backup"]);
+      const failBoth = clientDefault === "personal/primary";
+      const custom = failBoth || pin === "personal/primary";
+      const distinctDefault = clientDefault === "mock-openai/backup";
+      const config = createEmbeddedAgentRunnerOpenAiConfig(
+        distinctDefault ? ["first", "backup", "primary"] : ["backup", "primary"],
+      );
       config.plugins = { enabled: false };
       const models = expectDefined(config.models, "model fixture");
+      const provider = expectDefined(models.providers?.openai, "provider fixture");
       models.providers = {
         "mock-openai": {
-          ...expectDefined(models.providers?.openai, "provider fixture"),
+          ...provider,
+          models: custom ? provider.models.slice(0, -1) : provider.models,
           apiKey: workspace ? profileId : undefined,
           baseUrl: "http://127.0.0.1:44080/v1",
           timeoutSeconds: 2,
           request: { allowPrivateNetwork: true },
         },
       };
+      if (custom) {
+        models.providers.personal = {
+          ...provider,
+          models: provider.models.slice(-1),
+          apiKey: "synthetic-personal-key",
+          baseUrl: "http://127.0.0.1:44081/v1",
+          timeoutSeconds: 2,
+          request: { allowPrivateNetwork: true },
+        };
+      }
       models.catalogRefresh = { enabled: false };
       config.auth = {
         profiles: { [profileId]: { provider: "mock-openai", mode: "api_key" } },
@@ -66,10 +90,14 @@ it.each([false, true])(
         defaults: {
           workspace: state.workspaceDir,
           model: {
-            primary: "mock-openai/primary",
+            primary: clientDefault,
             fallbacks: workspace ? [] : ["mock-openai/backup"],
           },
-          models: { "mock-openai/primary": modelConfig(), "mock-openai/backup": modelConfig() },
+          models: {
+            ...(distinctDefault ? { "mock-openai/first": modelConfig() } : {}),
+            [custom ? "personal/primary" : "mock-openai/primary"]: modelConfig(),
+            "mock-openai/backup": modelConfig(),
+          },
         },
       };
       setRuntimeConfigSnapshot(config);
@@ -83,16 +111,30 @@ it.each([false, true])(
         ],
       });
       const inferenceBinding = expectDefined(
-        await captureCronInferenceBinding({ cfg: config, agentId: "main" }),
+        await captureCronInferenceBinding({
+          cfg: config,
+          agentId: "main",
+          model: "mock-openai/backup",
+        }),
         "stored inference account",
       );
       const requests: string[] = [];
       const timeoutAdvances: ReturnType<typeof vi.advanceTimersByTimeAsync>[] = [];
       vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, options) => {
         const request = new Request(_url, options);
-        expect(request.headers.get("authorization")).toBe("Bearer synthetic-cron-key");
         const body = JSON.parse(await request.text()) as { model: string };
+        const personal = custom && body.model === "primary";
+        expect(new URL(request.url).port).toBe(personal ? "44081" : "44080");
+        expect(request.headers.get("authorization")).toBe(
+          personal ? "Bearer synthetic-personal-key" : "Bearer synthetic-cron-key",
+        );
         requests.push(body.model);
+        if (failBoth) {
+          return Response.json(
+            { error: { message: personal ? "Model not available" : "Invalid API key" } },
+            { status: personal ? 403 : 401 },
+          );
+        }
         if (body.model !== "primary") {
           return providerResponse({
             api: "openai-responses",
@@ -123,7 +165,7 @@ it.each([false, true])(
         occurrence: TEST_SCHEDULED_OCCURRENCE,
         cfg: config,
         onExecutionPhase: ({ phase, model }) => {
-          if (phase === "model_call_started" && model === "primary") {
+          if (!failBoth && phase === "model_call_started" && model === "primary") {
             vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
           }
         },
@@ -142,7 +184,7 @@ it.each([false, true])(
           payload: {
             kind: "agentTurn",
             message,
-            ...(workspace ? { model: "mock-openai/removed" } : {}),
+            ...(pin ? { model: pin } : {}),
             timeoutSeconds: 120,
             toolsAllow: [],
           },
@@ -152,11 +194,29 @@ it.each([false, true])(
 
       await Promise.all(timeoutAdvances);
       vi.useRealTimers();
+      expect(requests, result.error).toEqual(["primary", "backup"]);
+      if (failBoth) {
+        expect(result).toMatchObject({ status: "error", provider: "mock-openai", model: "backup" });
+        const trace = result.diagnostics?.entries.map((entry) => entry.message).join("\n");
+        expect(trace).toContain("personal/primary");
+        expect(trace).toContain("mock-openai/backup");
+        expect(trace).not.toContain("synthetic-");
+        return;
+      }
       expect(result, JSON.stringify({ result, requests })).toMatchObject({
         status: "ok",
         outputText: "Fallback report",
+        model: "backup",
+        provider: "mock-openai",
       });
-      expect(requests).toEqual(["primary", "backup"]);
+      const primary = custom ? "personal/primary" : "mock-openai/primary";
+      if (workspace) {
+        const trace = result.diagnostics?.entries.map((entry) => entry.message).join("\n");
+        expect(trace).toContain(`${primary} (timeout) → mock-openai/backup`);
+        if (pin === "mock-openai/removed") {
+          expect(trace).toContain("mock-openai/removed");
+        }
+      }
       const messages = await readTranscriptMessages({
         sessionId: result.sessionId!,
         sessionKey: result.sessionKey!,
@@ -168,7 +228,7 @@ it.each([false, true])(
       expect(messages.map(readModelFallbackNotice).filter(Boolean)).toMatchObject([
         {
           kind: "model-fallback",
-          fromModel: "mock-openai/primary",
+          fromModel: primary,
           toModel: "mock-openai/backup",
           reason: "timeout",
         },
