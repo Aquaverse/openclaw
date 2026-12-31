@@ -13,6 +13,7 @@ import { onAgentEvent } from "../../infra/agent-events.js";
 import { getAgentRunContext } from "../../infra/agent-run-registry.js";
 import { expectObjectFields } from "../../test-utils/mock-call-assertions.js";
 import { resolveAdmittedCronCompletionStatus } from "../completion-status.js";
+import { runScheduledMail } from "../scheduled-mail.js";
 import { makeIsolatedAgentJobFixture, makeIsolatedAgentParamsFixture } from "./job-fixtures.js";
 import { setupRunCronIsolatedAgentTurnSuite } from "./run.suite-helpers.js";
 import * as harness from "./run.test-harness.js";
@@ -195,37 +196,72 @@ describe("runCronIsolatedAgentTurn - meta.error status propagation", () => {
     },
   );
 
-  it("retains recorded progress when the model stream and announcement both fail", async () => {
+  it("fails a claimed completion when SMTP accepted only part of the batch", async () => {
     await useRealOutcome();
     harness.mockRunCronFallbackPassthrough();
-    const progress = {
-      outcome: "progress",
-      summary: "12 issues counted. Email not sent.",
-    } as const;
     harness.runEmbeddedAgentMock.mockImplementationOnce(async (params) => {
       const invocation = getAgentRunContext(params.runId)?.cronRunsByJobId?.get("test-job");
-      if (!invocation) {
+      if (!invocation?.scheduledCheck) {
         throw new Error("missing scheduled invocation");
       }
-      invocation.result = progress;
-      return { payloads: [{ text: "Malformed SSE", isError: true }], meta: {} };
+      await runScheduledMail(invocation.scheduledCheck, {}, async () => ({
+        details: { delivery: "partial", accepted: ["a@example.org"], rejected: ["b@example.org"] },
+      }));
+      invocation.result = { outcome: "done", summary: "Everyone notified" };
+      return { payloads: [{ text: "Everyone notified" }], meta: {} };
     });
-    const deliveryError = "No previous channel";
-    mockDelivery({
-      disposition: { kind: "error", errorKind: "delivery-target", error: deliveryError },
-      deliveryAttempted: false,
-      deliveryError,
-      deliveryState: failedDeliveryState(deliveryError),
-    });
-    expect(await runTurn()).toMatchObject({
-      status: "error",
-      error: "Malformed SSE",
-      result: progress,
-      summary: progress.summary,
-      delivered: false,
-      deliveryError,
-    });
+    const run = await runTurn();
+    expect(run.status).toBe("error");
+    expect(run.error).toContain("SMTP accepted only some");
+    expect(run.result).toBeUndefined();
+    expect(harness.dispatchCronDeliveryMock).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    "retains recorded progress when the model stream and announcement both fail (mail=%s)",
+    async (sent) => {
+      await useRealOutcome();
+      harness.mockRunCronFallbackPassthrough();
+      const progress = {
+        outcome: "progress",
+        summary: "12 issues counted.",
+      } as const;
+      harness.runEmbeddedAgentMock.mockImplementationOnce(async (params) => {
+        const invocation = getAgentRunContext(params.runId)?.cronRunsByJobId?.get("test-job");
+        if (!invocation) {
+          throw new Error("missing scheduled invocation");
+        }
+        invocation.result = progress;
+        if (sent) {
+          if (!invocation.scheduledCheck) {
+            throw new Error("missing check");
+          }
+          await runScheduledMail(invocation.scheduledCheck, {}, async () => ({
+            details: { delivery: "sent", accepted: ["recipient@example.org"] },
+          }));
+        }
+        return { payloads: [{ text: "Malformed SSE", isError: true }], meta: {} };
+      });
+      const deliveryError = "No previous channel";
+      mockDelivery({
+        disposition: { kind: "error", errorKind: "delivery-target", error: deliveryError },
+        deliveryAttempted: false,
+        deliveryError,
+        deliveryState: failedDeliveryState(deliveryError),
+      });
+      expect(await runTurn({ message: "Send the report with email_send" })).toMatchObject({
+        status: "error",
+        error: "Malformed SSE",
+        result: progress,
+        summary: sent
+          ? progress.summary + "\nSMTP accepted the email. Do not resend."
+          : progress.summary +
+            "\nNo email_send receipt recorded for this run. Verify before retrying.",
+        delivered: false,
+        deliveryError,
+      });
+    },
+  );
 
   it("publishes a failed recovery's error over the precheck's overflow and keeps it as the run error when delivery is pending", async () => {
     harness.mockRunCronFallbackPassthrough();

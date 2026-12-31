@@ -2,6 +2,7 @@ import { hasOwedSessionSpawn } from "../../agents/accepted-session-spawn.js";
 import { hasCompletedSourceReplyDeliveryEvidence } from "../../agents/embedded-agent-runner/delivery-evidence.js";
 import { hasPendingAutomationContinuation } from "../../cron/automation-result.js";
 import { scheduledCompletionError } from "../../cron/scheduled-completion.js";
+import { scheduledMailStatus } from "../../cron/scheduled-mail.js";
 import { getAgentRunContext } from "../../infra/agent-run-registry.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { withExecRequestTurn } from "../../infra/exec-request-context.js";
@@ -179,18 +180,23 @@ export async function runAgentTurnWithOutcome(
         if (check && result.outcome.status === "ok") {
           const turn = result.outcome.result;
           const payloads = turn.payloads ?? [];
-          const error = scheduledCompletionError({
-            runId,
-            check,
-            goal: check.goal,
-            text: turn.meta?.finalAssistantVisibleText || payloads.at(-1)?.text,
-            payloads,
-            result: invocation.result,
-            sent: turn.didSendViaMessagingTool,
-            pending:
-              hasPendingAutomationContinuation(turn.meta) ||
-              hasOwedSessionSpawn(turn.acceptedSessionSpawns),
-          });
+          const mail = scheduledMailStatus(check);
+          const pending =
+            hasPendingAutomationContinuation(turn.meta) ||
+            hasOwedSessionSpawn(turn.acceptedSessionSpawns);
+          const error =
+            !pending && mail?.failed
+              ? mail.text
+              : scheduledCompletionError({
+                  runId,
+                  check,
+                  goal: check.goal,
+                  text: turn.meta?.finalAssistantVisibleText || payloads.at(-1)?.text,
+                  payloads,
+                  result: invocation.result,
+                  sent: turn.didSendViaMessagingTool,
+                  pending,
+                });
           if (error) {
             const failure = { isError: true, text: error };
             invocation.result = undefined;

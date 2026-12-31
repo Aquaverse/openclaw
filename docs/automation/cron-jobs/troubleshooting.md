@@ -51,6 +51,8 @@ openclaw doctor
 
   </Accordion>
   <Accordion title="Job fired but no delivery">
+    - Check the report, the email receipt, and the chat announcement separately. A missing chat route does not mean the email failed. SMTP acceptance confirms that the server accepted the message, not inbox delivery.
+    - If a model stream fails after a send, check the run summary and the server log before starting another run. For partial acceptance, verify the rejected recipients individually. A new run has its own send history.
     - A session queue capacity error means the target cannot admit another turn. Let its existing work settle before retrying. Main-session system events stay running until their turn settles; a restart before adoption records one interrupted error without replaying the reminder.
     - Delivery mode `none` means no runner fallback send is expected. The agent can still send directly with the `message` tool when a chat route is available.
     - Delivery target missing/invalid (`channel`/`to`) means outbound was skipped.

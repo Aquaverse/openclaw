@@ -1,4 +1,6 @@
 import { attachInternalToolExecutionPreparer } from "../../packages/agent-core/src/internal-hooks.js";
+import { runScheduledMail } from "../cron/scheduled-mail.js";
+import { getScheduledCheck } from "../infra/agent-run-registry.automation.js";
 /**
  * Owns tool preparation/finalization, adjusted-param replay state, terminal
  * results, diagnostics around execution, and wrapper metadata.
@@ -480,7 +482,11 @@ export function wrapToolWithBeforeToolCallHook(
                 if (timeoutMs !== undefined) {
                   recordDiagnosticToolExecutionDeadline(executionStartedAt + timeoutMs);
                 }
-                return skillUseScope.run(() => (execute as ForwardedToolExecution)(...args));
+                const perform = () =>
+                  skillUseScope.run(() => (execute as ForwardedToolExecution)(...args));
+                const check =
+                  normalizedToolName === "email_send" ? getScheduledCheck(ctx?.runId) : undefined;
+                return check ? runScheduledMail(check, executeParams, perform) : perform();
               });
             });
           result = outcome.ownerDecision

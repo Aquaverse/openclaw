@@ -27,6 +27,7 @@ import {
   mergeCronRunDiagnostics,
 } from "../run-diagnostics.js";
 import { scheduledCompletionError } from "../scheduled-completion.js";
+import { scheduledMailStatus } from "../scheduled-mail.js";
 import type { ScheduledCheck } from "../scheduled-query.js";
 import type {
   CronDeliveryTrace,
@@ -303,6 +304,21 @@ export async function finalizeCronRun(params: {
     hasFatalErrorPayload = true;
     embeddedRunError = "Automation record_result was rejected. Check the outcome and summary.";
   }
+  const mail = scheduledMailStatus(params.scheduledCheck);
+  const goal = params.scheduledCheck?.goal ?? "";
+  const mailNote =
+    mail?.text ??
+    (/\bemail_send\b/iu.test(goal)
+      ? /\p{Script=Han}/u.test(goal)
+        ? "本轮没有记录到 email_send 发信回执，请先核对再重试。"
+        : "No email_send receipt recorded for this run. Verify before retrying."
+      : undefined);
+  if (mail?.failed && !hasFatalErrorPayload && !pendingContinuation) {
+    hasFatalErrorPayload = true;
+    embeddedRunError = mail.text;
+    summary = mail.text;
+    outputText = undefined;
+  }
   const unverified =
     prepared.input.trigger === "event"
       ? undefined
@@ -399,7 +415,11 @@ export async function finalizeCronRun(params: {
           : {}),
       ...output,
       result:
-        unverified || pendingContinuation || spawnOnlyHandoff || disposition?.kind === "pending"
+        unverified ||
+        (mail?.failed && params.automationResult?.outcome !== "progress") ||
+        pendingContinuation ||
+        spawnOnlyHandoff ||
+        disposition?.kind === "pending"
           ? undefined
           : params.automationResult,
       ...(params.automationResult &&
@@ -413,6 +433,22 @@ export async function finalizeCronRun(params: {
               params.automationResult.outcome === "no_change"
                 ? notice
                 : params.automationResult.summary,
+          }
+        : {}),
+      ...(mailNote &&
+      hasFatalErrorPayload &&
+      !pendingContinuation &&
+      !spawnOnlyHandoff &&
+      disposition?.kind !== "pending"
+        ? {
+            summary: [
+              params.automationResult?.outcome === "progress" &&
+                !unverified &&
+                params.automationResult.summary,
+              mailNote,
+            ]
+              .filter(Boolean)
+              .join("\n"),
           }
         : {}),
       replyDisposition,
@@ -478,7 +514,11 @@ export async function finalizeCronRun(params: {
     messageToolSentTargets: finalRunResult.messagingToolSentTargets,
   });
   const hasIntentionalSilentReply = replyDisposition === "silent";
-  if (unverified || (hasFatalStructuredErrorPayload && prepared.deliveryRequested)) {
+  if (
+    (mail?.failed && !pendingContinuation) ||
+    unverified ||
+    (hasFatalStructuredErrorPayload && prepared.deliveryRequested)
+  ) {
     // Structured run error payloads belong in cron state and failure alerts,
     // not the normal completion announce path where provider JSON can leak.
     await cleanupRunSession("cron-delete-after-run-fatal-error");
