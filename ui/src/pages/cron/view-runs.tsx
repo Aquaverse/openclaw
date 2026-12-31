@@ -20,7 +20,7 @@ import {
   formatCompactTokenCount,
 } from "../../lib/format.ts";
 import { registerEnglishCatalog, getLocale, t } from "../../lib/reactive/i18n.ts";
-import { checkOutcomeLabel } from "./view-job-status.tsx";
+import { checkOutcomeLabel, runDisplayStatus } from "./view-job-status.tsx";
 import { RunSession } from "./view-run-session.tsx";
 import type { CronProps } from "./view-types.ts";
 registerEnglishCatalog(registerCronEnglish);
@@ -430,21 +430,6 @@ export function RunsSection(
       ) : undefined}
     </div>
   );
-}
-// Keep the execution filter separate from the final outcome displayed on the row.
-function runDisplayStatus(entry: CronRunLogEntry) {
-  if (entry.status === "ok") {
-    if (entry.completionStatus === "failed") {
-      return "error";
-    }
-    if (entry.result?.outcome === "blocked" || entry.result?.outcome === "needs_attention") {
-      return entry.result.outcome;
-    }
-    if (entry.completionStatus === "unknown") {
-      return "unknown";
-    }
-  }
-  return entry.status ?? "unknown";
 }
 /** Long errors stay two lines tall until the reader asks for the rest. */
 const RUN_ERROR_PREVIEW_CHARS = 160;

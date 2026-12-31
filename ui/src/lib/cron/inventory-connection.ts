@@ -5,6 +5,26 @@ import { notifyCronResult } from "./run-notice.ts";
 
 const INVENTORY_CHANGED = "cron.inventory.changed";
 const inventories = new WeakMap<GatewayBrowserClient, Inventory>();
+// Both inventory and legacy list events carry delivery facts outside the job projection.
+export function finishedDelivery(event: Record<string, unknown>) {
+  const status = event.deliveryStatus;
+  return {
+    lastDeliveryStatus:
+      status === "delivered" ||
+      status === "not-delivered" ||
+      status === "unknown" ||
+      status === "not-requested"
+        ? status
+        : undefined,
+    lastDelivered: typeof event.delivered === "boolean" ? event.delivered : undefined,
+    lastDeliveryError: typeof event.deliveryError === "string" ? event.deliveryError : undefined,
+    deliverySuppressionReason:
+      typeof event.deliverySuppressionReason === "string"
+        ? event.deliverySuppressionReason
+        : undefined,
+  } as const;
+}
+
 export type Runtime = {
   revision: number;
 

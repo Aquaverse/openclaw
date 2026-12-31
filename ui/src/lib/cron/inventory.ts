@@ -11,6 +11,7 @@ import type { CronCompactJob, CronJobsListResult } from "../../api/types.ts";
 import { productShellPolicy } from "../../product-shell-policy.ts";
 import { subscribeToSharedRequest } from "../shared-request-subscription.ts";
 import {
+  finishedDelivery,
   getCronInventory,
   isCurrentCronInventory,
   type Entry,
@@ -40,7 +41,7 @@ function updateFull(page: CronJobsListResult, event: Runtime, params: CronListPa
       lastMeaningfulResult: event.job.state.lastMeaningfulResult,
       lastTriggerEvalAtMs: event.job.state.lastTriggerEvalAtMs,
       ...(event.action === "finished"
-        ? { lastError: event.error, lastDurationMs: event.durationMs }
+        ? { ...finishedDelivery(event), lastError: event.error, lastDurationMs: event.durationMs }
         : {}),
     },
   });
@@ -79,7 +80,11 @@ function updateCompact(page: CronJobsListResult<CronCompactJob>, event: Runtime)
       lastMeaningfulResult: runtime.lastMeaningfulResult,
       lastTriggerEvalAtMs: runtime.lastTriggerEvalAtMs,
       ...(event.action === "finished"
-        ? { lastRunError: event.error ?? null, lastDurationMs: event.durationMs }
+        ? {
+            ...finishedDelivery(event),
+            lastRunError: event.error ?? null,
+            lastDurationMs: event.durationMs,
+          }
         : {}),
     }),
   };
@@ -106,10 +111,12 @@ export function readCronInventory(
 ): Promise<CronJobsListResult>;
 export function readCronInventory(
   client: GatewayBrowserClient,
-  params: CronListParams,
+  requested: CronListParams,
   options: ReadOptions = {},
 ) {
-  if (productShellPolicy.userAutomationsOnly) params = { ...params, userJobsOnly: true };
+  const params = productShellPolicy.userAutomationsOnly
+    ? { ...requested, userJobsOnly: true }
+    : requested;
   options.signal?.throwIfAborted();
   const owner = getCronInventory(client);
   if (!owner.supported && !options.legacyCache) {

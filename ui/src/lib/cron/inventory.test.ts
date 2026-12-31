@@ -496,3 +496,26 @@ it("alerts once per failed user run and only confirms recovery after required de
     toast.mockRestore();
   }
 });
+
+it("replaces the previous delivery receipt on each finished event without replaying a job", async () => {
+  const { client, request } = fixture();
+  await readCronInventory(client, query);
+  for (const [time, deliveryStatus, deliveryError] of [
+    [61, "not-delivered", "Destination unavailable"],
+    [62, "delivered", undefined],
+  ] as const) {
+    const frame = runtime("held", "finished", time);
+    receiveCronInventoryEvent(client, {
+      ...frame,
+      payload: {
+        ...(typeof frame.payload === "object" ? frame.payload : {}),
+        deliveryStatus,
+        deliveryError,
+      },
+    });
+    const row = (await readCronInventory(client, query)).jobs[0];
+    expect(row?.lastDeliveryStatus).toBe(deliveryStatus);
+    expect(row?.lastDeliveryError).toBe(deliveryError);
+  }
+  expect(request).toHaveBeenCalledTimes(1);
+});

@@ -9,7 +9,7 @@ import {
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { CronCompactJob, CronJob, CronJobsListResult } from "../../api/types.ts";
 import { formatUiError } from "../format-error.ts";
-import { usesCronInventoryEvents } from "./inventory-connection.ts";
+import { finishedDelivery, usesCronInventoryEvents } from "./inventory-connection.ts";
 import { cronInventoryHasJob, readCronInventory } from "./inventory.ts";
 import type { DEFAULT_CRON_JOBS_FILTERS } from "./state.ts";
 import type { CronJobsState } from "./types.ts";
@@ -53,6 +53,7 @@ type CronRuntimeState = Pick<
   | "runningAtMs"
   | "autoDisabled"
   | "admissionDeferred"
+  | keyof ReturnType<typeof finishedDelivery>
   | "lastError"
   | "lastDurationMs"
   | "lastMeaningfulResult"
@@ -120,7 +121,15 @@ const compactCronJobsProjection: CronJobsProjection<CronCompactJob> = {
       lastDurationMs: runtime.lastDurationMs,
       lastMeaningfulResult: runtime.lastMeaningfulResult,
       lastTriggerEvalAtMs: runtime.lastTriggerEvalAtMs,
-      ...(finished ? { lastRunError: runtime.lastError ?? null } : {}),
+      ...(finished
+        ? {
+            lastRunError: runtime.lastError ?? null,
+            lastDeliveryStatus: runtime.lastDeliveryStatus,
+            lastDelivered: runtime.lastDelivered,
+            lastDeliveryError: runtime.lastDeliveryError,
+            deliverySuppressionReason: runtime.deliverySuppressionReason,
+          }
+        : {}),
     });
     return true;
   },
@@ -184,6 +193,7 @@ function applyLegacyCronJobsEvent<Row extends CronInventoryJob>(
       lastTriggerEvalAtMs: runtime.lastTriggerEvalAtMs,
       ...(finished
         ? {
+            ...finishedDelivery(payload),
             lastError: typeof payload.error === "string" ? payload.error : undefined,
             lastDurationMs: typeof payload.durationMs === "number" ? payload.durationMs : undefined,
           }

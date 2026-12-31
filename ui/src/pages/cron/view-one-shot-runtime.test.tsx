@@ -7,7 +7,8 @@ import { formatMs } from "../../lib/format.ts";
 import { DEFAULT_CRON_FORM } from "../../test-helpers/cron.ts";
 import { mountSolid } from "../../test-helpers/mount-solid.ts";
 import { flush, waitForSolid } from "../../test-helpers/solid-settle.ts";
-import { createCronViewJob, createCronViewProps } from "./view.test-support.ts";
+import { describeJobNextRun } from "./view-job-status.tsx";
+import { createCronViewJob, createCronViewProps, createCronViewRun } from "./view.test-support.ts";
 import { CronView } from "./view.tsx";
 
 it("keeps the configured occurrence while runtime refreshes, pauses, runs, or completes", async () => {
@@ -71,4 +72,62 @@ it("shows localized local time and default reasoning in a Chinese one-shot form"
     expect(container.textContent).not.toContain("Default");
     expect(i18n.t("common.disconnectImpact")).toMatch(/对话.*定时任务.*凭据.*令牌/);
   });
+});
+
+it.each([true, false])(
+  "uses the matching delivery outcome in schedule details (running=%s)",
+  async (running) => {
+    const at = "2026-10-30T12:00:00Z";
+    const runAtMs = Date.parse(at);
+    const job = createCronViewJob("delivery", {
+      schedule: { kind: "at", at },
+      state: running ? { runningAtMs: runAtMs } : { lastRunAtMs: runAtMs, lastRunStatus: "ok" },
+    });
+    const props = createCronViewProps({
+      editingJob: job,
+      form: jobToForm(job, DEFAULT_CRON_FORM),
+      runs: [
+        {
+          ts: runAtMs + 1,
+          action: "finished",
+          jobId: job.id,
+          runAtMs,
+          status: "ok",
+          completionStatus: "failed",
+          deliveryStatus: "not-delivered",
+          deliveryError: "No destination",
+        },
+      ],
+    });
+    const { container } = mountSolid(() => <CronView {...props} />);
+    await vi.dynamicImportSettled();
+    await waitForSolid(() =>
+      expect(container.querySelector(".cron-schedule-summary")).not.toBeNull(),
+    );
+    const summary = container.querySelector(".cron-schedule-summary")?.textContent;
+    expect(summary).toContain("Not delivered");
+    expect(summary).not.toContain("Completed");
+  },
+);
+
+it("keeps saved delivery failure when history is filtered and ignores a prior occurrence", () => {
+  const job = createCronViewJob("delivery", {
+    schedule: { kind: "at", at: "2026-10-30T12:00:00Z" },
+    state: {
+      lastRunAtMs: 200,
+      lastRunStatus: "ok",
+      lastDeliveryStatus: "not-delivered",
+      lastDeliveryError: "No destination",
+    },
+  });
+  const previous = createCronViewRun({
+    jobId: job.id,
+    runAtMs: 100,
+    completionStatus: "succeeded",
+  });
+  expect(describeJobNextRun(job, true, [previous])).toBe("Not delivered");
+  job.state.deliverySuppressionReason = "silent";
+  expect(describeJobNextRun(job)).toBe("Completed");
+  job.state.runningAtMs = 300;
+  expect(describeJobNextRun(job, true, [previous])).toBe("Running");
 });

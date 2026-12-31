@@ -36,6 +36,21 @@ export function describeJobSchedule(job: CronJob): string {
     : `${t("cron.events.label")}: ${source}`;
 }
 
+// Keep the execution filter separate from the final outcome displayed on the row.
+export function runDisplayStatus(entry: CronRunLogEntry) {
+  if (entry.status === "ok") {
+    if (entry.completionStatus === "failed") {
+      return "error";
+    }
+    if (entry.result?.outcome === "blocked" || entry.result?.outcome === "needs_attention") {
+      return entry.result.outcome;
+    }
+    if (entry.completionStatus === "unknown") {
+      return "unknown";
+    }
+  }
+  return entry.status ?? "unknown";
+}
 // Only the matching occurrence can supersede an out-of-date cron.get response.
 export function finishedOccurrence(job: CronJob, history?: CronRunLogEntry[]) {
   return isCronJobRunning(job)
@@ -57,12 +72,44 @@ export function describeJobNextRun(
     error: "cron.runs.runStatusError",
     skipped: "cron.runs.runStatusSkipped",
   };
-  if (isCronJobRunning(job)) {
-    const terminal = finishedOccurrence(job, history);
-    return t(terminal?.status ? labels[terminal.status] : "cron.runs.runStatusRunning");
-  }
-  if (job.schedule.kind === "at" && job.state?.nextRunAtMs == null && job.state?.lastRunStatus) {
-    return t(labels[job.state.lastRunStatus]);
+  const running = isCronJobRunning(job);
+  const ended =
+    job.schedule.kind === "at" && job.state?.nextRunAtMs == null && job.state?.lastRunStatus;
+  if (running || ended) {
+    const terminal = running
+      ? finishedOccurrence(job, history)
+      : history?.find(
+          (entry) =>
+            entry.jobId === job.id &&
+            entry.runAtMs != null &&
+            entry.runAtMs === job.state.lastRunAtMs &&
+            entry.status,
+        );
+    if (terminal) {
+      const status = runDisplayStatus(terminal);
+      if (status === "blocked" || status === "needs_attention") {
+        return checkOutcomeLabel(status) ?? t("cron.runs.runStatusUnknown");
+      }
+      if (
+        status === "error" &&
+        terminal.status === "ok" &&
+        terminal.deliveryStatus === "not-delivered"
+      ) {
+        return t("cron.runs.deliveryNotDelivered");
+      }
+      return status === "unknown" ? t("cron.runs.runStatusUnknown") : t(labels[status]);
+    }
+    if (running || !ended) {
+      return t("cron.runs.runStatusRunning");
+    }
+    if (
+      ended === "ok" &&
+      job.state.lastDeliveryStatus === "not-delivered" &&
+      !job.state.deliverySuppressionReason
+    ) {
+      return t("cron.runs.deliveryNotDelivered");
+    }
+    return t(labels[ended]);
   }
   if (job.state?.autoDisabled) {
     return t("cron.attention.noNextRun");
