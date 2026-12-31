@@ -20,7 +20,7 @@ import { formatDurationHuman } from "../../lib/format-duration.ts";
 import { formatUiError, formatUiExternalText } from "../../lib/format-error.ts";
 import { formatRelativeTimestamp } from "../../lib/format.ts";
 import type { GatewayPageBinding } from "../../lib/gateway-page-binding.ts";
-import { getLocale, projectI18n } from "../../lib/reactive/i18n.ts";
+import { getLocale, projectI18n, t } from "../../lib/reactive/i18n.ts";
 import { listen } from "../../lib/reactive/listener.ts";
 import { createParkedProjection } from "../../lib/reactive/parked-projection.ts";
 import { controlUiPluginDistributions } from "../../plugins/control-ui-distribution.ts";
@@ -156,9 +156,33 @@ export function createChannelSettingsPresentation(
       entry.dispose?.();
       entry.dispose = undefined;
       entry.update = undefined;
-      entry.node.replaceChildren(
-        formatUiError(error, i18n.t("channels.config.presentationLoadFailed")),
+      entry.node.replaceChildren();
+      const retry = () => {
+        if (entries.get(channelId) !== entry || !slots.has(channelId) || !entry.identityCurrent()) {
+          return;
+        }
+        retire(channelId);
+        sync();
+      };
+      const detail = formatUiError(error);
+      entry.dispose = render(
+        () => (
+          <div class="callout danger" role="alert">
+            <div>{t("channels.config.presentationLoadFailed")}</div>
+            <details>
+              <summary>{t("common.showDetails")}</summary>
+              {detail}
+            </details>
+            <button type="button" class="btn btn--sm" onClick={retry}>
+              {t("common.retry")}
+            </button>
+          </div>
+        ),
+        entry.node,
       );
+      if (!slots.has(channelId)) {
+        retire(channelId);
+      }
     };
     entry.fail = fail;
     void plugins
@@ -442,7 +466,12 @@ export function createChannelSettingsPresentation(
           setPresented((draft) => {
             delete draft[channelId];
           });
-          entries.get(channelId)?.node.remove();
+          const entry = entries.get(channelId);
+          if (entry?.abort.signal.aborted) {
+            retire(channelId);
+          } else {
+            entry?.node.remove();
+          }
           sync();
         }
       };

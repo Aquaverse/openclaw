@@ -7,6 +7,10 @@ import { controlUiPluginDistributions } from "./control-ui-distribution.ts";
 
 registerEnglishCatalog(registerPluginManagementEnglish);
 
+// WebKit can remember a failed import for the lifetime of the page. Keep the
+// recovered URL stable for this packaged revision, including across dialog opens.
+const channelImportRetries = new WeakMap<(typeof controlUiPluginDistributions)[number], number>();
+
 function sameSettingsPlacement(a: ControlUiSettingsPlacement, b: ControlUiSettingsPlacement) {
   return (
     a.section === b.section &&
@@ -49,14 +53,26 @@ export async function loadPackagedSettingsView(
   const styles: HTMLLinkElement[] = [];
   try {
     const { loadControlUiPluginAssets } = await import("./control-ui-loader.ts");
+    const attempt = channelImportRetries.get(distribution) ?? 0;
+    let assets = distribution;
+    if (attempt) {
+      const entry = new URL(distribution.entry, document.baseURI);
+      entry.searchParams.set("settingsRetry", String(attempt));
+      assets = { ...distribution, entry: entry.href };
+    }
     const module = await raceWithTimeout(
       loadControlUiPluginAssets(
         distribution.pluginId,
-        distribution,
+        assets,
         lifetime,
         (stop) => disposers.add(stop),
         styles,
-      ),
+      ).catch((error: unknown) => {
+        if (placement.section === "channels" && error instanceof TypeError && !lifetime.aborted) {
+          channelImportRetries.set(distribution, attempt + 1);
+        }
+        throw error;
+      }),
       15_000,
       () => {
         throw new Error(t("pluginUi.settingsTimedOut"));

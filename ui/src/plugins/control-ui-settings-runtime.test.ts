@@ -143,3 +143,18 @@ it("localizes packaged settings timeouts without changing cleanup", async () => 
   await pending;
   expect(translate).toHaveBeenCalledWith("pluginUi.settingsTimedOut", undefined);
 });
+
+it("retries a rejected channel import with a fresh URL and uses the recovered module again", async () => {
+  const f = fixture([channelView("whatsapp")]);
+  const loader = vi.mocked(loadControlUiPluginAssets);
+  loader.mockRejectedValueOnce(new TypeError("Importing a module script failed."));
+  await expect(f.load()).rejects.toThrow("Importing");
+  expect(loader).toHaveBeenCalledTimes(1);
+  (await f.load()).dispose();
+  (await f.load()).dispose();
+  const urls = loader.mock.calls.map(([, assets]) => new URL(assets.entry, document.baseURI));
+  expect(urls[1]?.pathname).toBe(urls[0]?.pathname);
+  expect(urls[1]?.href).not.toBe(urls[0]?.href);
+  expect(urls[2]?.href).toBe(urls[1]?.href);
+  expect(f.activate).not.toHaveBeenCalled();
+});
