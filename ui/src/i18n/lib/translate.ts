@@ -343,6 +343,10 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
 
     "agentTools.githubVerifyLogin": "请重新连接 GitHub 账号。",
     "agentTools.githubRefreshExpired": "GitHub 授权已过期，请重新连接。",
+    "profilePage.email.gmailHint":
+      "请使用完整 Gmail 地址，开启两步验证并使用应用专用密码，也可通过 Google 授权连接 Gmail。",
+    "profilePage.email.connectionUnknown":
+      "服务器未提供具体原因。请检查主机、端口、登录名和邮箱是否已开启该协议。",
     "profilePage.email.customFrom": "自定义发件人地址（需要邮件系统支持）",
     "profilePage.email.smtpGreetingTimeout":
       "等待服务器欢迎信息超时，尚未开始登录。请检查网络、VPN 或代理，以及 SMTP 端口和安全协议。",

@@ -1,5 +1,6 @@
 import { expectDefined } from "@openclaw/normalization-core/expect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as nativeReader from "../agents/github-read-identity.js";
 import {
   resolveManagedGitHubProfileDir,
   writeManagedGitHubProfileFiles,
@@ -159,7 +160,7 @@ function fixture(method: "preview" | "detail", privateRepo = false) {
 }
 
 describe("registered GitHub readers", () => {
-  async function connectViewer(f: ReturnType<typeof fixture>) {
+  async function connectViewer(f: ReturnType<typeof fixture>, expiresIn = 3600000) {
     const owner = expectDefined(f.client.authenticatedUserProfile, "viewer").profileId;
     const profileId = "ghp_33333333333333333333333333333333";
     await writeManagedGitHubProfileFiles(
@@ -177,7 +178,7 @@ describe("registered GitHub readers", () => {
           accountId: 42,
           login: "viewer",
           refreshToken: "synthetic-refresh",
-          accessExpiresAtMs: Date.now() + 3600000,
+          accessExpiresAtMs: Date.now() + expiresIn,
           refreshExpiresAtMs: Date.now() + 86400000,
           scopes: ["repo"],
         },
@@ -189,6 +190,25 @@ describe("registered GitHub readers", () => {
       .mockResolvedValue(undefined);
     return { owner, refresh };
   }
+  it("uses only the verified viewer CLI after renewal leaves expired Personal credentials", async () => {
+    const f = fixture("detail", false);
+    const { owner } = await connectViewer(f, -1000);
+    const native = vi
+      .spyOn(nativeReader, "readNativeGitHubToken")
+      .mockResolvedValue("synthetic-expired-fallback");
+    await expect(prepareConnectedGitHubReader(owner, f.context, () => {})).rejects.toThrow(
+      /unavailable/,
+    );
+    expect(native).not.toHaveBeenCalled();
+    const reader = expectDefined(
+      await prepareConnectedGitHubReader(owner, f.context, () => {}, new AbortController().signal),
+      "viewer",
+    );
+    expect(native).toHaveBeenCalledWith({}, false, "github.com", "viewer");
+    expect(reader.verifiedNative).toBe(true);
+    disconnectUserGitHubConnectionSync(owner, () => {});
+    expect(() => reader.assertSelected()).toThrow();
+  });
   it("bounds rejected reads to one renewal of the original Personal account", async () => {
     const f = fixture("detail", true);
     const { owner, refresh } = await connectViewer(f);

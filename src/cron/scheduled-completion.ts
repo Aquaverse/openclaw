@@ -25,9 +25,9 @@ export function scheduledCompletionError(params: {
     params.payloads.length <= 1 &&
     !params.payloads.some((payload) => payload.mediaUrl || payload.mediaUrls?.length) &&
     isScheduledAcknowledgement(params.text, params.goal);
-  if (params.check?.required.length || ack) {
+  if (params.check?.required.length || params.check?.unverifiedSheetWrite || ack) {
     logInfo(
-      `[cron-check] runId=${params.runId} calls=${params.check?.calls ?? 0} attempted=${attempted.join(",") || "none"} outcome=${params.result?.outcome ?? "none"} missing=${missing.join(",") || "none"} ack=${ack} retry=${params.check?.retry ?? "none"} pending=${params.pending}`,
+      `[cron-check] runId=${params.runId} calls=${params.check?.calls ?? 0} attempted=${attempted.join(",") || "none"} outcome=${params.result?.outcome ?? "none"} missing=${missing.join(",") || "none"} ack=${ack} retry=${params.check?.retry ?? "none"} pending=${params.pending} unverifiedSheetWrite=${Boolean(params.check?.unverifiedSheetWrite)}`,
     );
   }
   // A reported blocker is a business outcome. It makes no claim of a successful lookup.
@@ -37,6 +37,9 @@ export function scheduledCompletionError(params: {
     params.result?.outcome === "needs_attention"
   ) {
     return undefined;
+  }
+  if (params.check?.unverifiedSheetWrite) {
+    return "Scheduled check blocked: unverified write (sheets). Check the affected rows before retrying.";
   }
   if (ack) {
     return "Scheduled task acknowledged instructions without a result. Check the run history before retrying.";

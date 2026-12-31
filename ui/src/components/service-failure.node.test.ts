@@ -49,3 +49,12 @@ it("distinguishes interrupted, idle, and uncertain runs without discarding recor
   const normal = "Report: model idle timeout was resolved yesterday";
   expect(formatRunFailure(normal, "en")).toBe(normal);
 });
+
+it("makes write uncertainty distinct from failed reads", () => {
+  expect(
+    formatRunFailure(
+      "Scheduled check blocked: unverified write (sheets). Check the affected rows before retrying.",
+      "zh-CN",
+    ),
+  ).toContain("避免重复写入");
+});

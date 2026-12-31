@@ -28,6 +28,7 @@ export type ScheduledCheck = {
   githubPage?: { filter: string; next: number };
   verified: Set<Source>;
   calls: number;
+  unverifiedSheetWrite?: boolean;
   replayUnsafe?: boolean;
   modelRetried?: boolean;
   modelTimeout?: "unsafe" | "exhausted" | "deferred";
@@ -130,6 +131,13 @@ export function observeScheduledTool(
   toolCallId?: string,
 ) {
   check.calls++;
+  if (tool === "google_sheets_values_update") {
+    // A later read or a successful write to another tab cannot settle this one.
+    check.replayUnsafe = true;
+    if (!success || details?.verifiedRange !== args?.range || !details?.verifiedRange) {
+      check.unverifiedSheetWrite = true;
+    }
+  }
   if (!check.required.length) {
     return;
   }

@@ -35,6 +35,7 @@ export function plan({
   receipts = [],
   followUp = [],
   workbenchOwner,
+  scope: requestedScope,
 }) {
   if (!Array.isArray(events) || !Array.isArray(values)) {
     throw new Error("Expected events and sheet rows");
@@ -304,10 +305,46 @@ export function plan({
             (_, col) => (readback[i]?.[col] ?? "") === (row[col] ?? ""),
           ),
         );
+  // The expected assignments come from the source plan, never the edited rows.
+  // A matching readback alone only verifies the chosen cells.
+  const assignments = requestedScope?.assignments ?? [];
+  const missingAssignments = assignments.filter(
+    ({ id, owner, due }) =>
+      !text(id) ||
+      !text(owner) ||
+      !text(due) ||
+      !weekly.some(
+        (task) =>
+          task.id === id &&
+          task.owner === owner &&
+          task.due === due &&
+          task.status !== "待核" &&
+          events.some(
+            (event) =>
+              event.id === id &&
+              text(event.source) &&
+              event.owner === owner &&
+              event.due === due &&
+              task.sources.includes(text(event.source)),
+          ),
+      ),
+  );
+  const completion =
+    verified === false ||
+    missingAssignments.length ||
+    review.length ||
+    requestedScope?.channels?.some(
+      (name) => missingChannels.includes(name) || !Object.hasOwn(channels, name),
+    )
+      ? "partial"
+      : verified && assignments.length && requestedScope?.channels?.length
+        ? "verified"
+        : "unconfirmed";
   // Drafts only. Never select a collaborator by substring or treat an owner as a login.
   const owner = text(workbenchOwner);
   const workbench = [];
-  if (owner && verified !== false) {
+  const allowFollowUp = requestedScope ? completion === "verified" : verified !== false;
+  if (owner && allowFollowUp) {
     for (const task of weekly) {
       const record = rows.get(task.id).row;
       const lead = task.owner.split(/[;；]/u)[0].trim();
@@ -338,7 +375,7 @@ export function plan({
   for (const id of new Set(followUp)) {
     const task = weekly.find((t) => t.id === id);
     if (
-      verified === false ||
+      !allowFollowUp ||
       !task ||
       review.some((r) => r.id === id) ||
       !["进行中", "未开始", "阻塞", "待处理"].includes(task.status)
@@ -411,6 +448,8 @@ export function plan({
     .join("\n");
   return {
     verified,
+    completion,
+    missingAssignments,
     restore,
     ...(owner ? { workbench } : {}),
     deliveries,
@@ -420,7 +459,12 @@ export function plan({
     review,
     missingChannels,
     drafts,
-    summary,
+    summary: requestedScope
+      ? [
+          `周计划${completion === "verified" ? "已核验" : completion === "partial" ? "未完整核验" : "待核验"}，已匹配 ${assignments.length - missingAssignments.length}/${assignments.length} 项安排。`,
+          summary,
+        ].join("\n")
+      : summary,
   };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

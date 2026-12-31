@@ -472,3 +472,15 @@ function managedController(fallbackConfigured: boolean) {
     },
   });
 }
+
+it.each(["server_error", "overloaded"] as const)(
+  "bounds managed %s retries without replaying unsafe work",
+  async (reason) => {
+    controller = managedController(true);
+    await checkRetry({ reason, failoverEligible: true }, false);
+    controller = managedController(false);
+    await checkRetry({ reason, failoverEligible: false }, false);
+    await checkRetry({ reason, failoverEligible: true });
+    await checkRetry({ reason, failoverEligible: true }, false);
+  },
+);

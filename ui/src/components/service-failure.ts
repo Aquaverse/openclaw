@@ -45,6 +45,20 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
           : "Task not found here. Check the original chat or Automations before creating another task.",
     };
   }
+  if (
+    matches(
+      "The service rejected this request with multiple images (HTTP 422). Check completed actions and try smaller batches of images in this conversation.",
+    )
+  ) {
+    return {
+      kind: "blocked",
+      detail: zh
+        ? "服务拒绝了本次包含多张图片的请求（HTTP 422）。请先核对已完成的操作，再在当前对话中分批上传图片。"
+        : locale.startsWith("de")
+          ? "Die Anfrage mit mehreren Bildern wurde abgelehnt (HTTP 422). Prüfen Sie bisherige Aktionen und laden Sie kleinere Bildgruppen hoch."
+          : original,
+    };
+  }
   const timeout = Object.entries(cronModelTimeout).find(([, message]) => matches(message));
   if (timeout || /^(?:HTTP )?504(?: Gateway Timeout)?$/iu.test(original)) {
     const retried = timeout?.[0] === "exhausted";
@@ -57,6 +71,20 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
           ? `Zeitüberschreitung beim Modelldienst (HTTP 504). ${retried ? "Ein erneuter Versuch ist fehlgeschlagen. " : skipped ? "Automatische Wiederholung übersprungen. " : timeout ? "Kein sofortiger Neuversuch. " : ""}Bitte bereits ausgeführte Aktionen prüfen.`
           : (timeout?.[1] ??
             "Model service timed out (HTTP 504). Check completed actions before retrying."),
+    };
+  }
+  if (
+    matches(
+      "Scheduled check blocked: unverified write (sheets). Check the affected rows before retrying.",
+    )
+  ) {
+    return {
+      kind: "scheduled",
+      detail: zh
+        ? "未能核实 Google 表格写入结果。部分更改可能已保存，请先核对目标行，避免重复写入。"
+        : locale.startsWith("de")
+          ? "Änderungen in Google Tabellen sind nicht bestätigt. Prüfen Sie die betroffenen Zeilen vor einem erneuten Versuch."
+          : original,
     };
   }
   const lookup =

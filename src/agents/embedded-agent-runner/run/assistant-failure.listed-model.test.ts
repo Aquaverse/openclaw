@@ -195,3 +195,23 @@ describe("listed model chat rejection", () => {
     expect((await handleEmbeddedAssistantFailure(input)).action).toBe("proceed");
   });
 });
+
+it("explains a rejected multi-image request without replaying the turn or exposing the body", async () => {
+  const input = makeInput(
+    {
+      status: 422,
+      body: JSON.stringify({
+        error: { type: "invalid_request_error", message: "Unprocessable Entity" },
+      }),
+    },
+    { fallbackConfigured: false },
+  );
+  input.runInput.runParams.images = Array.from({ length: 16 }, () => ({
+    type: "image" as const,
+    data: "AAAA",
+    mimeType: "image/png",
+  }));
+  const failure = await surfacedFailure(input);
+  expect(failure.message).toContain("smaller batches");
+  expect(failure.message).not.toContain("AAAA");
+});

@@ -414,7 +414,10 @@ export function createEmbeddedRunFailoverRetryController(input: {
       // Managed routes share a Virtual Key. A long local retry chain can
       // exhaust the proxy quota before another candidate gets a chance.
       const workspaceLimit =
-        (rateLimit || timeout) &&
+        (rateLimit ||
+          timeout ||
+          retry.reason === "server_error" ||
+          retry.reason === "overloaded") &&
         provider === "vllm" &&
         params.config &&
         modelSupportsPiiReplace({ config: params.config, provider, model: modelId });
@@ -423,7 +426,7 @@ export function createEmbeddedRunFailoverRetryController(input: {
       // Two minute-long upstream waits cannot fit the transient retry window.
       // Keep a fast timeout retry, but avoid repeating a long wait in chat or cron.
       const spentProxyWindow =
-        boundedTimeout &&
+        (boundedTimeout || (workspaceLimit && !rateLimit)) &&
         provider === "vllm" &&
         monotonicNow() - runStartMonotonicMs >= MAX_TRANSIENT_RETRY_TIME_MS / 2;
       const retryBudget = Math.min(

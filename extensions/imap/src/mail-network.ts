@@ -24,6 +24,10 @@ export function mailFailure(error: unknown) {
   if (code === "CONNECT_TIMEOUT" || detail?.timeoutType === "CONNECT_TIMEOUT") {
     return "connect";
   }
+  // ImapFlow may attach a library-specific originalCode to an EPROXY failure.
+  if (code === "EPROXY" || /^Failed to setup proxy connection/i.test(message)) {
+    return "network";
+  }
   const networkCode = String(detail?.originalCode ?? code);
   if (/^(ENOTFOUND|EAI_AGAIN|EDNS)$/.test(networkCode)) {
     return "dns";

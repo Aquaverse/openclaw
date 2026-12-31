@@ -288,7 +288,7 @@ export function registerEmailTools(api: OpenClawPluginApi, currentConfig: () => 
         name: "email_send",
         label: "Send email",
         description:
-          "Send a plain-text email from a configured account. Omit account when only one is configured; use email_accounts to disambiguate multiple accounts. Interactive sends require one-time approval; scheduled cron sends use the saved automation's authority.",
+          "Send a plain-text email from a configured account. Omit account when only one is configured; use email_accounts to disambiguate multiple accounts. Interactive sends require one-time approval; scheduled cron sends use the saved automation's authority. For a meeting notice reuse the agreed draft, recipients and time zone from this conversation. Schedule future delivery via automations, never send now. Plain email does not book a calendar event, join a call or generate minutes. For formal invitations use an authorized calendar integration if available. Ask only for missing details.",
         parameters: {
           type: "object",
           properties: {

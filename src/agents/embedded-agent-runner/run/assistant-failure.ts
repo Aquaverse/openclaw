@@ -6,6 +6,7 @@ import {
   isModelInCredentialListing,
   type ProviderCatalogOutcome,
 } from "../../../plugins/provider-catalog-outcome.js";
+import { privacyBlockNotice } from "../../../shared/privacy-block.js";
 import { projectAgentRunAttemptTerminal } from "../../agent-run-terminal-outcome.js";
 import { withAgentTerminalSnapshot } from "../../agent-terminal-snapshot.js";
 import type { AuthProfileFailureReason } from "../../auth-profiles.js";
@@ -209,6 +210,17 @@ export async function handleEmbeddedAssistantFailure(input: {
     ? buildAssistantFailoverSignal(failedAssistant)
     : undefined;
   const assistantStatus = assistantSignal?.status;
+  const imageCount = runInput.runParams.images?.length ?? 0;
+  const imageRequestRejected =
+    assistantStatus === 422 &&
+    imageCount > 1 &&
+    !imageDimensionError &&
+    !privacyBlockNotice(failedAssistant?.errorMessage, failedAssistant?.errorCode);
+  if (imageRequestRejected) {
+    log.warn(
+      `[model-images] status=422 images=${imageCount} retry=none runId=${runInput.runParams.runId}`,
+    );
+  }
   // Only this credential's listing proves the model exists; otherwise it stays model-not-found.
   const listedModelRejection =
     assistantSignal !== undefined &&
@@ -496,10 +508,13 @@ export async function handleEmbeddedAssistantFailure(input: {
     (decision.action === "surface_error" &&
       !externalAbort &&
       !timedOut &&
-      (failoverFailure || listedModelRejection))
+      (failoverFailure || listedModelRejection || imageRequestRejected))
   ) {
     const message =
       (listedModelRejection ? MODEL_CHAT_REJECTED_TEXT : undefined) ||
+      (imageRequestRejected
+        ? "The service rejected this request with multiple images (HTTP 422). Check completed actions and try smaller batches of images in this conversation."
+        : undefined) ||
       (failedAssistant
         ? formatUserFacingAssistantErrorText(failedAssistant, {
             cfg: runInput.runParams.config,

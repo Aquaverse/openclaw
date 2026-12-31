@@ -363,3 +363,35 @@ test("bind the exact personal owner with optional spacing and keep the action wh
   assert.match(result.summary, /verify.*缺少字段/);
   assert.deepEqual(plan(input), result);
 });
+
+test("a matching partial board does not certify the requested weekly assignments", () => {
+  const scope = {
+    assignments: [
+      { id: base.id, owner: "A", due: base.due },
+      { id: "repo#3", owner: "B", due: base.due },
+    ],
+    channels: ["github"],
+  };
+  const input = {
+    values,
+    readback: values,
+    events: [base],
+    channels: { github: "checked" },
+    scope,
+    workbenchOwner: "A",
+    followUp: [base.id],
+  };
+  const result = plan(input);
+  assert.equal(result.verified, true);
+  assert.equal(result.completion, "partial");
+  assert.match(result.summary, /^周计划未完整核验，已匹配 1\/2/);
+  assert.deepEqual(result.drafts, []);
+  assert.deepEqual(result.workbench, []);
+  assert.deepEqual(result.missingAssignments, [scope.assignments[1]]);
+  assert.equal(
+    plan({ ...input, scope: { ...scope, assignments: [scope.assignments[0]] } }).completion,
+    "verified",
+  );
+  assert.equal(plan({ ...input, channels: { github: "partial" } }).completion, "partial");
+  assert.equal(plan({ ...input, scope: undefined }).completion, "unconfirmed");
+});

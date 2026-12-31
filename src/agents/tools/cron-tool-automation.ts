@@ -62,13 +62,14 @@ export function createCronAutomationActions(opts?: CronToolOptions) {
           // validation would be too late after an overwrite or clear.
           const check = automationRun?.scheduledCheck;
           if (
-            check?.required.length &&
-            (missingQueries(check).length ||
-              automationRun?.result?.outcome === "blocked" ||
-              automationRun?.result?.outcome === "needs_attention")
+            check?.unverifiedSheetWrite ||
+            (check?.required.length &&
+              (missingQueries(check).length ||
+                automationRun?.result?.outcome === "blocked" ||
+                automationRun?.result?.outcome === "needs_attention"))
           ) {
             throw new Error(
-              "Keep the previous baseline. Complete the required lookups before replacing scratch; if blocked, leave it unchanged.",
+              "Keep the previous baseline. Verify required reads and writes before replacing scratch; if blocked, leave it unchanged.",
             );
           }
           return jsonResult(

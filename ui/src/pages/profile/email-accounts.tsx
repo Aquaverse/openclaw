@@ -190,6 +190,7 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
   const fingerprint = (value: Draft) =>
     JSON.stringify({ ...value, password: value.password.length });
   const [advancedOpen, setAdvancedOpen] = createSignal(false, { ownedWrite: true });
+  const isGmail = (email: string) => /@(?:gmail|googlemail)\.com$/i.test(email.trim());
   const edited = new Set<keyof Draft>();
   const update = (patch: Partial<Draft>) => {
     const current = draft();
@@ -210,15 +211,16 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
     }
     if (patch.email !== undefined && !current.id) {
       const [local, domain] = patch.email.split("@");
+      const gmail = isGmail(patch.email);
       if (!edited.has("user")) {
-        next.user = local ?? "";
+        next.user = gmail ? patch.email : (local ?? "");
       }
 
       if (!edited.has("imapHost")) {
-        next.imapHost = domain ? `mail.${domain}` : "";
+        next.imapHost = gmail ? "imap.gmail.com" : domain ? `mail.${domain}` : "";
       }
       if (!edited.has("smtpHost")) {
-        next.smtpHost = domain ? `mail.${domain}` : "";
+        next.smtpHost = gmail ? "smtp.gmail.com" : domain ? `mail.${domain}` : "";
       }
     }
     activeTest?.abort();
@@ -496,7 +498,13 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
               <div class="email-account-form__field">
                 <div class="email-account-form__heading">
                   <label for="email-account-user">{t("profilePage.email.username")}</label>
-                  <span id="email-account-user-hint">{t("profilePage.email.usernameHint")}</span>
+                  <span id="email-account-user-hint">
+                    {t(
+                      isGmail(current().email)
+                        ? "profilePage.email.gmailHint"
+                        : "profilePage.email.usernameHint",
+                    )}
+                  </span>
                 </div>
                 <input
                   id="email-account-user"

@@ -113,6 +113,11 @@ it("tests both mail protocols before storing the password and account config", a
     expect(user!.getAttribute("autocapitalize")).toBe("none");
     expect(user!.getAttribute("autocorrect")).toBe("off");
     expect(user!.getAttribute("spellcheck")).toBe("false");
+    fill(email, "person@gmail.com");
+    expect(user!.value).toBe("person@gmail.com");
+    expect(host!.value).toBe("imap.gmail.com");
+    expect(smtp!.value).toBe("smtp.gmail.com");
+    expect(view.container.textContent).toContain("app password");
     fill(email, "Second@example.invalid");
     expect(user!.value).toBe("Second");
     fill(user!, "");
@@ -471,6 +476,7 @@ it("isolates retries, localizes connection errors and reports each protocol", as
   flush();
   expect(test!.disabled).toBe(false);
   for (const [code, hint] of [
+    ["Command failed", "登录名"],
     ["535 authentication failed fixture", "登录用户名格式"],
     ["ENOTFOUND", "主机名"],
     ["ECONNREFUSED", "端口"],

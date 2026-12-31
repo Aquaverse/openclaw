@@ -86,7 +86,7 @@ export function mailErrorHint(message: string, protocol: "SMTP" | "IMAP") {
     return "timeoutError";
   }
   if (
-    /AUTHENTICATIONFAILED|EAUTH|Invalid username or password|authentication failed|authenticate failed|login failed|\b535\b/i.test(
+    /AUTHENTICATIONFAILED|AUTHORIZATIONFAILED|Invalid credentials|App(?:lication)?[ -]specific password|EAUTH|Invalid username or password|authentication failed|authenticate failed|login failed|\b535\b/i.test(
       message,
     )
   ) {
@@ -99,5 +99,5 @@ export function mailErrorHint(message: string, protocol: "SMTP" | "IMAP") {
   ) {
     return "mailNetworkError";
   }
-  return "failed";
+  return "connectionUnknown";
 }

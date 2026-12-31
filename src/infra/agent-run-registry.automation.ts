@@ -147,10 +147,12 @@ export function createAutomationResultRecorder(
     if (
       normalized.outcome !== "blocked" &&
       normalized.outcome !== "needs_attention" &&
-      missingQueries(run.scheduledCheck).length
+      (run.scheduledCheck?.unverifiedSheetWrite || missingQueries(run.scheduledCheck).length)
     ) {
       throw new Error(
-        "Missing a successful current-run lookup. Query the requested sources before recording results, or report blocked. Never repeat mail or writes.",
+        run.scheduledCheck?.unverifiedSheetWrite
+          ? "Unverified Sheets write. Report blocked and reconcile affected rows before further changes. Never repeat mail or writes."
+          : "Missing a successful current-run lookup. Query the requested sources before recording results, or report blocked. Never repeat mail or writes.",
       );
     }
     run.result = normalized;

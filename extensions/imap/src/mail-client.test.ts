@@ -481,14 +481,26 @@ it.each(["EAUTH", "ETLS"])("does not reattempt %s through a proxy", async (code)
   expect(smtp.verify).toHaveBeenCalledOnce();
 });
 
-it("recovers a verification after both a direct reset and a failed proxy tunnel", async () => {
-  configureProxy();
-  imap.connect
-    .mockRejectedValueOnce(Object.assign(new Error("reset"), { code: "ECONNRESET" }))
-    .mockRejectedValueOnce(Object.assign(new Error("tunnel"), { code: "EPROXY" }));
-  const current = vi.fn();
-  await expect(testEmailConnection(account(), "imap", current)).resolves.toEqual({ imap: "ok" });
-  expect(imap.connect).toHaveBeenCalledTimes(3);
-  expect(current).toHaveBeenCalledTimes(2);
+it.each([undefined, "ProxyConnectionError"])(
+  "recovers verification after a direct reset and failed proxy tunnel (%s)",
+  async (originalCode) => {
+    configureProxy();
+    imap.connect
+      .mockRejectedValueOnce(Object.assign(new Error("reset"), { code: "ECONNRESET" }))
+      .mockRejectedValueOnce(Object.assign(new Error("tunnel"), { code: "EPROXY", originalCode }));
+    const current = vi.fn();
+    await expect(testEmailConnection(account(), "imap", current)).resolves.toEqual({ imap: "ok" });
+    expect(imap.connect).toHaveBeenCalledTimes(3);
+    expect(current).toHaveBeenCalledTimes(2);
+    expect(smtp.verify).not.toHaveBeenCalled();
+  },
+);
+
+it("retains an IMAP authentication classification even with a generic server NO", async () => {
+  imap.connect.mockRejectedValueOnce(
+    Object.assign(new Error("Command failed"), { authenticationFailed: true, responseText: "NO" }),
+  );
+  await expect(testEmailConnection(account())).rejects.toThrow(/authentication failed/i);
+  expect(imap.connect).toHaveBeenCalledTimes(1);
   expect(smtp.verify).not.toHaveBeenCalled();
 });

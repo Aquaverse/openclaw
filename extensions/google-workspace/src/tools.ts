@@ -393,7 +393,7 @@ export function registerGmailTools(api: OpenClawPluginApi) {
           description:
             action === "draft"
               ? "Save a plain-text draft in a connected Gmail account. Add sending access in Apps & connections first."
-              : "Send a plain-text message from a connected Gmail account. Interactive sends follow the account's saved Always allow, Ask every time, or Deny policy; cron sends bypass Ask but still honor Deny.",
+              : "Send a plain-text message from a connected Gmail account. Interactive sends follow the account's saved Always allow, Ask every time, or Deny policy; cron sends bypass Ask but still honor Deny. For a meeting notice reuse the agreed draft, recipients and time zone from this conversation. Schedule future delivery via automations, never send now. Plain email does not book a calendar event, join a call or generate minutes. For formal invitations use an authorized calendar integration if available. Ask only for missing details.",
           parameters: {
             type: "object",
             properties: {

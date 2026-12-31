@@ -312,11 +312,15 @@ it("checks the exact range and account before a guarded write", async () => {
   await expect(update.execute("sync", { ...params, range: "Plan!A2" })).rejects.toThrow(/range/);
   mocks.guardedGoogleJson
     .mockResolvedValueOnce({ values: [["id"]] })
-    .mockResolvedValueOnce({ updatedCells: 1 });
-  await update.execute("sync", params);
+    .mockResolvedValueOnce({ updatedCells: 1 })
+    .mockResolvedValueOnce({ values: [["id", "new"]] });
+  await expect(update.execute("sync", params)).resolves.toMatchObject({
+    details: { verifiedRange: params.range },
+  });
   expect(mocks.guardedGoogleJson.mock.calls.map(([call]) => call.init.method)).toEqual([
     "GET",
     "PUT",
+    "GET",
   ]);
   expect(mocks.resolveWorkspaceCredential).toHaveBeenCalledTimes(1);
 });
@@ -334,4 +338,25 @@ it("respects read policy when checking prior values", async () => {
   await expect(beforeToolCall(event, { toolName, trigger: "cron" })).resolves.toMatchObject({
     block: true,
   });
+});
+
+it("does not confirm a partial or displaced write or replay the PUT", async () => {
+  const { tool } = registeredTools();
+  for (const values of [[["other", "done"]], [["task", "old"]], []]) {
+    mocks.guardedGoogleJson
+      .mockResolvedValueOnce({ values: [["task", "old"]] })
+      .mockResolvedValueOnce({ updatedCells: 1 })
+      .mockResolvedValueOnce({ values });
+    await expect(
+      tool("google_sheets_values_update").execute("sync", {
+        spreadsheetId: "sample",
+        range: "Plan!A2:B2",
+        expectedValues: [["task", "old"]],
+        values: [[null, "done"]],
+      }),
+    ).rejects.toThrow(/verify.*write/i);
+  }
+  expect(mocks.guardedGoogleJson.mock.calls.map(([call]) => call.init.method)).toEqual(
+    Array.from({ length: 3 }, () => ["GET", "PUT", "GET"]).flat(),
+  );
 });

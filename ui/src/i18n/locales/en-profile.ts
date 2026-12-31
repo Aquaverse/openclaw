@@ -77,6 +77,10 @@ const enProfile = {
         "The certificate is not trusted. Check the server address and certificate with your administrator.",
       timeoutError: "Connection timed out. Check your network and try again.",
       authError: "Authentication failed. Check the login name format and app password.",
+      gmailHint:
+        "Use your full Gmail address and an app password with 2-Step Verification, or connect Gmail with Google.",
+      connectionUnknown:
+        "The server did not give a specific reason. Check the host, port, login name and whether the account allows this protocol.",
       usernameHint:
         "Use the login name required by your provider, such as alex or alex@example.com.",
       test: "Test connection",

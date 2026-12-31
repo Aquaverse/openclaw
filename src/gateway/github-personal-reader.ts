@@ -12,11 +12,13 @@ import {
 import { readScheduledProfileRequester } from "../cron/execution-context-registry.js";
 import { prepareUserGitHubConnection } from "../state/user-github-connections.js";
 import { requestCurrentPersonalGitHubRefresh } from "./github-oauth-lifecycle.js";
+import { verifiedGhReader } from "./github-organization-read.js";
 import type { ControlUiGitHubPreviewIdentity } from "./github-public-api.js";
 import type { GatewayRequestHandlerOptions } from "./server-methods/types.js";
 
 type PersonalReader = ControlUiGitHubPreviewIdentity & {
   personalAccountId: number;
+  verifiedNative?: true;
   renewRejectedRead: () => Promise<string | undefined>;
 };
 
@@ -25,6 +27,7 @@ type PersonalReader = ControlUiGitHubPreviewIdentity & {
 export async function preparePersonalGitHubReader(
   { client, context }: GatewayRequestHandlerOptions,
   assertActive: () => void,
+  nativeFallbackSignal?: AbortSignal,
 ): Promise<PersonalReader | undefined> {
   const caller = getGatewayToolCallerIdentity();
   const operator = caller?.operatorAuthority;
@@ -49,12 +52,17 @@ export async function preparePersonalGitHubReader(
   if (grant) {
     assertAdmittedRunOperatorAuthority(grant);
   }
-  return prepareConnectedGitHubReader(requester.profileId, context, () => {
-    assertActive();
-    requester.assertCurrent();
-    grant?.assertCurrent();
-    participant?.assertCurrent();
-  });
+  return prepareConnectedGitHubReader(
+    requester.profileId,
+    context,
+    () => {
+      assertActive();
+      requester.assertCurrent();
+      grant?.assertCurrent();
+      participant?.assertCurrent();
+    },
+    nativeFallbackSignal,
+  );
 }
 
 /** Accept only a canonical owner from a verified operator or a personal profile action. */
@@ -62,6 +70,7 @@ export async function prepareConnectedGitHubReader(
   owner: string,
   context: GatewayRequestHandlerOptions["context"],
   assertActive: () => void,
+  nativeFallbackSignal?: AbortSignal,
 ): Promise<PersonalReader | undefined> {
   const assertOwner = () => {
     assertActive();
@@ -78,7 +87,7 @@ export async function prepareConnectedGitHubReader(
   const { profileId, accountId } = initial.selection;
   await requestCurrentPersonalGitHubRefresh(owner);
   let prepared = await prepareUserGitHubConnection(owner);
-  const assertSelected = () => {
+  const assertAccount = () => {
     assertOwner();
     const current = prepared.read();
     if (
@@ -89,10 +98,11 @@ export async function prepareConnectedGitHubReader(
     ) {
       throw new GitHubIdentityError("changed");
     }
-    if (
-      current.selection.accessExpiresAtMs <= Date.now() ||
-      current.selection.refreshFailure === "expired"
-    ) {
+    return current.selection;
+  };
+  const assertSelected = () => {
+    const selection = assertAccount();
+    if (selection.accessExpiresAtMs <= Date.now() || selection.refreshFailure === "expired") {
       throw new GitHubIdentityError("unavailable");
     }
   };
@@ -102,11 +112,30 @@ export async function prepareConnectedGitHubReader(
       accountId,
       assertCurrent: assertSelected,
     });
-  assertSelected();
-  const selection = prepared.read()?.selection;
-  if (selection?.kind !== "connected") {
-    throw new GitHubIdentityError("changed");
+  const selection = assertAccount();
+  const cacheScope = JSON.stringify(["personal", owner, profileId, accountId, initial.generation]);
+  if (nativeFallbackSignal && selection.accessExpiresAtMs <= Date.now()) {
+    // Only tool calls with explicit native-read eligibility may use this route.
+    // A disconnected or replaced selection never reaches the local credential lookup.
+    const native = await verifiedGhReader(
+      {
+        personalAccountId: accountId,
+        personalLogin: selection.login,
+        token: undefined,
+        cacheScope,
+        assertSelected: assertAccount,
+      },
+      nativeFallbackSignal,
+      new GitHubIdentityError("unavailable"),
+    );
+    return {
+      ...native,
+      personalAccountId: accountId,
+      verifiedNative: true,
+      renewRejectedRead: async () => undefined,
+    };
   }
+  assertSelected();
   // A successful /user probe can race token rotation before a repository read.
   // Bind rejection to the original expiry, never rotate a newer credential.
   let attempted = false;
@@ -140,7 +169,7 @@ export async function prepareConnectedGitHubReader(
     personalRepositoryAccess: true,
     personalLogin: initial.selection.login,
     personalAccountId: accountId,
-    cacheScope: JSON.stringify(["personal", owner, profileId, accountId, initial.generation]),
+    cacheScope,
     assertSelected,
     revalidate: async () => assertSelected(),
   };

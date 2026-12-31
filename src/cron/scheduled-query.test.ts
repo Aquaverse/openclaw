@@ -240,3 +240,14 @@ it("accepts only the successful identity-guarded gh list for the requested login
   observeScheduledTool(state, "exec", { command }, done, true);
   expect(missingQueries(state)).toEqual([]);
 });
+
+it("requires the plan source and rejects unverified Sheets writes even after a successful read", () => {
+  const goal = "根据 GitHub 整理项目计划，写入 Google Sheets";
+  const check = createScheduledCheck(goal, false);
+  const params = { check, runId: "plan", goal, payloads: [], pending: false };
+  expect(missingQueries(check)).toEqual(["github"]);
+  observeScheduledTool(check, "github_search", {}, {}, true);
+  observeScheduledTool(check, "google_sheets_values_update", { range: "Plan!A1" }, {}, false);
+  observeScheduledTool(check, "google_sheets_values_get", { range: "Other!A1" }, {}, true);
+  expect(scheduledCompletionError({ ...params, text: "NO_REPLY" })).toContain("sheets");
+});

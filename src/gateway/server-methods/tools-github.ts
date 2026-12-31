@@ -103,7 +103,15 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
   let route = "unselected";
   let success = false;
   try {
-    const personal = await preparePersonalGitHubReader(options, assertActive);
+    const canUseGh =
+      !personalOnly &&
+      allowsGitHubNativeRead(caller.operationalRunInstance) &&
+      gitHubPublicApi.GITHUB_API_BASE_URL === "https://api.github.com";
+    const personal = await preparePersonalGitHubReader(
+      options,
+      assertActive,
+      canUseGh ? signal : undefined,
+    );
     if (!personal && personalOnly) {
       respondError(
         respond,
@@ -154,22 +162,25 @@ const handleGitHubRead: GatewayRequestHandler = async (options) => {
         route = "personal-renewed";
         return read({ ...personal, token }, true);
       });
-    const document = personal
-      ? await readGitHubOrganization({
-          personal,
-          owner: operationType === "read" ? target.owner : (target.repository.split("/")[0] ?? ""),
-          signal,
-          canUseGh:
-            !personalOnly &&
-            allowsGitHubNativeRead(caller.operationalRunInstance) &&
-            gitHubPublicApi.GITHUB_API_BASE_URL === "https://api.github.com",
-          readPersonal,
-          readGh: (reader) => {
-            route = "gh";
-            return read(reader, true);
-          },
-        })
-      : await readPersonal();
+    if (personal?.verifiedNative) {
+      route = "gh-expired-personal";
+    }
+    const document = personal?.verifiedNative
+      ? await read(personal, true)
+      : personal
+        ? await readGitHubOrganization({
+            personal,
+            owner:
+              operationType === "read" ? target.owner : (target.repository.split("/")[0] ?? ""),
+            signal,
+            canUseGh,
+            readPersonal,
+            readGh: (reader) => {
+              route = "gh";
+              return read(reader, true);
+            },
+          })
+        : await readPersonal();
     assertSelected();
     success = true;
     respond(true, document, undefined);

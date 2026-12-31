@@ -66,3 +66,19 @@ it("keeps a legacy gh command while providing alternate read and baseline rules"
   expect(commandBody).toContain("if installed and authorized");
   expect(commandBody).toContain("last successful baseline");
 });
+
+it.each(["sync", "heartbeat-main"])(
+  "limits incremental catch-up to user sync runs (%s)",
+  async (name) => {
+    const message = "同步 GitHub 到 Google Sheets";
+    const { commandBody } = await buildCronCommandBody({
+      job: { id: "sync", name, payload: { kind: "agentTurn", message } },
+      cfg: {},
+      message,
+      baseSessionKey: "cron:sync",
+      formattedTime: "2026-10-24T00:00:00Z",
+      timeLine: "Current time: 2026-10-24T00:00:00Z",
+    });
+    expect(commandBody.includes("last confirmed successful cutoff")).toBe(name === "sync");
+  },
+);

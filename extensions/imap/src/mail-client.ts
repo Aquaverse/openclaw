@@ -124,6 +124,9 @@ function connectionErrorDetail(error: unknown): string {
       const text = String(current).trim();
       return text || genericMessage;
     }
+    if (record.authenticationFailed === true) {
+      return "Authentication failed";
+    }
     for (const key of ["responseText", "response"] as const) {
       const detail = record[key];
       if (typeof detail === "string" && detail.trim()) {

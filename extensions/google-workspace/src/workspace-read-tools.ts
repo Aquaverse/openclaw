@@ -180,7 +180,7 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
         name: "google_sheets_values_get",
         label: "Read Google Sheets values",
         description:
-          "Read values from an A1 range in a connected Google spreadsheet. Use spreadsheet ids returned by google_drive_files_list and keep ids internal unless the user asks.",
+          "Read values from an A1 range in a connected Google spreadsheet. Use spreadsheet ids returned by google_drive_files_list and keep ids internal unless the user asks. Link to the tab by name with gid only inside the URL. Report verified coverage and gaps first.",
         parameters: {
           type: "object",
           properties: {
@@ -265,7 +265,7 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
         name: "google_sheets_values_update",
         label: "Update Google Sheets values",
         description:
-          "Update a tab-qualified A1 range with USER_ENTERED values. Use null to skip unchanged cells. For sync or scheduled writes supply expectedValues from a fresh FORMULA read of the exact range including row IDs, [] only for empty ranges. On conflict re-read and replan by ID.",
+          "Update a tab-qualified A1 range with USER_ENTERED values. Use null to skip unchanged cells. For sync or scheduled writes supply expectedValues from a fresh FORMULA read of the exact range including row IDs, [] only for empty ranges. On conflict re-read and replan by ID. Only verifiedRange proves this range was read back. Never infer whole-plan completion from one range.",
         parameters: {
           type: "object",
           properties: {
@@ -290,11 +290,8 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
             assertSnapshotRange(range, values.length, Math.max(...values.map((row) => row.length)));
           }
           const credential = await connectedCredential(api, "sheets");
-          if (guarded) {
-            const expected =
-              Array.isArray(params.expectedValues) && !params.expectedValues.length
-                ? []
-                : valuesMatrix(params.expectedValues);
+          const width = Math.max(...values.map((row) => row.length));
+          const readRange = async () => {
             context.assertInvocationCurrent();
             signal?.throwIfAborted();
             const snapshot = await workspaceApiJson<{ values?: unknown; range?: string }>({
@@ -303,33 +300,58 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
               path: path + "?valueRenderOption=FORMULA&majorDimension=ROWS",
               auditContext: "google-workspace.sheets.spreadsheets.values.get",
             });
+            context.assertInvocationCurrent();
+            signal?.throwIfAborted();
             if (!snapshot.range && !Array.isArray(snapshot.values)) {
               throw new Error("Cannot verify the Google Sheets range. Read the sheet again.");
             }
-            const current =
-              snapshot.values === undefined ||
+            return snapshot.values === undefined ||
               (Array.isArray(snapshot.values) && !snapshot.values.length)
+              ? []
+              : valuesMatrix(snapshot.values);
+          };
+          const matches = (
+            actual: ReturnType<typeof valuesMatrix>,
+            expected: ReturnType<typeof valuesMatrix>,
+          ) =>
+            [actual, expected].every(
+              (matrix) =>
+                matrix.length <= values.length && matrix.every((row) => row.length <= width),
+            ) &&
+            values.every((_row, r) => {
+              for (let c = 0; c < width; c++) {
+                if ((actual[r]?.[c] ?? "") !== (expected[r]?.[c] ?? "")) {
+                  return false;
+                }
+              }
+              return true;
+            });
+          let after: ReturnType<typeof valuesMatrix> | undefined;
+          if (guarded) {
+            const expected =
+              Array.isArray(params.expectedValues) && !params.expectedValues.length
                 ? []
-                : valuesMatrix(snapshot.values);
-            const width = Math.max(...values.map((row) => row.length));
-            if (
-              [current, expected].some(
-                (matrix) =>
-                  matrix.length > values.length || matrix.some((row) => row.length > width),
-              ) ||
-              values.some((_row, r) =>
-                Array.from({ length: width }, (_, c) => c).some(
-                  (c) => (current[r]?.[c] ?? "") !== (expected[r]?.[c] ?? ""),
-                ),
-              )
-            ) {
+                : valuesMatrix(params.expectedValues);
+            const current = await readRange();
+            if (!matches(current, expected)) {
               throw new Error(
                 "Sheet changed. Nothing written. Re-read the table and replan by task ID before retrying.",
               );
             }
-            context.assertInvocationCurrent();
-            signal?.throwIfAborted();
+            // USER_ENTERED consumes the leading apostrophe for literal text.
+            // Compare skipped cells too, including IDs, even on ragged rows.
+            after = values.map((row, r) =>
+              Array.from({ length: width }, (_, c) => {
+                const cell = row[c];
+                if (cell == null) {
+                  return current[r]?.[c] ?? "";
+                }
+                return typeof cell === "string" && cell.startsWith("'") ? cell.slice(1) : cell;
+              }),
+            );
           }
+          context.assertInvocationCurrent();
+          signal?.throwIfAborted();
           const result = await workspaceApiJson<Record<string, unknown>>({
             service: "sheets",
             accessToken: credential.accessToken,
@@ -339,6 +361,19 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
             auditContext: "google-workspace.sheets.spreadsheets.values.update",
           });
           context.assertInvocationCurrent();
+          if (after) {
+            const uncertain =
+              "Cannot verify the Sheets write. Changes may already be saved. Read the affected rows and reconcile by ID before any further edits. Do not repeat the write.";
+            const actual = await readRange().catch((cause: unknown) => {
+              context.assertInvocationCurrent();
+              signal?.throwIfAborted();
+              throw new Error(uncertain, { cause });
+            });
+            if (!matches(actual, after)) {
+              throw new Error(uncertain);
+            }
+            return externalJsonResult({ ...result, verifiedRange: range });
+          }
           return externalJsonResult(result);
         },
       }),

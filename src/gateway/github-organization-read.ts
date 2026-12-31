@@ -17,7 +17,7 @@ export async function readGitHubOrganization<T>(options: {
   readPersonal: () => Promise<T>;
   readGh: (identity: ControlUiGitHubPreviewIdentity) => Promise<T>;
 }): Promise<T> {
-  const { personal, owner, signal } = options;
+  const { personal, owner } = options;
   const key = JSON.stringify([personal.cacheScope, owner.toLowerCase()]);
   personal.assertSelected();
   if ((deniedUntil.get(key) ?? 0) <= Date.now()) {
@@ -42,8 +42,22 @@ export async function readGitHubOrganization<T>(options: {
     logInfo("[github.read] personal=organization-restricted cached=true");
   }
   const denial = new gitHubPublicApi.GitHubOrganizationRestriction();
+  if (!options.canUseGh) {
+    throw denial;
+  }
+  return options.readGh(await verifiedGhReader(personal, options.signal, denial));
+}
+
+export async function verifiedGhReader(
+  personal: Pick<
+    Personal,
+    "assertSelected" | "personalLogin" | "personalAccountId" | "token" | "cacheScope"
+  >,
+  signal: AbortSignal,
+  denial: Error,
+): Promise<ControlUiGitHubPreviewIdentity> {
   const login = personal.personalLogin;
-  if (!options.canUseGh || !login || !/^[a-z0-9][a-z0-9-]{0,38}$/iu.test(login)) {
+  if (!login || !/^[a-z0-9][a-z0-9-]{0,38}$/iu.test(login)) {
     throw denial;
   }
   const started = performance.now();
@@ -75,14 +89,14 @@ export async function readGitHubOrganization<T>(options: {
       throw denial;
     }
     outcome = "verified";
-    return await options.readGh({
+    return {
       token,
       personalLogin: verified.account.login,
       personalRepositoryAccess: true,
       cacheScope: JSON.stringify(["gh", personal.cacheScope]),
       assertSelected: personal.assertSelected,
-      revalidate: personal.revalidate,
-    });
+      revalidate: async () => personal.assertSelected(),
+    };
   } finally {
     logInfo(`[github.read] gh=${outcome} elapsedMs=${Math.round(performance.now() - started)}`);
   }

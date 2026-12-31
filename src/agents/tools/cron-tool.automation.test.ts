@@ -135,6 +135,28 @@ describe("automation invocation tools", () => {
     },
   );
 
+  it("rejects baseline advancement and success after an uncertain Sheets write", async () => {
+    const { invocation, tool } = createInvocation();
+    const check = createScheduledCheck("更新看板", false);
+    invocation.scheduledCheck = check;
+    observeScheduledTool(check, "google_sheets_values_update", { range: "Plan!A1" }, {}, false);
+    await expect(
+      tool.execute("replace", { action: "scratch_set", expectedRevision: 1, content: "new" }),
+    ).rejects.toThrow("baseline");
+    await expect(
+      tool.execute("done", { action: "record_result", outcome: "done", summary: "updated" }),
+    ).rejects.toThrow("write");
+    expect(invocation.result).toBeUndefined();
+    expect(callGatewayMock).not.toHaveBeenCalled();
+    await expect(
+      tool.execute("blocked", {
+        action: "record_result",
+        outcome: "blocked",
+        summary: "verify rows",
+      }),
+    ).resolves.toMatchObject({ details: { outcome: "blocked" } });
+  });
+
   it("keeps the baseline until all reads succeed and never clears it after a blocker", async () => {
     const { invocation, tool } = createInvocation();
     const check = createScheduledCheck("检查日历和邮件", false);
