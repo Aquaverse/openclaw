@@ -283,3 +283,57 @@ test("prepare one personal action with its actual deadline; never assign helpers
     [],
   );
 });
+
+test("the weekly report keeps earlier arrangements with sources without rolling back newer progress", () => {
+  const earlier = {
+    id: base.id,
+    at: "2026-12-20T08:00:00Z",
+    next: "核对交付清单",
+    source: "meeting/1",
+  };
+  const update = { id: base.id, at: "2026-12-22T08:00:00Z", status: "进行中", source: "mail/3" };
+  const result = plan({ values, events: [update, earlier, earlier] });
+  assert.equal(result.weekly[0].next, base.next);
+  assert.match(result.summary, /核对交付清单.*meeting\/1/);
+  assert.equal(result.summary.match(/meeting\/1/g).length, 1);
+  assert.match(result.summary, /mail\/3/);
+  assert.match(result.summary, /repo#2/);
+  assert.deepEqual(result.writes, plan({ values, events: [update] }).writes);
+  assert.deepEqual(plan({ values, events: [earlier] }).writes, []);
+  assert.doesNotMatch(
+    plan({ values, events: [{ ...earlier, reply: true }] }).summary,
+    /meeting\/1/,
+  );
+  const fresh = plan({
+    events: [
+      { ...base, next: "核对交付清单" },
+      { ...update, next: "复验" },
+    ],
+  });
+  assert.match(fresh.summary, /核对交付清单.*github#1/);
+  assert.equal(fresh.weekly[0].next, "复验");
+});
+
+test("coverage distinguishes partial, denied and unsearched channels from checked sources", () => {
+  const result = plan({
+    events: [],
+    channels: {
+      mail: { status: "partial", range: "12/22", gap: "12/21 未读", impact: "可能漏掉排期" },
+      github: "checked",
+      slack: { status: "denied", gap: "无权限" },
+      tickets: { status: "checked", range: "12/20-12/22" },
+    },
+  });
+  assert.deepEqual(result.missingChannels, ["mail", "fireflies", "wechat", "slack"]);
+  assert.match(result.summary, /mail.*12\/22.*12\/21 未读.*可能漏掉排期/);
+  assert.match(result.summary, /slack.*无权限/);
+  assert.match(result.summary, /tickets.*12\/20-12\/22/);
+  assert.match(result.summary, /未检索不代表没有记录/);
+  assert.deepEqual(
+    plan({
+      events: [],
+      channels: { mail: "checked", github: "checked", fireflies: "checked", wechat: "checked" },
+    }).missingChannels,
+    [],
+  );
+});

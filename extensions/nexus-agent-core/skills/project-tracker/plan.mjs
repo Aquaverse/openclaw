@@ -255,9 +255,25 @@ export function plan({
     }
     weekly.push({ ...task, sources: row[9].split("\n") });
   }
-  const missingChannels = ["mail", "github", "fireflies", "wechat"].filter(
-    (k) => channels[k] !== "checked",
-  );
+  const missingChannels = [];
+  const coverage = [];
+  for (const name of new Set(["mail", "github", "fireflies", "wechat", ...Object.keys(channels)])) {
+    const channel = channels[name];
+    const status = text(channel?.status) || text(channel);
+    const checked = status === "checked" && !text(channel?.gap);
+    const scope = text(channel?.range) || "范围未提供";
+    if (checked) {
+      coverage.push([name, "已核对", scope].join(" · "));
+      continue;
+    }
+    missingChannels.push(name);
+    const reason = status === "denied" ? "无权限" : status === "partial" ? "仅部分覆盖" : "未核实";
+    coverage.push(
+      [name, reason, scope, text(channel?.gap), text(channel?.impact) || "可能遗漏安排或变更"]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  }
   weekly.sort(
     (a, b) =>
       (a.priority || "~").localeCompare(b.priority || "~") ||
@@ -351,9 +367,30 @@ export function plan({
         task.next,
     });
   }
+  // Older evidence can arrive after a newer row was saved. Keep it in
+  // the report, never replay it into the board or treat it as a verified reply.
   const summary = weekly
-    .map((t) =>
-      [
+    .map((t) => {
+      const row = rows.get(t.id).row;
+      const history = new Set();
+      for (const event of (groups.get(t.id) ?? []).toSorted(
+        (a, b) => a.time - b.time || a.source.localeCompare(b.source),
+      )) {
+        if (event.reply || event.time >= timestamp(row[10])) {
+          continue;
+        }
+        const changes = fields.flatMap((key, i) =>
+          text(event[key]) && text(event[key]) !== row[i]
+            ? [columns[i] + " " + text(event[key])]
+            : [],
+        );
+        if (changes.length || !t.sources.includes(event.source)) {
+          history.add(
+            ["历史记录（请核对是否仍有效）", event.at, ...changes, event.source].join(" · "),
+          );
+        }
+      }
+      const current = [
         t.id,
         t.title,
         t.priority || "优先级待核",
@@ -364,8 +401,10 @@ export function plan({
         t.blocker ? "卡点 " + t.blocker : "卡点未记录",
         t.next || "下一步待核",
         ...t.sources,
-      ].join(" · "),
-    )
+      ].join(" · ");
+      return [current, ...history].join("\n");
+    })
+    .concat("检索覆盖", coverage, missingChannels.length ? ["未检索不代表没有记录。"] : [])
     .join("\n");
   return {
     verified,
