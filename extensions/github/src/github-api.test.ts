@@ -307,3 +307,20 @@ it("reports organization OAuth restrictions without leaking the upstream message
   ).rejects.toThrow("organization owner");
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it.each(["/user", "/users/ada"])(
+  "rechecks identity %s after transport recovery but respects quota",
+  async (path) => {
+    const { fetcher, request } = setup();
+    const url = "https://api.github.com" + path;
+    fetcher.mockRejectedValueOnce(new TypeError("offline"));
+    await expect(request(url, "a")).rejects.toThrow("Could not reach GitHub");
+    expect((await request(url, "a")).status).toBe(200);
+    fetcher.mockResolvedValueOnce(
+      new Response("", { status: 429, headers: { "retry-after": "60" } }),
+    );
+    await expect(request(url, "a")).rejects.toMatchObject({ statusCode: 429 });
+    await expect(request(url, "a")).rejects.toMatchObject({ statusCode: 429 });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  },
+);

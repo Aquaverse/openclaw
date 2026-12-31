@@ -239,7 +239,10 @@ export async function fetchGitHubApi(
     callerSignal?.throwIfAborted();
     identity?.signal?.throwIfAborted();
     const resource = githubApiResource(url, baseUrl, graphqlUrl);
-    const readKey = graphql ? undefined : credentialScope + ":read:" + url.href;
+    // A fresh sign-in or explicit identity check must observe transport recovery.
+    // Server quota cooldowns below still apply to these requests.
+    const identityRead = /^\/user(?:s\/[^/]+)?\/?$/u.test(githubRestApiPath(url, baseUrl));
+    const readKey = graphql || identityRead ? undefined : credentialScope + ":read:" + url.href;
     const previousFailure = readKey && activeGitHubCooldown(cooldowns, readKey);
     if (previousFailure) {
       throw previousFailure;
