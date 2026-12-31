@@ -251,3 +251,42 @@ it("keeps a verified Personal account usable during a renewal warning up to acce
   vi.advanceTimersByTime(1001);
   expect(needsGitHubAttention(identity)).toBe(true);
 });
+
+it.each(["transport", "unavailable"])(
+  "does not revive a prior successful verification after %s on re-entry",
+  async (mode) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01"));
+    let fail = false;
+    const { identity, request, sync, client } = setup({
+      "users.github.status": () => {
+        if (fail && mode === "transport") {
+          throw new Error("Gateway disconnected");
+        }
+        return { personal: fail ? { ...disconnected, state: "unavailable" } : connected, system };
+      },
+    });
+    const presentationScope = {};
+    sync({ presentationScope });
+    await identity.ensureVerified();
+    fail = true;
+    await identity.verify()?.catch(() => {});
+    expect(needsGitHubAttention(identity)).toBe(true);
+    identity.dispose();
+    const next = createIdentityFixture(
+      client,
+      {},
+      {
+        presentationScope,
+        target: { kind: "personal", profileId: "profile-a" },
+        configurable: false,
+      },
+    );
+    next.sync();
+    expect(needsGitHubAttention(next.identity)).toBe(true);
+    fail = false;
+    await next.identity.ensureVerified();
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(needsGitHubAttention(next.identity)).toBe(false);
+  },
+);

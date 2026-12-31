@@ -453,8 +453,8 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
             invalidateGitHubReader(owner.client);
           }
           personal = result.personal;
-          display.save(owner.client, owner.target.profileId, personal);
         }
+        display.save(owner.client, owner.target.profileId, result.personal);
         system = result.system;
         if (result.personal.pending && authorizable) {
           deviceAuthorization.restore(owner, result.personal.pending);
@@ -470,6 +470,7 @@ export function createGitHubIdentity(deps: GitHubIdentityDependencies = {}) {
       }
     } catch (cause) {
       if (isCurrent(owner)) {
+        display.clear();
         verificationFailed = true;
         throw cause;
       }
