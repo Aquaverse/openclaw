@@ -9,7 +9,7 @@ import { privatePluginSnapshotEntry } from "./plugin-source-snapshot-payload.js"
 
 export type DesktopPluginClone = {
   capture: ReturnType<typeof createPluginSourceCapture>;
-  files: Map<string, number>;
+  files: Map<string, fs.BigIntStats>;
   directories: Set<string>;
 };
 
@@ -21,7 +21,7 @@ async function restore(slot: string): Promise<DesktopPluginClone> {
   try {
     const clone = path.join(capture.directory, ".restore");
     await copyTree(slot, clone, { clone: "always" });
-    const files = new Map<string, number>();
+    const files = new Map<string, fs.BigIntStats>();
     const directories = new Set<string>();
     function visit(dir: string) {
       privatePluginSnapshotEntry(dir, clone, "directory");
@@ -38,7 +38,7 @@ async function restore(slot: string): Promise<DesktopPluginClone> {
           if (entry.name === "package.json") {
             fs.unlinkSync(file);
           } else {
-            files.set(relative, Number(stat.mode & 0o7777n));
+            files.set(relative, stat);
           }
         }
       }

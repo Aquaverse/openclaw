@@ -357,7 +357,37 @@ export function hashPluginSourceFile(
   prepared?: { contentHash: string; sizeBytes: number },
   openFile = openRootFileSync,
   onChunk?: (chunk: Buffer) => void,
+  desktopEntry?: fs.BigIntStats,
 ) {
+  if (
+    desktopEntry &&
+    process.platform === "darwin" &&
+    path.isAbsolute(source) &&
+    path.resolve(source) === source &&
+    path.isAbsolute(boundary) &&
+    path.resolve(boundary) === boundary &&
+    isPathInside(boundary, source)
+  ) {
+    // Darwin <sys/fcntl.h>: O_NOFOLLOW_ANY rejects symlinks in every path component
+    // during the open itself. Only the desktop clone supplies a scanned identity.
+    const noFollowAny = 0x20000000;
+    const fd = fs.openSync(
+      source,
+      fs.constants.O_RDONLY | noFollowAny | fs.constants.O_NONBLOCK | fs.constants.O_NOCTTY,
+    );
+    try {
+      const pinned = fs.fstatSync(fd, { bigint: true });
+      if (
+        !pinned.isFile() ||
+        pluginSourceStatIdentity(pinned) !== pluginSourceStatIdentity(desktopEntry)
+      ) {
+        throw new Error("Desktop plugin file changed during verification");
+      }
+      return hashPluginSourceDescriptor(fd, receipt, prepared, onChunk, Number(pinned.size));
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
   return withPluginSourceFile(
     source,
     boundary,

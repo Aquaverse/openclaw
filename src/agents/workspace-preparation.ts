@@ -1,11 +1,16 @@
+import fs from "node:fs/promises";
 import path from "node:path";
+import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
 import type { OptionalBootstrapFileName } from "../config/types.agent-defaults.js";
+import { pathExists } from "../infra/fs-safe.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { runQueuedStoreWrite, type StoreWriterQueue } from "../shared/store-writer-queue.js";
 import { resolveUserPath } from "../utils.js";
 import { DuplicateAgentError } from "./agent-create-error.js";
 import {
   DEFAULT_AGENTS_FILENAME,
+  DEFAULT_BOOTSTRAP_FILENAME,
+  GENERATED_WORKSPACE_BOOTSTRAP_FILENAMES,
   DEFAULT_IDENTITY_FILENAME,
   DEFAULT_SOUL_FILENAME,
   DEFAULT_USER_FILENAME,
@@ -23,7 +28,7 @@ import {
   type WorkspaceAttestation,
 } from "./workspace-state-store.js";
 import type { WorkspaceStateGuard } from "./workspace-state-store.worker-contract.js";
-import { loadWorkspaceTemplate } from "./workspace-template-load.js";
+import { isGeneratedTemplateContent, loadWorkspaceTemplate } from "./workspace-template-load.js";
 
 const preparation = resolveGlobalSingleton(
   Symbol.for("openclaw.workspacePreparationQueues"),
@@ -113,13 +118,37 @@ export async function runWorkspacePreparation<T>(
   return (await admission).completion;
 }
 
+export async function collectGeneratedBootstrapHashes(
+  dir: string,
+  previousHashes?: ReadonlyMap<string, string>,
+): Promise<Map<string, string>> {
+  const hashes = new Map<string, string>();
+  // Only the explicit seed owner introduces this row. Preparation retains its
+  // custody while the input exists, including author edits, and drops it on consumption.
+  const seededBootstrapHash = previousHashes?.get(DEFAULT_BOOTSTRAP_FILENAME);
+  if (seededBootstrapHash && (await pathExists(path.join(dir, DEFAULT_BOOTSTRAP_FILENAME)))) {
+    hashes.set(DEFAULT_BOOTSTRAP_FILENAME, seededBootstrapHash);
+  }
+  for (const fileName of GENERATED_WORKSPACE_BOOTSTRAP_FILENAMES) {
+    try {
+      const content = await fs.readFile(path.join(dir, fileName), "utf-8");
+      const contentHash = sha256Hex(content);
+      if (
+        contentHash === previousHashes?.get(fileName) ||
+        (await isGeneratedTemplateContent(fileName, content))
+      ) {
+        hashes.set(fileName, contentHash);
+      }
+    } catch {
+      // Missing or unreadable files are not attested as generated.
+    }
+  }
+  return hashes;
+}
+
 export async function maybeWriteWorkspaceAttestation(
   dir: string,
   previous: WorkspaceAttestation | undefined,
-  collectGeneratedHashes: (
-    dir: string,
-    previousHashes?: ReadonlyMap<string, string>,
-  ) => Promise<Map<string, string>>,
   guard?: WorkspaceStateGuard,
 ): Promise<void> {
   const assertHost = guard?.assertHost;
@@ -127,7 +156,7 @@ export async function maybeWriteWorkspaceAttestation(
   // compares against a separate lock-time clock, so a newer committed scan
   // wins when this async collection finishes later.
   const attestedAtMs = Date.now();
-  const generatedHashes = await collectGeneratedHashes(dir, previous?.generatedHashes);
+  const generatedHashes = await collectGeneratedBootstrapHashes(dir, previous?.generatedHashes);
   assertHost?.();
   // Coalesce unchanged evidence while retaining at least 23 hours of durable
   // disappearance protection. Future-dated evidence still needs clock repair.

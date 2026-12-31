@@ -1,4 +1,5 @@
 import { createHash, type Hash } from "node:crypto";
+import type fs from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import {
   createRootFileOpenBatchSync,
@@ -15,6 +16,7 @@ type PluginReceiptFile = {
   boundary: string;
   sizeBytes: number;
   native: boolean;
+  cloneStat?: fs.BigIntStats;
   onContent: (fact: PluginSourceContent) => void;
   onSource?: (source: string) => void;
   content?: PluginSourceContent;
@@ -56,6 +58,7 @@ export function createPluginGenerationReceipt(prepared?: PluginGenerationReceipt
             source += decoder.write(chunk);
           }
         : undefined,
+      file.cloneStat,
     );
     if (!file.native && expected && content.contentHash !== expected.contentHash) {
       throw new Error(

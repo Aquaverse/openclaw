@@ -66,6 +66,22 @@ function withNativeErrorStacks<T>(run: () => T): T {
 }
 
 describe("Gateway timed work", () => {
+  it("yields a busy maintenance batch without delaying deadlines or replaying work", async () => {
+    const { scheduler, job, time } = fixture();
+    const timing = { delayMs: 30_000, everyMs: 30_000, phase: "maintenance" } as const;
+    const busy = vi.fn(() => {
+      void time.advanceBy(40);
+    });
+    job("first", timing, busy);
+    const pending = job("pending", timing);
+    const expiry = job("expiry", { atMs: 30_000 });
+    await time.advanceTo(30_000);
+    expectCalls([busy, 1], [expiry, 1], [pending, 0]);
+    await time.wake();
+    expectCalls([busy, 1], [expiry, 1], [pending, 1]);
+    await scheduler.stop();
+  });
+
   it("shares maintenance slots across owners and skips slots missed by async work and sleep", async () => {
     const { time, scheduler, job, at } = fixture();
     const scope = scheduler.scope();

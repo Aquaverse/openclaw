@@ -156,3 +156,30 @@ it("hashes the admitted file without restatting it and still detects growth", ()
     }),
   ).toThrow("Plugin source changed");
 });
+
+it.skipIf(process.platform !== "darwin")(
+  "pins desktop reads to the scanned file and rejects replaced paths",
+  () => {
+    const { source, root, copy, target } = fixture();
+    copy();
+    const fallback = vi.fn((): never => {
+      throw new Error("unexpected repeated path walk");
+    });
+    const pinned = fs.lstatSync(target, { bigint: true });
+    const read = () =>
+      hashPluginSourceFile(target, root, undefined, undefined, fallback, undefined, pinned);
+    expect(read().contentHash).toBe(hashPluginSourceFile(source, root).contentHash);
+    expect(fallback).not.toHaveBeenCalled();
+    const moved = path.join(root, "moved");
+    fs.renameSync(path.dirname(target), moved);
+    fs.symlinkSync(moved, path.dirname(target));
+    expect(read).toThrow();
+    fs.unlinkSync(path.dirname(target));
+    fs.mkdirSync(path.dirname(target));
+    fs.copyFileSync(source, target);
+    expect(read).toThrow();
+    expect(() =>
+      hashPluginSourceFile(target, moved, undefined, undefined, fallback, undefined, pinned),
+    ).toThrow();
+  },
+);

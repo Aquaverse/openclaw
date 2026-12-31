@@ -198,7 +198,7 @@ export function createPluginGenerationFileCapture({
   receipt: ReturnType<typeof createPluginGenerationReceipt>;
   retained?: PluginSourceCustodyFork;
   listings?: PluginSourceCustodyFork["listings"];
-  cloneFiles?: Map<string, number>;
+  cloneFiles?: Map<string, fs.BigIntStats>;
   sourceFacts?: Map<string, PluginCapturedSourceFact>;
   executionAliases: Map<string, string>;
   executionSources: Map<string, string>;
@@ -340,6 +340,7 @@ export function createPluginGenerationFileCapture({
       const native = sourceOnly
         ? undefined
         : nativeAdmission.materialize(real, inputBoundary, target, stat, source);
+      let cloneStat: fs.BigIntStats | undefined;
       let copiedContent: PluginCapturedSourceFact | undefined;
       if (!native && retainedFile && !retainedReference) {
         // The receipt verifies the private copy against these retained content facts.
@@ -350,11 +351,23 @@ export function createPluginGenerationFileCapture({
       } else if (!native && cloneFiles?.size && path.basename(target) !== "package.json") {
         // The worker receipt compares the private clone against freshly pinned
         // installation bytes before the host can import it. Never trust timestamps.
-        if (cloneFiles.get(relative) !== (0o600 | Number(stat.mode & 0o100n))) {
+        cloneStat = cloneFiles.get(relative);
+        if (
+          !cloneStat ||
+          Number(cloneStat.mode & 0o7777n) !== (0o600 | Number(stat.mode & 0o100n))
+        ) {
           throw new Error("Desktop plugin file set or permissions changed");
         }
         cloneFiles.delete(relative);
-        copiedContent = hashPluginSourceFile(real, inputBoundary, undefined, undefined, openFile);
+        copiedContent = hashPluginSourceFile(
+          real,
+          inputBoundary,
+          undefined,
+          undefined,
+          openFile,
+          undefined,
+          stat,
+        );
         if (metrics) {
           metrics.cacheFiles++;
         }
@@ -388,6 +401,7 @@ export function createPluginGenerationFileCapture({
             compiledSource && !executionSources.has(relative)
               ? (sourceText) => executionSources.set(relative, sourceText)
               : undefined,
+          cloneStat,
           prepared: native?.content ?? copiedContent,
           onContent: (content) => {
             native?.record(content);

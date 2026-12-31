@@ -76,6 +76,9 @@ it.skipIf(process.platform !== "darwin")(
     const repaired = await prepare();
     expect(repaired.metrics.cacheHits).toBe(0);
     expect(repaired.digest).toBe(cold.digest);
+    fs.unlinkSync(entry);
+    fs.symlinkSync(source, entry);
+    expect((await prepare()).metrics.cacheHits).toBe(0);
     fs.writeFileSync(path.join(slot, "package-0", "extra.js"), "never execute");
     expect((await prepare()).metrics.cacheHits).toBe(0);
     fs.writeFileSync(child, "exports.value=3");

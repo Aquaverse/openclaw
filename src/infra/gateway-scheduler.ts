@@ -300,6 +300,7 @@ export class GatewayScheduler {
     }
     this.dispatching = true;
     try {
+      let ranMaintenance = false;
       for (const job of due) {
         if (
           this.fenced ||
@@ -308,6 +309,14 @@ export class GatewayScheduler {
           this.jobs.get(job.id) !== job
         ) {
           continue;
+        }
+        if (job.phase === "maintenance") {
+          // Keep pending jobs in the scheduler. arm() will pick them up on the next
+          // host turn, respecting cancellation and replacement. Exact deadlines still run.
+          if (ranMaintenance && this.clock.monotonicNow() - elapsedMs >= 16) {
+            continue;
+          }
+          ranMaintenance = true;
         }
         if (job.everyMs === undefined) {
           this.jobs.delete(job.id);

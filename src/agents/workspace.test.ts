@@ -27,6 +27,7 @@ import * as workspaceFilesystem from "./workspace-filesystem.js";
 import { LEGACY_WORKSPACE_ATTESTATION_HEADER } from "./workspace-legacy-state.js";
 import { resetLegacyWorkspaceStateCheckForTest } from "./workspace-legacy-state.test-support.js";
 import { registerWorkspacePreparationTests } from "./workspace-preparation.test-utils.js";
+import * as workspaceRead from "./workspace-state-read.js";
 import * as workspaceState from "./workspace-state-store.js";
 import {
   mergeWorkspaceSetupState,
@@ -113,6 +114,20 @@ function ensureWorkspace(
 ) {
   return ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles, ...options });
 }
+
+it("avoids a third setup read when a completed workspace needs no publication", async () => {
+  await writeWorkspaceFile("USER.md", "active profile");
+  await writeWorkspaceFile(AGENTS, "existing instructions");
+  await mergeWorkspaceSetupState(tempDir, COMPLETED);
+  const read = vi.spyOn(workspaceRead, "readCanonicalWorkspaceStateSnapshot");
+  await expect(ensureWorkspace()).resolves.toMatchObject({ bootstrapPending: false });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(await readWorkspaceFile(AGENTS)).toBe("existing instructions");
+  await fs.unlink(workspacePath(AGENTS));
+  await writeWorkspaceFile("USER.md", "user evidence");
+  await ensureWorkspace();
+  expect(await readWorkspaceFile(AGENTS)).not.toBe("");
+});
 
 function workspaceGate(message = "workspace owner retired") {
   const entered = createDeferred();
