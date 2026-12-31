@@ -490,3 +490,48 @@ describe("CronService restart catch-up", () => {
     },
   );
 });
+
+it("attributes consecutive interrupted hourly runs to restart and resumes once per new slot", async () => {
+  for (const hour of [17, 18]) {
+    const runningAtMs = time("2025-12-13T00:00:00Z") + hour * 3600000;
+    vi.setSystemTime(runningAtMs + 60000);
+    await using h = await restartFixture({
+      schedule: { kind: "cron", expr: "0 * * * *", tz: "UTC", staggerMs: 0 },
+      state: {
+        runningAtMs,
+        nextRunAtMs: runningAtMs,
+        lastDiagnosticSummary: "previous timeout",
+        lastDiagnostics: {
+          summary: "previous timeout",
+          entries: [
+            {
+              ts: runningAtMs - 3600000,
+              source: "exec",
+              severity: "error",
+              message: "previous timeout",
+            },
+          ],
+        },
+      },
+    });
+    expectInterrupted(h.deps, runningAtMs);
+    const state = h.cron.getJob("restart-job")?.state;
+    expect(state?.lastDiagnosticSummary).toBeUndefined();
+    expect(state?.lastDiagnostics).toBeUndefined();
+    expect(state?.nextRunAtMs).toBe(runningAtMs + 3600000);
+    if (hour === 18) {
+      for (const slot of [1, 2]) {
+        const at = runningAtMs + slot * 3600000;
+        vi.setSystemTime(at);
+        await onTimer(h.state);
+        await onTimer(h.state);
+        expect(h.deps.runSessionEvent).toHaveBeenCalledTimes(slot);
+        expect(h.cron.getJob("restart-job")?.state).toMatchObject({
+          lastRunAtMs: at,
+          lastRunStatus: "ok",
+          nextRunAtMs: at + 3600000,
+        });
+      }
+    }
+  }
+});
