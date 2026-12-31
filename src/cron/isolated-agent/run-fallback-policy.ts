@@ -1,6 +1,8 @@
 /** Resolves model fallback chains for isolated cron runs and preflight. */
+import type { EmbeddedAgentExecutionPhaseInfo } from "../../agents/embedded-agent-runner/execution-phase.js";
 import type { RunEntryModelResolve } from "../../agents/embedded-agent-runner/run-entry.types.js";
 import { resolveModelCandidateChain } from "../../agents/model-fallback-candidates.js";
+import type { ModelFallbackStepFields } from "../../agents/model-fallback-observation.js";
 import type { ModelCandidate } from "../../agents/model-fallback.types.js";
 import type { ModelRef } from "../../agents/model-ref-shared.js";
 import { resolveAgentModelFallbackValues } from "../../config/model-input.js";
@@ -8,17 +10,95 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { buildAgentHookContextChannelFields } from "../../plugins/hook-agent-context.js";
 import { createLazyImportLoader } from "../../shared/lazy-promise.js";
-import type { CronJob } from "../types.js";
+import { createCronRunDiagnosticsFromError, mergeCronRunDiagnostics } from "../run-diagnostics.js";
+import type { CronJob, CronRunDiagnostics } from "../types.js";
 import { resolveCurrentChannelTarget } from "./channel-output-policy.js";
 import {
   resolveEffectiveModelFallbacks,
   resolveSubagentModelFallbacksOverride,
 } from "./run-execution.runtime.js";
+import type { WithRunSession } from "./run-prepare-runtime.js";
 import { logWarn } from "./run.runtime.js";
 
 const cronModelPreflightRuntimeLoader = createLazyImportLoader(
   () => import("./model-preflight.runtime.js"),
 );
+
+export function createCronModelTrace(
+  selection: ModelRef & { workspaceFallbacks?: string[]; skippedPreferences?: string[] },
+  preflight: ModelRef,
+  withRunSession: WithRunSession,
+): {
+  withRunSession: WithRunSession;
+  onModelPhase?: (candidate: ModelRef, info: EmbeddedAgentExecutionPhaseInfo) => void;
+  onFallbackStep?: (step: ModelFallbackStepFields) => void;
+} {
+  if (selection.workspaceFallbacks === undefined) {
+    return { withRunSession };
+  }
+  let diagnostics: CronRunDiagnostics | undefined;
+  let lastRequest: ModelRef | undefined;
+  let dispatchedCandidate: string | undefined;
+  let lastTransition: string | undefined;
+  const note = (message: string) => {
+    diagnostics = mergeCronRunDiagnostics(
+      diagnostics,
+      createCronRunDiagnosticsFromError(lastRequest ? "agent-run" : "model-preflight", message, {
+        severity: "info",
+      }),
+    );
+  };
+  const selected = `${selection.provider}/${selection.model}`;
+  const ready = `${preflight.provider}/${preflight.model}`;
+  if (selection.skippedPreferences?.length) {
+    note(`${selection.skippedPreferences.join("; ")}. Selected ${selected}.`);
+  }
+  if (selected !== ready) {
+    note(`${selected} failed provider preflight; selected ${ready}.`);
+  }
+  return {
+    onModelPhase(candidate, info) {
+      if (info.phase !== "model_call_started") {
+        return;
+      }
+      dispatchedCandidate = `${candidate.provider}/${candidate.model}`;
+      lastRequest = {
+        provider: info.provider ?? candidate.provider,
+        model: info.model ?? candidate.model,
+      };
+      const actual = `${lastRequest.provider}/${lastRequest.model}`;
+      if (dispatchedCandidate !== actual) {
+        note(`${dispatchedCandidate} routed to ${actual}.`);
+      }
+    },
+    onFallbackStep(step) {
+      const from = step.fallbackStepFromModel;
+      const reason = step.fallbackStepFromFailureReason ?? "unknown";
+      const next = step.fallbackStepToModel;
+      const transition = `${from} (${reason})${next ? ` → ${next}` : "; chain exhausted"}.`;
+      if (step.fallbackStepFinalOutcome === "succeeded" && lastTransition === transition) {
+        return;
+      }
+      const prefix = dispatchedCandidate === from ? "" : "Skipped ";
+      note(prefix + transition);
+      lastTransition = transition;
+      dispatchedCandidate = undefined;
+    },
+    withRunSession(result) {
+      const useLastRequest =
+        result.status === "error" &&
+        (!result.model ||
+          (result.provider === preflight.provider && result.model === preflight.model));
+      return withRunSession({
+        ...result,
+        ...(useLastRequest ? lastRequest : undefined),
+        ...(diagnostics
+          ? { diagnostics: mergeCronRunDiagnostics(diagnostics, result.diagnostics) }
+          : {}),
+      });
+    },
+  };
+}
 
 /** Prepare one channel projection for both model routing hooks and embedded execution. */
 export async function prepareCronModelResolveInput(

@@ -35,6 +35,8 @@ export type CronRunExecutionParams = Pick<
   | "inheritDefaultFallbacksForAgentStringModel"
   | "sessionModelOverrideSource"
   | "modelFallbacksOverride"
+  | "onModelPhase"
+  | "onFallbackStep"
   | "liveSelection"
   | "cronSession"
   | "commandBody"

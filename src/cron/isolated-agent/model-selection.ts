@@ -1,7 +1,9 @@
+import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { raceWithTimeout } from "@openclaw/retry";
 import { findModelInCatalog } from "../../agents/model-catalog-lookup.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.types.js";
 import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
+import type { ModelRef } from "../../agents/model-ref-shared.js";
 import { resolveConfiguredModelPolicyAllow } from "../../agents/model-selection-shared.js";
 import { resolveConfiguredThinkingDefault } from "../../agents/model-thinking-default.js";
 import type { PreparedReplyDispatchRuntime } from "../../agents/prepared-model-runtime.types.js";
@@ -36,7 +38,14 @@ type CronSessionModelOverrides = {
   providerOverride?: string;
 };
 
-type CronModelSelectionSource = "default" | "subagent" | "agent" | "hook" | "payload" | "session";
+type CronModelSelectionSource =
+  | "default"
+  | "subagent"
+  | "agent"
+  | "hook"
+  | "payload"
+  | "session"
+  | "workspace";
 
 type CronModelSelectionOwner = Pick<
   ResolvedPublishedModelCatalogOwner,
@@ -67,6 +76,7 @@ type ResolveCronModelSelectionResult =
       inheritDefaultFallbacksForAgentStringModel: boolean;
       configuredProfileId?: string;
       workspaceFallbacks?: string[];
+      skippedPreferences?: string[];
       cfgWithAgentDefaults: OpenClawConfig;
       owner: CronModelSelectionOwner;
     }
@@ -294,6 +304,9 @@ export async function resolveCronModelSelection(
       : undefined;
   };
 
+  const payloadModel = normalizeOptionalString(
+    params.job?.payload.kind === "agentTurn" ? params.job.payload.model : params.payloadModel,
+  );
   const workspaceModels =
     params.job?.inferenceBinding && !params.isGmailHook
       ? workspaceCronModels(
@@ -303,32 +316,68 @@ export async function resolveCronModelSelection(
         )
       : undefined;
   if (workspaceModels) {
-    const allowed = workspaceModels.filter((raw) => {
+    const allowed = new Map<string, ModelRef>();
+    for (const raw of workspaceModels) {
       const resolved = resolveAllowedModelRefCore({ ...selectionParams, raw });
       if ("error" in resolved || resolved.ref.provider + "/" + resolved.ref.model !== raw) {
-        return false;
+        continue;
       }
       const { provider, model } = resolved.ref;
       // A picker alias alone cannot authorize a stale subscription model.
-      if (owner.config.models?.providers?.[provider]) {
-        return true;
+      if (!owner.config.models?.providers?.[provider]) {
+        const entry = findModelInCatalog(owner.modelCatalog.entries, provider, model);
+        if (!entry || (entry.input && !entry.input.includes("text"))) {
+          continue;
+        }
       }
-      const entry = findModelInCatalog(owner.modelCatalog.entries, provider, model);
-      return Boolean(entry && (!entry.input || entry.input.includes("text")));
-    });
-    const selected = override(allowed[0], "payload");
-    if (!selected?.ok) {
+      allowed.set(raw, resolved.ref);
+    }
+    const binding = params.job?.inferenceBinding;
+    const skippedPreferences: string[] = [];
+    const preference = (raw: string | undefined, label: string) => {
+      const { model, profile } = splitTrailingAuthProfile(raw ?? "");
+      if (!model) {
+        return undefined;
+      }
+      let ref = allowed.get(model);
+      if (!ref) {
+        const resolved = resolveAllowedModelRefCore({ ...selectionParams, raw: model });
+        if (!("error" in resolved)) {
+          ref = allowed.get(`${resolved.ref.provider}/${resolved.ref.model}`);
+        }
+      }
+      if (!ref) {
+        skippedPreferences.push(`${label} ${model} is not in the permitted workspace model list`);
+        return undefined;
+      }
+      if (profile && (profile !== binding?.profileId || ref.provider !== binding.provider)) {
+        skippedPreferences.push(`${label} ${model} does not match the recorded account`);
+        return undefined;
+      }
+      return ref;
+    };
+    const pinned = preference(payloadModel, "Task model");
+    const clientDefault = preference(
+      resolveAgentModelPrimaryValue(owner.config.agents?.defaults?.model),
+      "Client default",
+    );
+    const [primary, ...fallbacks] = new Set(
+      [pinned, clientDefault, ...allowed.values()].filter((ref) => ref !== undefined),
+    );
+    if (!primary) {
       return {
         ok: false,
         error:
           "No permitted workspace model is available. Refresh the model list and check the automation account.",
       };
     }
-    return { ...selected, workspaceFallbacks: allowed.slice(1) };
+    return {
+      ...selection(primary, pinned ? "payload" : clientDefault ? "default" : "workspace"),
+      workspaceFallbacks: fallbacks.map((ref) => `${ref.provider}/${ref.model}`),
+      skippedPreferences,
+    };
   }
-  const payloadModel =
-    params.job?.payload.kind === "agentTurn" ? params.job.payload.model : params.payloadModel;
-  const payloadSelection = override(payloadModel?.trim(), "payload");
+  const payloadSelection = override(payloadModel, "payload");
   if (payloadSelection) {
     return payloadSelection;
   }

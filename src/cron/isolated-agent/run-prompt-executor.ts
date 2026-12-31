@@ -254,6 +254,7 @@ export function createCronPromptExecutor(
     });
     const fallbackResult = await runEmbeddedAgentEntry({
       preparedRunAdmission: cronAdmission.preparedRunAdmission,
+      onFallbackStep: params.onFallbackStep,
       modelResolve,
       selection: {
         cfg: params.cfgWithAgentDefaults,
@@ -383,10 +384,10 @@ export function createCronPromptExecutor(
         });
         // The validated candidate that admits detached work owns its continuation
         // even if the provider throws before returning result metadata.
+        const candidate = { provider: providerOverride, model: modelOverride };
         const modelChanged = setCronSessionRuntimeModel({
           entry: params.cronSession.sessionEntry,
-          provider: providerOverride,
-          model: modelOverride,
+          ...candidate,
         });
         const harnessChanged = setCronSessionAgentHarnessId({
           entry: params.cronSession.sessionEntry,
@@ -410,8 +411,7 @@ export function createCronPromptExecutor(
         // use OpenClaw's transcript/session file plus prompt-cache affinity.
         const fastModeState = resolveFastModeState({
           cfg: params.cfgWithAgentDefaults,
-          provider: providerOverride,
-          model: modelOverride,
+          ...candidate,
           agentId: params.agentId,
           sessionEntry: params.cronSession.sessionEntry,
         });
@@ -459,15 +459,12 @@ export function createCronPromptExecutor(
               params.onExecutionStarted?.({
                 ...info,
                 ...(runOptions.isFallbackRetry ? { isFallback: true } : {}),
-                provider: providerOverride,
-                model: modelOverride,
+                ...candidate,
               }),
-            onExecutionPhase: (info) =>
-              params.onExecutionPhase?.({
-                ...info,
-                provider: providerOverride,
-                model: modelOverride,
-              }),
+            onExecutionPhase: (info) => {
+              params.onModelPhase?.(candidate, info);
+              params.onExecutionPhase?.({ ...candidate, ...info });
+            },
             bootstrapContextMode,
             bootstrapContextRunKind: "cron",
             bootstrapPromptWarningSignaturesSeen,
@@ -576,7 +573,7 @@ export function createCronPromptExecutor(
                   storePath: params.cronSession.storePath,
                   persistAssistantTranscript: true,
                   modelProvider: providerOverride,
-                  requesterModel: { provider: providerOverride, model: modelOverride },
+                  requesterModel: candidate,
                   modelHasVision: modelSupportsInput(
                     findModelInCatalog(thinkingCatalog ?? [], providerOverride, modelOverride),
                     "image",
@@ -686,7 +683,7 @@ export function createCronPromptExecutor(
               }
             : undefined,
           deferTerminalLifecycle: true,
-          onAgentEvent: attemptGuard.note,
+          onAgentEvent: (event) => attemptGuard.note(event),
           disableMessageTool: !sourceDelivery.messageTool.enabled,
           forceMessageTool: sourceDelivery.messageTool.force,
           allowTransientCooldownProbe: runOptions.allowTransientCooldownProbe,
