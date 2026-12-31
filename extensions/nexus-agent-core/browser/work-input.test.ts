@@ -8,10 +8,14 @@ describe("work input", () => {
     ownerId: "o",
     status: "clarifying",
     updatedAt: 123,
-    summary: "请确认草稿",
+    summary: "请确认草稿或提出修改意见。\n主题：项目进展",
     originSessionKey: origin,
   };
-  function waitingWork(replies: Record<string, unknown> = {}, canWrite = true) {
+  function waitingWork(
+    replies: Record<string, unknown> = {},
+    canWrite = true,
+    summary = waitingTask.summary,
+  ) {
     return mount(
       { view: "work", work: "w1" },
       {
@@ -30,13 +34,13 @@ describe("work input", () => {
               phase: "waiting_input",
               superseded: false,
             },
-            { ...waitingTask, title: "邮件", phase: "waiting_input", superseded: false },
+            { ...waitingTask, summary, title: "邮件", phase: "waiting_input", superseded: false },
           ],
           links: [],
           events: [],
           controls: [],
         }),
-        "nexus.task.get": { task: waitingTask, workId: "w1", pendingDecisions: [] },
+        "nexus.task.get": { task: { ...waitingTask, summary }, workId: "w1", pendingDecisions: [] },
         "sessions.resolve": { ok: true, key: origin },
         "chat.send": { status: "started" },
         "nexus.work.control": { outcome: "input_resolved" },
@@ -45,6 +49,63 @@ describe("work input", () => {
       { canWrite },
     );
   }
+  it.each(["请确认是否删除草稿", "无需确认草稿", "请确认收件地址", "Do not confirm the draft"])(
+    "does not offer confirmation for %s",
+    async (question) => {
+      const f = waitingWork({}, true, question);
+      await flush();
+      click(f.container, '[data-nx-act="work-input"]');
+      assert.equal(dialogButton(f.container, "确认当前草稿"), undefined);
+      assert.ok(dialogButton(f.container, "提交并继续"));
+    },
+  );
+
+  it("confirms the reviewed draft once in the original chat without approving delivery", async () => {
+    const f = waitingWork();
+    await flush();
+    click(f.container, '[data-nx-act="work-input"]');
+    const button = dialogButton(f.container, "确认当前草稿");
+    assert.ok(button);
+    const box = f.container.querySelector<HTMLTextAreaElement>(".nx-dialog textarea")!;
+    box.value = "请改标题";
+    box.dispatchEvent(new Event("input"));
+    assert.ok(button.disabled);
+    box.value = "";
+    box.dispatchEvent(new Event("input"));
+    button.click();
+    button.click();
+    await flush();
+    const sends = f.calls.filter((c) => c.method === "chat.send");
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0]?.params?.sessionKey, origin);
+    assert.equal(sends[0]?.params?.deliver, false);
+    assert.match(String(sends[0]?.params?.message), /t1.*确认当前草稿.*不授权发送/s);
+    assert.deepEqual(f.opened, [{ id: origin }]);
+    assert.equal(
+      f.calls.find((c) => c.method === "nexus.work.control")?.params?.action,
+      "answer_input",
+    );
+  });
+
+  it("rejects a changed draft or a different original session without sending", async () => {
+    for (const replies of [
+      { "nexus.task.get": { task: { ...waitingTask, summary: "请确认新草稿" }, workId: "w1" } },
+      { "sessions.resolve": { ok: true, key: "agent:main:different" } },
+    ]) {
+      const f = waitingWork(replies);
+      await flush();
+      click(f.container, '[data-nx-act="work-input"]');
+      assert.match(f.container.querySelector(".nx-dialog")?.textContent ?? "", /主题：项目进展/);
+      dialogButton(f.container, "确认当前草稿")!.click();
+      await flush();
+      assert.ok(q(f.container, '.nx-dialog [role="alert"]')?.textContent);
+      assert.ok(
+        !f.calls.some((c) => c.method === "chat.send" || c.method === "nexus.work.control"),
+      );
+      assert.equal(f.opened.length, 0);
+    }
+  });
+
   it("offers optional context for legacy tasks without inventing a question or picking another task", async () => {
     const legacy = { ...waitingTask, summary: null, phase: "running", superseded: false };
     const f = waitingWork({
@@ -65,6 +126,7 @@ describe("work input", () => {
     assert.ok(!f.container.querySelector(".nx-ask")?.textContent?.includes("需要你补充"));
     click(f.container, '[data-nx-act="work-input"][data-nx-id="t1"]');
     const box = f.container.querySelector<HTMLTextAreaElement>(".nx-dialog textarea")!;
+    assert.equal(dialogButton(f.container, "确认当前草稿"), undefined);
     assert.ok(box.closest(".nx-work-input")?.querySelector(".nx-label"));
     box.value = "修改邮件标题";
     box.dispatchEvent(new Event("input"));

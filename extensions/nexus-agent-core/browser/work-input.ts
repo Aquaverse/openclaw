@@ -141,6 +141,51 @@ export function handleWorkInput(
   const box = document.createElement("textarea");
   box.rows = 5;
   let idempotencyKey: string | undefined;
+  // This shortcut supplies a chat reply only. Decisions and executions still
+  // go through the ordinary approval flow and are rejected by resolve().
+  const draft =
+    !/(?:删除|丢弃|撤回|作废|放弃|discard|delete|withdraw)|(?:无需|不用|不要|不需要|暂不|请勿)(?:你|您)?确认|\b(?:do not|don't|never) confirm\b/iu.test(
+      input.question,
+    ) &&
+    /(?:请|等待|需要|是否|待)(?:你|您|用户)?确认(?:以下|当前|这份|这封|上述|下面的)?(?:周报|邮件)?(?:草稿|初稿)|(?:草稿|初稿)(?:内容)?[，、： ]*(?:请确认|待确认|是否确认)|\bconfirm (?:the |this |your |current )*draft\b/iu.test(
+      input.question,
+    );
+  const submit = async (answer: string) => {
+    box.readOnly = true;
+    try {
+      const sessionKey = await resolve();
+      const message = tr(lang, "work.input.message", { taskId, reply: answer });
+      idempotencyKey ??=
+        crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
+      const result = await ctx
+        .request<{ status: string }>("chat.send", {
+          sessionKey,
+          message,
+          idempotencyKey,
+          deliver: false,
+        })
+        .catch(() => null);
+      if (!result || !["started", "in_flight", "accepted", "ok"].includes(result.status)) {
+        throw new Error(tr(lang, "work.input.failed"));
+      }
+      // Once accepted, never offer to resend chat on a bookkeeping error.
+      if (current()) {
+        const settled = await settle("answer_input");
+        if (
+          !ctx.signal.aborted &&
+          ctx.model().work?.id === work.id &&
+          ctx.model().work?.ownerId === work.ownerId
+        ) {
+          ctx.changed({ ok: settled, text: settled ? "" : tr(lang, "work.input.accepted") });
+          if (settled) {
+            sessions.open({ sessionKey });
+          }
+        }
+      }
+    } finally {
+      box.readOnly = false;
+    }
+  };
   openDialog({
     parent: ctx.parent,
     signal: ctx.signal,
@@ -151,6 +196,10 @@ export function handleWorkInput(
       body.classList.add("nx-work-input");
       note(body, input.question ? work.title : input.title);
       body.append(field(input.question || tr(lang, "work.input.reply"), box));
+      if (draft) {
+        box.placeholder = tr(lang, "work.input.revisions");
+        note(body, tr(lang, "work.input.review"));
+      }
       note(body, tr(lang, "work.input.hint"));
       box.addEventListener("input", () => {
         idempotencyKey = undefined;
@@ -162,61 +211,37 @@ export function handleWorkInput(
         label: tr(lang, "work.input.submit"),
         enabled: () => Boolean(box.value.trim()),
         async run() {
-          box.readOnly = true;
-          try {
-            const reply = box.value
-              .trim()
-              .replace(/[。！!.]+$/u, "")
-              .trim();
-            // Standalone closure requests require confirmation, never infer intent from stored summaries.
-            if (
-              /^(?:不发送了|不发了|不用发了|取消任务|不再需要|不要再发了|cancel|no longer needed|do not send|don't send)$/iu.test(
-                reply,
-              )
-            ) {
-              confirm(false);
-              return;
-            }
-            if (
-              /^(?:我已处理|已处理|我已经处理了|已完成|already handled|i handled it)$/iu.test(reply)
-            ) {
-              confirm(true);
-              return;
-            }
-            const sessionKey = await resolve();
-            const message = tr(lang, "work.input.message", { taskId, reply: box.value.trim() });
-            idempotencyKey ??=
-              crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
-            const result = await ctx
-              .request<{ status: string }>("chat.send", {
-                sessionKey,
-                message,
-                idempotencyKey,
-                deliver: false,
-              })
-              .catch(() => null);
-            if (!result || !["started", "in_flight", "accepted", "ok"].includes(result.status)) {
-              throw new Error(tr(lang, "work.input.failed"));
-            }
-            // Once accepted, never offer to resend chat on a bookkeeping error.
-            if (current()) {
-              const settled = await settle("answer_input");
-              if (
-                !ctx.signal.aborted &&
-                ctx.model().work?.id === work.id &&
-                ctx.model().work?.ownerId === work.ownerId
-              ) {
-                ctx.changed({ ok: settled, text: settled ? "" : tr(lang, "work.input.accepted") });
-                if (settled) {
-                  sessions.open({ sessionKey });
-                }
-              }
-            }
-          } finally {
-            box.readOnly = false;
+          const reply = box.value
+            .trim()
+            .replace(/[。！!.]+$/u, "")
+            .trim();
+          // Standalone closure requests require confirmation, never infer intent from stored summaries.
+          if (
+            /^(?:不发送了|不发了|不用发了|取消任务|不再需要|不要再发了|cancel|no longer needed|do not send|don't send)$/iu.test(
+              reply,
+            )
+          ) {
+            confirm(false);
+            return;
           }
+          if (
+            /^(?:我已处理|已处理|我已经处理了|已完成|already handled|i handled it)$/iu.test(reply)
+          ) {
+            confirm(true);
+            return;
+          }
+          await submit(box.value.trim());
         },
       },
+      ...(draft
+        ? [
+            {
+              label: tr(lang, "work.input.confirmDraft"),
+              enabled: () => !box.value.trim(),
+              run: () => submit(tr(lang, "work.input.confirmReply")),
+            },
+          ]
+        : []),
     ],
   });
 }

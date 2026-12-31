@@ -139,6 +139,16 @@ export const WORK_MESSAGES = {
   "work.input.reply": ["补充信息", "Add information"],
   "work.input.source": ["查看原始对话", "View original chat"],
   "work.input.submit": ["提交并继续", "Submit and continue"],
+  "work.input.confirmDraft": ["确认当前草稿", "Confirm current draft"],
+  "work.input.confirmReply": [
+    "我确认当前草稿的内容。此次确认不授权发送邮件或执行其他外部操作。",
+    "I confirm the content of the current draft. This does not authorize sending email or taking other external actions.",
+  ],
+  "work.input.revisions": ["需要修改时，在这里填写意见", "Enter any changes here"],
+  "work.input.review": [
+    "请先核对草稿。若此处未显示全文，请返回任务详情，点击“查看原始对话”。",
+    "Review the draft first. If the full text is missing, return to the task and select View original chat.",
+  ],
   "work.input.hint": [
     "回复将发送到原始对话。发送邮件等操作仍需单独审批。",
     "Your reply goes to the original chat. Actions such as sending email still require separate approval.",
