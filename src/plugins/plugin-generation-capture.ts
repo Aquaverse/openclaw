@@ -127,6 +127,8 @@ export function* createPluginGenerationArtifactSteps(
   const packageIndex = createGenerationPackageIndex(packages, directory);
   const packageForFile = (filename: string) => packageIndex.find(filename)?.owner;
   const capturedPaths = new Map<string, string>();
+  const listings: PluginSourceCustodyFork["listings"] =
+    captureForCustody === "transfer" ? new Map() : undefined;
   const capturedDirectories = new Set(retained?.source.directories);
   const hostModuleLinks = new Set<string>();
   const originalSources = new Map<string, string>();
@@ -266,6 +268,7 @@ export function* createPluginGenerationArtifactSteps(
       outputRoot,
       capturedPaths,
       capturedDirectories,
+      listings,
       hostModuleLinks,
       originalSources,
       hardlinkedSources,
@@ -682,6 +685,7 @@ export function* createPluginGenerationArtifactSteps(
       retainSourceCustody: markPluginSourceCaptureOperation(() => ({
         ...sourceFacts.captureCustody(sourceLookup.captureRecoverySource),
         packageManifests: metadataCapture.snapshot(directory),
+        ...(listings ? { listings } : {}),
         modules: new Map(inspectedModules),
       })),
       ...createPluginGenerationModuleLookup({

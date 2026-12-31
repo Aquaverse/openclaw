@@ -5,6 +5,12 @@ import { fileURLToPath } from "node:url";
 // Audited npm artifacts: runtime exports use compiled JS. Mistral's optional
 // "source" condition is not enabled by the desktop runtime. Re-audit on upgrades.
 const developmentFiles = {
+  "@ubjs/core": { versions: ["0.31.0-3"], omitDebugMaps: true, sources: ["src"], trees: [] },
+  "css-select": { versions: ["7.0.0"], omitDebugMaps: true, sources: ["src"], trees: [] },
+  domutils: { versions: ["4.1.2"], omitDebugMaps: true, sources: ["src"], trees: [] },
+  "ip-address": { versions: ["10.7.7"], omitDebugMaps: true, sources: ["src"], trees: [] },
+  "pg-protocol": { versions: ["1.16.1"], omitDebugMaps: true, sources: ["src"], trees: [] },
+
   "@modelcontextprotocol/sdk": {
     versions: ["1.32.2"],
     omitDebugMaps: true,

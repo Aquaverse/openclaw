@@ -43,6 +43,8 @@ export function createPluginGenerationReceipt(prepared?: PluginGenerationReceipt
   ) => {
     const decoder = file.onSource ? new StringDecoder("utf8") : undefined;
     let source = "";
+    const metrics = getPluginGenerationMetrics();
+    const started = metrics ? performance.now() : 0;
     const content = hashPluginSourceFile(
       file.target,
       file.boundary,
@@ -60,8 +62,8 @@ export function createPluginGenerationReceipt(prepared?: PluginGenerationReceipt
         "Plugin source changed while preparing its reload; retry after the edit finishes.",
       );
     }
-    const metrics = getPluginGenerationMetrics();
     if (metrics) {
+      metrics.verifyMs += performance.now() - started;
       metrics.receiptFileReads++;
       metrics.receiptReadBytes += content.sizeBytes;
     }

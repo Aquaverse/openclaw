@@ -78,6 +78,11 @@ it("trims audited SDK build inputs while retaining the compiled entry and unknow
     ["@anthropic-ai/sdk", "0.137.0"],
     ["@modelcontextprotocol/sdk", "1.32.2"],
     ["entities", "8.1.0"],
+    ["@ubjs/core", "0.31.0-3"],
+    ["css-select", "7.0.0"],
+    ["domutils", "4.1.2"],
+    ["ip-address", "10.7.7"],
+    ["pg-protocol", "1.16.1"],
     ["other", "7.47.0"],
   ] as const) {
     const dir = path.join(root, name);

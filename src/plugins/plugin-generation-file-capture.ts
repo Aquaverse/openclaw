@@ -11,7 +11,7 @@ import { hasErrnoCode } from "../infra/errno.js";
 import { isPathInside, normalizeWindowsPathPreservingCase } from "../infra/path-guards.js";
 import { getPluginGenerationMetrics } from "./plugin-generation-metrics.js";
 import type { createPluginGenerationReceipt } from "./plugin-generation-receipt.js";
-import type { PluginRecoverySource } from "./plugin-generation-source-lookup.js";
+import type { PluginSourceCustodyFork } from "./plugin-generation-source-lookup.js";
 import { acquirePluginSource, createPluginSourceValidationError } from "./plugin-instance-error.js";
 import type { createPluginNativeAdmission } from "./plugin-native-admission.js";
 import type { createPluginSourceCapture } from "./plugin-package-metadata-capture.js";
@@ -20,6 +20,10 @@ import {
   readPluginSourceDirectory,
   type PluginCapturedSourceFact,
 } from "./plugin-source-verification.js";
+
+function directoryStamp(stat: fs.BigIntStats) {
+  return [stat.dev, stat.ino, stat.ctimeNs, stat.mtimeNs].join(":");
+}
 
 /** Publish only verified dependency links; real nested installs keep their own bytes. */
 export function linkPluginGenerationDependency(
@@ -153,6 +157,7 @@ export function createPluginGenerationFileCapture({
   outputRoot,
   capturedPaths,
   capturedDirectories,
+  listings,
   hostModuleLinks,
   originalSources,
   hardlinkedSources,
@@ -186,7 +191,8 @@ export function createPluginGenerationFileCapture({
   sourceOnly?: boolean;
   retainedSnapshotSource?: boolean;
   receipt: ReturnType<typeof createPluginGenerationReceipt>;
-  retained?: { source: PluginRecoverySource; files: ReadonlyMap<string, PluginCapturedSourceFact> };
+  retained?: PluginSourceCustodyFork;
+  listings?: PluginSourceCustodyFork["listings"];
   sourceFacts?: Map<string, PluginCapturedSourceFact>;
   executionAliases: Map<string, string>;
   executionSources: Map<string, string>;
@@ -267,7 +273,18 @@ export function createPluginGenerationFileCapture({
       }
       ancestors.add(real);
       fs.mkdirSync(target, { recursive: true, mode: 0o700 });
-      for (const name of readPluginSourceDirectory(real, !prepared)) {
+      // Reuse the worker's sorted names only for the same unchanged source directory. Changed directories
+      // are enumerated again and the host still verifies every file against its receipt.
+      const scanStart = metrics ? performance.now() : 0;
+      const listing = retained?.listings?.get(real);
+      const reuse = listing && listing.stamp === directoryStamp(stat);
+      const names = reuse ? listing.names : readPluginSourceDirectory(real, !prepared);
+      if (metrics) {
+        metrics[reuse ? "directoryReuse" : "directoryReads"]++;
+        metrics.scanMs += performance.now() - scanStart;
+      }
+      listings?.set(real, { stamp: directoryStamp(stat), names });
+      for (const name of names) {
         const childSource = path.join(source, name);
         const childInput = source === input ? childSource : path.join(input, name);
         const childEntry =
@@ -283,6 +300,7 @@ export function createPluginGenerationFileCapture({
           yield;
         }
       }
+
       ancestors.delete(real);
     } else if (stat.isFile()) {
       if (metrics) {
@@ -319,9 +337,13 @@ export function createPluginGenerationFileCapture({
       let copiedContent: PluginCapturedSourceFact | undefined;
       if (!native && retainedFile && !retainedReference) {
         // The receipt verifies the private copy against these retained content facts.
+        if (metrics) {
+          metrics.reusedFiles++;
+        }
         copiedContent = retainedFile;
       } else if (!native) {
         // A second filename for a prefetched entry retains its first bytes.
+        const started = metrics ? performance.now() : 0;
         copiedContent = copyPluginSourceFile(
           captured ?? real,
           captured ? directory : inputBoundary,
@@ -333,6 +355,9 @@ export function createPluginGenerationFileCapture({
             ...(captured ? { preserveSourceMode: true } : {}),
           },
         );
+        if (metrics) {
+          metrics.copyMs += performance.now() - started;
+        }
       }
       const compiledSource =
         !sourceOnly && /\.(?:[cm]?tsx?|jsx)$/u.test(target) && !/\.d\.[cm]?ts$/u.test(target);

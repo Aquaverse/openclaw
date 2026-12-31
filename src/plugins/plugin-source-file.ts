@@ -239,7 +239,11 @@ export function copyPluginSourceFile(
             maxBytes: Number(admitted.size),
             onChunk: digest
               ? (chunk) => {
+                  const hashStart = metrics ? performance.now() : 0;
                   digest.update(chunk);
+                  if (metrics) {
+                    metrics.hashMs += performance.now() - hashStart;
+                  }
                 }
               : undefined,
           });
@@ -369,6 +373,7 @@ function hashPluginSourceDescriptor(
   onChunk?: (chunk: Buffer) => void,
   admittedSize?: number,
 ) {
+  const metrics = getPluginGenerationMetrics();
   const content = prepared ? undefined : createHash("sha256");
   const sizeBytes = prepared?.sizeBytes ?? admittedSize ?? fs.fstatSync(fd).size;
   receipt?.update(String(sizeBytes)).update("\0");
@@ -386,11 +391,14 @@ function hashPluginSourceDescriptor(
       break;
     }
     const chunk = scratch.subarray(0, length);
+    const hashStart = metrics ? performance.now() : 0;
     content?.update(chunk);
     receipt?.update(chunk);
+    if (metrics) {
+      metrics.hashMs += performance.now() - hashStart;
+    }
     onChunk?.(chunk);
   }
-  const metrics = getPluginGenerationMetrics();
   if (metrics) {
     metrics.hashReadBytes += position;
   }

@@ -104,7 +104,7 @@ export async function traceDesktopPluginPreparation(
     const elapsed = Math.round(performance.now() - started);
     if (elapsed >= 250) {
       logger.info(
-        `[trace:plugins] owner=${encodeStartupTraceSegment(id)} preparationMs=${elapsed} workerMs=${Math.round(metrics.workerMs)} roundTripMs=${Math.round(metrics.hostMs)} captures=${metrics.captures} reuse=${metrics.captureReuse} files=${metrics.packageFiles + metrics.dependencyFiles} copiedBytes=${metrics.copiedBytes}`,
+        `[trace:plugins] owner=${encodeStartupTraceSegment(id)} preparationMs=${elapsed} workerMs=${Math.round(metrics.workerMs)} roundTripMs=${Math.round(metrics.hostMs)} captures=${metrics.captures} reuse=${metrics.captureReuse} files=${metrics.packageFiles + metrics.dependencyFiles} copiedBytes=${metrics.copiedBytes} directoryReads=${Math.round(metrics.directoryReads)} directoryReuse=${Math.round(metrics.directoryReuse)} scanMs=${Math.round(metrics.scanMs)} copyMs=${Math.round(metrics.copyMs)} verifyMs=${Math.round(metrics.verifyMs)} hashMs=${Math.round(metrics.hashMs)} reusedFiles=${Math.round(metrics.reusedFiles)}`,
       );
     }
   }
@@ -154,6 +154,7 @@ export function recordPluginStartupDiagnostics(
       ["artifactPreparationMs", timing.artifactPreparationMs],
       ["loadMs", timing.moduleLoadMs || elapsed],
       ["modulePreparationMs", timing.modulePreparationMs],
+      ["evaluationMs", evaluationMs],
       ["loadFailedCount", failed && beforeRegister === undefined ? 1 : 0],
       ...(registerMs === undefined
         ? []

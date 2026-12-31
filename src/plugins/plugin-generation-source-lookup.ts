@@ -51,6 +51,7 @@ export function isPluginSourceCaptureOperation(operation: object): boolean {
 }
 
 type SourceCustody = {
+  listings?: Map<string, { stamp: string; names: string[] }>;
   source: PluginRecoverySource;
   files: ReadonlyMap<string, PluginCapturedSourceFact>;
   executionAliases: ReadonlyMap<string, string>;

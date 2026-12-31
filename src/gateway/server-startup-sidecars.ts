@@ -17,6 +17,7 @@ import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import type { GatewayPluginEventBroadcastFn } from "./server-broadcast-types.js";
 import { isChannelStartupSuppressedByEnvironment } from "./server-sidecar-startup-mode.js";
 import { waitForAcpRuntimeBackendReady } from "./server-startup-acp.js";
+import { scheduleStartupChannels } from "./server-startup-channels.js";
 import {
   hydrateConfiguredExternalCliAuth,
   publishConfiguredModelRuntimeSnapshots,
@@ -180,25 +181,7 @@ export async function startGatewaySidecars(params: {
   await measureStartup(params.startupTrace, "sidecars.chat-metadata", async () => {
     await params.refreshChatMetadata?.();
   });
-  // Accounts prepare independently; the startup owner releases their existing
-  // start gate after retained inputs acquire ordinary queue custody.
-  void params
-    .trackStartupWork(() =>
-      measureStartup(params.startupTrace, "sidecars.channels", async () => {
-        const shouldStartChannels = params.shouldStartChannels?.() !== false;
-        const channelStart = skipChannels
-          ? measureStartup(params.startupTrace, "sidecars.channel-skip", () =>
-              params.logChannels.info(
-                "skipping channel start (OPENCLAW_SKIP_CHANNELS=1 or OPENCLAW_SKIP_PROVIDERS=1)",
-              ),
-            )
-          : shouldStartChannels
-            ? measureStartup(params.startupTrace, "sidecars.channel-start", params.startChannels)
-            : Promise.resolve();
-        await channelStart;
-      }),
-    )
-    .catch((err: unknown) => params.logChannels.error(`channel startup failed: ${String(err)}`));
+  scheduleStartupChannels(params, skipChannels);
 
   // The startup producer is joined on shutdown; services publish their own cleanup handle.
   await measureStartup(params.startupTrace, "sidecars.plugin-services", async () => {

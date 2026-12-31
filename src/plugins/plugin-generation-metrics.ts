@@ -2,6 +2,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 /** Preparation work; timings overlap when different owners prepare concurrently. */
 export type PluginGenerationMetrics = {
+  directoryReads: number;
+  directoryReuse: number;
+  scanMs: number;
+  copyMs: number;
+  verifyMs: number;
+  hashMs: number;
+  reusedFiles: number;
   captures: number;
   captureReuse: number;
   packageFiles: number;
@@ -24,6 +31,13 @@ const preparationMetrics = new AsyncLocalStorage<PluginGenerationMetrics>();
 
 export function createPluginGenerationMetrics(): PluginGenerationMetrics {
   return {
+    directoryReads: 0,
+    directoryReuse: 0,
+    scanMs: 0,
+    copyMs: 0,
+    verifyMs: 0,
+    hashMs: 0,
+    reusedFiles: 0,
     captures: 0,
     captureReuse: 0,
     packageFiles: 0,

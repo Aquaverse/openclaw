@@ -59,6 +59,9 @@ it.each(["host", "worker"] as const)(
             // reconstructs and admits the same bytes in the host without another copy.
             const capturePasses = location === "worker" ? 2 : 1;
             expect(metrics).toMatchObject({
+              directoryReads: 2,
+              directoryReuse: 2 * (capturePasses - 1),
+              reusedFiles: files.length * (capturePasses - 1),
               captures: capturePasses,
               captureReuse: capturePasses - 1,
               packageFiles: 2 * capturePasses,
@@ -175,6 +178,53 @@ it("accounts for retained custody copies separately from original bytes", async 
         }
       } finally {
         await first.disposeAsync();
+      }
+    }),
+  );
+});
+
+it("re-enumerates a changed source directory after transfer", async () => {
+  const directory = fs.realpathSync(temp.make("plugin-directory-transfer-"));
+  const root = path.join(directory, "plugin");
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, "index.cjs"), "exports.value = 42;");
+  await withArtifactPreservingStateReads(() =>
+    withPluginSourceCaptureStorage({ stateDir: directory, placement: "temporary" }, async () => {
+      const worker = capturePluginGenerationArtifact(
+        root,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "transfer",
+      );
+      const custody = worker.retainSourceCustody();
+      await worker.disposeAsync();
+      const metrics = createPluginGenerationMetrics();
+      const added = path.join(root, "new.txt");
+      fs.writeFileSync(added, "new");
+      fs.utimesSync(root, 1, 1);
+      const host = withPluginGenerationMetrics(metrics, () =>
+        capturePluginGenerationArtifact(
+          root,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          custody,
+          true,
+        ),
+      );
+      try {
+        expect(metrics).toMatchObject({ directoryReads: 1, directoryReuse: 0, reusedFiles: 1 });
+        expect(fs.readFileSync(host.resolve(added), "utf8")).toBe("new");
+      } finally {
+        await host.disposeAsync();
       }
     }),
   );
