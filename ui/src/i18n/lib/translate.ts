@@ -343,6 +343,10 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
 
     "agentTools.githubVerifyLogin": "请重新连接 GitHub 账号。",
     "agentTools.githubRefreshExpired": "GitHub 授权已过期，请重新连接。",
+    "profilePage.email.authError":
+      "用户名或密码验证失败。请核对登录用户名格式、密码或应用专用密码。",
+    "profilePage.email.tlsError":
+      "安全连接失败，可能是证书不受信任或加密协议不匹配。请核对服务器地址、端口和证书。",
     "profilePage.email.gmailHint":
       "请使用完整 Gmail 地址，开启两步验证并使用应用专用密码，也可通过 Google 授权连接 Gmail。",
     "profilePage.email.connectionUnknown":

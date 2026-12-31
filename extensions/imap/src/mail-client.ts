@@ -121,34 +121,47 @@ async function withSmtpConnection<T>(
 function connectionErrorDetail(error: unknown): string {
   let current: unknown = error;
   const seen = new Set<unknown>();
-  let genericMessage = "Command failed";
+  const codes = new Set<string>();
+  let message = "";
   while (current !== undefined && current !== null && !seen.has(current)) {
     seen.add(current);
     const record = asOptionalRecord(current);
     if (!record) {
-      const text = String(current).trim();
-      return text || genericMessage;
+      message ||= String(current).trim();
+      break;
     }
     if (record.authenticationFailed === true) {
       return "Authentication failed";
     }
-    for (const key of ["responseText", "response"] as const) {
-      const detail = record[key];
-      if (typeof detail === "string" && detail.trim()) {
-        return detail.trim();
+    // ImapFlow and Nodemailer can wrap the original failure in a generic
+    // command error. Keep diagnostic identifiers, never serialize the cause.
+    for (const code of [
+      record.serverResponseCode,
+      record.responseCode,
+      record.timeoutType,
+      record.originalCode,
+      record.code,
+    ]) {
+      if (
+        typeof code === "string" &&
+        /^(?:E[A-Z_0-9]+|AUTHENTICATIONFAILED|AUTHORIZATIONFAILED|CONNECT_TIMEOUT|GREETING_TIMEOUT|CERT_HAS_EXPIRED|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_VERIFY_LEAF_SIGNATURE|EConnectionClosed)$/.test(
+          code,
+        )
+      ) {
+        codes.add(code);
+      } else if (code === 535 || code === 534) {
+        codes.add(String(code));
       }
     }
-    const message = typeof record.message === "string" ? record.message.trim() : "";
-    if (message && message.toLowerCase() !== "command failed") {
-      const code = typeof record.code === "string" ? record.code.trim() : "";
-      return code && !message.includes(code) ? `${code}: ${message}` : message;
-    }
-    if (message) {
-      genericMessage = message;
+    for (const detail of [record.responseText, record.response, record.message]) {
+      if (typeof detail === "string" && !/^(?:command failed|NO|BAD)$/i.test(detail.trim())) {
+        message ||= detail.trim();
+      }
     }
     current = record.cause;
   }
-  return genericMessage;
+  const details = [...codes].filter((code) => !message.includes(code));
+  return [...details, message].filter(Boolean).join(": ") || "Command failed";
 }
 
 function mailConnectionError(

@@ -296,7 +296,7 @@ export function plan({
   );
   // Read back literal A:M. A moved row or a partial Sheets write requires
   // replanning against the new sheet, never replaying the original ranges.
-  const verified =
+  const readbackVerified =
     readback === undefined
       ? undefined
       : readback.length === expected.length &&
@@ -330,20 +330,21 @@ export function plan({
       ),
   );
   const completion =
-    verified === false ||
+    readbackVerified === false ||
     missingAssignments.length ||
     review.length ||
     requestedScope?.channels?.some(
       (name) => missingChannels.includes(name) || !Object.hasOwn(channels, name),
     )
       ? "partial"
-      : verified && assignments.length && requestedScope?.channels?.length
+      : readbackVerified && assignments.length && requestedScope?.channels?.length
         ? "verified"
         : "unconfirmed";
   // Drafts only. Never select a collaborator by substring or treat an owner as a login.
   const owner = text(workbenchOwner);
   const workbench = [];
-  const allowFollowUp = requestedScope ? completion === "verified" : verified !== false;
+  const verified = requestedScope ? completion === "verified" : readbackVerified;
+  const allowFollowUp = verified !== false;
   if (owner && allowFollowUp) {
     for (const task of weekly) {
       const record = rows.get(task.id).row;
@@ -447,6 +448,7 @@ export function plan({
     .concat("检索覆盖", coverage, missingChannels.length ? ["未检索不代表没有记录。"] : [])
     .join("\n");
   return {
+    readbackVerified,
     verified,
     completion,
     missingAssignments,
@@ -462,9 +464,14 @@ export function plan({
     summary: requestedScope
       ? [
           `周计划${completion === "verified" ? "已核验" : completion === "partial" ? "未完整核验" : "待核验"}，已匹配 ${assignments.length - missingAssignments.length}/${assignments.length} 项安排。`,
+          ...missingAssignments
+            .slice(0, 5)
+            .map(({ owner: assignee, due, id }) => `待核对 · ${assignee} · ${due} · ${id}`),
           summary,
         ].join("\n")
-      : summary,
+      : readbackVerified
+        ? "仅核对了表格内容，未核对周计划覆盖范围。\n" + summary
+        : summary,
   };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

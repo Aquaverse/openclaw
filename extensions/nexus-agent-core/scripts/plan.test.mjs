@@ -382,7 +382,8 @@ test("a matching partial board does not certify the requested weekly assignments
     followUp: [base.id],
   };
   const result = plan(input);
-  assert.equal(result.verified, true);
+  assert.equal(result.readbackVerified, true);
+  assert.equal(result.verified, false);
   assert.equal(result.completion, "partial");
   assert.match(result.summary, /^周计划未完整核验，已匹配 1\/2/);
   assert.deepEqual(result.drafts, []);

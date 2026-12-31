@@ -304,7 +304,18 @@ export function EmailAccounts(props: { initialAction?: "add"; saveSentCopyLabel?
         protocol = "SMTP";
       }
       setStage(protocol === "IMAP" ? "imapFailed" : "smtpFailed");
-      setError(protocol + " · " + t("profilePage.email." + mailErrorHint(message, protocol)));
+      const hint = mailErrorHint(message, protocol);
+      const gmail =
+        isGmail(current.email) ||
+        /^(?:imap|smtp)\.gmail\.com$/i.test(
+          protocol === "IMAP" ? current.imapHost : current.smtpHost,
+        );
+      setError(
+        protocol +
+          " · " +
+          t("profilePage.email." + hint) +
+          (gmail && hint === "authError" ? " " + t("profilePage.email.gmailHint") : ""),
+      );
     } finally {
       if (activeTest === controller) {
         activeTest = undefined;

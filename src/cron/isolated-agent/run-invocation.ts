@@ -58,15 +58,24 @@ export function protectScheduledEffects(
   check: ScheduledCheck | undefined,
   classification: CronRunErrorClassification | undefined,
 ): CronRunErrorClassification | undefined {
-  if (
-    check?.replayUnsafe &&
-    classification?.kind === "reason" &&
-    !classification.scheduledRecovery &&
-    (classification.reason === "timeout" ||
-      classification.reason === "server_error" ||
-      classification.reason === "unknown")
-  ) {
+  if (check?.replayUnsafe && !classification) {
+    // Otherwise the scheduler infers retryability from raw transport text.
+    return { kind: "reason", reason: "unknown", scheduledRecovery: "skip" };
+  }
+  if (classification?.kind !== "reason" || !check) {
+    return classification;
+  }
+  if (check.replayUnsafe) {
     return { ...classification, scheduledRecovery: "skip" };
+  }
+  // A busy provider often stays unavailable longer than the first retry delay.
+  if (
+    !classification.scheduledRecovery &&
+    check.calls === 0 &&
+    check.retry === "available" &&
+    (classification.reason === "rate_limit" || classification.reason === "overloaded")
+  ) {
+    return { ...classification, scheduledRecovery: "cooldown" };
   }
   return classification;
 }

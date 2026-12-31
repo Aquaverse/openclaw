@@ -74,9 +74,10 @@ const enProfile = {
       dnsError: "Cannot resolve the server. Check the hostname.",
       refusedError: "Connection refused. Check the port and security settings.",
       tlsError:
-        "The certificate is not trusted. Check the server address and certificate with your administrator.",
+        "Secure connection failed. Check the server address, port, encryption settings and certificate with your administrator.",
       timeoutError: "Connection timed out. Check your network and try again.",
-      authError: "Authentication failed. Check the login name format and app password.",
+      authError:
+        "Username or password rejected. Check the login name format and password or app password.",
       gmailHint:
         "Use your full Gmail address and an app password with 2-Step Verification, or connect Gmail with Google.",
       connectionUnknown:

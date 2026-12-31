@@ -28,7 +28,8 @@ export type ScheduledCheck = {
   githubPage?: { filter: string; next: number };
   verified: Set<Source>;
   calls: number;
-  unverifiedSheetWrite?: boolean;
+  sheetTargets?: { required: number; verified: Set<string> };
+  unverifiedSheetWrite?: "pending" | "uncertain";
   replayUnsafe?: boolean;
   modelRetried?: boolean;
   modelTimeout?: "unsafe" | "exhausted" | "deferred";
@@ -104,9 +105,33 @@ export function createScheduledCheck(goal: string, restarting: boolean): Schedul
   const repository = /(?:--repo(?:=|\s+)|github\.com\/(?:repos\/)?|github\s+)([\w.-]+\/[\w.-]+)/iu
     .exec(goal)?.[1]
     ?.toLowerCase();
+  // Only explicit unconditional writes. A reminder or a conditional sync can
+  // legitimately finish without touching the destination.
+  const write =
+    /(?:^|[，,。；;\n]|并|然后|\bthen\s+|\band\s+)\s*(?:请|please\s+)?\s*(?:写入|更新|回写|同步到|追加到|(?:write to|update|append to)\s+)\s*(?:google\s*sheets?(?![a-z])|谷歌表格)/iu.exec(
+      intent,
+    );
+  const needsWrite =
+    !reminder &&
+    write !== null &&
+    !/(?:不要|无需|禁止|\b(?:never|not)\b)[^，,。；;\n]*$/iu.test(intent.slice(0, write.index)) &&
+    !/(?:如果|若|仅当|才写|变化时|有变化再|无变化|模拟|草稿|示例|如何|\b(?:if|when|unless|draft|simulate|how to|only on)\b)/iu.test(
+      intent,
+    );
+  const count =
+    needsWrite &&
+    /(?:google\s*sheets?|谷歌表格)\s*(?:的\s*)?(?:([一二两三四五六七八九十]|\d+)\s*张(?:工作)?表|([1-9]\d*)\s+(?:tabs|worksheets)\b)/iu.exec(
+      intent,
+    );
+  const quantity = count ? (count[1] ?? count[2]) : undefined;
+  const requiredTabs = quantity
+    ? Number(quantity) || "零一二三四五六七八九十".indexOf(quantity.replace("两", "二"))
+    : 1;
   return {
     goal,
     required: [...required],
+    unverifiedSheetWrite: needsWrite ? "pending" : undefined,
+    sheetTargets: requiredTabs > 1 ? { required: requiredTabs, verified: new Set() } : undefined,
     repository,
     attempted: new Set(),
     verified: new Set(),
@@ -135,7 +160,22 @@ export function observeScheduledTool(
     // A later read or a successful write to another tab cannot settle this one.
     check.replayUnsafe = true;
     if (!success || details?.verifiedRange !== args?.range || !details?.verifiedRange) {
-      check.unverifiedSheetWrite = true;
+      check.unverifiedSheetWrite = "uncertain";
+    } else if (check.unverifiedSheetWrite === "pending") {
+      const targets = check.sheetTargets;
+      if (
+        targets &&
+        typeof args?.spreadsheetId === "string" &&
+        typeof args.range === "string" &&
+        args.range.lastIndexOf("!") > 0
+      ) {
+        const tab = args.range.slice(0, args.range.lastIndexOf("!"));
+        const name = tab.startsWith("'") ? tab.slice(1, -1).replaceAll("''", "'") : tab;
+        targets.verified.add(JSON.stringify([args.spreadsheetId, name.toLowerCase()]));
+      }
+      if (!targets || targets.verified.size >= targets.required) {
+        check.unverifiedSheetWrite = undefined;
+      }
     }
   }
   if (!check.required.length) {

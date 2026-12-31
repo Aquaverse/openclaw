@@ -505,3 +505,12 @@ it("retains an IMAP authentication classification even with a generic server NO"
   expect(imap.connect).toHaveBeenCalledTimes(1);
   expect(smtp.verify).not.toHaveBeenCalled();
 });
+
+it.each([
+  [{ serverResponseCode: "AUTHENTICATIONFAILED", responseText: "NO" }, "AUTHENTICATIONFAILED"],
+  [{ cause: { originalCode: "ETIMEDOUT" } }, "ETIMEDOUT"],
+])("keeps structured IMAP failure codes for the setup screen", async (details, code) => {
+  imap.connect.mockRejectedValue(Object.assign(new Error("Command failed"), details));
+  await expect(testEmailConnection(account())).rejects.toThrow(code);
+  expect(smtp.verify).not.toHaveBeenCalled();
+});

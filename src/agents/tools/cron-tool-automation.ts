@@ -63,10 +63,9 @@ export function createCronAutomationActions(opts?: CronToolOptions) {
           const check = automationRun?.scheduledCheck;
           if (
             check?.unverifiedSheetWrite ||
-            (check?.required.length &&
-              (missingQueries(check).length ||
-                automationRun?.result?.outcome === "blocked" ||
-                automationRun?.result?.outcome === "needs_attention"))
+            missingQueries(check).length ||
+            automationRun?.result?.outcome === "blocked" ||
+            automationRun?.result?.outcome === "needs_attention"
           ) {
             throw new Error(
               "Keep the previous baseline. Verify required reads and writes before replacing scratch; if blocked, leave it unchanged.",

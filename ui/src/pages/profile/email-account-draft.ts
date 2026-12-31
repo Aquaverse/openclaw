@@ -76,7 +76,7 @@ export function mailErrorHint(message: string, protocol: "SMTP" | "IMAP") {
     return "refusedError";
   }
   if (
-    /SELF_SIGNED|self.signed|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|CERT_HAS_EXPIRED|CERT_ALTNAME/i.test(
+    /ETLS|ERR_SSL|ERR_TLS|SSL handshake|TLS handshake|SELF_SIGNED|self.signed|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|CERT_HAS_EXPIRED|CERT_ALTNAME/i.test(
       message,
     )
   ) {
@@ -86,14 +86,14 @@ export function mailErrorHint(message: string, protocol: "SMTP" | "IMAP") {
     return "timeoutError";
   }
   if (
-    /AUTHENTICATIONFAILED|AUTHORIZATIONFAILED|Invalid credentials|App(?:lication)?[ -]specific password|EAUTH|Invalid username or password|authentication failed|authenticate failed|login failed|\b535\b/i.test(
+    /AUTHENTICATIONFAILED|AUTHORIZATIONFAILED|Invalid credentials|Invalid login|Invalid password|bad credentials|username and password not accepted|App(?:lication)?[ -]specific password|EAUTH|Invalid username or password|authentication failed|authenticate failed|login failed|\b53[45]\b|\b5\.7\.9\b/i.test(
       message,
     )
   ) {
     return "authError";
   }
   if (
-    /ECONNRESET|ENETUNREACH|EHOSTUNREACH|EPIPE|EPROXY|ProxyError|EConnectionClosed|ENETDOWN/i.test(
+    /ESOCKET|ECONNECTION|connection closed|socket hang up|ECONNRESET|ENETUNREACH|EHOSTUNREACH|EPIPE|EPROXY|ProxyError|EConnectionClosed|ENETDOWN/i.test(
       message,
     )
   ) {

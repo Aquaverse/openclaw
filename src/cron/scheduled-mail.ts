@@ -12,6 +12,9 @@ export async function runScheduledMail<T extends { details?: unknown }>(
   send: () => Promise<T>,
 ): Promise<T> {
   const missing = missingQueries(check);
+  if (check.unverifiedSheetWrite && !missing.includes("sheets")) {
+    missing.push("sheets");
+  }
   if (missing.length && /日报|周报|月报|报表|报告|\breport[s]?\b/iu.test(check.goal)) {
     throw new Error(
       "Scheduled report incomplete (" +

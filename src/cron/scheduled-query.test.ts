@@ -247,7 +247,19 @@ it("requires the plan source and rejects unverified Sheets writes even after a s
   const params = { check, runId: "plan", goal, payloads: [], pending: false };
   expect(missingQueries(check)).toEqual(["github"]);
   observeScheduledTool(check, "github_search", {}, {}, true);
+  expect(scheduledCompletionError({ ...params, text: "已完成" })).toContain("sheets");
+  const verified = () =>
+    observeScheduledTool(
+      check,
+      "google_sheets_values_update",
+      { range: "Plan!A1" },
+      { verifiedRange: "Plan!A1" },
+      true,
+    );
+  verified();
+  expect(scheduledCompletionError({ ...params, text: "已完成" })).toBeUndefined();
   observeScheduledTool(check, "google_sheets_values_update", { range: "Plan!A1" }, {}, false);
+  verified();
   observeScheduledTool(check, "google_sheets_values_get", { range: "Other!A1" }, {}, true);
   expect(scheduledCompletionError({ ...params, text: "NO_REPLY" })).toContain("sheets");
 });
@@ -267,4 +279,89 @@ it.each([
   expect(missingQueries(check)).toEqual(["social"]);
   read({ status: "ok", nextPageToken: "" });
   expect(missingQueries(check)).toEqual([]);
+});
+
+it.each([
+  "提醒我更新 Google Sheets",
+  "不要写入 Google Sheets",
+  "仅当有变化时写入 Google Sheets",
+  "Draft instructions to update Google Sheets",
+  "Update Google Sheets if changed",
+])("does not demand a write for %s", (goal) => {
+  expect(createScheduledCheck(goal, false).unverifiedSheetWrite).toBeFalsy();
+});
+
+it("does not replay a write after a late provider or network failure", async () => {
+  const { protectScheduledEffects } = await import("./isolated-agent/run-invocation.js");
+  const { resolveTransientCronRetryDecision } = await import("./service/timer-trigger.js");
+  const check = createScheduledCheck("写入 Google Sheets", false);
+  const retry = (reason?: "rate_limit" | "overloaded") =>
+    resolveTransientCronRetryDecision({
+      consecutiveErrors: 1,
+      error: "ECONNRESET",
+      errorClassification: protectScheduledEffects(
+        check,
+        reason ? { kind: "reason", reason } : undefined,
+      ),
+    });
+  expect(retry("rate_limit")).toMatchObject({ retryable: true, backoffMs: 65000 });
+  observeScheduledTool(
+    check,
+    "google_sheets_values_update",
+    { range: "Plan!A1" },
+    { verifiedRange: "Plan!A1" },
+    true,
+  );
+  expect(retry("rate_limit").retryable).toBe(false);
+  expect(retry("overloaded").retryable).toBe(false);
+  expect(retry().retryable).toBe(false);
+});
+
+it("requires separate tabs before reporting a multi-sheet update or mailing its report", async () => {
+  const { runScheduledMail } = await import("./scheduled-mail.js");
+  const goal = "更新 Google Sheets 的三张工作表，然后发送周报";
+  const check = createScheduledCheck(goal, false);
+  const write = (range: string) =>
+    observeScheduledTool(
+      check,
+      "google_sheets_values_update",
+      { spreadsheetId: "book", range },
+      { verifiedRange: range },
+      true,
+    );
+  write("Plan!A1");
+  write("'Plan'!B2");
+  write("Actual!A1");
+  write("B2");
+  const result = () =>
+    scheduledCompletionError({
+      check,
+      goal,
+      runId: "weekly",
+      text: "已完成",
+      payloads: [],
+      pending: false,
+    });
+  expect(result()).toContain("sheets");
+  let sends = 0;
+  const send = async () => {
+    sends++;
+    return { details: { delivery: "sent", accepted: ["qa@example.org"] } };
+  };
+  await expect(runScheduledMail(check, {}, send)).rejects.toThrow("incomplete");
+  expect(sends).toBe(0);
+  write("Review!A1");
+  expect(result()).toBeUndefined();
+  await runScheduledMail(check, {}, send);
+  await expect(runScheduledMail(check, {}, send)).rejects.toThrow("Do not repeat");
+  expect(sends).toBe(1);
+});
+
+it("keeps an explicit write requirement when a different action is forbidden", () => {
+  expect(
+    createScheduledCheck("更新 Google Sheets 两张表，不要发邮件", false).sheetTargets?.required,
+  ).toBe(2);
+  expect(
+    createScheduledCheck("Update Google Sheets, do not send mail", false).unverifiedSheetWrite,
+  ).toBe("pending");
 });

@@ -483,6 +483,10 @@ it("isolates retries, localizes connection errors and reports each protocol", as
     ["DEPTH_ZERO_SELF_SIGNED_CERT", "证书不受信任"],
     ["ETIMEDOUT", "超时"],
     ["EPROXY", "代理"],
+    ["ETIMEOUT", "超时"],
+    ["ETLS", "证书"],
+    ["ESOCKET", "代理"],
+    ["Invalid login", "登录用户名格式"],
   ] as const) {
     request.mockRejectedValueOnce(
       new Error("IMAP connection failed: " + code + " " + code + " --use-system-ca"),
@@ -498,6 +502,15 @@ it("isolates retries, localizes connection errors and reports each protocol", as
     );
     expect(save!.disabled).toBe(true);
   }
+  setInput(form.querySelector<HTMLInputElement>("input[type=email]")!, "qa@gmail.com");
+  flush();
+  request.mockRejectedValueOnce(new Error("IMAP AUTHENTICATIONFAILED"));
+  test!.click();
+  await waitForSolid(() => {
+    const alert = view.container.querySelector("[role=alert]")?.textContent;
+    expect(alert).toContain("用户名或密码验证失败");
+    expect(alert).toContain("两步验证");
+  });
   request.mockResolvedValueOnce({ imap: "ok" }).mockReturnValueOnce(smtp.promise);
   test!.click();
   await waitForSolid(() => expect(view.container.textContent).toContain("SMTP 测试中"));
