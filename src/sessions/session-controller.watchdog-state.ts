@@ -103,3 +103,24 @@ export function decideSessionWatchdog(
   }
   return { action: "observe", reason: "progress", deadlineAtMs };
 }
+
+// On wake, wall time can jump past the stale deadline before queued model I/O
+// or its own timeout runs. Only yield for a missed poll, never an execution stop.
+export function delayedModelCheckOverdueMs(
+  snapshot: SessionWatchdogSnapshot,
+  decision: SessionWatchdogDecision,
+  gapMs: number,
+  now: number,
+): number | undefined {
+  if (
+    decision.reason !== "semantic_stall" ||
+    decision.deadlineAtMs === undefined ||
+    !snapshot.requests?.length ||
+    snapshot.tools.length ||
+    gapMs < SESSION_WATCHDOG_WARNING_MS
+  ) {
+    return undefined;
+  }
+  // A poll exactly on the deadline was on time. Only yield after a missed deadline.
+  return now > decision.deadlineAtMs ? now - decision.deadlineAtMs : undefined;
+}

@@ -1,4 +1,5 @@
 import { resolveTimerTimeoutMs } from "@openclaw/normalization-core/number-coercion";
+import { diagnosticLogger } from "../logging/diagnostic-runtime.js";
 import {
   createWatchdogAssessment,
   type WatchdogAssessmentBackend,
@@ -6,6 +7,7 @@ import {
 import { SessionWatchdogError } from "./session-controller.watchdog-error.js";
 import {
   decideSessionWatchdog,
+  delayedModelCheckOverdueMs,
   SESSION_WATCHDOG_ABORT_FLOOR_MS,
   SESSION_WATCHDOG_CLEANUP_MS,
   SESSION_WATCHDOG_QUIET_TOOL_MS,
@@ -38,6 +40,7 @@ const executionDeadline = (execution: OwnedExecution) =>
   execution.getDeadlineAtMs ? execution.getDeadlineAtMs() : execution.deadlineAtMs;
 const inertWait: SessionWatchdogWait = { close() {}, updateDeadline() {} };
 const noop = () => {};
+const WATCHDOG_TICK_MS = 1_000;
 function live(assertion: () => boolean): boolean {
   try {
     return assertion();
@@ -67,6 +70,8 @@ export function createSessionControllerWatchdog(params: {
   let transportAt = params.startedAtMs;
   let reason: string | undefined;
   let semanticSequence = 0;
+  let lastTickAt = params.startedAtMs;
+  let deferredSequence: number | undefined;
   // While an opted-in runtime-owned wait is live, the native runtime owns liveness, so
   // that interval is never semantically stale. Its release (a native turn that just
   // completed) starts the semantic horizon; it must not make the masked interval
@@ -246,6 +251,8 @@ export function createSessionControllerWatchdog(params: {
     });
   };
   const tick = async (at = now()): Promise<SessionWatchdogDecision> => {
+    const gapMs = at - lastTickAt;
+    lastTickAt = at;
     assessment.check(at);
     const cleanupDeadlineAtMs = snapshot(at).cleanupDeadlineAtMs;
     const phase = params.readPhase();
@@ -261,7 +268,17 @@ export function createSessionControllerWatchdog(params: {
       recoveryAction = undefined;
       blockedReported = false;
     }
-    const decision = decide(at);
+    const state = snapshot(at);
+    const decision = decideSessionWatchdog(state, at);
+    const overdueMs = delayedModelCheckOverdueMs(state, decision, gapMs, at);
+    if (overdueMs !== undefined && deferredSequence !== semanticSequence) {
+      deferredSequence = semanticSequence;
+      requestRecoveryAt = at + WATCHDOG_TICK_MS;
+      diagnosticLogger.warn(
+        `reply watchdog: delayed model check gapMs=${gapMs} overdueMs=${overdueMs} deferMs=${WATCHDOG_TICK_MS}`,
+      );
+      return decide(at);
+    }
     if (decision.action === "blocked") {
       if (!blockedReported && recovery) {
         blockedReported = true;
@@ -412,7 +429,7 @@ export function createSessionControllerWatchdog(params: {
       // Schedule independently of pending cleanup; a hung effect becomes visibly blocked.
       void tick().catch(() => {});
       schedule();
-    }, 1_000);
+    }, WATCHDOG_TICK_MS);
     timer.unref?.();
   };
   const beginCleanup = () => {
