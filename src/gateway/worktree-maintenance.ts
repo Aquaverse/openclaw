@@ -411,9 +411,9 @@ export function startWorktreeMaintenance(params: {
   });
   scheduler.schedule({
     id: "maintenance:worktrees",
-    // The startup owner already waits for post-ready admission; do not lose an
-    // entire interval after each restart before reclaiming expired scratch.
-    delayMs: 0,
+    // Leave the desktop's first paint and initial history read clear of the
+    // manifest sweep. Explicit and archive-triggered requests remain immediate.
+    delayMs: process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" ? 30_000 : 0,
     everyMs: WORKTREE_GC_INTERVAL_MS,
     phase: "maintenance",
     run: () => {

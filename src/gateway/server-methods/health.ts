@@ -93,11 +93,11 @@ export const healthHandlers: GatewayRequestHandlers = {
         ...cachedState
       } = cached;
       // The queue owner reuses health facts until a write receipt or claim expiry invalidates them.
-      const [deliveryQueues, contextEngines] = await settleCurrentReadPreparations([
+      const [deliveryQueues, contextEngines, childRuntime] = await settleCurrentReadPreparations([
         buildDeliveryQueueHealthSummary(),
         buildContextEngineHealthSummary(),
+        prepareChildRuntimeViability(),
       ] as const);
-      const childRuntime = await prepareChildRuntimeViability();
       const viability = childRuntime.publish();
       // A reset sampler has no current window; never revive the cached reading.
       const eventLoop = getEventLoopHealth?.();

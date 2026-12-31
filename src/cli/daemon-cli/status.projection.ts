@@ -1,5 +1,6 @@
 import { mergeGatewayServiceEnv } from "../../daemon/service-env-merge.js";
 import type { GatewayService, GatewayServiceState } from "../../daemon/service-types.js";
+import { settleCurrentReadPreparations } from "../../shared/current-read-authority.js";
 import { VERSION } from "../../version.js";
 import type { CliRuntimeStatus, ServiceRuntimeIntentStatus } from "./status.runtime-intent.js";
 
@@ -29,13 +30,16 @@ export async function projectDaemonRuntimeStatus(params: {
     await import("./status.runtime-intent.js");
   const env = process.env;
   const { command, loadState, inspectionFailed, inspectionReason } = params.state;
-  const runtimeIntent = await inspectServiceRuntimeIntent({
-    kind: "gateway",
-    service: params.service,
-    command,
-    env,
-    serviceEnv: mergeGatewayServiceEnv(env, command),
-    inspectionKnown: loadState.status !== "unknown" && !inspectionFailed && !inspectionReason,
-  });
-  return { cli: { ...cli, runtime: await inspectCliRuntime() }, runtimeIntent };
+  const [runtimeIntent, runtime] = await settleCurrentReadPreparations([
+    inspectServiceRuntimeIntent({
+      kind: "gateway",
+      service: params.service,
+      command,
+      env,
+      serviceEnv: mergeGatewayServiceEnv(env, command),
+      inspectionKnown: loadState.status !== "unknown" && !inspectionFailed && !inspectionReason,
+    }),
+    inspectCliRuntime(),
+  ] as const);
+  return { cli: { ...cli, runtime }, runtimeIntent };
 }

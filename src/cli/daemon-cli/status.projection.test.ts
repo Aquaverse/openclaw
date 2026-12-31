@@ -41,6 +41,11 @@ it("keeps fast status lazy and preserves the deep runtime projections", async ()
     cli: { version: VERSION, entrypoint: "/fixture/entry.js" },
   });
   expect(inspection.loaded).not.toHaveBeenCalled();
+  inspection.service.mockImplementationOnce(async () => {
+    await Promise.resolve();
+    expect(inspection.cli).toHaveBeenCalledOnce();
+    return { runtimeIntent: { status: "known", stored: false, revision: "empty" } };
+  });
   expect(await projectDaemonRuntimeStatus({ ...params, deep: true })).toEqual({
     cli: {
       version: VERSION,

@@ -207,6 +207,25 @@ function maintenanceFixture(config: OpenClawConfig = {}) {
   };
 }
 
+it("keeps automatic desktop cleanup off first paint without delaying explicit GC", async () => {
+  using gc = vi.spyOn(managedWorktrees, "gc").mockResolvedValue(completedResult());
+  vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+  try {
+    await using fixture = maintenanceFixture();
+    const owner = fixture.start();
+    await fixture.run();
+    expect(gc).not.toHaveBeenCalled();
+    owner.request();
+    await fixture.run();
+    expect(gc).toHaveBeenCalledOnce();
+    await fixture.clock.advanceBy(30_000);
+    await fixture.run();
+    expect(gc).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it.each([
   ["custody unavailable", "completed"],
   ["host IO pressure", "completed"],

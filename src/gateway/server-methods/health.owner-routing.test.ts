@@ -120,7 +120,11 @@ describe("Gateway status owner routing", () => {
       let response;
       {
         using filesystem = observeMainThreadFs();
-        response = await readHealth();
+        using probe = vi.spyOn(childRuntime, "prepareChildRuntimeViability");
+        const pending = readHealth();
+        const startedWithSummaries = probe.mock.calls.length;
+        response = await pending;
+        expect(startedWithSummaries).toBe(1);
         synchronousRuntimeCalls = filesystem
           .stacks()
           .filter(({ stack }) => stack.includes("child-runtime-viability."));

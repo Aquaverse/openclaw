@@ -177,6 +177,7 @@ export async function handleChatHistoryRequest({
     // Bound default responses independently of recovery lookahead and explicit back-scroll budgets.
     const maxResponseBytes = Math.min(maxBytes ?? 512 * 1024, maxHistoryBytes);
     const effectiveMaxChars = resolveEffectiveChatHistoryMaxChars(maxChars);
+    const pendingStarted = performance.now();
     const pendingInputs =
       sessionId && sessionId === entry?.sessionId
         ? await measureDiagnosticsTimelineSpan(`gateway.${method}.pending_inputs`, () =>
@@ -194,6 +195,7 @@ export async function handleChatHistoryRequest({
             ),
           )
         : { items: [], total: 0 };
+    const pendingReady = performance.now();
     // Receipts belong to the currently selected physical session, never archived history.
     const inputReceipts = inputRunIds
       ? !messageId && sessionId && sessionId === entry?.sessionId
@@ -305,7 +307,7 @@ export async function handleChatHistoryRequest({
     const projectedAt = performance.now();
     if (projectedAt - started >= 500) {
       context.logGateway.info(
-        `[history] method=${method} admissionMs=${Math.round(admitted - started)} pendingMs=${Math.round(inputsReady - admitted)} pageMs=${Math.round(pageReady - inputsReady)} pageLoopActiveMs=${Math.round(loop.active)} pageLoopIdleMs=${Math.round(loop.idle)} responseAndCatalogMs=${Math.round(projectedAt - pageReady)} elapsedMs=${Math.round(projectedAt - started)}`,
+        `[history] method=${method} admissionMs=${Math.round(admitted - started)} pendingMs=${Math.round(inputsReady - admitted)} pendingSetupMs=${Math.round(pendingStarted - admitted)} pendingReadMs=${Math.round(pendingReady - pendingStarted)} receiptMs=${Math.round(inputsReady - pendingReady)} pageMs=${Math.round(pageReady - inputsReady)} pageLoopActiveMs=${Math.round(loop.active)} pageLoopIdleMs=${Math.round(loop.idle)} responseAndCatalogMs=${Math.round(projectedAt - pageReady)} elapsedMs=${Math.round(projectedAt - started)}`,
       );
     }
     const startupMetadata = method === "chat.startup" ? startupProjection?.metadata : undefined;

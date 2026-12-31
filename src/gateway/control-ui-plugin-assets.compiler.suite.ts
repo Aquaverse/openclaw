@@ -23,6 +23,7 @@ export function registerPluginCompilerLifecycleTests(
     async (extra) => {
       const fixture = activateFixture();
       if (extra) {
+        fixture.write("index.js", 'import "external"; export * from "other";');
         fixture.write("lazy.js", "export default 2;");
       }
       const compile = runtimeCompiler.createPluginBrowserCompiler;

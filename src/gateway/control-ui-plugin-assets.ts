@@ -139,7 +139,11 @@ async function snapshotBrowserBuild(
     const asset = modules.get(url)!;
     // Static imports require "import" and re-exports require "from". Keep
     // parsing ambiguous sources, including escaped specifiers and comments.
-    if (!asset.body.includes("import") && !asset.body.includes("from")) {
+    // Both relative prefixes contain "./". Escapes can hide either character.
+    if (
+      (!asset.body.includes("import") && !asset.body.includes("from")) ||
+      (!asset.body.includes("./") && !asset.body.includes("\\"))
+    ) {
       continue;
     }
     let imports;
