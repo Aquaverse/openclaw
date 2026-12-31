@@ -38,6 +38,9 @@ const enCron = {
       triggerIntervalTooShort:
         "Set an interval of at least 30 seconds for condition-triggered automations.",
       cronExprRequired: "Cron expression is required.",
+      cronMinuteRange: "Enter a minute from 0 to 59.",
+      cronHourRange: "Enter an hour from 0 to 23.",
+      cronFieldInvalid: "Check the values and syntax of the cron fields.",
       cronExprInvalid: "Enter 5 fields like 0 9 * * * or 6 fields like 0 0 9 * * *.",
       cronTzInvalid: "Enter a valid IANA timezone, such as America/New_York.",
       staggerAmountInvalid: "Stagger must be greater than 0.",

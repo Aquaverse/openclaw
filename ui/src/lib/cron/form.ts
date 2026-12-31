@@ -98,7 +98,18 @@ export function validateCronForm(form: CronFormState): CronFieldErrors {
       if (parsesAsCron(cronExpr)) {
         errors.cronTz = "cron.errors.cronTzInvalid";
       } else {
-        errors.cronExpr = "cron.errors.cronExprInvalid";
+        // Croner owns validity. Refine the diagnostic only for unambiguous numeric fields.
+        const fields = cronExpr.split(/\s+/u);
+        const [minute = "", hour = ""] = fields.slice(-5);
+        if (fields.length !== 5 && fields.length !== 6) {
+          errors.cronExpr = "cron.errors.cronExprInvalid";
+        } else if (/^\d+$/u.test(minute) && Number(minute) > 59) {
+          errors.cronExpr = "cron.errors.cronMinuteRange";
+        } else if (/^\d+$/u.test(hour) && Number(hour) > 23) {
+          errors.cronExpr = "cron.errors.cronHourRange";
+        } else {
+          errors.cronExpr = "cron.errors.cronFieldInvalid";
+        }
       }
     }
     if (!form.scheduleExact) {

@@ -439,6 +439,9 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
       "企业策略已阻止本次请求。这条消息不会作为对话历史发送给 AI。",
     "chat.modelControls.privacy.effortOff": "推理关闭",
     "chat.permissionControls.inheritedFull": "完全访问（无需确认）",
+    "cron.errors.cronMinuteRange": "分钟范围为 0–59。",
+    "cron.errors.cronHourRange": "小时范围为 0–23。",
+    "cron.errors.cronFieldInvalid": "请检查 Cron 各字段的取值和格式。",
     "cron.form.localTime": "本地时间",
     "cron.form.dateTimeHelp": "请按本地时区输入日期和时间。",
     "common.disconnectImpact":
@@ -505,6 +508,9 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
     "chat.permissionControls.inheritedFull": "完全存取（無需確認）",
     "chat.permissions.desktopControlHint":
       "此請求用於查看和操作 Mac 桌面。透過已連接的信箱或聊天服務讀取內容無需授予這些權限。",
+    "cron.errors.cronMinuteRange": "分鐘範圍為 0–59。",
+    "cron.errors.cronHourRange": "小時範圍為 0–23。",
+    "cron.errors.cronFieldInvalid": "請檢查 Cron 各欄位的值和格式。",
     "cron.form.localTime": "本機時間",
     "cron.form.dateTimeHelp": "請按本機時區輸入日期和時間。",
     "common.disconnectImpact":
