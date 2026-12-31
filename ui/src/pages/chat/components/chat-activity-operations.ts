@@ -5,6 +5,7 @@ import type { AgentActivityItem } from "../../../../../packages/gateway-protocol
 import {
   isToolCallDispatcherName,
   unwrapToolCallForDisplay,
+  unwrapToolResultTextForDisplay,
 } from "../../../../../src/agents/tool-display-call.js";
 import type { ToolCallGroup } from "../../../../../src/chat/tool-call-grouping.js";
 import type { ToolCard } from "../../../lib/chat/chat-types.ts";
@@ -90,6 +91,33 @@ function retainsOwnOutcome(card: ToolCard, activity: AgentActivityItem | undefin
   );
 }
 
+// A dispatcher can report its child's failure again as a JSON error.
+// groupToolCalls already established the run and parent call identity.
+function forwardsChildFailure(
+  group: ToolCallGroup<ToolCard>,
+  prepared: ReadonlyMap<ToolCard, AgentActivityItem>,
+): boolean {
+  const parent = group.card;
+  const child = group.children.length === 1 ? group.children[0]?.card : undefined;
+  if (
+    !child ||
+    !isToolCallDispatcherName(parent.name) ||
+    isStandaloneActivity(parent) ||
+    unwrapToolCallForDisplay(parent).name !== child.name ||
+    !(child.isError === true || prepared.get(child)?.status === "failed") ||
+    !child.outputText?.trim() ||
+    !parent.outputText
+  ) {
+    return false;
+  }
+  const receipt = safeParseJsonRecord(parent.outputText);
+  const error =
+    receipt?.status === "error" && receipt.tool === parent.name && typeof receipt.error === "string"
+      ? receipt.error
+      : unwrapToolResultTextForDisplay(parent.outputText);
+  return error.trim() === child.outputText.trim();
+}
+
 /** Presentation follows recorded children; execution containers remain inspector evidence. */
 export function projectActivityOperations(
   roots: readonly ToolCallGroup<ToolCard>[],
@@ -126,9 +154,16 @@ export function projectActivityOperations(
   while (pending.length) {
     const { group, target, executionCards } = pending.pop()!;
     const activity = prepared.get(group.card);
-    const showOutcome = retainsOwnOutcome(group.card, activity);
     const execution = isInvocationContainer(group);
     const visibleChildren = group.children.some((child) => visible.has(child));
+    const showOutcome =
+      retainsOwnOutcome(group.card, activity) &&
+      !(
+        visibleChildren &&
+        activity?.status !== "blocked" &&
+        activity?.status !== "skipped" &&
+        forwardsChildFailure(group, prepared)
+      );
     if (
       !showOutcome &&
       ((execution && group.children.length > 0 && !visibleChildren) ||

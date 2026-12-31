@@ -147,7 +147,7 @@ export function collectActivityGroup(
   const hiddenActivity = new Set(
     [...(projection?.hidden ?? [])].flatMap((card) => {
       const item = preparedByCard.get(card);
-      return item && item.status !== "failed" && item.status !== "blocked" ? [item] : [];
+      return item ? [item] : [];
     }),
   );
   const visibleActivity = activity.filter(
