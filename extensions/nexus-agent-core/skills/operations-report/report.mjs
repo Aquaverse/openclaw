@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { collectPages, handle } from "./coverage.mjs";
+import { transition, staffTotals } from "./evidence.mjs";
 import { trackFeedback, metricEvidence, releaseEvidence } from "./tracking.mjs";
 import { weekly } from "./weekly.mjs";
 function localDay(stamp) {
@@ -19,12 +20,14 @@ export function report({
   issues,
   checkedProjects,
   date,
-  accounts,
+  accounts = [],
   posts = [],
   captures,
   targets = {},
   funnel = [],
+  funnelSteps = [],
   metrics = [],
+  metricDictionary,
   changes = [],
   interactions = [],
   analysis = "",
@@ -47,12 +50,24 @@ export function report({
   const records = new Map(),
     conflicts = new Set();
   const captured = collectPages(byHandle, captures, date, localDay, review);
+  const outsideDay = [];
   for (const p of [...posts, ...captured]) {
     const match =
       /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([a-z0-9_]{1,15})\/status\/(\d+)\/?(?:[?#].*)?$/i.exec(
         p.url,
       );
     const name = handle(p.handle);
+    if (
+      byHandle.has(name) &&
+      match &&
+      handle(match[1]) === name &&
+      localDay(p.at) &&
+      localDay(p.at) !== date
+    ) {
+      const excluded = { url: p.url, handle: name, reason: "非报告日，已排除" };
+      outsideDay.push(excluded);
+      continue;
+    }
     if (
       !byHandle.has(name) ||
       !match ||
@@ -101,6 +116,7 @@ export function report({
     disputedCounters.delete(id);
     records.set(id, {
       handle: name,
+      owner: byHandle.get(name).owner,
       at: p.at,
       type: p.type,
       url: "https://x.com/" + name + "/status/" + id,
@@ -160,9 +176,13 @@ export function report({
     const complete = a.coverage === "complete" && !review.some((r) => r.handle === name);
     const passed = known.filter((p) => p.views >= (number(targets.views) ?? 100)).length;
     const ratio = known.length === own.length && complete ? rate(passed, own.length) : null;
-    const publishGap = Math.max(0, (number(targets.publish) ?? 3) - publish);
-    const commentGap = Math.max(0, (number(targets.comment) ?? 3) - comment);
-    const assess = complete && !a.off && a.group !== "official";
+    const publishTarget = number(targets.publish) ?? 3,
+      commentTarget = number(targets.comment) ?? 3,
+      viewsTarget = number(targets.percent) ?? 50;
+    const publishGap = Math.max(0, publishTarget - publish);
+    const commentGap = Math.max(0, commentTarget - comment);
+    const scheduled = !a.off && a.group !== "official";
+    const assess = complete && scheduled;
     const comparable =
       number(a.followers) !== null &&
       number(a.previousFollowers) !== null &&
@@ -190,6 +210,14 @@ export function report({
       comment: complete || comment ? comment : null,
       replies: complete ? items.filter((p) => p.type === "reply").length : null,
       reposts: complete ? items.length - own.length : null,
+      publishTarget: scheduled ? publishTarget : null,
+      commentTarget: scheduled ? commentTarget : null,
+      viewsTarget: scheduled ? viewsTarget : null,
+      viewsPercentGap:
+        assess && ratio !== null
+          ? Math.max(0, Math.round((viewsTarget - ratio) * 100) / 100)
+          : null,
+      evidence: own.map((p) => p.url).join("\n") || "—",
       publishGap: assess ? publishGap : null,
       commentGap: assess ? commentGap : null,
       views:
@@ -207,7 +235,7 @@ export function report({
               ? "有缺口"
               : ratio === null
                 ? "待核"
-                : ratio >= (number(targets.percent) ?? 50)
+                : ratio >= viewsTarget
                   ? "达标"
                   : "有缺口",
     });
@@ -266,6 +294,8 @@ export function report({
   return {
     date,
     summary,
+    staff: staffTotals(summary, number(targets.accounts) ?? 5),
+    steps: funnelSteps.map(transition),
     retry: summary
       .filter((row) => row.coverage !== "complete")
       .map((row) => ({
@@ -304,11 +334,11 @@ export function report({
             : ""),
       })),
     detail,
-    review,
+    review: review.concat(outsideDay),
     conversion,
     analysis,
     relations,
-    metrics: metricEvidence(metrics),
+    metrics: metricEvidence(metrics, metricDictionary),
     changes: releaseEvidence(changes),
     tracking: trackFeedback({ feedback, issues, checkedProjects }),
   };
@@ -332,6 +362,22 @@ export function csv(rows) {
     .join("\r\n");
 }
 const labels = {
+  expectedAccounts: "应分配账号数",
+  assignedAccounts: "已分配账号数",
+  channel: "渠道",
+  dedup: "去重规则",
+  linkage: "关联依据",
+  entrants: "分母人数",
+  converted: "转化人数",
+  lost: "流失人数",
+  conversionPercent: "转化率 (%)",
+  evidence: "原帖证据",
+  publishTarget: "发布目标",
+  commentTarget: "评论目标",
+  viewsTarget: "浏览达标率目标 (%)",
+  viewsPercentGap: "浏览达标率差距（百分点）",
+  growthTarget: "周涨粉目标 (%)",
+  growthGap: "周涨粉差距（百分点）",
   name: "指标",
   definition: "定义",
   period: "周期",
@@ -428,6 +474,8 @@ export function html(
     metrics = [],
     changes = [],
     relations = [],
+    staff = [],
+    steps = [],
     week = [],
   },
   editable = false,
@@ -467,7 +515,7 @@ ${section(
   "官方账号",
   summary.filter((a) => a.group === "official"),
 )}
-${section("自然周复核", week)}${section("内容明细", detail)}${section("外部互动", relations)}${section("转化漏斗（%）", conversion)}${section("产品指标", metrics)}${section("版本变化核验", changes)}${section("反馈与复测", tracking)}${section("待核记录", review)}${
+${section("员工交付", staff)}${section("自然周复核", week)}${section("分渠道转化核对", steps)}${section("内容明细", detail)}${section("外部互动", relations)}${section("转化漏斗（%）", conversion)}${section("产品指标", metrics)}${section("版本变化核验", changes)}${section("反馈与复测", tracking)}${section("待核记录", review)}${
     editable
       ? `<footer style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:24px;padding:20px;background:white;border-radius:14px">
 <button type="button" style="padding:10px 16px;background:#164b50;color:white;border:0;border-radius:8px">导出修订版 HTML</button> 点击复盘区或表格文字可编辑。修改仅在本地生效，请导出保存。指标不会自动重算。<label style="display:flex;align-items:center;gap:12px">审核意见 <textarea style="padding:8px;border-radius:6px"></textarea></label><select style="padding:8px;border-radius:6px" aria-label="审核状态"><option>待审核</option><option>退回修改</option><option>已审核</option></select>
@@ -499,6 +547,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   for (const key of [
     "summary",
+    ...(result.staff.length ? ["staff"] : []),
+    ...(result.steps.length ? ["steps"] : []),
+    ...(result.week?.length ? ["week"] : []),
     "retry",
     "detail",
     "review",

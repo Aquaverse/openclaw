@@ -29,7 +29,11 @@ export function collectPages(accounts, captures, date, localDay, review) {
     pages.set(name, tabs);
     const tab = match[2] ? "replies" : "posts";
     tabs.set(tab, {
-      coverage: String(page.coverage ?? "partial"),
+      coverage:
+        page.coverage === "complete" && !Array.isArray(page.cards)
+          ? "partial"
+          : String(page.coverage ?? "partial"),
+      reason: typeof page.reason === "string" ? page.reason.trim() : "",
       gap: typeof page.gap === "string" ? page.gap.trim() : "",
       alternative: typeof page.alternative === "string" ? page.alternative.trim() : "",
       source: page.source.split(/[?#]/)[0],
@@ -37,7 +41,7 @@ export function collectPages(accounts, captures, date, localDay, review) {
     if (["403", "login", "blocked"].includes(String(page.coverage))) {
       continue;
     }
-    for (const card of page.cards ?? []) {
+    for (const card of Array.isArray(page.cards) ? page.cards : []) {
       if (handle(card.handle) !== name || !localDay(card.at)) {
         review.push({ url: card.url, handle: name, reason: "原帖账号或发布时间待核" });
       } else if (localDay(card.at) === date) {
@@ -70,7 +74,7 @@ export function collectPages(accounts, captures, date, localDay, review) {
             observed?.source ?? "https://x.com/" + name + (tab === "posts" ? "" : "/with_replies");
           const reason =
             new Map([
-              ["403", "访问受限（403），具体原因未确认"],
+              ["403", observed?.reason ? "访问受限（403）" : "访问受限（403），具体原因未确认"],
               ["blocked", "访问受限"],
               ["login", "需要登录"],
               ["partial", "分页未完成"],
@@ -79,7 +83,7 @@ export function collectPages(accounts, captures, date, localDay, review) {
             source,
             reason: [
               tab === "posts" ? "帖子" : "回复",
-              reason,
+              observed?.reason ? reason + " · " + observed.reason : reason,
               observed?.gap || "缺失时段未确认",
               observed?.alternative || "待提供同日授权导出",
             ].join(" · "),

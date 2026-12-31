@@ -27,9 +27,11 @@ export function weekly(days, targets = {}) {
   return [...accounts].map(([handle, entries]) => {
     entries.sort((a, b) => a.date.localeCompare(b.date));
     const active = entries.filter((x) => x.status !== "休班");
-    const complete = entries.length === 7 && active.every((x) => x.status !== "待核");
+    const owners = new Set(active.map((x) => x.owner));
+    const complete =
+      owners.size <= 1 && entries.length === 7 && active.every((x) => x.status !== "待核");
     const sum = (key) =>
-      complete && active.every((x) => x[key] != null)
+      complete && active.length > 0 && active.every((x) => x[key] != null)
         ? active.reduce((n, x) => n + x[key], 0)
         : null;
     const publish = sum("publish"),
@@ -39,7 +41,8 @@ export function weekly(days, targets = {}) {
     const first = entries[0],
       last = entries.at(-1);
     const growth =
-      entries.length === 7 &&
+      complete &&
+      active.length &&
       first.previousFollowers > 0 &&
       first.change !== null &&
       last.change !== null &&
@@ -53,9 +56,29 @@ export function weekly(days, targets = {}) {
       .filter((x) => x.status === "有缺口")
       .map((x) => x.date)
       .join(", ");
+    const working = active.length > 0;
+    const publishTarget = working ? (targets.weekPublish ?? 21) : null,
+      commentTarget = working ? (targets.weekComment ?? 21) : null,
+      growthTarget = working ? (targets.growth ?? 50) : null,
+      viewsTarget = working ? (targets.percent ?? 50) : null;
     return {
       handle,
+      owner: owners.size === 1 ? active[0].owner : null,
       days: entries.length,
+      growthTarget,
+      viewsTarget,
+      viewsPercentGap:
+        viewsPercent === null
+          ? null
+          : Math.max(0, Math.round((viewsTarget - viewsPercent) * 100) / 100),
+      growthGap:
+        growth === null ? null : Math.max(0, Math.round((growthTarget - growth) * 100) / 100),
+      publishTarget,
+      commentTarget,
+      publishGap:
+        publish === null ? null : Math.max(publishTarget - publish, sum("publishGap") ?? 0),
+      commentGap:
+        comment === null ? null : Math.max(commentTarget - comment, sum("commentGap") ?? 0),
       publish,
       comment,
       viewsPercent,
@@ -65,13 +88,11 @@ export function weekly(days, targets = {}) {
         ? "待核"
         : !active.length
           ? "休班"
-          : daysMissed ||
-              publish < (targets.weekPublish ?? 21) ||
-              comment < (targets.weekComment ?? 21)
+          : daysMissed || publish < publishTarget || comment < commentTarget
             ? "有缺口"
             : growth === null || viewsPercent === null
               ? "待核"
-              : growth >= (targets.growth ?? 50) && viewsPercent >= (targets.percent ?? 50)
+              : growth >= growthTarget && viewsPercent >= viewsTarget
                 ? "达标"
                 : "有缺口",
     };

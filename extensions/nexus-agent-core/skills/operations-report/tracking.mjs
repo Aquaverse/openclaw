@@ -60,8 +60,38 @@ export function trackFeedback({ feedback = [], issues = [], checkedProjects = []
 }
 
 const nonblank = (value) => typeof value === "string" && value.trim().length > 0;
-export function metricEvidence(metrics) {
-  return metrics.map(({ name, definition, period, source, value, reason, impact, alternative }) => {
+export function metricEvidence(metrics, dictionary) {
+  const rows = dictionary
+    ? dictionary.map(({ name, definition, period }) => {
+        const named = metrics.filter((m) => m.name === name);
+        const matches = named.filter((m) => m.period === period);
+        const observed = matches[0];
+        if (matches.length !== 1) {
+          return {
+            name,
+            definition,
+            period,
+            reason: matches.length
+              ? "重复记录，请核实唯一来源"
+              : named.length
+                ? "周期与指标表不符"
+                : "未提供本项数据",
+          };
+        }
+        if (observed.definition !== definition) {
+          return {
+            ...observed,
+            name,
+            definition,
+            period,
+            value: null,
+            reason: ["定义或周期与指标表不符", observed.reason].filter(nonblank).join(" · "),
+          };
+        }
+        return observed;
+      })
+    : metrics;
+  return rows.map(({ name, definition, period, source, value, reason, impact, alternative }) => {
     const documented = [name, definition, period, source].every(nonblank);
     const known = Number.isFinite(value) && documented;
     return {
