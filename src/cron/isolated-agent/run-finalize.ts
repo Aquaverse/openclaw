@@ -366,7 +366,12 @@ export async function finalizeCronRun(params: {
     // Delivery-target failures cannot replace the agent's execution outcome.
     const useRunFailure = hasFatalErrorPayload && !failure;
     const runError = embeddedRunError ?? "cron isolated run returned an error payload";
-    const deliveryError = disposition && useRunFailure ? undefined : result?.deliveryError;
+    const deliveryError =
+      disposition?.kind === "error" && disposition.errorKind === "delivery-target"
+        ? (result?.deliveryError ?? disposition.error)
+        : disposition && useRunFailure
+          ? undefined
+          : result?.deliveryError;
     const deliveryDiagnosticError = deliveryError ?? failure?.error;
     const output = failure
       ? {}
@@ -400,7 +405,7 @@ export async function finalizeCronRun(params: {
       ...(params.automationResult &&
       !pendingContinuation &&
       !spawnOnlyHandoff &&
-      !hasFatalErrorPayload &&
+      (!hasFatalErrorPayload || (params.automationResult.outcome === "progress" && !unverified)) &&
       !failure &&
       disposition?.kind !== "pending"
         ? {

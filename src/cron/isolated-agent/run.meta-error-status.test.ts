@@ -10,6 +10,7 @@ import {
 import { createToolTerminalObserver } from "../../agents/tool-terminal-outcome.js";
 import { toPluginCronChangedEvent } from "../../gateway/server-cron-plugin-job.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
+import { getAgentRunContext } from "../../infra/agent-run-registry.js";
 import { expectObjectFields } from "../../test-utils/mock-call-assertions.js";
 import { resolveAdmittedCronCompletionStatus } from "../completion-status.js";
 import { makeIsolatedAgentJobFixture, makeIsolatedAgentParamsFixture } from "./job-fixtures.js";
@@ -188,10 +189,43 @@ describe("runCronIsolatedAgentTurn - meta.error status propagation", () => {
         status: agentFailed ? "error" : "ok",
         error: agentFailed ? "Task blocked" : undefined,
         delivered: false,
-        ...(!agentFailed ? { summary: reply, outputText: reply, deliveryError } : {}),
+        deliveryError,
+        ...(!agentFailed ? { summary: reply, outputText: reply } : {}),
       });
     },
   );
+
+  it("retains recorded progress when the model stream and announcement both fail", async () => {
+    await useRealOutcome();
+    harness.mockRunCronFallbackPassthrough();
+    const progress = {
+      outcome: "progress",
+      summary: "12 issues counted. Email not sent.",
+    } as const;
+    harness.runEmbeddedAgentMock.mockImplementationOnce(async (params) => {
+      const invocation = getAgentRunContext(params.runId)?.cronRunsByJobId?.get("test-job");
+      if (!invocation) {
+        throw new Error("missing scheduled invocation");
+      }
+      invocation.result = progress;
+      return { payloads: [{ text: "Malformed SSE", isError: true }], meta: {} };
+    });
+    const deliveryError = "No previous channel";
+    mockDelivery({
+      disposition: { kind: "error", errorKind: "delivery-target", error: deliveryError },
+      deliveryAttempted: false,
+      deliveryError,
+      deliveryState: failedDeliveryState(deliveryError),
+    });
+    expect(await runTurn()).toMatchObject({
+      status: "error",
+      error: "Malformed SSE",
+      result: progress,
+      summary: progress.summary,
+      delivered: false,
+      deliveryError,
+    });
+  });
 
   it("publishes a failed recovery's error over the precheck's overflow and keeps it as the run error when delivery is pending", async () => {
     harness.mockRunCronFallbackPassthrough();

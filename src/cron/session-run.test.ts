@@ -286,7 +286,7 @@ describe("scheduled session prompts", () => {
       params.job.delivery = { mode, channel: "telegram", to: "scheduled-chat" };
       await runCronSessionTurn(params);
       const options = fixture.enqueue.mock.calls[0]?.[1];
-      const candidatePrompt = "Instructions after candidate preparation";
+      const candidatePrompt = "After verifying all counts, use email_send once for the report.";
       const prompt =
         options?.scheduledAutomation?.finalizePromptForResolvedTools?.({
           prompt: candidatePrompt,
@@ -296,6 +296,10 @@ describe("scheduled session prompts", () => {
       expect(prompt).not.toContain("Routed formatting already supplied");
       if (mode === "announce") {
         expect(prompt).toContain("delivered automatically");
+        expect(prompt).not.toContain("instead of sending it yourself");
+        expect(prompt).toContain("Automatic delivery covers only the final reply");
+        expect(prompt).toContain("explicitly requested and authorized");
+        expect(prompt).toContain("report the blocker");
         if (messageToolAvailable) {
           expect(prompt).toContain("with an explicit target");
           expect(prompt).toContain('"target":"scheduled-chat"');

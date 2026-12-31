@@ -350,8 +350,10 @@ export function finalizeCronPromptForResolvedTools(params: {
         `${params.prompt}\n\nUse the message tool if you need to notify the user directly ${targetHint}. If you do not send directly, your final plain-text reply will be delivered automatically. When relying on automatic delivery, write only the exact user-facing message to send. Do not narrate the automatic delivery itself or say things like "Sent the user...", "I sent...", or "I asked them...".`.trim();
     } else {
       promptWithDeliveryGuidance =
-        `${params.prompt}\n\nYour response will be delivered automatically. Write only the exact user-facing message to send; do not narrate the automatic delivery itself or say things like "Sent the user...", "I sent...", or "I asked them...". If the task explicitly calls for messaging a specific external recipient, note who/where it should go instead of sending it yourself.`.trim();
+        `${params.prompt}\n\nYour response will be delivered automatically. Write only the exact user-facing message to send; do not narrate the automatic delivery itself or say things like "Sent the user...", "I sent...", or "I asked them...". For external chat recipients, state the destination without forwarding the reply.`.trim();
     }
+    promptWithDeliveryGuidance +=
+      "\nAutomatic delivery covers only the final reply. Send separate email only if explicitly requested and authorized by the saved task, with verified prerequisites and an available mail tool. If blocked, report the blocker. Verify the receipt. Never repeat a confirmed or uncertain send.";
   }
   // The message-tool contract waits for the final tool surface: a runtime without
   // `message` must not be told how to format sends it cannot make.
