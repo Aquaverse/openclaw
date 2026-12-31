@@ -395,3 +395,49 @@ test("carry the entire metric dictionary and separate release evidence from merg
   assert.match(html(result), /capture.png/);
   assert.match(csv(result.metrics), /权限不足/);
 });
+
+test("keep unknown metric explanations actionable and retain supplied access failures", () => {
+  const metric = { name: "Signups", definition: "new users", period: date, source: "portal" };
+  const result = report({
+    date,
+    accounts: [],
+    metrics: [
+      { ...metric, reason: " ", impact: "\t", alternative: " " },
+      { ...metric, source: "", reason: "授权已过期", value: 0 },
+      { ...metric, value: 0 },
+    ],
+  });
+  assert.equal(result.metrics[0].reason, "未取得数据");
+  assert.equal(result.metrics[0].impact, "无法核算该指标");
+  assert.equal(result.metrics[0].alternative, "请提供同周期授权导出");
+  assert.match(result.metrics[1].reason, /授权已过期/);
+  assert.equal(result.metrics[1].value, null);
+  assert.equal(result.metrics[2].value, 0);
+});
+
+test("reject invalid release and change links even when page evidence matches", () => {
+  const change = {
+    baseline: "1",
+    version: "2",
+    testedVersion: "2",
+    actual: "Login",
+    pageEvidence: "page",
+    verified: true,
+    source: "https://example.org/change",
+    releaseUrl: "https://example.org/release",
+  };
+  const { changes } = report({
+    date,
+    accounts: [],
+    changes: [
+      change,
+      { ...change, source: "https://#" },
+      { ...change, releaseUrl: "https://example.org:bad/2" },
+      { ...change, published: false },
+    ],
+  });
+  assert.deepEqual(
+    changes.map((c) => c.status),
+    ["已核实", "证据不足", "证据不足", "未发布"],
+  );
+});

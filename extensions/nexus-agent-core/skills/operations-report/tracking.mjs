@@ -70,14 +70,23 @@ export function metricEvidence(metrics) {
       period,
       source,
       value: known ? value : null,
-      reason: known ? "—" : !documented ? "缺少指标定义、周期或来源" : reason || "未取得数据",
-      impact: known ? "—" : impact || "无法核算该指标",
-      alternative: known ? "—" : alternative || "请提供同周期授权导出",
+      reason: known
+        ? "—"
+        : [!documented && "缺少指标定义、周期或来源", nonblank(reason) && reason.trim()]
+            .filter(Boolean)
+            .join(" · ") || "未取得数据",
+      impact: known ? "—" : nonblank(impact) ? impact.trim() : "无法核算该指标",
+      alternative: known
+        ? "—"
+        : nonblank(alternative)
+          ? alternative.trim()
+          : "请提供同周期授权导出",
     };
   });
 }
 export function releaseEvidence(changes) {
-  const link = (value) => nonblank(value) && /^https:\/\/[^\s/]+(?:\/[^\s]*)?$/i.test(value);
+  const link = (value) =>
+    nonblank(value) && /^https:\/\/[^\s/]+(?:\/[^\s]*)?$/i.test(value) && URL.canParse(value);
   return changes.map(
     ({
       baseline,
