@@ -32,6 +32,7 @@ export type GenerationWorkerInput = (
       sourceCustodyId?: number;
       sourceCustodyDigest?: string;
       inspection?: PluginGenerationInspection;
+      desktopPackage?: string;
       sourceSnapshot?: { descriptor: PluginSourceSnapshotDescriptor; stateDir: string };
       snapshotPublication?: { stateDir: string };
       admission: Pick<

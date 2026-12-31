@@ -8,6 +8,7 @@ import {
   type BundledPluginReloadSource,
 } from "./plugin-bundled-reload.js";
 import { createPluginCaptureResolver } from "./plugin-capture-resolution.js";
+import type { DesktopPluginClone } from "./plugin-desktop-reuse.js";
 import type { PluginGenerationArtifact } from "./plugin-generation-artifact.types.js";
 import {
   createPluginGenerationFileCapture,
@@ -102,7 +103,7 @@ export function* createPluginGenerationArtifactSteps(
   dependencyLookupBoundary?: Parameters<typeof createPluginDependencyResolver>[0],
   bundledReloadSource?: BundledPluginReloadSource,
   retained?: PluginSourceCustodyFork,
-  captureForCustody: boolean | "transfer" = false,
+  captureForCustody: boolean | "transfer" | DesktopPluginClone = false,
   sourceOnly = false,
   resolveFrozenInput?: (filename: string) => string,
   failureCleanup: "capture" | "caller" = "capture",
@@ -118,7 +119,10 @@ export function* createPluginGenerationArtifactSteps(
   if (entryFiles?.length === 0) {
     throw new Error("Selective plugin capture requires at least one entry");
   }
-  const sourceCapture = retained?.source.sourceCapture ?? createPluginSourceCapture();
+  const clone = typeof captureForCustody === "object" ? captureForCustody : undefined;
+  const transfer = captureForCustody === "transfer" || Boolean(clone);
+  const sourceCapture =
+    retained?.source.sourceCapture ?? clone?.capture ?? createPluginSourceCapture();
   const directory = sourceCapture.directory;
   const packages = new Map<
     string,
@@ -127,8 +131,7 @@ export function* createPluginGenerationArtifactSteps(
   const packageIndex = createGenerationPackageIndex(packages, directory);
   const packageForFile = (filename: string) => packageIndex.find(filename)?.owner;
   const capturedPaths = new Map<string, string>();
-  const listings: PluginSourceCustodyFork["listings"] =
-    captureForCustody === "transfer" ? new Map() : undefined;
+  const listings: PluginSourceCustodyFork["listings"] = transfer ? new Map() : undefined;
   const capturedDirectories = new Set(retained?.source.directories);
   const hostModuleLinks = new Set<string>();
   const originalSources = new Map<string, string>();
@@ -269,6 +272,7 @@ export function* createPluginGenerationArtifactSteps(
       capturedPaths,
       capturedDirectories,
       listings,
+      cloneFiles: clone?.files,
       hostModuleLinks,
       originalSources,
       hardlinkedSources,
@@ -636,11 +640,8 @@ export function* createPluginGenerationArtifactSteps(
       inspectedModules,
       capturedDirectories,
     ];
-    const owner = createGenerationCaptureOwner(
-      sourceCapture,
-      retained,
-      captureForCustody === "transfer",
-      () => captures.forEach((capture) => capture.clear()),
+    const owner = createGenerationCaptureOwner(sourceCapture, retained, transfer, () =>
+      captures.forEach((capture) => capture.clear()),
     );
     const sourceLookup = createPluginGenerationSourceLookup({
       transfer: owner.transfer,

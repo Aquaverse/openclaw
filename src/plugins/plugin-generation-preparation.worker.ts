@@ -6,6 +6,7 @@ import { withPluginInstallRoots } from "./install-root-context.js";
 import { createPluginCache, withPluginCache } from "./plugin-cache.js";
 import { createPluginCaptureResourceClient } from "./plugin-capture-native-resource.client.js";
 import { PLUGIN_CAPTURE_RESOURCE_PORT } from "./plugin-capture-native-resource.types.js";
+import { captureDesktopPlugin } from "./plugin-desktop-reuse.js";
 import {
   createPluginGenerationArtifact,
   capturePluginSourceSnapshot,
@@ -396,19 +397,29 @@ function createPreparationSession(
                         (run) => run(),
                         undefined,
                       )
-                    : createPluginGenerationArtifact(
-                        command.rootDir,
-                        command.entryFile,
-                        (run) => run(),
-                        undefined,
-                        undefined,
-                        undefined,
-                        command.bundledReloadSource,
-                        retained,
-                        retained || command.retainSourceCustody || command.bundledReloadSource
-                          ? true
-                          : "transfer",
-                      ),
+                    : command.desktopPackage &&
+                        !command.entryFile &&
+                        !command.bundledReloadSource &&
+                        !retained &&
+                        !command.retainSourceCustody
+                      ? await captureDesktopPlugin(
+                          command.rootDir,
+                          command.storage.stateDir,
+                          command.desktopPackage,
+                        )
+                      : createPluginGenerationArtifact(
+                          command.rootDir,
+                          command.entryFile,
+                          (run) => run(),
+                          undefined,
+                          undefined,
+                          undefined,
+                          command.bundledReloadSource,
+                          retained,
+                          retained || command.retainSourceCustody || command.bundledReloadSource
+                            ? true
+                            : "transfer",
+                        ),
                 );
               } catch (error) {
                 await retained?.source.disposeAsync();

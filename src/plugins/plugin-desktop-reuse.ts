@@ -1,0 +1,155 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { copyTree, probeTreeClone } from "@openclaw/fs-safe/copy";
+import { createPluginGenerationArtifact } from "./plugin-generation-capture.js";
+import { getPluginGenerationMetrics } from "./plugin-generation-metrics.js";
+import { createPluginSourceCapture } from "./plugin-package-metadata-capture.js";
+import { privatePluginSnapshotEntry } from "./plugin-source-snapshot-payload.js";
+
+export type DesktopPluginClone = {
+  capture: ReturnType<typeof createPluginSourceCapture>;
+  files: Map<string, number>;
+  directories: Set<string>;
+};
+
+// This is an untrusted copy hint. Never resolve modules, read manifests, or
+// follow links from it. Recreate package links using the current install.
+async function restore(slot: string): Promise<DesktopPluginClone> {
+  privatePluginSnapshotEntry(slot, slot, "directory");
+  const capture = createPluginSourceCapture();
+  try {
+    const clone = path.join(capture.directory, ".restore");
+    await copyTree(slot, clone, { clone: "always" });
+    const files = new Map<string, number>();
+    const directories = new Set<string>();
+    function visit(dir: string) {
+      privatePluginSnapshotEntry(dir, clone, "directory");
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const file = path.join(dir, entry.name);
+        const relative = path.relative(clone, file);
+        if (entry.isSymbolicLink()) {
+          fs.unlinkSync(file);
+        } else if (entry.isDirectory()) {
+          directories.add(relative);
+          visit(file);
+        } else {
+          const stat = privatePluginSnapshotEntry(file, clone, "file");
+          if (entry.name === "package.json") {
+            fs.unlinkSync(file);
+          } else {
+            files.set(relative, Number(stat.mode & 0o7777n));
+          }
+        }
+      }
+    }
+    visit(clone);
+    for (const name of fs.readdirSync(clone)) {
+      if (!/^package-\d+$/.test(name)) {
+        throw new Error("Unexpected desktop package root");
+      }
+      fs.renameSync(path.join(clone, name), path.join(capture.directory, name));
+    }
+    fs.rmdirSync(clone);
+    return { capture, files, directories };
+  } catch (error) {
+    await capture.disposeAsync();
+    throw error;
+  }
+}
+
+export async function captureDesktopPlugin(rootDir: string, stateDir: string, id: string) {
+  const metrics = getPluginGenerationMetrics();
+  const cache = path.join(stateDir, "desktop-plugin-copies-v1");
+  const slot = path.join(cache, createHash("sha256").update(id).digest("hex"));
+  const prepare = (clone?: DesktopPluginClone) =>
+    createPluginGenerationArtifact(
+      rootDir,
+      undefined,
+      (run) => run(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      clone ?? "transfer",
+    );
+  let enabled = false;
+  const started = performance.now();
+  try {
+    fs.mkdirSync(cache, { mode: 0o700, recursive: true });
+    privatePluginSnapshotEntry(cache, cache, "directory");
+    enabled = probeTreeClone(cache) === "apfs";
+    if (enabled && fs.existsSync(slot)) {
+      const clone = await restore(slot);
+      const expectedFiles = clone.files.size;
+      const artifact = prepare(clone);
+      const dirs = artifact.sourceSnapshotFacts?.directories;
+      const actualFiles = Array.from(artifact.sourceSnapshotFacts?.files.keys() ?? []).filter(
+        (file) => path.basename(file) !== "package.json",
+      ).length;
+      if (
+        expectedFiles !== actualFiles ||
+        clone.files.size ||
+        !dirs ||
+        [...clone.directories].some((name) => !dirs.has(name))
+      ) {
+        await artifact.disposeAsync();
+        throw new Error("Desktop plugin copy contains unexpected entries");
+      }
+      if (metrics) {
+        metrics.cacheHits++;
+      }
+      return artifact;
+    }
+  } catch {
+    if (metrics) {
+      metrics.cacheFallbacks++;
+    }
+  } finally {
+    if (metrics) {
+      metrics.cacheReadMs += performance.now() - started;
+    }
+  }
+  const artifact = prepare();
+  if (!enabled || !artifact.sourceSnapshotFacts) {
+    return artifact;
+  }
+  const published = performance.now();
+  let stage: string | undefined;
+  try {
+    // Publish only unexecuted worker files. The host will attach its own SDK,
+    // credentials and runtime after ownership transfers. Keep one code-only slot per channel in this state directory.
+    stage = fs.mkdtempSync(path.join(cache, "stage-"));
+    const next = path.join(stage, "next");
+    await copyTree(artifact.boundaryRoot, next, { clone: "always" });
+    // Compiler aliases are empty generation-specific placeholders, never reusable code.
+    if (artifact.executionAliases.size) {
+      await fs.promises.rm(path.join(next, ".compiled"), { recursive: true, force: true });
+    }
+    if (fs.existsSync(slot)) {
+      privatePluginSnapshotEntry(slot, slot, "directory");
+      fs.renameSync(slot, path.join(stage, "old"));
+    }
+    fs.renameSync(next, slot);
+    if (metrics) {
+      metrics.cacheWrites++;
+    }
+  } catch {
+    if (metrics) {
+      metrics.cacheFallbacks++;
+    }
+  } finally {
+    if (stage) {
+      await fs.promises.rm(stage, { recursive: true, force: true }).catch(() => {
+        if (metrics) {
+          metrics.cacheFallbacks++;
+        }
+      });
+    }
+    if (metrics) {
+      metrics.cacheWriteMs += performance.now() - published;
+    }
+  }
+  return artifact;
+}

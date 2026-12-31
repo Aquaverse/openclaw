@@ -70,6 +70,7 @@ type PreparationParameters = {
   source: string | readonly string[];
   standalone?: boolean;
   bundledReload?: boolean;
+  desktopPackage?: string;
   sourceSnapshot?: { descriptor: PluginSourceSnapshotDescriptor; stateDir: string };
 };
 export type PreparedPluginSourceSnapshot = {
@@ -571,6 +572,8 @@ async function prepareOwnedPluginGeneration(params: OwnedPreparationParameters) 
       storage,
       installRoots,
       readOnly,
+      desktopPackage:
+        !readOnly && storage.placement === "state" ? params.desktopPackage : undefined,
       retainSourceCustody: params.retainSourceCustody,
       sourceCustodyId: params.sourceCustodyId,
       sourceCustodyDigest: params.sourceCustodyDigest,

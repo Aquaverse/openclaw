@@ -15,7 +15,11 @@ import type { PluginSourceCustodyFork } from "./plugin-generation-source-lookup.
 import { acquirePluginSource, createPluginSourceValidationError } from "./plugin-instance-error.js";
 import type { createPluginNativeAdmission } from "./plugin-native-admission.js";
 import type { createPluginSourceCapture } from "./plugin-package-metadata-capture.js";
-import { copyPluginSourceFile, type inspectPluginCaptureSource } from "./plugin-source-file.js";
+import {
+  hashPluginSourceFile,
+  copyPluginSourceFile,
+  type inspectPluginCaptureSource,
+} from "./plugin-source-file.js";
 import {
   readPluginSourceDirectory,
   type PluginCapturedSourceFact,
@@ -158,6 +162,7 @@ export function createPluginGenerationFileCapture({
   capturedPaths,
   capturedDirectories,
   listings,
+  cloneFiles,
   hostModuleLinks,
   originalSources,
   hardlinkedSources,
@@ -193,6 +198,7 @@ export function createPluginGenerationFileCapture({
   receipt: ReturnType<typeof createPluginGenerationReceipt>;
   retained?: PluginSourceCustodyFork;
   listings?: PluginSourceCustodyFork["listings"];
+  cloneFiles?: Map<string, number>;
   sourceFacts?: Map<string, PluginCapturedSourceFact>;
   executionAliases: Map<string, string>;
   executionSources: Map<string, string>;
@@ -341,6 +347,17 @@ export function createPluginGenerationFileCapture({
           metrics.reusedFiles++;
         }
         copiedContent = retainedFile;
+      } else if (!native && cloneFiles?.size && path.basename(target) !== "package.json") {
+        // The worker receipt compares the private clone against freshly pinned
+        // installation bytes before the host can import it. Never trust timestamps.
+        if (cloneFiles.get(relative) !== (0o600 | Number(stat.mode & 0o100n))) {
+          throw new Error("Desktop plugin file set or permissions changed");
+        }
+        cloneFiles.delete(relative);
+        copiedContent = hashPluginSourceFile(real, inputBoundary, undefined, undefined, openFile);
+        if (metrics) {
+          metrics.cacheFiles++;
+        }
       } else if (!native) {
         // A second filename for a prefetched entry retains its first bytes.
         const started = metrics ? performance.now() : 0;

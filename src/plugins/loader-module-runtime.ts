@@ -1,7 +1,9 @@
+import path from "node:path";
 import { isMainThread } from "node:worker_threads";
 import { toSafeImportPath } from "../shared/import-specifier.js";
 import { VERSION } from "../version.js";
 import { runPluginRegistration } from "./api-lifecycle.js";
+import { isPluginNpmProjectDir } from "./install-paths.js";
 import { tryNativeRequireModule } from "./native-module-require.js";
 import { getPluginCache, withPluginCache } from "./plugin-cache.js";
 import { PluginInventoryRetiredError } from "./plugin-instance-error.js";
@@ -266,6 +268,22 @@ export function createPluginModuleLoader(options: {
             rootDir: owner.rootDir,
             source: modulePath,
             standalone: owner.standalone,
+            desktopPackage:
+              process.platform === "darwin" &&
+              process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" &&
+              owner.record.origin === "global" &&
+              owner.record.channelIds.length > 0 &&
+              owner.record.packageName === `@openclaw/${owner.record.id}` &&
+              (owner.immutableInstallIdentity ||
+                (owner.rootDir.endsWith(
+                  path.sep + path.join("node_modules", owner.record.packageName),
+                ) &&
+                  isPluginNpmProjectDir({
+                    packageName: owner.record.packageName,
+                    projectDir: path.resolve(owner.rootDir, "../../.."),
+                  })))
+                ? owner.record.id
+                : undefined,
             bundledReload: bundledCodeReload,
           },
         );
