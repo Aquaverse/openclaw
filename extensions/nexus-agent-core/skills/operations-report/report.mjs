@@ -43,6 +43,7 @@ export function report({
     }
     byHandle.set(name, account);
   }
+  const disputedCounters = new Map();
   const records = new Map(),
     conflicts = new Set();
   const captured = collectPages(byHandle, captures, date, localDay, review);
@@ -75,21 +76,29 @@ export function report({
       review.push({ url: p.url, handle: name, reason: "同一帖子归属或类型冲突" });
       continue;
     }
-    // A later pass over the same capture can fill in a delayed Views counter.
-    if (
-      old &&
-      Date.parse(p.capturedAt) === Date.parse(old.capturedAt) &&
-      old.views === null &&
-      p.type !== "repost" &&
-      number(p.views) !== null
-    ) {
-      old.views = number(p.views);
-      old.featured = old.views > (p.type === "original" ? 300 : 100);
+    // Merge delayed counters only within the same observation, never across snapshots.
+    if (old && p.type !== "repost" && Date.parse(p.capturedAt) === Date.parse(old.capturedAt)) {
+      for (const key of ["views", "likes", "replies", "reposts", "quotes", "bookmarks", "shares"]) {
+        const value = number(p[key]);
+        if (value === null || disputedCounters.get(id)?.has(key)) {
+          continue;
+        }
+        if (old[key] !== null && old[key] !== value) {
+          const disputed = disputedCounters.get(id) ?? new Set();
+          disputed.add(key);
+          disputedCounters.set(id, disputed);
+          old[key] = null;
+        } else {
+          old[key] = value;
+        }
+      }
+      old.featured = old.views === null ? null : old.views > (p.type === "original" ? 300 : 100);
     }
     if (old && !(Date.parse(p.capturedAt) > Date.parse(old.capturedAt))) {
       continue;
     }
     const views = p.type === "repost" ? null : number(p.views);
+    disputedCounters.delete(id);
     records.set(id, {
       handle: name,
       at: p.at,
@@ -113,6 +122,14 @@ export function report({
   for (const [id, p] of records) {
     if (!conflicts.has(id)) {
       detail.push(p);
+      const disputed = disputedCounters.get(id);
+      if (disputed) {
+        review.push({
+          url: p.url,
+          handle: p.handle,
+          reason: "同一采集时间的指标冲突：" + [...disputed].map((key) => labels[key]).join("、"),
+        });
+      }
       if (p.type !== "repost" && p.views === null) {
         review.push({ url: p.url, handle: p.handle, reason: "缺少浏览量，请补采原帖" });
         const urls = missingViews.get(p.handle) ?? [];
@@ -130,8 +147,8 @@ export function report({
     const datedFollowers = localDay(a.snapshotAt) === date;
     if (number(a.followers) !== null && !datedFollowers) {
       review.push({
-        handle: name,
         url: a.source,
+        handle: name,
         reason:
           "粉丝数 " +
           a.followers +

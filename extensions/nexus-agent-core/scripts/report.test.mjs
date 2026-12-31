@@ -441,3 +441,78 @@ test("reject invalid release and change links even when page evidence matches", 
     ["已核实", "证据不足", "证据不足", "未发布"],
   );
 });
+
+test("keep mixed review columns aligned and merge exact counts only within one observation", () => {
+  const p = { ...post("a", 1, "original", null), likes: 0 };
+  const input = {
+    date,
+    accounts: [
+      {
+        ...accounts[0],
+        followers: 20,
+        snapshotAt: "2026-12-18T00:00:00Z",
+        source: "https://x.com/a",
+      },
+    ],
+    posts: [p, { ...p, likes: null, views: 45, replies: 3 }, { ...p, url: "invalid" }],
+  };
+  const result = report(input);
+  assert.equal(result.detail.length, 1);
+  assert.equal(result.detail[0].replies, 3);
+  assert.equal(result.detail[0].likes, 0);
+  assert.equal(result.detail[0].views, 45);
+  assert.match(csv(result.review), /"https:\/\/x.com\/a","a","粉丝数/);
+  for (const editable of [true, false]) {
+    assert.ok(html(result, editable).includes("<td>https://x.com/a</td><td>a</td><td>粉丝数"));
+  }
+  const later = report({
+    ...input,
+    posts: [p, { ...p, likes: null, capturedAt: "2026-12-20T09:00:00Z" }],
+  });
+  assert.equal(later.detail[0].likes, null);
+});
+
+test("retain tab-specific time gaps and alternative evidence without upgrading partial coverage", () => {
+  const base = {
+    handle: "a",
+    date,
+    source: "https://x.com/a",
+    coverage: 403,
+    gap: "08:00–10:00",
+    alternative: "授权导出 A",
+  };
+  const result = report({
+    date,
+    accounts: [accounts[0]],
+    captures: [
+      base,
+      {
+        ...base,
+        source: base.source + "/with_replies",
+        coverage: "partial",
+        gap: "15:00–17:00",
+        alternative: "授权导出 B",
+      },
+    ],
+  });
+  assert.equal(result.summary[0].publish, null);
+  assert.match(result.retry[0].reason, /帖子.*403.*08:00–10:00.*授权导出 A/);
+  assert.match(result.retry[0].reason, /回复.*15:00–17:00.*授权导出 B/);
+  assert.match(result.retry[0].action, /权限/);
+});
+
+test("conflicting readings at the same instant cannot score in either order", () => {
+  const low = post("a", 2, "original", 20);
+  const high = { ...low, views: 500, likes: 9 };
+  for (const posts of [
+    [low, high, low],
+    [high, low, high],
+  ]) {
+    const output = report({ date, accounts: [accounts[0]], posts });
+    assert.equal(output.detail[0].views, null);
+    assert.equal(output.detail[0].likes, 9);
+    assert.equal(output.summary[0].coverage, "review");
+    assert.equal(output.summary[0].viewsPercent, null);
+    assert.ok(output.review.some((r) => r.reason.includes("冲突")));
+  }
+});

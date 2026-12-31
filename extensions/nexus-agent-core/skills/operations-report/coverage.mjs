@@ -30,6 +30,8 @@ export function collectPages(accounts, captures, date, localDay, review) {
     const tab = match[2] ? "replies" : "posts";
     tabs.set(tab, {
       coverage: String(page.coverage ?? "partial"),
+      gap: typeof page.gap === "string" ? page.gap.trim() : "",
+      alternative: typeof page.alternative === "string" ? page.alternative.trim() : "",
       source: page.source.split(/[?#]/)[0],
     });
     if (["403", "login", "blocked"].includes(String(page.coverage))) {
@@ -73,7 +75,15 @@ export function collectPages(accounts, captures, date, localDay, review) {
               ["login", "需要登录"],
               ["partial", "分页未完成"],
             ]).get(observed?.coverage) ?? "未核实覆盖范围";
-          return { source, reason: (tab === "posts" ? "帖子" : "回复") + " · " + reason };
+          return {
+            source,
+            reason: [
+              tab === "posts" ? "帖子" : "回复",
+              reason,
+              observed?.gap || "缺失时段未确认",
+              observed?.alternative || "待提供同日授权导出",
+            ].join(" · "),
+          };
         }),
       });
     }
