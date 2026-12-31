@@ -369,7 +369,7 @@ export function hashPluginSourceFile(
     isPathInside(boundary, source)
   ) {
     // Darwin <sys/fcntl.h>: O_NOFOLLOW_ANY rejects symlinks in every path component
-    // during the open itself. Only the desktop clone supplies a scanned identity.
+    // during the open itself. Both cloned and retained private copies supply a pinned identity.
     const noFollowAny = 0x20000000;
     const fd = fs.openSync(
       source,

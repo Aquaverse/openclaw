@@ -9,6 +9,7 @@ export type PluginGenerationMetrics = {
   verifyMs: number;
   hashMs: number;
   reusedFiles: number;
+  retainedPinnedFiles: number;
   cacheHits: number;
   cacheWrites: number;
   cacheFallbacks: number;
@@ -44,6 +45,7 @@ export function createPluginGenerationMetrics(): PluginGenerationMetrics {
     verifyMs: 0,
     hashMs: 0,
     reusedFiles: 0,
+    retainedPinnedFiles: 0,
     cacheHits: 0,
     cacheWrites: 0,
     cacheFallbacks: 0,

@@ -1209,10 +1209,22 @@ install_prepared_openclaw_package() {
   mv "$staging" "$destination" || { rm -rf "$staging"; return 1; }
   apply_openclaw_postinstall_override
   local smoke_start=$SECONDS
-  if ! "$(node_bin)" "$destination/dist/entry.js" --version >/dev/null 2>&1; then
+  # In runtime-only installs test the actual wrapper and entry together. The
+  # wrapper backup remains pending until main commits the verified install.
+  local -a smoke_command=("$(node_bin)" "$destination/dist/entry.js")
+  if [[ "$RUNTIME_ONLY" == 1 ]]; then
+    publish_executable_wrapper "${PREFIX}/bin/openclaw" "${PREFIX}/tools/node/bin/node" "$destination/dist/entry.js" ||
+      fail "Could not publish the bundled OpenClaw CLI wrapper."
+    smoke_command=("${PREFIX}/bin/openclaw")
+  fi
+  local version_line
+  if ! version_line="$("${smoke_command[@]}" --version 2>/dev/null | head -n 1 | tr -d '\r')" || [[ -z "$version_line" ]]; then
     log "Prepared OpenClaw package failed its CLI smoke check; falling back to npm installation."
     rm -rf "$destination"
     return 1
+  fi
+  if [[ "$RUNTIME_ONLY" == 1 ]]; then
+    verified_wrapper_version="$version_line"
   fi
   emit_json step name runtime.smoke durationSec "$((SECONDS - smoke_start))"
   log "Installed the complete OpenClaw package bundled with the app (no npm download required)."
@@ -1332,8 +1344,10 @@ install_openclaw() {
     fi
   fi
 
-  publish_executable_wrapper "${PREFIX}/bin/openclaw" \
-    "${PREFIX}/tools/node/bin/node" "$(node_dir)/lib/node_modules/openclaw/dist/entry.js"
+  if [[ "$prepared_install_ok" != 1 || "$RUNTIME_ONLY" != 1 ]]; then
+    publish_executable_wrapper "${PREFIX}/bin/openclaw" \
+      "${PREFIX}/tools/node/bin/node" "$(node_dir)/lib/node_modules/openclaw/dist/entry.js"
+  fi
   # Record which bundled package is installed. An app bundle rebuilt from a
   # newer checkout keeps the same version string (only the commit differs),
   # so the app compares this sha256 -- not the version -- to decide whether an
@@ -1552,7 +1566,7 @@ main() {
   PATH="$(node_dir)/bin:${PREFIX}/bin:${PATH}"
   export PATH
 
-  local node_start=$SECONDS
+  local verified_wrapper_version="" node_start=$SECONDS
   install_node "$(os_detect)" "$(arch_detect)"
   if [[ "$RUNTIME_ONLY" == 1 ]]; then
     emit_json step name runtime.node durationSec "$((SECONDS - node_start))"
@@ -1569,10 +1583,12 @@ main() {
     install_openclaw
   fi
 
-  local installed_version wrapper_start=$SECONDS
-  if ! installed_version="$("${PREFIX}/bin/openclaw" --version 2>/dev/null | head -n 1 | tr -d '\r')" ||
-    [[ -z "$installed_version" ]]; then
-    fail "Installed OpenClaw CLI did not return a version successfully from ${PREFIX}/bin/openclaw."
+  local installed_version="$verified_wrapper_version" wrapper_start=$SECONDS
+  if [[ -z "$installed_version" ]]; then
+    if ! installed_version="$("${PREFIX}/bin/openclaw" --version 2>/dev/null | head -n 1 | tr -d '\r')" ||
+      [[ -z "$installed_version" ]]; then
+      fail "Installed OpenClaw CLI did not return a version successfully from ${PREFIX}/bin/openclaw."
+    fi
   fi
   commit_wrapper_backup
 

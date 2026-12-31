@@ -137,6 +137,11 @@ async function snapshotBrowserBuild(
     }
     // SAFETY: Every queued URL belongs to this immutable asset snapshot.
     const asset = modules.get(url)!;
+    // Static imports require "import" and re-exports require "from". Keep
+    // parsing ambiguous sources, including escaped specifiers and comments.
+    if (!asset.body.includes("import") && !asset.body.includes("from")) {
+      continue;
+    }
     let imports;
     try {
       // The native compiler reads imports without constructing a JavaScript AST on the Gateway.

@@ -156,6 +156,10 @@ it.skipIf(process.platform !== "darwin")(
               status: "loaded",
             });
             expect(registry.gatewayHandlers["fixture." + account]).toBeDefined();
+            expect(
+              registry.gatewayHandlers["fixture." + (account === "first" ? "second" : "first")],
+            ).toBeUndefined();
+            expect(metrics.retainedPinnedFiles).toBeGreaterThan(0);
             expect(metrics.cacheHits).toBe(account === "second" ? 1 : 0);
           } finally {
             resetPluginLoaderTestStateForTest();

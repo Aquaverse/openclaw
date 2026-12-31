@@ -205,6 +205,13 @@ export function createPluginGenerationFileCapture({
   onPackageMetadata: (source: string, target: string) => void;
 }) {
   const { additions } = sourceCapture;
+  const desktopUid =
+    retained &&
+    process.platform === "darwin" &&
+    process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" &&
+    process.getuid
+      ? BigInt(process.getuid())
+      : undefined;
   const ancestors = new Set<string>();
   type SelectedFile = ReturnType<typeof inspectPluginCaptureSource>;
   function* copy(
@@ -346,6 +353,22 @@ export function createPluginGenerationFileCapture({
         // The receipt verifies the private copy against these retained content facts.
         if (metrics) {
           metrics.reusedFiles++;
+        }
+        // A retained copy has its own inode. Pin the destination (never the
+        // original) for Darwin's no-follow open and full receipt comparison.
+        if (desktopUid !== undefined) {
+          const destinationStat = fs.lstatSync(target, { bigint: true });
+          if (
+            destinationStat.isFile() &&
+            destinationStat.nlink === 1n &&
+            (destinationStat.mode & 0o077n) === 0n &&
+            destinationStat.uid === desktopUid
+          ) {
+            cloneStat = destinationStat;
+            if (metrics) {
+              metrics.retainedPinnedFiles++;
+            }
+          }
         }
         copiedContent = retainedFile;
       } else if (!native && cloneFiles?.size && path.basename(target) !== "package.json") {

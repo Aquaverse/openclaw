@@ -10,9 +10,38 @@ import * as runtimeCompiler from "../plugins/runtime-compiler.js";
 import { drainGlobalSingletonLifecycleState } from "../shared/global-singleton.js";
 import { listControlUiPluginCatalog } from "./control-ui-plugin-assets.js";
 
-export function registerPluginCompilerLifecycleTests(activateFixture: () => unknown) {
+export function registerPluginCompilerLifecycleTests(
+  activateFixture: () => { write(name: string, source: string): void },
+) {
+  function activateWithImport() {
+    const fixture = activateFixture();
+    fixture.write("chunk.js", "export const value = 1;");
+    fixture.write("index.js", "export * from './chunk.js';");
+  }
+  it.each([false, true])(
+    "skips compiler for a leaf entry (unreferenced chunk: %s)",
+    async (extra) => {
+      const fixture = activateFixture();
+      if (extra) {
+        fixture.write("lazy.js", "export default 2;");
+      }
+      const compile = runtimeCompiler.createPluginBrowserCompiler;
+      const imports = vi.fn(async () => []);
+      const gate = vi
+        .spyOn(runtimeCompiler, "createPluginBrowserCompiler")
+        .mockImplementationOnce(() => ({ ...compile(), imports }));
+      try {
+        const catalog = await listControlUiPluginCatalog();
+        expect(catalog.plugins[0]?.imports).toEqual([]);
+        expect(imports).not.toHaveBeenCalled();
+      } finally {
+        gate.mockRestore();
+      }
+    },
+  );
+
   it("joins admitted browser compilation before registry shutdown settles", async () => {
-    activateFixture();
+    activateWithImport();
     const entered = createDeferred();
     const resume = createDeferred();
     const compile = runtimeCompiler.createPluginBrowserCompiler;
@@ -49,7 +78,7 @@ export function registerPluginCompilerLifecycleTests(activateFixture: () => unkn
   });
 
   it("retains a failed compiler close for registry shutdown after the catalog request settles", async () => {
-    activateFixture();
+    activateWithImport();
     let host: import("node:child_process").ChildProcess | undefined;
     const spawns = channel("child_process");
     const capture = (message: unknown) => {

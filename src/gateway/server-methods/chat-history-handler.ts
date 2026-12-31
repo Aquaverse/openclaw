@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import { sha256StableValue } from "@openclaw/normalization-core/node-crypto";
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
@@ -214,6 +215,7 @@ export async function handleChatHistoryRequest({
         : [],
     );
     const inputsReady = performance.now();
+    const loopStart = performance.eventLoopUtilization();
     const projectMentions = createChannelMentionProjector(context, client, canonicalKey);
     let historyPage: Awaited<ReturnType<typeof readChatHistoryPage>>;
     // Internal adapters may inspect message objects before responding.
@@ -268,6 +270,7 @@ export async function handleChatHistoryRequest({
       return;
     }
     const pageReady = performance.now();
+    const loop = performance.eventLoopUtilization(loopStart);
     if (historyPage.encodedResponse && historyPage.encodedMessagesDeflate) {
       registerDeflatedSegment(
         historyPage.encodedResponse.messages,
@@ -302,7 +305,7 @@ export async function handleChatHistoryRequest({
     const projectedAt = performance.now();
     if (projectedAt - started >= 500) {
       context.logGateway.info(
-        `[history] method=${method} admissionMs=${Math.round(admitted - started)} pendingMs=${Math.round(inputsReady - admitted)} pageMs=${Math.round(pageReady - inputsReady)} responseAndCatalogMs=${Math.round(projectedAt - pageReady)} elapsedMs=${Math.round(projectedAt - started)}`,
+        `[history] method=${method} admissionMs=${Math.round(admitted - started)} pendingMs=${Math.round(inputsReady - admitted)} pageMs=${Math.round(pageReady - inputsReady)} pageLoopActiveMs=${Math.round(loop.active)} pageLoopIdleMs=${Math.round(loop.idle)} responseAndCatalogMs=${Math.round(projectedAt - pageReady)} elapsedMs=${Math.round(projectedAt - started)}`,
       );
     }
     const startupMetadata = method === "chat.startup" ? startupProjection?.metadata : undefined;

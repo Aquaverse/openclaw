@@ -223,29 +223,7 @@ beforeAll(async () => {
   await import("./control-ui.js");
 });
 
-registerPluginCompilerLifecycleTests(() => {
-  const fixture = activateFixture();
-  fixture.write("chunk.js", "export const value = 1;");
-  fixture.write("index.js", "export * from './chunk.js';");
-  return fixture;
-});
-
-it("does not spawn a preload compiler for single-module navigation", async () => {
-  activateFixture();
-  const runtimeCompiler = await import("../plugins/runtime-compiler.js");
-  const compile = runtimeCompiler.createPluginBrowserCompiler;
-  const imports = vi.fn(async () => []);
-  const gate = vi
-    .spyOn(runtimeCompiler, "createPluginBrowserCompiler")
-    .mockImplementationOnce(() => ({ ...compile(), imports }));
-  try {
-    const catalog = await listControlUiPluginCatalog();
-    expect(catalog.plugins[0]?.imports).toEqual([]);
-    expect(imports).not.toHaveBeenCalled();
-  } finally {
-    gate.mockRestore();
-  }
-});
+registerPluginCompilerLifecycleTests(activateFixture);
 
 it("omits settings-only presentations from activation while keeping ordinary plugins", async () => {
   const fixture = activateFixture();

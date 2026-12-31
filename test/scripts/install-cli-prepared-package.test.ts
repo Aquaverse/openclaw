@@ -42,7 +42,11 @@ it.each([false, true])(
       "prepared/package.json",
       JSON.stringify({ name: "openclaw", version: "2026.11.5", type: "module" }),
     );
-    write(root, "prepared/dist/entry.js", `console.log("OpenClaw 2026.11.5")`);
+    write(
+      root,
+      "prepared/dist/entry.js",
+      `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(join(root, "checks"))}, "v"); console.log("OpenClaw 2026.11.5")`,
+    );
     write(root, "prepared/node_modules/example/package.json", JSON.stringify({ name: "example" }));
     write(root, "archive/package/package.json", JSON.stringify({ version: "2026.11.5" }));
     const archive = join(root, "openclaw-2026.11.5.tgz");
@@ -62,10 +66,10 @@ it.each([false, true])(
           (preclone
             ? 'mkdir "$ROOT/prefix/.pkg-clone.12345678" && mv "$ROOT/prepared" "$ROOT/prefix/.pkg-clone.12345678/package" || exit 1\n'
             : "") +
-          `RUNTIME_ONLY=1 PREFIX="$ROOT/prefix" NODE_VERSION=24.22.1 SET_NPM_PREFIX=0 ` +
+          `install_node() { :; }\nSET_NPM_PREFIX=0 ` +
           `OPENCLAW_PACKAGE_TGZ="$ROOT/openclaw-2026.11.5.tgz" ` +
           `OPENCLAW_PACKAGE_TGZ_SHA256=${archiveSha} ` +
-          `OPENCLAW_PREPARED_PACKAGE_DIR="$ROOT/${preclone ? "prefix/.pkg-clone.12345678/package" : "prepared"}" install_openclaw`,
+          `OPENCLAW_PREPARED_PACKAGE_DIR="$ROOT/${preclone ? "prefix/.pkg-clone.12345678/package" : "prepared"}" main --runtime-only --npm --node-version 24.22.1 --prefix "$ROOT/prefix"`,
       ],
       {
         encoding: "utf8",
@@ -83,6 +87,7 @@ it.each([false, true])(
     expect(
       existsSync(join(root, preclone ? "prefix/.pkg-clone.12345678/package" : "prepared")),
     ).toBe(!preclone);
+    expect(readFileSync(join(root, "checks"), "utf8")).toBe("v");
     expect(existsSync(join(root, "npm-invoked"))).toBe(false);
     const installed = join(prefix, "tools/node-v24.22.1/lib/node_modules/openclaw");
     expect(readFileSync(join(installed, "package.json"), "utf8")).toContain(

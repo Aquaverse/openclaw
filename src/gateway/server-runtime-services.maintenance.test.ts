@@ -31,6 +31,16 @@ const warmNavigation = vi.hoisted(() => vi.fn(async () => ({ plugins: [], diagno
 // mock-isolation: scheduling should not start the asset compiler or register browser views.
 vi.mock("./control-ui-plugin-assets.js", () => ({ listControlUiPluginCatalog: warmNavigation }));
 
+const warmReply = vi.hoisted(() => vi.fn(async () => undefined));
+// mock-isolation: only the import schedule is under test.
+vi.mock("../agents/prepared-model-catalog.js", () => ({}));
+vi.mock("../agents/tools-effective-inventory.js", () => ({}));
+vi.mock("../auto-reply/reply/session-reset-cleanup.js", () => ({}));
+// Keep the actual agent and account-bound runtimes out of this scheduling test.
+vi.mock("../auto-reply/reply/dispatch-from-config.runtime-loaders.js", () => ({
+  loadGetReplyFromConfigRuntime: warmReply,
+}));
+
 const warmMcp = vi.hoisted(() => vi.fn(async () => undefined));
 // Test module scheduling without importing an MCP client or opening a connection.
 vi.mock("../agents/agent-bundle-mcp-runtime-modules.js", () => ({
@@ -58,6 +68,7 @@ describe("post-ready maintenance scheduling", () => {
         .mockReturnValue(freeGiB * 1024 ** 3);
       warmMcp.mockClear();
       warmNavigation.mockClear();
+      warmReply.mockClear();
       const memory = vi.spyOn(hostMemory, "isConstrainedProcessLowOnMemory").mockReturnValue(false);
       vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", label);
       const clock = createGatewaySchedulerClock();
@@ -93,6 +104,7 @@ describe("post-ready maintenance scheduling", () => {
         const busy = enqueueCommandInLane("background", () => recovery.promise);
         try {
           await clock.advanceBy(30000);
+          expect(warmReply).not.toHaveBeenCalled();
           expect(warmMcp).not.toHaveBeenCalled();
           expect(warmNavigation).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
           expect(onTrim).not.toHaveBeenCalled();
@@ -104,8 +116,14 @@ describe("post-ready maintenance scheduling", () => {
         // Each idle task can defer while another holds root admission.
         await clock.advanceBy(1000);
         await clock.advanceBy(1000);
+        expect(warmReply).not.toHaveBeenCalled();
+        // Each dependency stage must yield to foreground work and seek fresh admission.
+        for (let stage = 0; stage < 6; stage++) {
+          await clock.advanceBy(2000);
+        }
         await clock.advanceBy(60000);
         expect(warmNavigation).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
+        expect(warmReply).toHaveBeenCalledTimes(label === "ai.pepio" && freeGiB >= 2 ? 1 : 0);
         expect(warmMcp).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
         expect(onTrim.mock.calls.map(([critical]) => critical)).toEqual(
           label === "ai.pepio" && freeGiB < 2 ? [false] : [],

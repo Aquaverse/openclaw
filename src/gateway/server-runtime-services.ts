@@ -176,6 +176,51 @@ export function scheduleGatewayPostReadyMaintenance(params: {
           );
         },
       });
+      // Split the cold reply dependency graph across idle windows. Load code
+      // only: no catalog reads, plugin registration or session cleanup calls.
+      const stages = [
+        ["models", () => import("../agents/prepared-model-catalog.js")],
+        ["tools", () => import("../agents/tools-effective-inventory.js")],
+        ["session", () => import("../auto-reply/reply/session-reset-cleanup.js")],
+        [
+          "reply",
+          async (signal: AbortSignal) => {
+            const { loadGetReplyFromConfigRuntime } =
+              await import("../auto-reply/reply/dispatch-from-config.runtime-loaders.js");
+            signal.throwIfAborted();
+            await loadGetReplyFromConfigRuntime();
+          },
+        ],
+      ] as const;
+      const scheduleStage = (index: number) => {
+        const stage = stages[index];
+        if (!stage) {
+          return;
+        }
+        const [name, load] = stage;
+        const scheduledAt = performance.now();
+        scheduleGatewayIdleTask({
+          ...idle,
+          id: `startup:askpepio-reply-${name}`,
+          delayMs: index === 0 ? 8000 : 1000,
+          retryDelayMs: 2000,
+          isBusy: () =>
+            isRecovering() || desktopPressure() || readHostFreeMemoryBytes() < 2 * 1024 ** 3,
+          errorMessage: `AskPepio reply code preparation failed (${name})`,
+          run: async (signal) => {
+            signal.throwIfAborted();
+            const started = performance.now();
+            await load(signal);
+            params.log.info(
+              `[trace:reply] stage=${name} idleImportMs=${Math.round(performance.now() - started)} queueMs=${Math.round(started - scheduledAt)}`,
+            );
+            if (!signal.aborted) {
+              scheduleStage(index + 1);
+            }
+          },
+        });
+      };
+      scheduleStage(0);
     }
     // Warm only shared code. Credentials, transports and catalogs stay session-owned.
     if (Object.keys(params.cronConfig.mcp?.servers ?? {}).length > 0) {
