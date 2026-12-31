@@ -360,3 +360,28 @@ it("does not confirm a partial or displaced write or replay the PUT", async () =
     Array.from({ length: 3 }, () => ["GET", "PUT", "GET"]).flat(),
   );
 });
+
+it("rejects identical cells returned for a different tab or row without replaying a write", async () => {
+  const { tool } = registeredTools();
+  const update = tool("google_sheets_values_update");
+  const params = {
+    spreadsheetId: "sample",
+    range: "'Plan'!a2",
+    values: [["new"]],
+    expectedValues: [["old"]],
+  };
+  mocks.guardedGoogleJson.mockResolvedValueOnce({ range: "Archive!A2", values: [["old"]] });
+  await expect(update.execute("sync", params)).rejects.toThrow(/range/i);
+  expect(mocks.guardedGoogleJson).toHaveBeenCalledTimes(1);
+  mocks.guardedGoogleJson
+    .mockResolvedValueOnce({ range: "Plan!A2:A2", values: [["old"]] })
+    .mockResolvedValueOnce({ updatedCells: 1 })
+    .mockResolvedValueOnce({ range: "Plan!A3", values: [["new"]] });
+  await expect(update.execute("sync", params)).rejects.toThrow(/do not repeat/i);
+  expect(mocks.guardedGoogleJson.mock.calls.map(([call]) => call.init.method)).toEqual([
+    "GET",
+    "GET",
+    "PUT",
+    "GET",
+  ]);
+});

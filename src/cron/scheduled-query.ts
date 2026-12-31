@@ -280,12 +280,21 @@ export function observeScheduledTool(
     ((tool === "exec" || tool === "bash") &&
       (details?.exitCode !== 0 || details.spillTruncated === true)) ||
     (tool !== "github_search" && details?.nextPage != null) ||
+    (source === "social" &&
+      typeof details?.nextPageToken === "string" &&
+      details.nextPageToken.trim() !== "") ||
+    (source === "social" &&
+      details?.meta &&
+      typeof details.meta === "object" &&
+      "next_token" in details.meta &&
+      typeof details.meta.next_token === "string" &&
+      details.meta.next_token.trim() !== "") ||
     details?.ok === false ||
     details?.success === false ||
     details?.incomplete === true ||
     details?.incompleteSearch === true ||
     (typeof details?.status === "string" &&
-      /^(?:pending|queued|running|failed|error|blocked|denied|cancelled|canceled|timeout|timed_out|approval-pending)$/iu.test(
+      /^(?:pending|queued|running|failed|error|blocked|denied|partial|incomplete|rate[-_]limited|quota[-_]exceeded|cancelled|canceled|timeout|timed_out|approval-pending)$/iu.test(
         details.status,
       )) ||
     details?.limited === true ||

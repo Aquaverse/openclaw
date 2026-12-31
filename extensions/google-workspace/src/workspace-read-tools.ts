@@ -51,7 +51,7 @@ function valuesMatrix(value: unknown): Array<Array<string | number | boolean | n
 
 // A single-cell anchor can expand on PUT. Require the entire write footprint
 // to be covered by the preflight read, including skipped cells and row IDs.
-function assertSnapshotRange(range: string, rows: number, width: number) {
+function snapshotRangeKey(range: string, rows: number, width: number) {
   const match =
     /^(?:'(?:[^']|'')+'|[^'!]+)!([A-Z]{1,3})([1-9]\d{0,7})(?::([A-Z]{1,3})([1-9]\d{0,7}))?$/i.exec(
       range,
@@ -68,6 +68,11 @@ function assertSnapshotRange(range: string, rows: number, width: number) {
       "Use an explicit tab and exact A1 range matching the values matrix, e.g. Plan!A2:K2.",
     );
   }
+  // Google may quote the tab or expand a single cell to A2:A2. A different
+  // tab or origin must never certify a write, even if the values happen to match.
+  const tab = range.slice(0, range.lastIndexOf("!"));
+  const name = tab.startsWith("'") ? tab.slice(1, -1).replaceAll("''", "'") : tab;
+  return JSON.stringify([name, column(match[1]), match[2]]);
 }
 
 async function workspaceApiJson<T>(params: {
@@ -286,11 +291,9 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
           const values = valuesMatrix(params.values);
           const path = `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}`;
           const guarded = params.expectedValues !== undefined;
-          if (guarded) {
-            assertSnapshotRange(range, values.length, Math.max(...values.map((row) => row.length)));
-          }
-          const credential = await connectedCredential(api, "sheets");
           const width = Math.max(...values.map((row) => row.length));
+          const target = guarded ? snapshotRangeKey(range, values.length, width) : undefined;
+          const credential = await connectedCredential(api, "sheets");
           const readRange = async () => {
             context.assertInvocationCurrent();
             signal?.throwIfAborted();
@@ -302,7 +305,11 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
             });
             context.assertInvocationCurrent();
             signal?.throwIfAborted();
-            if (!snapshot.range && !Array.isArray(snapshot.values)) {
+            if (
+              (!snapshot.range && !Array.isArray(snapshot.values)) ||
+              (snapshot.range !== undefined &&
+                snapshotRangeKey(snapshot.range, values.length, width) !== target)
+            ) {
               throw new Error("Cannot verify the Google Sheets range. Read the sheet again.");
             }
             return snapshot.values === undefined ||

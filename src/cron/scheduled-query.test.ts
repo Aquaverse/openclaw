@@ -251,3 +251,20 @@ it("requires the plan source and rejects unverified Sheets writes even after a s
   observeScheduledTool(check, "google_sheets_values_get", { range: "Other!A1" }, {}, true);
   expect(scheduledCompletionError({ ...params, text: "NO_REPLY" })).toContain("sheets");
 });
+
+it.each([
+  { status: "quota_exceeded" },
+  { status: "rate_limited" },
+  { status: "partial" },
+  { nextPageToken: "more" },
+  { meta: { next_token: "more" } },
+])("does not certify an incomplete social report after a prior success: %j", (details) => {
+  const check = createScheduledCheck("查询今天的推文", false);
+  const read = (result: Record<string, unknown>) =>
+    observeScheduledTool(check, "twitter_search", {}, result, true);
+  read({ status: "ok" });
+  read(details);
+  expect(missingQueries(check)).toEqual(["social"]);
+  read({ status: "ok", nextPageToken: "" });
+  expect(missingQueries(check)).toEqual([]);
+});
