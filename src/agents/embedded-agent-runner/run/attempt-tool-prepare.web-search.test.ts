@@ -390,6 +390,13 @@ it.each([
   ["查询 GitHub issue 并写入表格", true],
   ["继续上次的工作", true],
   ["请只回复「对话正常」，不要调用工具。", false],
+  ["只做文字分析，不调用工具、不写表、不发信。周计划是否完成？", false],
+  ["仅根据对话回答一句，不使用工具。", false, "direct"],
+  ["Do not use any tools. Summarize this draft.", false],
+  ["不调用工具会有什么影响？", true],
+  ["不使用工具，改为使用 Slack 插件", true],
+  ["请解释“不使用工具”是什么意思。", true],
+  ["不要调用工具。", true, "heartbeat"],
   ["hello!", false],
   ["hello!", true, "heartbeat"],
   ["hello, check Slack", true],
@@ -414,7 +421,9 @@ it.each([
     inputProvenance:
       mode === "heartbeat"
         ? { kind: "internal_system", sourceTool: "cron_execution", maintenance: true }
-        : { kind: "external_user" },
+        : mode === "direct"
+          ? undefined
+          : { kind: "external_user" },
   });
   await fixture.result.mcpDiscovery.take();
   expect(acquire).toHaveBeenCalledTimes(full ? 1 : 0);

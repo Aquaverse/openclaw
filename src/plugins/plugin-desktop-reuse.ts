@@ -76,12 +76,14 @@ export async function captureDesktopPlugin(rootDir: string, stateDir: string, id
     );
   let enabled = false;
   const started = performance.now();
+  let restoredAt: number | undefined;
   try {
     fs.mkdirSync(cache, { mode: 0o700, recursive: true });
     privatePluginSnapshotEntry(cache, cache, "directory");
     enabled = probeTreeClone(cache) === "apfs";
     if (enabled && fs.existsSync(slot)) {
       const clone = await restore(slot);
+      restoredAt = performance.now();
       const expectedFiles = clone.files.size;
       const artifact = prepare(clone);
       const dirs = artifact.sourceSnapshotFacts?.directories;
@@ -108,7 +110,9 @@ export async function captureDesktopPlugin(rootDir: string, stateDir: string, id
     }
   } finally {
     if (metrics) {
-      metrics.cacheReadMs += performance.now() - started;
+      // On a hit the worker also hashes the installed files and verifies the clone.
+      // Those checks belong to preparation, not filesystem cache I/O.
+      metrics.cacheReadMs += (restoredAt ?? performance.now()) - started;
     }
   }
   const artifact = prepare();

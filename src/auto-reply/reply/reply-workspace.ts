@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { performance } from "node:perf_hooks";
 import type { AdmittedRunOperatorAuthority } from "../../agents/admitted-run-context.js";
 import {
   WorkspaceAliasRepointedError,
@@ -45,6 +46,7 @@ export async function prepareReplyWorkspace(params: {
   const provisioning = await resolveAcpAgentWorkspaceProvisioningForTurn(params.provisioningInput);
   assertCurrent();
   const provisioned = performance.now();
+  const loopStart = performance.eventLoopUtilization();
   const workspace = await ensureAgentWorkspace({
     ...options,
     provisioning,
@@ -53,8 +55,10 @@ export async function prepareReplyWorkspace(params: {
   assertCurrent();
   const elapsed = performance.now() - started;
   if (elapsed >= 250) {
+    // Loop activity includes concurrent requests, not just this workspace.
+    const loop = performance.eventLoopUtilization(loopStart);
     console.warn(
-      `[trace:reply-workspace] provisioningMs=${Math.round(provisioned - started)} ensureMs=${Math.round(started + elapsed - provisioned)} totalMs=${Math.round(elapsed)}`,
+      `[trace:reply-workspace] provisioningMs=${Math.round(provisioned - started)} ensureMs=${Math.round(started + elapsed - provisioned)} totalMs=${Math.round(elapsed)} ensureLoopActiveMs=${Math.round(loop.active)} ensureLoopIdleMs=${Math.round(loop.idle)}`,
     );
   }
   return workspace;

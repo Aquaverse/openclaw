@@ -494,14 +494,20 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     !toolPolicyRestrictsTools({ allow: attempt.toolsAllow }) &&
     resolveModelCallUrgency(attempt) === "foreground";
   const prompt = attempt.prompt?.trim() ?? "";
-  // Self-contained greetings and explicit text-only turns need no connector handshake.
+  // This selects discovery only. Do not infer a tool policy from quoted text.
   const textOnly =
     standaloneChat &&
-    attempt.inputProvenance?.kind === "external_user" &&
+    (attempt.inputProvenance?.kind === "external_user" ||
+      (!attempt.inputProvenance && attempt.trigger === "user")) &&
     prompt.length <= 512 &&
-    /^(?:(?:hi|hello|hey|你好|您好|嗨|在吗)[!！?？。.,，\s]*|[^\n]*(?:不要调用(?:任何)?工具|无需调用工具|do not (?:use|call) (?:any )?tools)[。.!！]?)$/iu.test(
-      prompt,
-    );
+    (/^(?:hi|hello|hey|你好|您好|嗨|在吗)[!！?？。.,，\s]*$/iu.test(prompt) ||
+      /^[^\n]*(?:不要调用(?:任何)?工具|无需调用工具|do not (?:use|call) (?:any )?tools)[。.!！]?$/iu.test(
+        prompt,
+      ) ||
+      (!/(?:改为|但请|除非|例外|\b(?:instead|except|unless)\b)/iu.test(prompt) &&
+        /(?:^|[，,、。；;！!？?]\s*)(?:请\s*)?(?:(?:不要|无需|不|禁止)(?:调用|使用)(?:任何)?工具|do not (?:use|call) (?:any )?tools)(?=\s*(?:$|[，,、。；;！!.]))/iu.test(
+          prompt,
+        )));
   const chatLookup = standaloneChat && !textOnly && isChatGitHubLookup(prompt);
   if (textOnly) {
     log.info("[trace:mcp] discovery=chat-text-only mcp=skipped");
