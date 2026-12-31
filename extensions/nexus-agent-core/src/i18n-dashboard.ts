@@ -26,6 +26,8 @@ export const DASHBOARD_MESSAGES = {
   "dash.decisions.title": ["待你决策", "Waiting for your decision"],
   "dash.decisions.empty": ["现在没有需要你决定的事。", "Nothing needs your decision right now."],
   "dash.decisions.more": ["还有 {n} 项，去工作台处理", "{n} more in the workbench"],
+  "dash.attention.preview": ["仅显示前 {n} 项", "Showing the first {n} items"],
+  "dash.attention.step": ["步骤：{title}", "Step: {title}"],
   "dash.attention.title": ["需要关注", "Needs attention"],
   "dash.attention.empty": ["没有受阻或逾期的工作。", "Nothing is blocked or overdue."],
   "dash.recent.title": ["最近更新", "Recently updated"],

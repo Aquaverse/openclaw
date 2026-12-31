@@ -3,7 +3,7 @@
 // The markup still comes from the pure renderers and goes through the same sanitizer as the rest of the page; the click
 // handler of the mounted page covers the rows added later because it is delegated on the page container.
 import { tr, type Lang } from "../src/i18n.js";
-import { renderWorkList, renderWorkRows } from "../src/work-ui.js";
+import { renderWorkList, renderWorkRows, workGreeting } from "../src/work-ui.js";
 import type { WorkPrimaryState } from "../src/work/types.js";
 import type { NexusRequest } from "./data.ts";
 import { NAV_BASE, type NexusRoute, type WorkFilter } from "./route.ts";
@@ -104,7 +104,6 @@ export function attachWorkList(options: {
       const count = document.createElement("span");
       title.textContent = tr(lang, `work.group.${state}`);
       count.className = "nx-board-count";
-      count.textContent = String(counts.counts[state]);
       header.append(title, count);
       const body = document.createElement("div");
       body.className = "nx-board-body";
@@ -113,6 +112,7 @@ export function attachWorkList(options: {
           body.append(card);
         }
       }
+      count.textContent = String(body.childElementCount);
       column.append(header, body);
       board.append(column);
     }
@@ -256,6 +256,10 @@ export function attachWorkList(options: {
       }
       filter = next;
       counts = searched ?? counts;
+      const greeting = root.querySelector(".nx-wlist .nx-hello");
+      if (greeting) {
+        greeting.textContent = workGreeting(lang, init.overall, counts, filter.q);
+      }
       loaded = page.works.length;
       total = page.total ?? loaded;
       last = page.works.at(-1)?.state.primary;

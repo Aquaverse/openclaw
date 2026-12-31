@@ -8,6 +8,10 @@ export const WORK_MESSAGES = {
   // List pane
   "work.list.title": ["任务工作台", "Task workbench"],
   "work.search.placeholder": ["搜索工作", "Search work"],
+  "work.hello.search": [
+    "全部工作中有 {n} 件待你处理，当前搜索匹配 {matched} 件",
+    "{n} waiting for you overall, {matched} in this search",
+  ],
   "work.hello.needs": ["有 {n} 件待你处理", "{n} waiting for you"],
   "work.hello.none": ["没有需要你处理的事", "Nothing is waiting for you"],
   // The reset of the state filter. It says "all work", not "all goals": 目标 is the Goals page, a different thing.

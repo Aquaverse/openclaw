@@ -624,3 +624,15 @@ describe("people list: search", () => {
     assert.ok(q(none.container, ".nx-rows .nx-wempty a"), "a link to clear the search");
   });
 });
+
+it("keeps the keyword when matches exist only outside the current category", async () => {
+  for (const seg of ["attention", "pending"]) {
+    const f = mount({ view: "people", seg, q: "成员00" }, serve());
+    await flush();
+    const empty = q(f.container, ".nx-rows .nx-wempty");
+    assert.match(empty?.textContent ?? "", /全部人员.*9/);
+    const href = empty?.querySelector("a")?.getAttribute("href") ?? "";
+    assert.match(href, /q=/);
+    assert.doesNotMatch(href, /seg=/);
+  }
+});

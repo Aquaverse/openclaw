@@ -605,6 +605,7 @@ describe("work page", () => {
     );
     assert.deepEqual(numbers, ["全部工作1", "待你处理0", "受阻0", "进行中1", "已完成0", "已结束0"]);
     // The greeting still speaks for the whole account.
+    assert.match(q(f.container, ".nx-hello")?.textContent ?? "", /当前搜索.*0/);
     assert.match(q(f.container, ".nx-hello")?.textContent ?? "", /有 1 件待你处理/);
     assert.equal(f.opened.length, 0);
     // The address changing for another reason (the back button, a link) decides again and ends the search.
@@ -805,4 +806,94 @@ describe("commitments in the work page", () => {
     assert.equal(q(f.container, ".nx-dialog"), null);
     assert.match(q(f.container, ".nx-notice")?.textContent ?? "", /已经是别的状态/);
   });
+});
+
+it("counts rendered cards when switching filtered lists to the board", async () => {
+  for (const state of ["needs_you", "ended_incomplete"]) {
+    const f = mount(
+      { view: "works", state },
+      {
+        "nexus.work.list": {
+          works: [
+            work("only", {
+              state: { primary: state, nextStep: { kind: "none" }, flags: [], reasons: [] },
+            }),
+          ],
+          total: 1,
+        },
+      },
+    );
+    await flush();
+    click(f.container, ".nx-view-toggle button:last-child");
+    const columns = f.container.querySelectorAll(".nx-board-col");
+    assert.equal(columns.length, 5);
+    for (const column of columns) {
+      assert.equal(
+        column.querySelector(".nx-board-count")?.textContent,
+        String(column.querySelectorAll(".nx-wrow").length),
+      );
+    }
+  }
+});
+
+it("keeps the dashboard attention route scoped to unfinished items and explains each block", async () => {
+  const works = Array.from({ length: 18 }, (_, i) =>
+    work(String(i), {
+      tasks: [{ title: i === 0 ? "工作 0" : "核对报价" }],
+      state: {
+        primary: i < 2 ? "blocked" : i < 7 ? "needs_you" : "done",
+        flags: [],
+        nextStep: { kind: "none" },
+        evaluationVersion: 1,
+        reasons:
+          i < 2
+            ? [
+                {
+                  code: i === 0 ? "paused_by_user" : "no_branch",
+                  objectKind: "work",
+                  objectId: String(i),
+                  actor: "user",
+                },
+              ]
+            : [],
+      },
+    }),
+  );
+  const replies = { "nexus.work.list": { works, total: works.length } };
+  const f = mount({ view: "dashboard" }, replies);
+  await flush();
+  const link = q(f.container, 'a[href*="attention=all"]');
+  assert.ok(link);
+  click(f.container, 'a[href*="attention=all"]');
+  await flush();
+  const route = f.opened.at(-1)?.params;
+  assert.deepEqual(route, { view: "dashboard", attention: "all" });
+  const all = mount(route, replies);
+  await flush();
+  const rows = all.container.querySelectorAll(".ea-attn");
+  assert.equal(rows.length, 7);
+  assert.equal(rows[0]?.textContent?.match(/工作 0/g)?.length, 1);
+  assert.match(rows[0]?.textContent ?? "", /你暂停了这件事/);
+  assert.match(rows[1]?.textContent ?? "", /还没有可以执行的步骤.*步骤：核对报价/);
+});
+
+it("finds older alerts behind a full page of completed work", async () => {
+  const items = (primary: string, n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      work(primary + i, { state: { primary, nextStep: { kind: "none" }, flags: [], reasons: [] } }),
+    );
+  const f = mount(
+    { view: "dashboard" },
+    {
+      "nexus.work.list": (args: Record<string, unknown>) =>
+        args.states
+          ? { works: items("blocked", 7), total: 7 }
+          : { works: items("done", 60), total: 67 },
+    },
+  );
+  await flush();
+  assert.equal(f.container.querySelectorAll(".ea-attn").length, 6);
+  assert.match(f.container.textContent ?? "", /仅显示前 6 项/);
+  assert.equal(f.container.querySelectorAll(".ea-row.nx-s-done").length, 6);
+  assert.equal(f.calls.find((c) => c.method === "nexus.counterpart.list")?.params?.attention, true);
 });

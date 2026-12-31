@@ -13,6 +13,7 @@ export const PENDING_PAGE_SIZE = 50;
 
 /** The page data the "to confirm" segment needs. */
 export type PendingPageData = {
+  counts?: { all: number };
   pending: readonly PendingPersonGroup[];
   dismissed?: readonly DismissedName[];
   q?: string;
@@ -72,10 +73,17 @@ export function renderPendingRows(
 }
 
 /** The list pane's rows of the segment: the first page of the names the search leaves, or the empty text. */
+export function outsideCategory(lang: Lang, base: string, q: string, n: number): string {
+  return `<p class="nx-wempty">${esc(tr(lang, "pp.empty.category"))} <a href="${peopleHref(base, undefined, { q })}">${esc(tr(lang, "pp.empty.showAll", { n }))}</a></p>`;
+}
+
 export function renderPendingListRows(data: PendingPageData, lang: Lang, base: string): string {
   const found = pendingMatches(data.pending, data.q);
   const q = data.q || undefined;
   if (found.length === 0) {
+    if (q && data.counts?.all) {
+      return outsideCategory(lang, base, q, data.counts.all);
+    }
     return (
       `<p class="nx-wempty">${esc(tr(lang, q ? "pp.empty.search" : "pp.pend.empty"))}` +
       // A search that finds no one offers the way back: the same segment without the search.

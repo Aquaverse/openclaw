@@ -38,6 +38,8 @@ export const PEOPLE_MESSAGES = {
   "pp.group.direct_report": ["下属", "Direct reports"],
   "pp.group.colleague": ["同事", "Colleagues"],
   "pp.group.external": ["外部联系人", "External contacts"],
+  "pp.empty.category": ["当前分类没有匹配的人员。", "No matches in this category."],
+  "pp.empty.showAll": ["查看全部人员中的 {n} 个匹配结果", "View all {n} matches across people"],
   "pp.empty.search": ["没有找到匹配的人员。", "No one matches the search."],
   "pp.empty.clear": ["清除搜索", "Clear the search"],
   "pp.kind.person": ["个人", "Person"],

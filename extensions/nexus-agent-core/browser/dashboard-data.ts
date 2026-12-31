@@ -25,7 +25,7 @@ async function optional<T>(read: () => Promise<T>): Promise<T | undefined> {
 export async function loadDashboardView(
   request: NexusRequest,
   features: NexusFeatures,
-  options: { lang?: Lang; actions?: boolean } = {},
+  options: { lang?: Lang; actions?: boolean; attentionOnly?: boolean } = {},
 ): Promise<NexusView> {
   const lang = options.lang ?? DEFAULT_LANG;
   if (features.works !== true) {
@@ -36,13 +36,48 @@ export async function loadDashboardView(
     };
   }
   const now = Date.now();
+  async function readWorks() {
+    // Keep recent completions, but never let them push older live alerts out of the preview.
+    const recent = options.attentionOnly
+      ? undefined
+      : await request<{ works: WorkView[]; total?: number }>("nexus.work.list", {
+          limit: WORKS_READ,
+          offset: 0,
+          order: "recent",
+        });
+    if (recent && (recent.total ?? 0) <= (recent.works?.length ?? 0)) {
+      return recent.works ?? [];
+    }
+    const works: WorkView[] = [];
+    const limit = 200;
+    let total: number;
+    do {
+      const page = await request<{ works: WorkView[]; total?: number }>("nexus.work.list", {
+        limit,
+        offset: works.length,
+        order: "recent",
+        states: ["needs_you", "blocked", "in_progress"],
+      });
+      if (!page.works?.length) {
+        break;
+      }
+      works.push(...page.works);
+      total = page.total ?? works.length;
+    } while (works.length < total);
+    const unique = new Map<string, WorkView>();
+    for (const view of recent?.works ?? []) {
+      if (view.state.primary === "done" || view.state.primary === "ended_incomplete") {
+        unique.set(view.work.id, view);
+      }
+    }
+    for (const view of works) {
+      unique.set(view.work.id, view);
+    }
+    return [...unique.values()];
+  }
   const [counts, listed, decisions, people] = await Promise.all([
     request<WorkCounts>("nexus.work.counts", { top: 0 }),
-    request<{ works: WorkView[] }>("nexus.work.list", {
-      limit: WORKS_READ,
-      offset: 0,
-      order: "recent",
-    }),
+    readWorks(),
     optional(() =>
       request<{ decisions: DecisionRecord[] }>("nexus.decision.list", {
         statuses: ["pending"],
@@ -51,7 +86,8 @@ export async function loadDashboardView(
     ),
     optional(() =>
       request<{ items: CounterpartSummary[] }>("nexus.counterpart.list", {
-        limit: 40,
+        attention: true,
+        limit: 4,
         order: "name",
       }),
     ),
@@ -61,12 +97,17 @@ export async function loadDashboardView(
     html: renderDashboard(
       {
         counts,
-        works: listed.works ?? [],
+        works: listed,
         decisions: decisions?.decisions ?? [],
         counterparts: people?.items ?? [],
         now,
       },
-      { lang, basePath: NAV_BASE, actions: options.actions === true },
+      {
+        lang,
+        basePath: NAV_BASE,
+        actions: options.actions === true,
+        attentionOnly: options.attentionOnly === true,
+      },
     ),
     model: { ...EMPTY_MODEL, decisions: decisions?.decisions ?? [] },
   };

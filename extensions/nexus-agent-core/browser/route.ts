@@ -34,7 +34,7 @@ export type PeopleQuery = {
 export type CleanupQuery = { q?: string; page: number; size: number };
 
 export type NexusRoute =
-  | { view: "dashboard" }
+  | { view: "dashboard"; attention?: "all" }
   | { view: "tasks"; filter: TaskFilter }
   | ({ view: "works" } & WorkFilter)
   | ({ view: "work"; workId: string } & WorkFilter)
@@ -137,7 +137,7 @@ export const DASHBOARD_HOME: NexusRoute = { view: "dashboard" };
 export function parseRoute(props: Readonly<Record<string, string>>): NexusRoute {
   const task = props.task;
   if (props.view === "dashboard") {
-    return { view: "dashboard" };
+    return props.attention === "all" ? { view: "dashboard", attention: "all" } : DASHBOARD_HOME;
   }
   if (props.view === "task" && task !== undefined && TASK_ID.test(task)) {
     return { view: "task", taskId: task };
@@ -176,6 +176,10 @@ export function parseRoute(props: Readonly<Record<string, string>>): NexusRoute 
 /** Host page parameters for a route; the unfiltered first page of the list has none. */
 export function routeParams(route: NexusRoute): Record<string, string> {
   switch (route.view) {
+    case "dashboard":
+      return route.attention
+        ? { view: "dashboard", attention: route.attention }
+        : { view: "dashboard" };
     case "task":
       return { view: "task", task: route.taskId };
     case "tasks":
@@ -247,7 +251,9 @@ export function routeFromHref(href: string): NexusRoute | undefined {
     return { view: first };
   }
   if (segments.length === 1 && first === "dashboard") {
-    return { view: "dashboard" };
+    return query.get("attention") === "all"
+      ? { view: "dashboard", attention: "all" }
+      : DASHBOARD_HOME;
   }
   if (segments.length === 1 && first === "cleanup") {
     return { view: "cleanup", ...parseCleanupQuery((name) => query.get(name) ?? undefined) };

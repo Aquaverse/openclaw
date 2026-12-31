@@ -227,7 +227,7 @@ const stateChip = (lang: Lang, state: WorkState): string =>
 const terminalText = (lang: Lang, reason: string) => coded(lang, "work.terminal.", reason);
 
 /** One sentence about the state, without the closing full stop. */
-function statusLine(lang: Lang, view: WorkView, now: number): string {
+export function statusLine(lang: Lang, view: WorkView, now: number): string {
   const { state } = view;
   let text: string;
   switch (state.primary) {
@@ -422,6 +422,19 @@ export function renderWorkList(
   return { seg: `<div class="nx-seg">${segments}</div>`, rows: `${body}${hidden}` };
 }
 
+export function workGreeting(
+  lang: Lang,
+  overall: WorkCounts,
+  counts: WorkCounts,
+  q?: string,
+): string {
+  const n = overall.counts.needs_you;
+  if (q) {
+    return tr(lang, "work.hello.search", { n, matched: counts.counts.needs_you });
+  }
+  return n > 0 ? tr(lang, "work.hello.needs", { n }) : tr(lang, "work.hello.none");
+}
+
 function listPane(
   data: WorksPageData,
   lang: Lang,
@@ -430,9 +443,7 @@ function listPane(
   withActions: boolean,
 ): string {
   const list = renderWorkList(data, { lang, basePath: base, ...(selected ? { selected } : {}) });
-  const waiting = (data.overall ?? data.counts).counts.needs_you;
-  const hello =
-    waiting > 0 ? tr(lang, "work.hello.needs", { n: waiting }) : tr(lang, "work.hello.none");
+  const hello = workGreeting(lang, data.overall ?? data.counts, data.counts, data.q);
   // The search box is built by the page (it is a form control) and moved into this empty slot after every mount.
   return (
     `<div class="nx-wlist"><div class="nx-lh"><div class="nx-lhr"><h1>${esc(tr(lang, "work.list.title"))}</h1>` +

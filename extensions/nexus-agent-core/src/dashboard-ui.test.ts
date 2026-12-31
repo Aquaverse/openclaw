@@ -200,3 +200,46 @@ describe("the Dashboard", () => {
     assert.match(html, /Nobody you work with has anything waiting/);
   });
 });
+
+it("separates the preview limit from the full attention list and keeps people filtered", () => {
+  const works = Array.from({ length: 7 }, (_, i) =>
+    work(String(i), i < 5 ? "needs_you" : "blocked"),
+  );
+  const input = {
+    ...data(),
+    works,
+    decisions: [],
+    counts: { ...counts, total: 7, counts: { ...counts.counts, needs_you: 5, blocked: 2 } },
+  };
+  const html = renderDashboard(input, { lang: "zh" });
+  assert.match(html, /需要关注<\/h2><span class="ea-n">7/);
+  assert.match(html, /仅显示前 6 项/);
+  assert.equal(html.match(/class="ea-attn /g)?.length, 6);
+  assert.match(html, /people\?seg=attention/);
+  assert.equal(html.match(/works\?state=needs_you/g)?.length, 1);
+  assert.doesNotMatch(
+    renderDashboard(
+      {
+        ...input,
+        works: works.slice(0, 6),
+        counts: { ...counts, counts: { ...counts.counts, needs_you: 5, blocked: 1 } },
+      },
+      { lang: "zh" },
+    ),
+    /仅显示前/,
+  );
+});
+
+it.each([2, 1])("keeps %i ordinary requests separate from an empty decision queue", (n) => {
+  const html = renderDashboard(
+    data({
+      decisions: [],
+      works: Array.from({ length: n }, (_, i) => work(String(i), "needs_you")),
+      counts: { ...counts, total: n, counts: { ...counts.counts, needs_you: n } },
+    }),
+    { lang: "zh" },
+  );
+  assert.equal(html.match(/works\?state=needs_you/g)?.length, 1);
+  assert.ok(html.includes(`<span class="ea-kv">${n}</span><span class="ea-kl">待你处理</span>`));
+  assert.doesNotMatch(html, /待我决策/);
+});

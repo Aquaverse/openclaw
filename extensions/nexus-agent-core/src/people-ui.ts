@@ -14,7 +14,12 @@ import type {
 } from "./counterpart/types.js";
 import { DEFAULT_LANG, tr, type Lang, type MsgKey } from "./i18n.js";
 import { peopleHref } from "./people-href.js";
-import { pendingMatches, renderPendingDetail, renderPendingListRows } from "./people-pending-ui.js";
+import {
+  outsideCategory,
+  pendingMatches,
+  renderPendingDetail,
+  renderPendingListRows,
+} from "./people-pending-ui.js";
 import { callout, chip, marker, row, section, shortTime, type Tone } from "./ui-kit.js";
 import { clip, esc } from "./ui-render.js";
 
@@ -257,7 +262,7 @@ export function renderPeopleSegs(
 
 /** The rows of a people segment: the "typed names" note, the people or the empty text (what a new search puts in place). */
 export function renderPeopleListRows(
-  data: Pick<PeoplePageData, "items" | "pending" | "seg" | "q" | "relationCounts">,
+  data: Pick<PeoplePageData, "items" | "pending" | "seg" | "q" | "relationCounts" | "counts">,
   lang: Lang,
   base: string,
   selected: string | undefined,
@@ -271,6 +276,9 @@ export function renderPeopleListRows(
       ? `<a class="nx-wrow nx-t-amber" href="${href(base, undefined, { seg: "pending" })}"><span class="nx-sd"></span>` +
         `<span class="nx-wm"><span class="nx-wtt">${esc(tr(lang, "pp.pend.note", { n: data.pending.length }))}</span></span></a>`
       : "";
+  if (seg === "attention" && !shown.length && q && data.counts?.all) {
+    return outsideCategory(lang, base, q, data.counts.all);
+  }
   const emptyKey: MsgKey = q
     ? "pp.empty.search"
     : seg === "attention"

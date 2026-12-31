@@ -118,7 +118,11 @@ export async function loadView(
   const lang = options.lang ?? DEFAULT_LANG;
   switch (route.view) {
     case "dashboard":
-      return loadDashboardView(request, features, { lang, actions });
+      return loadDashboardView(request, features, {
+        lang,
+        actions,
+        attentionOnly: route.attention === "all",
+      });
     case "works":
     case "work":
       return loadWorksView(request, route, {

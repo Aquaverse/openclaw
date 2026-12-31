@@ -165,6 +165,7 @@ export function attachPeopleList(options: {
       const html = renderPeopleListRows(
         {
           items: people,
+          counts: page.counts,
           relationCounts,
           pending: init.pending,
           ...(init.seg ? { seg: init.seg } : {}),

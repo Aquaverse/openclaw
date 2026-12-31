@@ -126,7 +126,7 @@ export function attachPendingList(options: {
       }
       rows.replaceChildren(
         found.length === 0
-          ? sanitizeFragment(emptyText(), hrefOf)
+          ? sanitizeFragment(emptyText(page.counts.all), hrefOf)
           : sanitizeFragment(renderPendingRows(found.slice(0, loaded), rowOptions()), hrefOf),
       );
       rows.scrollTop = 0;
@@ -141,7 +141,11 @@ export function attachPendingList(options: {
     },
   };
 
-  function emptyText(): string {
-    return renderPendingListRows({ pending: init.pending, q, now }, lang, NAV_BASE);
+  function emptyText(all: number): string {
+    return renderPendingListRows(
+      { pending: init.pending, q, now, counts: { all } },
+      lang,
+      NAV_BASE,
+    );
   }
 }
