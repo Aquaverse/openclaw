@@ -304,3 +304,35 @@ it("localizes failed summaries without rewriting successful reports", async () =
   expect(container.textContent).toContain(report);
   expect(container.textContent).not.toContain("openclaw configure");
 });
+
+it.each(["overview", "job"])(
+  "explains skipped and timed out runs in Chinese in %s",
+  async (scope) => {
+    onTestFinished(() => i18n.setLocale("en"));
+    await i18n.setLocale("zh-CN");
+    const error =
+      "cron: job execution timed out (last phase: model-call-started); this job reached its saved 3-second timeout. Set Timeout to 1200 seconds (20 minutes) for the next scheduled run; do not immediately retry because external actions may already have completed.";
+    const container = await renderView(
+      {
+        runs: [
+          createRun({
+            ts: 3,
+            status: "skipped",
+            summary: "Outside this automation's active hours",
+          }),
+          createRun({ ts: 2, status: "error", error: "Cron job disabled by operator." }),
+          createRun({ ts: 1, status: "error", error, summary: error }),
+        ],
+      },
+      scope,
+    );
+    const [skipped, disabled, timeout] = container.querySelectorAll<HTMLElement>(".cron-run-entry");
+    expect(skipped?.textContent).toContain("不在任务的活跃时段");
+    expect(entryText(skipped, "status")).toBe(i18n.t("cron.runs.runStatusSkipped"));
+    expect(disabled?.textContent).toContain("手动停用");
+    expect(timeout?.textContent).toMatch(/本次.*3 秒.*建议.*1200 秒/);
+    expect(timeout?.textContent).not.toContain("model-call-started");
+    timeout?.querySelector<HTMLButtonElement>(".cron-run-entry__header")?.click();
+    await vi.waitFor(() => expect(timeout?.textContent).toContain(error));
+  },
+);

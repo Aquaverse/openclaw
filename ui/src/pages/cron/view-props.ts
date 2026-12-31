@@ -3,6 +3,7 @@ import {
   normalizeTrimmedStringList,
 } from "@openclaw/normalization-core/string-normalization";
 import { userProfileDisplayName } from "../../../../src/shared/user-profile-display-name.js";
+import type { CronRunLogEntry } from "../../api/types.ts";
 import { gatewayPresentationScope } from "../../app/gateway-presentation-scope.ts";
 import { listSelectableAgents } from "../../lib/agents/display.ts";
 import { currentConfigObject } from "../../lib/config/config-state-model.ts";
@@ -17,6 +18,7 @@ import { resolveTimezoneSuggestions } from "../../lib/timezone-suggestions.ts";
 import { productShellPolicy } from "../../product-shell-policy.ts";
 import type { createCronPage } from "./cron-page-state.ts";
 import { validateCronEventSelection } from "./event-source.ts";
+import { resolveRunSession } from "./run-session.ts";
 
 const THINKING_SUGGESTIONS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
@@ -126,6 +128,7 @@ export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
     gateway: page.context().gateway,
     getActionRetired: page.getActionRetired,
     onRunMount: page.registerRun,
+    resolveRunSession: (entry: CronRunLogEntry) => resolveRunSession(page.context(), entry),
     listError: page.cron().cronJobsError,
     /** Canonical gateway capability for every mutation-capable cron control. */
     canManage,

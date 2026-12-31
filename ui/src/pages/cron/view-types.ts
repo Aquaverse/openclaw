@@ -10,6 +10,7 @@ type OptionalViewProp =
   | "channelLabels"
   | "channelMeta"
   | "highlightedRunId"
+  | "resolveRunSession"
   | "onRunMount";
 
 export type CronProps = Omit<CronViewProps, OptionalViewProp | "gateway"> &

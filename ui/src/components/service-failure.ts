@@ -190,12 +190,43 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
 export function scheduledFailure(text: string, locale: string) {
   const zh = locale.startsWith("zh"),
     de = locale.startsWith("de");
+  if (text === "Cron job disabled by operator.") {
+    return {
+      kind: "scheduled",
+      detail: zh ? "任务已被手动停用。" : de ? "Aufgabe wurde manuell deaktiviert." : text,
+    };
+  }
+  if (text === "Outside this automation's active hours") {
+    return {
+      kind: "scheduled",
+      detail: zh
+        ? "当前不在任务的活跃时段，本次已跳过。"
+        : de
+          ? "Außerhalb der aktiven Zeiten. Dieser Lauf wurde übersprungen."
+          : text,
+    };
+  }
+  // Match the scheduler's complete saved-budget notice, never a free-form report.
+  const budget =
+    /; this job reached its saved (\d+(?:\.\d+)?)-second timeout\. Set Timeout to (\d+) seconds \(\d+ minutes\) for the next scheduled run; do not immediately retry because external actions may already have completed\.$/u.exec(
+      text,
+    );
+  const reason = budget ? text.slice(0, budget.index) : text;
   const idle = /^LLM idle timeout \((\d+)s\): (?:no model progress|no response from model)$/iu.exec(
     text,
   );
-  const phase = / \(last phase: ([^)]+)\)$/u.exec(text);
-  const base = phase ? text.slice(0, phase.index) : text;
+  const phase = / \(last phase: ([^)]+)\)$/u.exec(reason);
+  const base = phase ? reason.slice(0, phase.index) : reason;
+  if (budget && base !== CRON_JOB_EXECUTION_TIMEOUT_ERROR) {
+    return serviceFailure(text, locale);
+  }
   const stages = [
+    [
+      "The request took too long. Check the conversation for any completed work before trying again.",
+      "模型请求超时",
+      "Zeitüberschreitung bei der Modellanfrage",
+      "Model request timed out",
+    ],
     [
       STARTUP_INTERRUPTED_ERROR,
       "服务重启中断了任务",
@@ -246,9 +277,18 @@ export function scheduledFailure(text: string, locale: string) {
         ? "Zeitüberschreitung ohne Modellfortschritt"
         : "Model idle timeout");
   const duration = idle ? (zh ? "（" + idle[1] + " 秒）" : " (" + idle[1] + "s)") : "";
+  const advice = budget
+    ? zh
+      ? `。本次超时上限为 ${budget[1]} 秒，建议下次运行前将上限改为 ${budget[2]} 秒`
+      : de
+        ? `. Zeitlimit dieses Laufs: ${budget[1]} s. Empfehlung für den nächsten Lauf: ${budget[2]} s`
+        : `. This run had a ${budget[1]}-second timeout. Consider setting it to ${budget[2]} seconds for the next run`
+    : "";
   const last = phase
     ? zh
-      ? "（最后阶段为 " + phase[1] + "）"
+      ? phase[1] === "model-call-started"
+        ? "（已开始请求模型）"
+        : "（最后阶段为 " + phase[1] + "）"
       : de
         ? " (letzte Phase " + phase[1] + ")"
         : phase[0]
@@ -259,6 +299,7 @@ export function scheduledFailure(text: string, locale: string) {
       label +
       duration +
       last +
+      advice +
       (zh
         ? "。请先核对运行记录和已完成的操作，避免重复发送或写入。"
         : de

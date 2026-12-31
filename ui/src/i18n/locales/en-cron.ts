@@ -362,6 +362,9 @@ const enCron = {
       waiting: "Waiting: {reason} since {since}",
     },
     runEntry: {
+      openSession: "View this run’s conversation",
+      sessionUnavailable:
+        "No accessible conversation could be verified for this run. Check the start time, delivery status and destination before retrying.",
       tokens: "{count} Tokens",
       inputOutputTokens: "{input} in / {output} out",
       noSummary: "No summary.",

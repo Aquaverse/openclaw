@@ -1,5 +1,6 @@
 import { flattenMarkdownToPlainText } from "@openclaw/normalization-core/markdown-plain-text";
 import { createMemo, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
+import { isCronExecutionTimeoutErrorText } from "../../../../src/cron/execution-error-constants.js";
 import { cronRunEntryMatchesLink } from "../../../../src/cron/run-link.js";
 import type { CronRunLogEntry, CronDeliveryStatus, CronRunsStatusValue } from "../../api/types.ts";
 import { toSanitizedMarkdownHtml } from "../../components/markdown.ts";
@@ -20,6 +21,7 @@ import {
 } from "../../lib/format.ts";
 import { registerEnglishCatalog, getLocale, t } from "../../lib/reactive/i18n.ts";
 import { checkOutcomeLabel } from "./view-job-status.tsx";
+import { RunSession } from "./view-run-session.tsx";
 import type { CronProps } from "./view-types.ts";
 registerEnglishCatalog(registerCronEnglish);
 type CronRunsSectionProps = Pick<
@@ -36,6 +38,7 @@ type CronRunsSectionProps = Pick<
   | "onLoadMoreRuns"
   | "onRefresh"
   | "onRunsFiltersChange"
+  | "resolveRunSession"
   | "onRunMount"
 > & {
   conditionActivity?: {
@@ -214,7 +217,8 @@ export function RunHistory(
 ) {
   const filtersId = createUniqueId();
   // Filters already narrowing the list stay in view; otherwise the heading carries one button.
-  const [filtersOpen, setFiltersOpen] = createSignal(hasActiveRunFilters(props));
+  const [filterChoice, setFiltersOpen] = createSignal<boolean>();
+  const filtersOpen = () => filterChoice() ?? hasActiveRunFilters(props);
   return (
     <section class="settings-section cron-history">
       <SettingsSectionHeader
@@ -228,7 +232,7 @@ export function RunHistory(
             title={t("cron.list.filters")}
             aria-expanded={filtersOpen() ? "true" : "false"}
             aria-controls={filtersId}
-            onClick={() => setFiltersOpen((open) => !open)}
+            onClick={() => setFiltersOpen(!filtersOpen())}
           >
             <Icon name="listFilter" />
           </button>
@@ -405,6 +409,7 @@ export function RunsSection(
             {(entry) => (
               <Run
                 entry={entry()}
+                resolveRunSession={props.resolveRunSession}
                 formatTimestamp={formatTimestamp()}
                 highlightedRunId={props.highlightedRunId}
                 showJobName={props.showJobName}
@@ -470,6 +475,7 @@ function isInteractiveTarget(target: EventTarget | null) {
   );
 }
 function Run(props: {
+  resolveRunSession?: CronProps["resolveRunSession"];
   entry: CronRunLogEntry;
   formatTimestamp: ReturnType<typeof createCompactMsFormatter>;
   highlightedRunId?: string | null;
@@ -522,7 +528,7 @@ function Run(props: {
     if (!raw || raw.trim() === "NO_REPLY") {
       return raw ? t("cron.runEntry.noReply") : raw;
     }
-    if (props.entry.status !== "error" && !props.entry.error) {
+    if (props.entry.status !== "error" && props.entry.status !== "skipped" && !props.entry.error) {
       return raw;
     }
     if (raw.trim() === props.entry.error?.trim()) {
@@ -532,6 +538,12 @@ function Run(props: {
     const text = failure.kind === "other" ? raw : failure.detail;
     return text === error() ? "" : text;
   });
+  const timeoutDiagnostic = () => {
+    const raw = props.entry.error || props.entry.summary || props.entry.result?.summary;
+    return expanded() && outcome() === "error" && isCronExecutionTimeoutErrorText(raw)
+      ? formatUiExternalText(raw)
+      : "";
+  };
   const deliveryError = () => {
     const text = formatRunFailure(props.entry.deliveryError, getLocale());
     return text === error() || text === summary() ? "" : text;
@@ -570,7 +582,8 @@ function Run(props: {
   const expanded = () => userExpanded() ?? Boolean(highlighted());
   const toggle = () => setUserExpanded(!expanded());
   let row!: HTMLDivElement;
-  onSettled(() => props.onRunMount?.(row, () => props.entry));
+  const readEntry = () => props.entry;
+  onSettled(() => props.onRunMount?.(row, readEntry));
   return (
     <div
       ref={(element) => {
@@ -669,6 +682,14 @@ function Run(props: {
             ) : undefined}
           </div>
         ) : undefined}
+        <Show when={expanded() && outcome() === "error" && !conditionFailed()}>
+          <RunSession entry={props.entry} resolve={props.resolveRunSession} />
+        </Show>
+        <Show when={timeoutDiagnostic()}>
+          <div class="cron-run-entry__meta">
+            <code>{timeoutDiagnostic()}</code>
+          </div>
+        </Show>
         <Show when={deliveryError()}>
           <div class="cron-run-entry__delivery-error">
             {t(

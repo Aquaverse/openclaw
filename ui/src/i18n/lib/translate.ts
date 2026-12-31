@@ -442,6 +442,9 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
     "cron.errors.cronMinuteRange": "分钟范围为 0–59。",
     "cron.errors.cronHourRange": "小时范围为 0–23。",
     "cron.errors.cronFieldInvalid": "请检查 Cron 各字段的取值和格式。",
+    "cron.runEntry.openSession": "查看本次运行的对话",
+    "cron.runEntry.sessionUnavailable":
+      "无法确认本次运行有可访问的对话。重试前，请按开始时间核对投递状态和目标端的实际记录。",
     "cron.form.localTime": "本地时间",
     "cron.form.dateTimeHelp": "请按本地时区输入日期和时间。",
     "common.disconnectImpact":
@@ -511,6 +514,9 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
     "cron.errors.cronMinuteRange": "分鐘範圍為 0–59。",
     "cron.errors.cronHourRange": "小時範圍為 0–23。",
     "cron.errors.cronFieldInvalid": "請檢查 Cron 各欄位的值和格式。",
+    "cron.runEntry.openSession": "查看本次執行的對話",
+    "cron.runEntry.sessionUnavailable":
+      "無法確認本次執行有可存取的對話。重試前，請依開始時間核對傳送狀態和目標端的實際記錄。",
     "cron.form.localTime": "本機時間",
     "cron.form.dateTimeHelp": "請按本機時區輸入日期和時間。",
     "common.disconnectImpact":
