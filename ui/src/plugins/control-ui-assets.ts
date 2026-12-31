@@ -79,7 +79,7 @@ export class ControlUiPluginAssetPreloads {
     basePath: string,
     onError: (pluginId: string, error: unknown) => void,
   ): void {
-    const entries = new Set<string>();
+    const critical = new Set<string>();
     const wanted = new Map<string, "modulepreload" | "preload">();
     for (const descriptor of config.pluginControlUiModules) {
       if (controlUiPluginAssetGrantError(descriptor, config, basePath)) {
@@ -92,7 +92,13 @@ export class ControlUiPluginAssetPreloads {
         onError(descriptor.pluginId, error);
         continue;
       }
-      entries.add(urls.entry);
+      critical.add(urls.entry);
+      if (descriptor.pluginId === "nexus-agent-core") {
+        // Rail registration needs the entry's imports and styles as well.
+        for (const url of [...urls.imports, ...urls.styles]) {
+          critical.add(url);
+        }
+      }
       for (const url of [urls.entry, ...urls.imports]) {
         wanted.set(url, "modulepreload");
       }
@@ -112,7 +118,7 @@ export class ControlUiPluginAssetPreloads {
       }
       const link = document.createElement("link");
       link.rel = rel;
-      if (entries.has(url)) {
+      if (critical.has(url)) {
         link.fetchPriority = "high";
       }
       if (rel === "preload") {

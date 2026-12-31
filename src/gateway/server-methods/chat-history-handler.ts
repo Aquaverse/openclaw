@@ -303,11 +303,12 @@ export async function handleChatHistoryRequest({
       });
     }
     const compatibilityOwnerAgentId = tryResolveSessionCompatibilityOwnerAgentId(cfg, sessionKey);
+    const responseReady = performance.now();
     const startupProjection = await startupProjectionPromise;
     const projectedAt = performance.now();
     if (projectedAt - started >= 500) {
       context.logGateway.info(
-        `[history] method=${method} admissionMs=${Math.round(admitted - started)} pendingMs=${Math.round(inputsReady - admitted)} pendingSetupMs=${Math.round(pendingStarted - admitted)} pendingReadMs=${Math.round(pendingReady - pendingStarted)} receiptMs=${Math.round(inputsReady - pendingReady)} pageMs=${Math.round(pageReady - inputsReady)} pageLoopActiveMs=${Math.round(loop.active)} pageLoopIdleMs=${Math.round(loop.idle)} responseAndCatalogMs=${Math.round(projectedAt - pageReady)} elapsedMs=${Math.round(projectedAt - started)}`,
+        `[history] method=${method} admissionMs=${Math.round(admitted - started)} pendingMs=${Math.round(inputsReady - admitted)} pendingSetupMs=${Math.round(pendingStarted - admitted)} pendingReadMs=${Math.round(pendingReady - pendingStarted)} receiptMs=${Math.round(inputsReady - pendingReady)} pageMs=${Math.round(pageReady - inputsReady)} pageLoopActiveMs=${Math.round(loop.active)} pageLoopIdleMs=${Math.round(loop.idle)} workerEncoded=${Boolean(historyPage.encodedResponse)} responseMs=${Math.round(responseReady - pageReady)} catalogWaitMs=${Math.round(projectedAt - responseReady)} responseAndCatalogMs=${Math.round(projectedAt - pageReady)} elapsedMs=${Math.round(projectedAt - started)}`,
       );
     }
     const startupMetadata = method === "chat.startup" ? startupProjection?.metadata : undefined;

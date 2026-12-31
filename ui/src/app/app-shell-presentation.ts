@@ -82,7 +82,10 @@ export abstract class ShellPresentation {
     // destinations use the same plugin route. Refreshing that page keeps it.
     if (
       this.currentDesktopNavigationExpanded &&
-      (value.routeId === "cron" || pluginRouteFoldsNavigation(value, "")) &&
+      (value.routeId === "cron" ||
+        pluginRouteFoldsNavigation(value, "") ||
+        pluginRouteFoldsNavigation(previous, "") ||
+        previous.routeId === "cron") &&
       (previous.routeId !== value.routeId ||
         previous.location?.pathname !== value.location?.pathname ||
         previous.location?.search !== value.location?.search)

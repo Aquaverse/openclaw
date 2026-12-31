@@ -4,6 +4,7 @@ import {
   type InputProvenance,
 } from "../../sessions/input-provenance.js";
 import type { AgentMessage } from "../runtime/index.js";
+import { isEmptyMaintenance } from "./run/scheduled-tool-plan.js";
 
 // Project only recurring execution turns. Never rewrite the transcript, announcements,
 // human instructions, other jobs, or the in-flight turn (including a transport retry).
@@ -12,7 +13,33 @@ export function projectCronHistory(
   input?: InputProvenance,
   prompt = "",
   readOnlyLookup = false,
+  continuation = false,
 ): AgentMessage[] {
+  if (!continuation && input?.maintenance && isEmptyMaintenance(input, prompt)) {
+    // Empty ticks share the main transcript. Keep whole turns, not a message
+    // suffix that could orphan a tool result. Never evict the live execution.
+    let chats = 0;
+    let ticks = 0;
+    let end = messages.length;
+    const turns: AgentMessage[][] = [];
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const row = messages[i]!;
+      if (row.role !== "user") {
+        continue;
+      }
+      const source = normalizeInputProvenance("provenance" in row ? row.provenance : undefined);
+      const execution = isCronExecutionInputProvenance(source);
+      const tick = execution && source?.maintenance && source.jobId === input.jobId;
+      if (tick ? source?.runId === input.runId || ticks++ < 2 : execution || chats++ < 4) {
+        turns.push(messages.slice(i, end));
+      }
+      end = i;
+    }
+    if (chats <= 4 && ticks <= 2) {
+      return messages;
+    }
+    return [...messages.slice(0, end), ...turns.toReversed().flat()];
+  }
   if (
     !isCronExecutionInputProvenance(input) ||
     input?.maintenance ||

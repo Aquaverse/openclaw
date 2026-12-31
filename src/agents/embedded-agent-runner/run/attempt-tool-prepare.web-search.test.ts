@@ -429,3 +429,39 @@ it.each([
   expect(acquire).toHaveBeenCalledTimes(full ? 1 : 0);
   expect(codingTools.mock.calls[0]?.[0]?.toolConstructionPlan?.includeChannelTools).toBe(true);
 });
+
+it.each([
+  ["只读查询 Gmail 最近的邮件，列出主题", true, true],
+  ["Check Gmail for unread messages", true, true],
+  ["查下 Gmail 最近邮件，不要发送邮件", true, true],
+  ["查询 Gmail 收件箱", false, false],
+  ["查询 Gmail 并发送邮件", true, false],
+  ["查一下 Gmail 然后搜索网页", true, false],
+  ["Search Gmail and Slack", true, false],
+  ["使用 MCP 查询 Gmail", true, false],
+  ["继续查 Gmail", true, false],
+] as const)("scopes Gmail discovery: %s", async (prompt, connected, skip) => {
+  const mcp = await import("../../agent-bundle-mcp-tools.js");
+  const acquire = vi.spyOn(mcp, "acquireSessionMcpRuntime");
+  const readers = ["gmail_accounts", "gmail_search", "gmail_read"].map((name) =>
+    createStubTool(name),
+  );
+  for (const reader of readers) {
+    setPluginToolMeta(reader, {
+      pluginId: connected ? "google-workspace" : "other",
+      optional: false,
+    });
+  }
+  codingTools.mockReturnValue(readers);
+  await using fixture = await createFixture({
+    prompt,
+    toolsAllow: ["*"],
+    trigger: "user",
+    inputProvenance: { kind: "external_user" },
+  });
+  await fixture.result.mcpDiscovery.take();
+  expect(acquire).toHaveBeenCalledTimes(skip ? 0 : 1);
+  if (connected) {
+    expect(codingTools.mock.calls[0]?.[0]?.webSearchEnabled).toBe(!skip);
+  }
+});

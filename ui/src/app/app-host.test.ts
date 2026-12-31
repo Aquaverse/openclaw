@@ -646,6 +646,10 @@ describe("OpenClaw shell keyboard shortcuts", () => {
     shell.desktopNavigationExpanded = true;
     shell.routeState = { routeId: "cron" };
     expect(shell.desktopNavigationExpanded).toBe(false);
+    shell.routeState = workspace("nexus-connections");
+    shell.desktopNavigationExpanded = true;
+    shell.routeState = { routeId: "chat" };
+    expect(shell.desktopNavigationExpanded).toBe(false);
   });
 
   it("closes an open navigation drawer before moving its sidebar into desktop layout", async () => {

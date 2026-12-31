@@ -1,4 +1,5 @@
 import { it, expect } from "vitest";
+import { DEFAULT_PROACTIVE_PROMPT } from "../../cron/default-proactive-prompt.js";
 import { projectCronHistory } from "./cron-history.js";
 it("keeps a stable small schema prefix from the first repeat and preserves live retry results", () => {
   const source = {
@@ -102,4 +103,33 @@ it("bounds completed lookups only before a newer baseline and keeps live effects
       true,
     ),
   ).toBe(rows);
+});
+
+it("bounds only a default empty maintenance read, retaining the latest user and live turns", () => {
+  const input = {
+    kind: "internal_system",
+    sourceTool: "cron_execution",
+    maintenance: true,
+    jobId: "job",
+    runId: "live",
+  } as const;
+  const prompt = "[cron:job heartbeat-main] " + DEFAULT_PROACTIVE_PROMPT + "\nCurrent time: now";
+  const chat = (id: number) => ({ role: "user" as const, content: "message " + id, timestamp: id });
+  const old = Array.from({ length: 390 }, (_, i) => chat(i));
+  const tick = (runId: string) => ({ ...chat(1), provenance: { ...input, runId } });
+  const history = [...old, ...Array.from({ length: 10 }, (_, i) => tick(String(i))), tick("live")];
+  const projected = projectCronHistory(history, input, prompt);
+  expect(projected.length).toBeLessThan(20);
+  expect(projected).toContain(old.at(-1));
+  expect(projected.at(-1)).toBe(history.at(-1));
+  expect(history).toHaveLength(401);
+  for (const suffix of [
+    "\nAutomation scratch (revision 4):\nsync",
+    "\nPending session notices: hi",
+    "\n\nThe previous attempt was interrupted by a Gateway restart. Continue the unfinished task.",
+    "\nPrevious meaningful automation result: draft",
+  ]) {
+    expect(projectCronHistory(history, input, prompt + suffix)).toBe(history);
+  }
+  expect(projectCronHistory(history, input, prompt, false, true)).toBe(history);
 });

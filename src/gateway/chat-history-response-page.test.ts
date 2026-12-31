@@ -71,6 +71,14 @@ it("defers only native display pages and keeps their pagination until final enco
     },
     { ...params, deferChannelUserDisplay: true },
   );
+  for (const extra of [{ display: false }, { provenance: { kind: "internal_system" } }]) {
+    expect(
+      encodeChatHistoryResponsePage(
+        { messages: [{ ...message, ...extra }] },
+        { ...params, deferChannelUserDisplay: true },
+      ).encodedResponse,
+    ).toBeDefined();
+  }
   expect(ordinary.encodedResponse).toBeDefined();
   expect(ordinary.messages).toEqual([]);
 });

@@ -121,10 +121,11 @@ export async function prepareEmbeddedAttemptHistory(
           attempt.inputProvenance,
           attempt.prompt,
           freshLookup,
+          Boolean(attempt.continuation),
         );
     if (history !== activeSession.messages) {
       log.info(
-        `[trace:cron] historyMessages=${activeSession.messages.length} retained=${history.length} freshLookup=${freshLookup} projectionMs=${Math.round(performance.now() - historyStart)}`,
+        `[trace:cron] historyMessages=${activeSession.messages.length} retained=${history.length} freshLookup=${freshLookup} maintenance=${Boolean(attempt.inputProvenance?.maintenance)} projectionMs=${Math.round(performance.now() - historyStart)}`,
       );
     }
     const prior = await sanitizeSessionHistory({

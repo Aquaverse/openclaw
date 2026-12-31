@@ -5,6 +5,7 @@ import { getChannelPlugin } from "../channels/plugins/index.js";
 import type { ChannelDisplayMention } from "../channels/plugins/types.core.js";
 import { escapeHtml } from "../shared/html-escape.js";
 import { readCanonicalUserChannelIdentityProfileId } from "../state/user-channel-identity-operations.js";
+import { channelMentionCandidate } from "./chat-display-projection.mention-candidate.js";
 import type { GatewayClient, GatewayRequestContext } from "./server-methods/types.js";
 
 const MAX_LINK_LOOKUPS = 20;
@@ -20,7 +21,10 @@ function readDisplayMentionsOutsideCode(
 }
 
 function readChannelMentionSource(value: unknown) {
-  const message = asOptionalRecord(value);
+  const message = channelMentionCandidate(value);
+  if (!message) {
+    return undefined;
+  }
   const metadata = asOptionalRecord(message?.["__openclaw"]);
   const origin = decodeRequesterOrigin(metadata?.requesterOrigin);
   const transport = asOptionalRecord(metadata?.transport);
@@ -30,17 +34,7 @@ function readChannelMentionSource(value: unknown) {
       ? origin.accountId
       : undefined
     : transport?.accountId;
-  const provenance = asOptionalRecord(message?.provenance);
-  // These are captured source facts, never text or the mutable session reply route.
-  if (
-    message?.role !== "user" ||
-    message.display === false ||
-    (provenance && provenance.kind !== "external_user") ||
-    typeof channelId !== "string" ||
-    typeof accountId !== "string" ||
-    !accountId ||
-    (Array.isArray(metadata?.humanMentions) && metadata.humanMentions.length > 0)
-  ) {
+  if (typeof channelId !== "string" || typeof accountId !== "string" || !accountId) {
     return undefined;
   }
   const parse = getChannelPlugin(channelId)?.mentions?.readDisplayMentions;

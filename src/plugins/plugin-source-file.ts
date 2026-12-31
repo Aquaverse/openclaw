@@ -1,4 +1,4 @@
-import { createHash, type Hash } from "node:crypto";
+import { createHash, hash, type Hash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -379,7 +379,12 @@ export function hashPluginSourceFile(
       const pinned = fs.fstatSync(fd, { bigint: true });
       if (
         !pinned.isFile() ||
-        pluginSourceStatIdentity(pinned) !== pluginSourceStatIdentity(desktopEntry)
+        pinned.dev !== desktopEntry.dev ||
+        pinned.ino !== desktopEntry.ino ||
+        pinned.mode !== desktopEntry.mode ||
+        pinned.size !== desktopEntry.size ||
+        pinned.mtimeNs !== desktopEntry.mtimeNs ||
+        pinned.ctimeNs !== desktopEntry.ctimeNs
       ) {
         throw new Error("Desktop plugin file changed during verification");
       }
@@ -404,7 +409,8 @@ function hashPluginSourceDescriptor(
   admittedSize?: number,
 ) {
   const metrics = getPluginGenerationMetrics();
-  const content = prepared ? undefined : createHash("sha256");
+  let content: Hash | undefined;
+  let digest: string | undefined;
   const sizeBytes = prepared?.sizeBytes ?? admittedSize ?? fs.fstatSync(fd).size;
   receipt?.update(String(sizeBytes)).update("\0");
   let position = 0;
@@ -422,7 +428,14 @@ function hashPluginSourceDescriptor(
     }
     const chunk = scratch.subarray(0, length);
     const hashStart = metrics ? performance.now() : 0;
-    content?.update(chunk);
+    // Small dependency files fit in one read. Still check EOF and hash every byte.
+    if (!prepared) {
+      if (length === sizeBytes) {
+        digest = hash("sha256", chunk);
+      } else {
+        (content ??= createHash("sha256")).update(chunk);
+      }
+    }
     receipt?.update(chunk);
     if (metrics) {
       metrics.hashMs += performance.now() - hashStart;
@@ -437,5 +450,7 @@ function hashPluginSourceDescriptor(
       "Plugin source changed while preparing its reload; retry after the edit finishes.",
     );
   }
-  return prepared ?? { contentHash: content!.digest("hex"), sizeBytes };
+  return (
+    prepared ?? { contentHash: digest ?? content?.digest("hex") ?? hash("sha256", ""), sizeBytes }
+  );
 }

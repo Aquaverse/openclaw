@@ -1258,23 +1258,11 @@ else
     plist_set_or_add_bool "$COMPONENT_PLIST" "0:BundleIsRelocatable" false
     plist_set_or_add_bool "$COMPONENT_PLIST" "0:BundleIsVersionChecked" false
 
-    COMPONENT_PKG="$DIST_DIR/.${PRODUCT_FILE_NAME}-component.pkg"
-    rm -f "$COMPONENT_PKG"
-    # Use only codecs supported by the app's existing deployment target.
-    PKG_MIN_OS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist" 2>/dev/null || true)"
-    PKG_COMPRESSION=()
-    if [[ "$PKG_MIN_OS" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
-      PKG_COMPRESSION=(--compression latest --min-os-version "$PKG_MIN_OS")
-    fi
-    PKG_PAYLOAD_START=$SECONDS
-    pkgbuild --root "$PKG_ROOT" ${PKG_COMPRESSION[@]+"${PKG_COMPRESSION[@]}"} \
-      --component-plist "$COMPONENT_PLIST" \
-      --scripts "$PKG_SCRIPTS_DIR" \
-      --identifier "${PKG_BUNDLE_ID}.installer" \
-      --version "$APP_VERSION" \
-      --install-location /Applications \
-      "$COMPONENT_PKG"
-    echo "[build] phase=pkg.payload durationSec=$((SECONDS - PKG_PAYLOAD_START)) minOS=${PKG_MIN_OS:-default} bytes=$(stat -f %z "$COMPONENT_PKG")"
+    # Build directly in productbuild's package path to avoid a second payload copy.
+    PKG_DIST_WORK="$(mktemp -d)"
+    COMPONENT_PKG="$PKG_DIST_WORK/component.pkg"
+    source "$ROOT_DIR/scripts/lib/mac-installer-component.sh"
+    build_mac_installer_component
     rm -f "$COMPONENT_PLIST"
 
   # Wrap the component package in a product archive so Installer.app shows the
@@ -1286,8 +1274,6 @@ else
   # Override with PKG_INSTALLER_TITLE=... if needed.
     PKG_INSTALLER_TITLE="${PKG_INSTALLER_TITLE:-$PRODUCT_DISPLAY_NAME}"
     echo "==> Installer UI product title: $PKG_INSTALLER_TITLE"
-    PKG_DIST_WORK="$(mktemp -d)"
-    cp "$COMPONENT_PKG" "$PKG_DIST_WORK/component.pkg"
     cat > "$PKG_DIST_WORK/distribution.xml" <<DISTXML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
@@ -1315,7 +1301,7 @@ DISTXML
     productbuild --distribution "$PKG_DIST_WORK/distribution.xml" \
       --package-path "$PKG_DIST_WORK" \
       "$PKG_PRODUCT"
-    rm -rf "$PKG_DIST_WORK" "$COMPONENT_PKG"
+    rm -rf "$PKG_DIST_WORK"
     COMPONENT_PKG="$PKG_PRODUCT"
 
     rm -f "$OUT_PKG"

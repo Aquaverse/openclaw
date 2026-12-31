@@ -10,6 +10,7 @@ import type {
 import { jsonUtf8Bytes } from "../infra/json-utf8-bytes.js";
 import { isNormalizedMessageChannel } from "../utils/message-channel-core.js";
 import { mapChatDisplayMessages } from "./chat-display-projection.map.js";
+import { channelMentionCandidate } from "./chat-display-projection.mention-candidate.js";
 import {
   CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES,
   buildOversizedHistoryPlaceholder,
@@ -300,10 +301,12 @@ export function encodeChatHistoryResponsePage(
   if (
     params.deferChannelUserDisplay &&
     page.messages.some((value) => {
-      const message = asOptionalRecord(value);
+      const message = channelMentionCandidate(value);
+      if (!message) {
+        return false;
+      }
       const transport = asOptionalRecord(asOptionalRecord(message?.["__openclaw"])?.transport);
       return (
-        message?.role === "user" &&
         typeof transport?.channel === "string" &&
         typeof transport.accountId === "string" &&
         isNormalizedMessageChannel(transport.channel)

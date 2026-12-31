@@ -13,6 +13,7 @@ import {
   createGatewaySchedulerClock,
   createTestGatewayScheduler,
 } from "../test-utils/gateway-scheduler-clock.js";
+import * as projection from "./diagnostic-controller-projection.js";
 import type { DiagnosticLivenessSample } from "./diagnostic-liveness.js";
 import { withDiagnosticPhase } from "./diagnostic-phase.js";
 import {
@@ -227,6 +228,16 @@ describe("stuck session diagnostics threshold", () => {
     recoverStuckSession = vi.fn();
     vi.spyOn(diagnosticLogger, "isEnabled").mockReturnValue(true);
     warnSpy = vi.spyOn(diagnosticLogger, "warn").mockImplementation(() => undefined);
+  });
+
+  it("does not scan idle controllers for recovery when another session is busy", () => {
+    startHeartbeat();
+    const capture = vi.spyOn(projection, "captureDiagnosticSessionOperation");
+    logSessionStateChange({ sessionKey: "agent:main:quiet", sessionId: "quiet", state: "idle" });
+    logSessionStateChange({ ...session, state: "processing" });
+    vi.advanceTimersByTime(31_000);
+    expect(capture).toHaveBeenCalledWith(expect.objectContaining({ sessionId: session.sessionId }));
+    expect(capture).not.toHaveBeenCalledWith(expect.objectContaining({ sessionId: "quiet" }));
   });
 
   it("does not count a single in-flight turn as queued work without an active run", () => {

@@ -62,6 +62,7 @@ import {
   getDiagnosticSessionState,
   isDiagnosticSessionStateCurrent,
   isIncognitoDiagnosticSession,
+  resolveDiagnosticQueuedBacklog,
   resolveDiagnosticSessionKey,
   pruneDiagnosticSessionStates,
   touchDiagnosticSessionState,
@@ -158,13 +159,6 @@ function pushLimitedDiagnosticLabel(labels: string[], state: SessionState, now: 
   const lastProgress = activity.lastProgressReason ? ` last=${activity.lastProgressReason}` : "";
   labels.push(
     `${label}(${state.state}${workKind},q=${state.queueDepth},age=${ageSeconds}s${lastProgress})`,
-  );
-}
-
-function resolveDiagnosticQueuedBacklog(state: SessionState): number {
-  return Math.max(
-    0,
-    state.queueDepth - (state.state === "processing" && state.activeQueuedTurn ? 1 : 0),
   );
 }
 
@@ -644,6 +638,10 @@ export function startGatewayDiagnosticHeartbeat(
       // Wait probes can expire questions or replace owners. Logging may reenter too;
       // recovery must carry this observation's generation, never a refreshed one.
       if (
+        // Preserve wait probes above. Only processing or queued idle sessions
+        // can trigger recovery, so skip controller scans for all other sessions.
+        (observation.expectedState !== "processing" &&
+          !(observation.expectedState === "idle" && observation.queueDepth > 0)) ||
         recoveryBlocker === "stale_session_state" ||
         !isDiagnosticSessionStateCurrent({
           ...observation,

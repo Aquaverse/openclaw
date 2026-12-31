@@ -315,13 +315,17 @@ describe("Pages navigation identity", () => {
     expect(rail()).toBeNull();
   });
 
-  it("collapses the conversation panel when a rail destination is opened, and never opens a closed one", async () => {
+  it.each([
+    ["fleet", 1],
+    ["nexus-agent-core", 0],
+  ] as const)("leaves folding to the route for managed workspaces: %s", async (pluginId, count) => {
     const state = await fixture();
     const { sidebar } = state;
     state.registrations.navigation = [
       {
         ...state.fleet,
-        key: "fleet/work",
+        pluginId,
+        key: `${pluginId}/work`,
         value: {
           id: "work",
           label: "Work",
@@ -336,7 +340,7 @@ describe("Pages navigation identity", () => {
     await settleLitElement(sidebar);
     const toggle = vi.fn();
     sidebar.onToggleSidebar = toggle;
-    const item = sidebar.querySelector<HTMLElement>("[data-rail-navigation='fleet/work']")!;
+    const item = sidebar.querySelector<HTMLElement>(`[data-rail-navigation='${pluginId}/work']`)!;
     expect(item).not.toBeNull();
     const link = item.querySelector("a")!;
     link.addEventListener("click", (event) => {
@@ -345,11 +349,11 @@ describe("Pages navigation identity", () => {
     });
     sidebar.navigationCollapsed = false;
     link.click();
-    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveBeenCalledTimes(count);
     item.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0, metaKey: true }));
-    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveBeenCalledTimes(count);
     sidebar.navigationCollapsed = true;
     item.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
-    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveBeenCalledTimes(count);
   });
 });

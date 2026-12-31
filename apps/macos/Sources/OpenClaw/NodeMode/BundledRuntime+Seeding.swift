@@ -197,7 +197,7 @@ extension BundledRuntime {
            let info = try? target.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
            info.isRegularFile == true, info.isSymbolicLink == false,
            fileManager.isExecutableFile(atPath: target.path),
-           fileManager.contentsEqual(atPath: target.path, andPath: self.bun.path) {
+           Self.sameExecutableBytes(target, self.bun) {
             return PreparedServiceBun(
                 staged: nil, target: target, backup: nil, previous: previous, replacement: previous)
         }

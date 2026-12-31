@@ -205,7 +205,7 @@ describe("runStartupSessionMaintenanceForTest", () => {
       vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", label);
       schedule(normal);
       if (label === "ai.pepio") {
-        await clock.advanceBy(11750);
+        await clock.advanceBy(44_750);
         expect(sharedStarts()).toHaveLength(0);
       }
       ticks.push(Promise.resolve(clock.advanceBy(250)));

@@ -69,8 +69,26 @@ export function isEmptyMaintenance(source: InputProvenance | undefined, prompt: 
   return (
     end > 0 &&
     prompt.startsWith(DEFAULT_PROACTIVE_PROMPT + "\nCurrent time:", end + 2) &&
-    !/Automation scratch \(revision |Pending session notices:|Previous meaningful automation result/.test(
+    !/Automation scratch \(revision |Pending session notices:|Previous meaningful automation result|The previous attempt was interrupted by a Gateway restart/.test(
       prompt,
+    )
+  );
+}
+
+// Only self-contained mailbox reads. Never narrow a handoff, write or mixed search.
+export function isChatGmailLookup(prompt: string) {
+  const goal = prompt.replace(
+    /(?:不要|无需|禁止)(?:发送邮件|发信|修改|回复|标记已读|删除)(?=$|[，。；、,;\s])/gu,
+    "",
+  );
+  return (
+    goal.length <= 600 &&
+    /\bgmail\b/iu.test(goal) &&
+    /查询|查找|检索|查看|看看|读取|查一下|查下|查查|搜索|列出|有哪些|未读|最近.{0,10}邮件|\b(?:list|search|read|check|show|find|fetch|look up)\b/iu.test(
+      goal,
+    ) &&
+    !/mcp|__|https?:|插件|继续|上次|之前|然后|接着|同时|并且|同步|创建|修改|写入|更新|草稿|回复|转发|通知|投递|发送|删除|标记|归档|移动|下载|日历|表格|文档|文件|网页|联网|浏览器|飞书|钉钉|微信|企业邮箱|其他邮箱|github|slack|notion|outlook|imap|smtp|telegram|whatsapp|calendar|drive|sheets|docs|\b(?:and|then|also|send|write|reply|post|forward|draft|delete|move|archive|mark|label|download|web|browser|continue|sync|jira|teams|discord|signal|search the internet)\b/iu.test(
+      goal,
     )
   );
 }

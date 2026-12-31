@@ -24,7 +24,7 @@ enum GatewayLaunchAgentManager {
             // Services installed before the stable service path still name the per-build Bun.
             guard concrete.first == runtime.bun.resolvingSymlinksInPath().path ||
                 (concrete.first == runtime.serviceBun.resolvingSymlinksInPath().path &&
-                    FileManager.default.contentsEqual(atPath: runtime.serviceBun.path, andPath: runtime.bun.path)),
+                    BundledRuntime.sameExecutableBytes(runtime.serviceBun, runtime.bun)),
                 let entry = GatewayLaunchAgentManager.serviceCLIEntrypoint(concrete),
                 let sqliteLibrary,
                 URL(fileURLWithPath: sqliteLibrary).resolvingSymlinksInPath() ==

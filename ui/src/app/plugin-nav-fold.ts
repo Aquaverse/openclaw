@@ -8,6 +8,10 @@ import type { ShellRouteState } from "./app-host-route-state.ts";
  */
 const NAV_FOLDING_PLUGIN_IDS: ReadonlySet<string> = new Set(["nexus-agent-core"]);
 
+export function pluginFoldsNavigation(pluginId: string): boolean {
+  return NAV_FOLDING_PLUGIN_IDS.has(pluginId);
+}
+
 export function pluginRouteFoldsNavigation(routeState: ShellRouteState, basePath: string): boolean {
   if (routeState.routeId !== "plugin") {
     return false;
@@ -17,5 +21,5 @@ export function pluginRouteFoldsNavigation(routeState: ShellRouteState, basePath
     routeState.location?.pathname,
     basePath,
   );
-  return NAV_FOLDING_PLUGIN_IDS.has(ref.pluginId);
+  return pluginFoldsNavigation(ref.pluginId);
 }

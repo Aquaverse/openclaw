@@ -50,6 +50,21 @@ it("copies small files through owned descriptors with the same bytes, identity a
   expect(fs.readFileSync(target)).toEqual(bytes);
 });
 
+it.each([0, 512, 2_000_001])(
+  "verifies %i bytes against an independent digest and receipt",
+  (size) => {
+    const { source, root, bytes } = fixture(Buffer.alloc(size, 0xab));
+    const receipt = createHash("sha256");
+    expect(hashPluginSourceFile(source, root, receipt)).toEqual({
+      contentHash: createHash("sha256").update(bytes).digest("hex"),
+      sizeBytes: size,
+    });
+    expect(receipt.digest("hex")).toBe(
+      createHash("sha256").update(String(size)).update("\0").update(bytes).digest("hex"),
+    );
+  },
+);
+
 it.skipIf(process.platform !== "darwin")(
   "hashes non-executable medium JS during its bounded transfer",
   () => {

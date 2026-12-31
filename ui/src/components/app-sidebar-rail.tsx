@@ -18,6 +18,7 @@ import {
 } from "../app-navigation.ts";
 import { isMobileNavLayout } from "../app/mobile-nav-layout.ts";
 import { beginNativeWindowDragFromTopInset } from "../app/native-window-drag.ts";
+import { pluginFoldsNavigation } from "../app/plugin-nav-fold.ts";
 import { handleContextMenuEvent } from "../lib/keyboard-shortcuts.ts";
 import { handleNavigationClick } from "../lib/navigation-click.ts";
 import { projectOnlinePresenceViewers, presenceViewerLabel } from "../lib/presence-users.ts";
@@ -208,6 +209,7 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
                     if (
                       !isMobileNavLayout() &&
                       !host.navigationCollapsed &&
+                      !pluginFoldsNavigation(key.split("/")[0] ?? "") &&
                       event.button === 0 &&
                       !event.metaKey &&
                       !event.ctrlKey &&

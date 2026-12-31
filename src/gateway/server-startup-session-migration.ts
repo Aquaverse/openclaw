@@ -58,7 +58,7 @@ export function createGatewaySessionFactsBackfillScheduler(params: {
         scheduler: params.scheduler,
         // The desktop opens the same store for chat.startup. Defer only the
         // optional first facts pass, never schema migration or cron admission.
-        delayMs: process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" ? 12_000 : 250,
+        delayMs: process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" ? 45_000 : 250,
         repeatDelayMs: () => delayMs,
         retryDelayMs: 1_000,
         waitForReady: params.waitForReady,

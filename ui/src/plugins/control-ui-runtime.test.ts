@@ -413,9 +413,12 @@ it.each(["cross-origin", "authenticated HTTP", "pending import"])(
 it.each(["document", "published", "listener"] as const)(
   "preloads authorized config assets before connection from %s config",
   async (source) => {
-    const prefix = assetPath();
+    const pluginId = source === "document" ? "nexus-agent-core" : "review";
+    const grantPath = grants()[0]!.path.replace("/review/", "/" + pluginId + "/");
+    const prefix = grantPath + "one/";
     const descriptor = {
       ...pluginDescriptor("one", `${prefix}index.js`),
+      pluginId,
       styles: [`${prefix}index.css`],
       imports: [`${prefix}chunk.js`],
     };
@@ -426,7 +429,7 @@ it.each(["document", "published", "listener"] as const)(
       basePath: "",
       pluginControlUiModules: modules,
       pluginAssetsRequireAuth: true,
-      pluginFrameGrants: granted ? grants() : [],
+      pluginFrameGrants: granted ? [{ pluginId, match: "prefix" as const, path: grantPath }] : [],
     });
     const fetchMock = vi.fn(async () => Response.json(bootstrap()));
     vi.stubGlobal("fetch", fetchMock);
@@ -453,6 +456,9 @@ it.each(["document", "published", "listener"] as const)(
         expect(fetchMock).not.toHaveBeenCalled();
       }
       const first = links();
+      if (pluginId === "nexus-agent-core") {
+        expect(first.every((link) => link.fetchPriority === "high")).toBe(true);
+      }
       expect(first.map((link) => [new URL(link.href).pathname, link.rel])).toEqual([
         [descriptor.entryUrl, "modulepreload"],
         [descriptor.imports[0], "modulepreload"],
@@ -475,7 +481,7 @@ it.each(["document", "published", "listener"] as const)(
       await config.refresh();
       expect(links()).toEqual([]);
       expect(runtime.errors).toContainEqual(
-        diagnostic("Native plugin assets must be served by this web app’s Gateway."),
+        diagnostic("Native plugin assets must be served by this web app’s Gateway.", pluginId),
       );
       modules = [];
       await config.refresh();

@@ -68,6 +68,7 @@ import { buildEmbeddedAttemptToolRunContext } from "./attempt-tool-run-context.j
 import type { EmbeddedRunAttemptInternalParams } from "./internal-params.js";
 import {
   isChatGitHubLookup,
+  isChatGmailLookup,
   isEmptyMaintenance,
   isScheduledGitHubLookup,
 } from "./scheduled-tool-plan.js";
@@ -290,6 +291,19 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     !attempt.continuation &&
     isEmptyMaintenance(attempt.inputProvenance, attempt.prompt);
   const narrowDiscovery = githubLookup || emptyMaintenance;
+  const standaloneChat =
+    !narrowDiscovery &&
+    !scheduledCheck &&
+    !forceDirectMessageTool &&
+    !attempt.continuation &&
+    !toolPolicyRestrictsTools({ allow: attempt.toolsAllow }) &&
+    resolveModelCallUrgency(attempt) === "foreground";
+  const prompt = attempt.prompt?.trim() ?? "";
+  const gmailLookup =
+    standaloneChat &&
+    (attempt.inputProvenance?.kind === "external_user" ||
+      (!attempt.inputProvenance && attempt.trigger === "user")) &&
+    isChatGmailLookup(prompt);
   if (emptyMaintenance) {
     log.info(
       "[cron-check] discovery=empty-maintenance mcp=skipped channels=skipped webSearch=skipped",
@@ -302,7 +316,8 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     resolveNativeWebSearchRoute({
       ...buildConversationContext(),
       agentId: params.setup.sessionAgentId,
-      webSearchEnabled: !narrowDiscovery && attempt.toolOverrides?.webSearch !== false,
+      webSearchEnabled:
+        !narrowDiscovery && !gmailLookup && attempt.toolOverrides?.webSearch !== false,
       sandboxToolPolicy: params.setup.sandbox?.tools,
       authStore: attempt.authProfileStore,
       preparedRequesterPolicy: runtimeCapabilityProfile.policy,
@@ -386,7 +401,8 @@ export async function prepareEmbeddedAttemptToolBase(params: {
         requireWorkspaceOnly: attempt.requireWorkspaceOnly,
         sessionReadScopeKey: attempt.sessionReadScopeKey,
         sessionConfigSource: attempt.oneShotCliRun ? "pinned" : "runtime",
-        webSearchEnabled: !narrowDiscovery && attempt.toolOverrides?.webSearch !== false,
+        webSearchEnabled:
+          !narrowDiscovery && !gmailLookup && attempt.toolOverrides?.webSearch !== false,
         onWebSearchConfiguration: (configured) => {
           webSearchUnconfigured =
             !configured &&
@@ -486,14 +502,6 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     ...(attempt.permissionChange?.baseExecOverrides ?? attempt.execOverrides),
   };
   const toolPreparationStart = performance.now();
-  const standaloneChat =
-    !narrowDiscovery &&
-    !scheduledCheck &&
-    !forceDirectMessageTool &&
-    !attempt.continuation &&
-    !toolPolicyRestrictsTools({ allow: attempt.toolsAllow }) &&
-    resolveModelCallUrgency(attempt) === "foreground";
-  const prompt = attempt.prompt?.trim() ?? "";
   // This selects discovery only. Do not infer a tool policy from quoted text.
   const textOnly =
     standaloneChat &&
@@ -508,7 +516,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
         /(?:^|[，,、。；;！!？?]\s*)(?:请\s*)?(?:(?:不要|无需|不|禁止)(?:调用|使用)(?:任何)?工具|do not (?:use|call) (?:any )?tools)(?=\s*(?:$|[，,、。；;！!.]))/iu.test(
           prompt,
         )));
-  const chatLookup = standaloneChat && !textOnly && isChatGitHubLookup(prompt);
+  const chatLookup = standaloneChat && !textOnly && (gmailLookup || isChatGitHubLookup(prompt));
   if (textOnly) {
     log.info("[trace:mcp] discovery=chat-text-only mcp=skipped");
   }
@@ -540,18 +548,24 @@ export async function prepareEmbeddedAttemptToolBase(params: {
   try {
     const toolsRaw = await constructTools(params.setup.sessionPermissionPolicy, toolAbortSignal);
     if (!mcpDiscovery) {
-      const skip = ["github_read", "github_search"].every((name) =>
+      const readers = gmailLookup
+        ? ["gmail_accounts", "gmail_search", "gmail_read"]
+        : ["github_read", "github_search"];
+      const skip = readers.every((name) =>
         toolsRaw.some((tool) => {
           if (tool.name !== name) {
             return false;
           }
           const owner = classifyAgentToolSource(tool);
-          return owner.source === "openclaw" && owner.sourceName === "github";
+          return (
+            owner.source === "openclaw" &&
+            owner.sourceName === (gmailLookup ? "google-workspace" : "github")
+          );
         }),
       );
       mcpDiscovery = discover(skip);
       log.info(
-        `[trace:mcp] discovery=chat-github-read mcp=${skip ? "skipped" : "enabled"} toolPreparationMs=${Math.round(performance.now() - toolPreparationStart)}`,
+        `[trace:mcp] discovery=chat-${gmailLookup ? "gmail" : "github"}-read mcp=${skip ? "skipped" : "enabled"} toolPreparationMs=${Math.round(performance.now() - toolPreparationStart)}`,
       );
     }
     return {

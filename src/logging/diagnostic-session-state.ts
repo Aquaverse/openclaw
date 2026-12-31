@@ -302,3 +302,10 @@ export function isDiagnosticSessionStateCurrent(params: {
     (params.state === undefined || state.state === params.state)
   );
 }
+
+export function resolveDiagnosticQueuedBacklog(state: SessionState): number {
+  return Math.max(
+    0,
+    state.queueDepth - (state.state === "processing" && state.activeQueuedTurn ? 1 : 0),
+  );
+}
