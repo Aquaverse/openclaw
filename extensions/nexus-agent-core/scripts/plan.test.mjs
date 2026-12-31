@@ -113,6 +113,7 @@ test("persist review separately, suppress tomorrow's reminder and protect custom
   }
   const again = plan({ values: sheet, events: [], followUp: [base.id] });
   assert.equal(again.weekly[0].status, "待核");
+  assert.doesNotMatch(again.weekly[0].next, /verify/);
   assert.deepEqual(again.drafts, []);
   assert.deepEqual(again.reviewWrites, []);
   const fixed = plan({
@@ -336,4 +337,29 @@ test("coverage distinguishes partial, denied and unsearched channels from checke
     }).missingChannels,
     [],
   );
+});
+
+test("bind the exact personal owner with optional spacing and keep the action when metadata is missing", () => {
+  const event = {
+    ...base,
+    title: "办公任务全链路复验",
+    owner: "Reviewer本人；Helper 协调修复",
+    priority: undefined,
+    status: undefined,
+    due: "2026-12-24T18:00:00+08:00",
+  };
+  const input = { events: [event], workbenchOwner: "Reviewer" };
+  const result = plan(input);
+  assert.equal(result.workbench.length, 1);
+  assert.equal(result.workbench[0].goal.deadline, event.due);
+  assert.deepEqual(plan({ ...input, workbenchOwner: "Helper" }).workbench, []);
+  assert.deepEqual(plan({ ...input, workbenchOwner: "Rev" }).workbench, []);
+  assert.deepEqual(
+    plan({ ...input, events: [{ ...event, owner: "Reviewer本人代理" }] }).workbench,
+    [],
+  );
+  assert.equal(result.weekly[0].status, "待核");
+  assert.match(result.deliveries[0].tasks[0].next, /verify/);
+  assert.match(result.summary, /verify.*缺少字段/);
+  assert.deepEqual(plan(input), result);
 });

@@ -1,6 +1,8 @@
 // Task tools against the real kernel on in-memory SQLite (DESIGN section 7: de-duplication, idempotency, binding).
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "vitest";
 import { createEventBridge, type TaskChangedPayload } from "../events.js";
 import type { TaskStore } from "../store/host.js";
@@ -337,30 +339,67 @@ describe("task tools", () => {
       "no_principal",
     );
   });
-  it("keeps a reserved personal follow-up in its own workbench with its exact deadline on replay", async () => {
-    const principal = { ownerId: "personal-reviewer" };
-    const call = make("agent:main:review", principal, true);
-    const kind = "project_follow_up";
-    const { operationToken } = await call("nexus_task_reserve", { kind });
-    const input = {
-      kind,
-      operationToken,
-      title: "办公任务全链路复验",
-      goal: { text: "完成复验", deadline: "2026-12-24T18:00:00+08:00" },
-      entities: { sourceId: "review#1", owner: "Reviewer 本人；Helper 协调修复" },
-    };
-    const created = await call("nexus_task_create", input);
-    assert.equal(created.created, true);
-    assert.equal((await call("nexus_task_create", input)).taskId, created.taskId);
-    const workId = created.workId;
-    assert.ok(typeof workId === "string");
-    const view = kernel.workGet({ principal, workId, now: clock, eventLimit: 10 });
-    assert.ok(view);
-    assert.equal(view.tasks.length, 1);
-    assert.equal(view.tasks[0]?.title, input.title);
-    assert.equal(deadlineOf(view, []), Date.UTC(2026, 11, 24, 10));
-    assert.ok(!kernel.workGet({ principal: owner, workId, now: clock, eventLimit: 10 }));
-  });
+  it.each(["Reviewer", "Peer"])(
+    "keeps %s's follow-up in its own workbench with its deadline on replay",
+    async (name) => {
+      const principal = { ownerId: name };
+      const call = make("agent:main:review", principal, true);
+      const kind = "project_follow_up";
+      const { operationToken } = await call("nexus_task_reserve", { kind });
+      const planner = fileURLToPath(
+        new URL("../../skills/project-tracker/plan.mjs", import.meta.url),
+      );
+      const task = {
+        id: "review#1",
+        title: "办公任务全链路复验",
+        next: "完成复验",
+        due: "2026-12-24T18:00:00+08:00",
+        owner: "Reviewer本人；Helper 协调修复",
+        source: "meeting#1",
+        at: "2026-12-21T08:00:00Z",
+      };
+      const peer = { ...task, id: "review#2", title: "其他复验", owner: "Peer 本人" };
+      const expected = name === "Reviewer" ? task : peer;
+      const other = { ownerId: name === "Reviewer" ? "Peer" : "Reviewer" };
+      const planned: unknown = JSON.parse(
+        execFileSync("node", [planner], {
+          input: JSON.stringify({
+            workbenchOwner: name,
+            events: [task, peer],
+          }),
+          encoding: "utf8",
+        }),
+      );
+      assert.ok(
+        planned &&
+          typeof planned === "object" &&
+          "workbench" in planned &&
+          Array.isArray(planned.workbench),
+      );
+      assert.equal(planned.workbench.length, 1);
+      const draft: unknown = planned.workbench[0];
+      assert.ok(draft && typeof draft === "object" && "title" in draft && "kind" in draft);
+      const input = { ...draft, operationToken };
+      assert.equal(input.title, expected.title);
+      assert.equal(input.kind, kind);
+      const created = await call("nexus_task_create", input);
+      assert.equal(created.created, true);
+      assert.equal((await call("nexus_task_create", input)).taskId, created.taskId);
+      const readback = await call("nexus_task_get", { taskId: created.taskId });
+      assert.equal(readback.deadlineAt, Date.parse(task.due));
+      const filter = { keyword: expected.title, now: clock, limit: 50, offset: 0 };
+      assert.equal(kernel.workList({ ...filter, principal }).total, 1);
+      assert.equal(kernel.workList({ ...filter, principal: other }).total, 0);
+      const workId = created.workId;
+      assert.ok(typeof workId === "string");
+      const view = kernel.workGet({ principal, workId, now: clock, eventLimit: 10 });
+      assert.ok(view);
+      assert.equal(view.tasks.length, 1);
+      assert.equal(view.tasks[0]?.title, input.title);
+      assert.equal(deadlineOf(view, []), Date.UTC(2026, 11, 24, 10));
+      assert.ok(!kernel.workGet({ principal: owner, workId, now: clock, eventLimit: 10 }));
+    },
+  );
   it("projects dated tasks, explicit blockers and result notes without executing goal.steps", async () => {
     const call = make("agent:main:work", owner, true);
     const kind = "review_plan";

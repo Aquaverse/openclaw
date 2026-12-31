@@ -226,7 +226,9 @@ export function plan({
         review.push({ id: task.id, reason, missing });
       }
       task.status = "待核";
-      task.next = "请核对：" + reason;
+      task.next = [!conflict && !retained && task.next, "请核对：" + reason]
+        .filter(Boolean)
+        .join(" · ");
     }
     if (reason !== previous || Boolean(priorReview) !== Boolean(reason)) {
       if (!hasReview && !reviewWrites.length) {
@@ -309,7 +311,8 @@ export function plan({
     for (const task of weekly) {
       const record = rows.get(task.id).row;
       const lead = task.owner.split(/[;；]/u)[0].trim();
-      const personal = task.owner === owner || lead === owner + " 本人";
+      const personal =
+        task.owner === owner || (lead.endsWith("本人") && lead.slice(0, -2).trimEnd() === owner);
       if (
         !personal ||
         !groups.has(task.id) ||
