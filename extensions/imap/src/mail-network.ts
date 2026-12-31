@@ -5,6 +5,9 @@ export function mailFailure(error: unknown) {
   const detail = asOptionalRecord(error);
   const message = error instanceof Error ? error.message : "";
   const code = detail?.code;
+  if (code === "LiteralTooLarge") {
+    return "literal-limit";
+  }
   if (detail?.authenticationFailed || code === "EAUTH" || detail?.responseCode === 535) {
     return "auth";
   }
@@ -105,7 +108,7 @@ export function imapRoute(proxy: string | undefined, secure: boolean) {
 
 export function logMailAttempt(
   protocol: "imap" | "smtp",
-  operation: "connect" | "verify" | "send",
+  operation: "connect" | "verify" | "send" | "session",
   proxy: string | undefined,
   start: number,
   result: ReturnType<typeof mailFailure> | "ok",

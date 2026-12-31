@@ -34,6 +34,7 @@ vi.mock("imapflow", () => ({
     constructor(options: unknown) {
       imap.options(options);
     }
+    on = vi.fn();
     connect = imap.connect;
     mailboxOpen = imap.mailboxOpen;
     search = imap.search;

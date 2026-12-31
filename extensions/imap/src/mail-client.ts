@@ -40,6 +40,11 @@ async function openImap(account: ImapAccountConfig, assertCurrent?: () => void, 
       maxLiteralSize: MAX_READ_BYTES + 8_192,
       maxResponseSize: MAX_READ_BYTES + 32_768,
     });
+    // ImapFlow closes the connection and rejects pending commands on a stream
+    // error. Consume the event as well so it cannot terminate the Gateway.
+    client.on("error", (error: Error) => {
+      logMailAttempt("imap", "session", proxy, start, mailFailure(error));
+    });
     try {
       await client.connect();
       logMailAttempt("imap", "connect", proxy, start, "ok");
@@ -348,13 +353,13 @@ export async function readEmail(account: ImapAccountConfig, uid: number, mailbox
     await openReadMailbox(client, selectedMailbox);
     const message = await client.fetchOne(
       uid.toString(),
-      { uid: true, source: true },
+      { uid: true, size: true, source: { maxLength: MAX_READ_BYTES + 1 } },
       { uid: true },
     );
     if (!message || !message.source) {
       throw new Error(`Email UID ${uid} was not found`);
     }
-    if (message.source.byteLength > MAX_READ_BYTES) {
+    if ((message.size ?? 0) > MAX_READ_BYTES || message.source.byteLength > MAX_READ_BYTES) {
       throw new Error(`Email UID ${uid} exceeds the 1 MB read limit`);
     }
     const parsed = await simpleParser(message.source);
