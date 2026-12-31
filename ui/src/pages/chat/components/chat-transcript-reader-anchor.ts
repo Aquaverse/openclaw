@@ -297,7 +297,7 @@ export class TranscriptReaderAnchor {
    * scroll and resize delivery, so the record describes the layout the next size change starts
    * from. `refresh` re-reads a record the reader is still inside, after its row's layout changed.
    */
-  captureReaderContent(refresh = false): void {
+  captureReaderContent(refresh: boolean | "settled" = false): void {
     const element = this.host.scrollElement;
     if (!element?.clientHeight) {
       this.readerContent = null;
@@ -391,7 +391,9 @@ export class TranscriptReaderAnchor {
     // settled layout once the row's running animations end; a size change mid-animation stays
     // approximate. Activity shimmer never ends and moves nothing; a finished animation that
     // fills forwards is already settled.
-    if (this.animatedRow === row) {
+    // An already resolved finished promise can still be reported as running.
+    // Only scroll/resize can arm another observation, never its own completion.
+    if (refresh === "settled" || this.animatedRow === row) {
       return;
     }
     const animations = row
@@ -407,7 +409,7 @@ export class TranscriptReaderAnchor {
         if (this.animatedRow === row) {
           this.animatedRow = null;
           if (this.readerContent?.row === row) {
-            this.captureReaderContent(true);
+            this.captureReaderContent("settled");
           }
         }
       });

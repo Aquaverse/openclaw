@@ -99,3 +99,51 @@ it.each([
     expect(viewport.scrollTop).toBe(scrollTop);
   },
 );
+
+it("settles an entering row once even when the browser still reports a running animation", async () => {
+  const viewport = document.body.appendChild(document.createElement("div"));
+  onTestFinished(() => viewport.remove());
+  viewport.style.height = "100px";
+  const row = viewport.appendChild(document.createElement("div"));
+  const text = row.appendChild(document.createElement("div"));
+  text.style.height = "120px";
+  const virtualizer = new Virtualizer<HTMLDivElement, HTMLElement>({
+    count: 1,
+    estimateSize: () => 120,
+    getScrollElement: () => viewport,
+    initialRect: { width: 300, height: 100 },
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  });
+  virtualizer.elementsCache.set(0, row);
+  const anchor = new TranscriptReaderAnchor(
+    {
+      virtualizer,
+      layout: new TranscriptLayoutOwner(() => {}),
+      offsetState: new TranscriptOffsetState(),
+      renderer: { columnElement: row, queueAfterCommit: () => {} },
+      initialRange: { pending: false },
+      prependAnchor: { messageKey: null },
+      headerHeight: 0,
+      scrollElement: viewport,
+      contentElement: row,
+    },
+    () => {},
+  );
+  const animation = text.animate({ opacity: [0, 1] }, 100);
+  animation.finish();
+  await animation.finished;
+  Object.defineProperty(animation, "playState", { value: "running" });
+  // Bound the stale browser response so a regression cannot starve the test runner.
+  const query = vi.spyOn(row, "getAnimations").mockReturnValue([]);
+  for (let i = 0; i < 10; i++) {
+    query.mockClear().mockReturnValueOnce([animation]).mockReturnValueOnce([animation]);
+    anchor.captureReaderContent(true);
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    expect(query).toHaveBeenCalledTimes(1);
+    query.mockReset().mockReturnValue([]);
+  }
+});
