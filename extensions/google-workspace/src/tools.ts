@@ -3,6 +3,7 @@ import { wrapExternalContent } from "openclaw/plugin-sdk/security-runtime";
 import { textResult } from "openclaw/plugin-sdk/tool-results";
 import { projectGmailMessage } from "./gmail-message.js";
 import { gmailPlacement, verifyGmailPlacement } from "./gmail-placement.js";
+import { checkLegacyGmailRoute, registerGmailRouting } from "./gmail-routing.js";
 import { downloadGmailAttachment } from "./google-file-transfer.js";
 import {
   GmailSelectionError,
@@ -633,10 +634,20 @@ export function registerGmailTools(api: OpenClawPluginApi) {
     { name: "gmail_trash", workspaceAccess: false },
   );
 
+  registerGmailRouting(api);
   api.on("before_tool_call", async (event, context) => {
     const action = gmailActionForTool(event.toolName);
     if (!action) {
-      return undefined;
+      const params = record(event.params);
+      const route = await checkLegacyGmailRoute(
+        api,
+        event.toolName,
+        params.account,
+        context?.trigger === "cron",
+      );
+      return typeof route === "string"
+        ? { requireApproval: approvalForAction(route, params) }
+        : route;
     }
     const params = record(event.params);
     let credential: GmailCredential;

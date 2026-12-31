@@ -34,12 +34,13 @@ function writeToolPlugin(params: {
   root: string;
   id: string;
   events: string;
+  toolName?: string;
   failure?: "import" | "registration";
   workspaceAccess?: boolean | "execute";
   factoryReadsWorkspace?: boolean;
   webSearchProviderId?: string;
 }): string {
-  const toolName = `${params.id}_tool`;
+  const toolName = params.toolName ?? `${params.id}_tool`;
   const { webSearchProviderId } = params;
   fs.mkdirSync(params.root, { recursive: true });
   const writeJson = (name: string, value: unknown) =>
@@ -438,3 +439,35 @@ it("lets Gateway callbacks run before cold discovery completes without losing to
     expect(readEvents(events, "factory")).toHaveLength(2);
   });
 });
+
+it.each(["gmail_message_get", "gmail_message_send"])(
+  "admits one legacy fallback for %s",
+  async (toolName) => {
+    await withInspectionState(async (state) => {
+      const events = state.path("gmail-events.jsonl");
+      const ids =
+        toolName === "gmail_message_get"
+          ? ["gmail", "tangleclaw-google-oauth"]
+          : ["tangleclaw-google-oauth", "gmail"];
+      const paths = ids.map((id) =>
+        writeToolPlugin({ root: state.path(id), id, events, toolName }),
+      );
+      const config: OpenClawConfig = { plugins: pluginConfig(paths, ids) };
+      const scope = toolScope(config, state.workspaceDir, [toolName]);
+      const loadContext = resolvePluginRuntimeLoadContext({ config, env: process.env });
+      await using lease = await inspectionLease({ loadContext, scopes: [scope] });
+      const tools = withPluginRuntimeRegistryScope(lease.registry, () =>
+        resolveOpenClawPluginToolsForOptions({
+          options: { config, workspaceDir: state.workspaceDir, pluginToolAllowlist: [toolName] },
+          resolvedConfig: config,
+        }),
+      );
+      expect(tools.map((t) => t.name)).toEqual([toolName]);
+      await tools[0]!.execute("fallback", {});
+      expect(readEvents(events, "execute")).toHaveLength(1);
+      expect(
+        lease.registry?.diagnostics.filter((d) => d.message.includes("plugin tool name conflict")),
+      ).toEqual([]);
+    });
+  },
+);

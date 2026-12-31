@@ -54,7 +54,7 @@ import {
   samePluginToolSource,
 } from "./tool-inspection-state.js";
 import { setPluginToolMeta } from "./tool-metadata.js";
-import { recordToolDiagnostic } from "./tool-registration-diagnostics.js";
+import { describeToolConflict, recordToolDiagnostic } from "./tool-registration-diagnostics.js";
 import { preparePluginToolRegistry } from "./tool-registry-facts.js";
 import type { OpenClawPluginToolContext } from "./types.js";
 
@@ -670,16 +670,14 @@ function* resolvePluginToolsFromRegistry(
         }
         if (existingNormalized.has(normalizedToolName)) {
           if (!params.suppressNameConflicts) {
-            const active = pluginToolOwnersByName.get(normalizedToolName);
-            const message = [
-              `plugin tool name conflict (${entry.pluginId}): ${toolName}`,
-              active ? `activePlugin=${active.pluginId}` : "activeOwner=preexisting",
-              `skippedPlugin=${entry.pluginId}`,
-              ...(active ? [`activeSource=${JSON.stringify(active.source)}`] : []),
-              `skippedSource=${JSON.stringify(entry.source)}`,
-              "resolution=keep_first",
-            ].join(" ");
-            reportError(entry, message, true);
+            const message = describeToolConflict(
+              entry,
+              pluginToolOwnersByName.get(normalizedToolName),
+              toolName,
+            );
+            if (message) {
+              reportError(entry, message, true);
+            }
           }
           continue;
         }
