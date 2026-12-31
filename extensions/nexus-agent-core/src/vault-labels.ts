@@ -2,6 +2,7 @@
 // Library list and detail pane, the file dialog of an older console page — reads these maps, so an enum never reaches the
 // screen as an English identifier inside a Chinese UI. The message keys live in i18n.ts.
 import { tr, type Lang, type MsgKey } from "./i18n.js";
+import type { VaultExtractionStatus } from "./store/vault-text-types.js";
 import type { VaultFileRecord } from "./store/vault-types.js";
 import { textFileExtension } from "./vault-kind.js";
 
@@ -45,3 +46,26 @@ export const vaultOriginLabel = (
   file: Pick<VaultFileRecord, "collection" | "source">,
 ): string =>
   `${tr(lang, VAULT_COLLECTION_LABEL[file.collection])} · ${tr(lang, VAULT_SOURCE_LABEL[file.source])}`;
+
+/** The "Text" column and the dialogs show extraction in the same words. */
+export function extractionLabel(
+  status: Pick<VaultExtractionStatus, "state" | "failureCode"> | undefined,
+): { key: MsgKey; tone: "" | "pending" | "bad" } | undefined {
+  switch (status?.state) {
+    case "ready":
+      return status.failureCode === "truncated"
+        ? { key: "files.tx.partial", tone: "" }
+        : { key: "files.tx.ready", tone: "" };
+    case "pending":
+    case "running":
+      return { key: "files.tx.pending", tone: "pending" };
+    case "failed":
+      return { key: "files.tx.failed", tone: "bad" };
+    case "skipped":
+      return { key: "files.tx.skipped", tone: "pending" };
+    case "rejected":
+      return { key: "files.tx.rejected", tone: "pending" };
+    default:
+      return undefined;
+  }
+}

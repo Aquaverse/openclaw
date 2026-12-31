@@ -27,6 +27,40 @@ describe("files content search", () => {
     expect(f.container.querySelector('button[data-nx-act="file-search"]')).not.toBeNull();
   });
 
+  it("explains policy exclusions on the ordinary copy and in empty content search", async () => {
+    const f = fixture(
+      {
+        files: [
+          file({ displayName: "ordinary.txt" }),
+          file({ id: "F2", displayName: "unrelated.txt" }),
+        ],
+        extraction: { F1ABC: { state: "skipped" } },
+        search: {
+          items: [],
+          total: 0,
+          mode: "fts",
+          unindexed: { pending: 0, failed: 0, unsupported: 0 },
+        },
+      },
+      props,
+      false,
+    );
+    await flush();
+    expect(f.container.querySelector('[data-nx-id="F1ABC"]')?.textContent).toContain(
+      "正文搜索受限",
+    );
+    expect(f.container.querySelector('[data-nx-id="F2"]')?.textContent).not.toContain(
+      "正文搜索受限",
+    );
+    click(f.container, 'button[data-nx-act="file-search"]');
+    const dialog = f.dialog();
+    dialog.querySelector("input")!.value = "amber-history-827";
+    buttonByText(dialog, "搜索")!.click();
+    await flush();
+    expect(dialog.textContent).toContain("按文件名");
+    expect(dialog.textContent).not.toContain("ordinary.txt");
+  });
+
   it("searches by content, shows files only, and warns about files that could not be searched", async () => {
     const f = fixture(
       {

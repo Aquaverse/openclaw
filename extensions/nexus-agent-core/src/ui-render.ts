@@ -28,7 +28,7 @@ import {
   presetRange,
   type TaskFilter,
 } from "./task-query.js";
-import { VAULT_STATE_LABEL, vaultTypeLabel } from "./vault-labels.js";
+import { extractionLabel, VAULT_STATE_LABEL, vaultTypeLabel } from "./vault-labels.js";
 import {
   FILE_TABS,
   fileDownloadable,
@@ -645,27 +645,6 @@ export type FilesViewData = {
   /** Text extraction per file id (nexus.vault.list); absent when the gateway does not report it. */
   extraction?: Readonly<Record<string, VaultExtractionStatus>>;
 };
-
-/** The "Text" column and the dialogs show extraction in the same words. */
-export function extractionLabel(
-  status: Pick<VaultExtractionStatus, "state" | "failureCode"> | undefined,
-): { key: MsgKey; tone: "" | "pending" | "bad" } | undefined {
-  switch (status?.state) {
-    case "ready":
-      return status.failureCode === "truncated"
-        ? { key: "files.tx.partial", tone: "" }
-        : { key: "files.tx.ready", tone: "" };
-    case "pending":
-    case "running":
-      return { key: "files.tx.pending", tone: "pending" };
-    case "failed":
-      return { key: "files.tx.failed", tone: "bad" };
-    case "rejected":
-      return { key: "files.tx.rejected", tone: "pending" };
-    default:
-      return undefined;
-  }
-}
 
 const FAILURE_REASON = {
   unsupported_type: "files.fc.unsupported_type",

@@ -286,6 +286,49 @@ describe("vault text queue and content search", () => {
     assert.deepEqual(names(search(A, "hunter2hunter2")), ["notes.txt"]);
   });
 
+  it("reports restricted active copies across sensitive A/B/A history and reindexes when eligible", async () => {
+    const first = "quartz-history-721";
+    const second = "amber-history-827";
+    const history = await upload(A, "history.txt", first);
+    for (const content of [second, first]) {
+      const result = await svc.replace(A, {
+        fileId: history.id,
+        bytes: bytes(content),
+        importedBy: "operator",
+      });
+      assert.equal(result.outcome, "ok");
+    }
+    const mark = (sensitivity: "sensitive" | "normal") =>
+      kernel.vaultSetSensitivity({
+        principal: A,
+        fileId: history.id,
+        now: ++clock,
+        sensitivity,
+        by: "user",
+      });
+    mark("sensitive");
+    kernel.vaultTrash({ principal: A, fileId: history.id, now: ++clock });
+    const a = await upload(A, "ordinary-a.txt", first);
+    const b = await upload(A, "ordinary-b.txt", second);
+    for (const [copy, query] of [
+      [a, first],
+      [b, second],
+    ] as const) {
+      assert.equal(statusOf(A, copy.objectId)?.state, "skipped");
+      assert.deepEqual(names(search(A, query)), []);
+    }
+    await upload(B, "independent.txt", second);
+    assert.deepEqual(names(search(B, second)), ["independent.txt"]);
+    kernel.vaultRestore({ principal: A, fileId: history.id, now: ++clock });
+    assert.deepEqual(names(search(A, second)), []);
+    mark("normal");
+    await svc.extract(A);
+    assert.deepEqual(names(search(A, first)), ["history.txt", "ordinary-a.txt"]);
+    assert.deepEqual(names(search(A, second)), ["ordinary-b.txt"]);
+    kernel.vaultTrash({ principal: A, fileId: history.id, now: ++clock });
+    assert.deepEqual(names(search(A, first)), ["ordinary-a.txt"]);
+  });
+
   it("hides the text of an object while ANY file that references it is sensitive", async () => {
     const first = await upload(A, "shared one.txt", "shared bytes zebra-quartz");
     assert.deepEqual(names(search(A, "zebra-quartz")), ["shared one.txt"]);

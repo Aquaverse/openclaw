@@ -316,6 +316,7 @@ export async function loadView(
         list = await listFiles({ ...route, page });
       }
       let files: VaultFileRecord[] = list.items;
+      let extraction = list.extraction;
       const query: FileQuery = {
         tab: route.tab,
         name: route.name,
@@ -330,10 +331,16 @@ export async function loadView(
       const linkedId = route.file;
       if (linkedId && !files.some((file) => file.id === linkedId)) {
         const linked = await optional(() =>
-          request<{ file: VaultFileRecord }>("nexus.vault.get", { fileId: linkedId }),
+          request<{ file: VaultFileRecord; extraction?: VaultExtractionStatus | null }>(
+            "nexus.vault.get",
+            { fileId: linkedId },
+          ),
         );
         if (linked?.file.id === linkedId) {
           files = [linked.file, ...files];
+          if (linked.extraction) {
+            extraction = { ...extraction, [linkedId]: linked.extraction };
+          }
         }
       }
       return {
@@ -342,6 +349,7 @@ export async function loadView(
           {
             files,
             total: list.total,
+            ...(extraction ? { extraction } : {}),
             query,
             stats,
           },
@@ -353,7 +361,7 @@ export async function loadView(
           preferences: [],
           evidence: [],
           files,
-          ...(list.extraction ? { extraction: list.extraction } : {}),
+          ...(extraction ? { extraction } : {}),
         },
         ...(route.file === undefined ? {} : { selected: route.file }),
       };

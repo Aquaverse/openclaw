@@ -1,4 +1,5 @@
 import { tr, DEFAULT_LANG, type Lang, type MsgKey } from "./i18n.js";
+import type { VaultExtractionStatus } from "./store/vault-text-types.js";
 import type { VaultFileRecord, VaultStatsResult } from "./store/vault-types.js";
 import { esc } from "./ui-render.js";
 import { VAULT_COLLECTION_LABEL, VAULT_STATE_LABEL } from "./vault-labels.js";
@@ -15,6 +16,7 @@ import {
 export type FilesPageData = {
   files: readonly VaultFileRecord[];
   total: number;
+  extraction?: Readonly<Record<string, VaultExtractionStatus>>;
   query: FileQuery;
   stats: Pick<VaultStatsResult, "files" | "objectBytes" | "reservedBytes">;
 };
@@ -85,12 +87,17 @@ function marker(act: string, id: string | undefined, className: string, inner: s
   return `<button class="${className}" data-nx-act="${act}"${id === undefined ? "" : ` data-nx-id="${esc(id)}"`}>${inner}</button>`;
 }
 
-function row(file: VaultFileRecord, query: FileQuery, lang: Lang): string {
+function row(file: VaultFileRecord, { query, extraction }: FilesPageData, lang: Lang): string {
   const on = query.file === file.id ? " on" : "";
   // The date sits at the right end of the title row; the meta line says where the file lives and how big it is.
   const meta = [file.folder || tr(lang, COLLECTION_LABEL[file.collection]), formatBytes(file.size)];
   const tags = [
     file.sensitivity === "sensitive" ? tr(lang, "files.tag.sensitive") : "",
+    file.state === "active" &&
+    file.sensitivity === "normal" &&
+    extraction?.[file.id]?.state === "skipped"
+      ? tr(lang, "files.tx.skipped")
+      : "",
     file.pinnedAt != null ? tr(lang, "files.tag.pinned") : "",
     file.favorite ? tr(lang, "files.tag.favorite") : "",
     file.state !== "active" ? tr(lang, STATE_LABEL[file.state]) : "",
@@ -151,7 +158,7 @@ function listPane(data: FilesPageData, lang: Lang, actions: boolean, base: strin
   const body =
     data.files.length === 0
       ? `<p class="nx-wempty">${esc(tr(lang, "files.noMatch"))}</p>`
-      : data.files.map((file) => row(file, data.query, lang)).join("");
+      : data.files.map((file) => row(file, data, lang)).join("");
   const inboxNote =
     data.query.tab === "inbox"
       ? `<p class="nx-file-note">${esc(tr(lang, "files.inbox.keep"))}</p>`
