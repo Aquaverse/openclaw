@@ -390,8 +390,10 @@ export async function readSourceConfigSnapshot(
 
 export async function readConfigFileSnapshotForRuntimeTransaction(
   activeSourceConfig: OpenClawConfig,
+  measure?: ConfigSnapshotReadOptions["measure"],
 ): Promise<ConfigFileSnapshot> {
   return await createConfigIO({
+    measure,
     env: createConfigRuntimeEnvBase(activeSourceConfig, process.env, {
       preservedKeys: GATEWAY_CONFIG_SELECTION_ENV_KEYS,
     }),

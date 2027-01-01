@@ -102,15 +102,23 @@ export function createGatewayReloadHandlers(
       config: OpenClawConfig,
       isPublicationCurrent?: () => boolean,
     ) =>
-      withPluginRuntimeRegistryScope(params.getPluginRegistry(), () =>
-        mrReload.refreshModelRuntimeAfterHotReload({
-          config,
-          agentIds: modelRuntime.agentIds,
-          preservePluginGenerations: modelRuntime.scope.preservePluginGenerations,
-          pluginMetadataSnapshot: params.getPluginMetadataSnapshot?.(),
-          ...(isPublicationCurrent ? { isPublicationCurrent } : {}),
-        }),
-      );
+      withPluginRuntimeRegistryScope(params.getPluginRegistry(), async () => {
+        const started = performance.now();
+        try {
+          await mrReload.refreshModelRuntimeAfterHotReload({
+            config,
+            agentIds: modelRuntime.agentIds,
+            preservePluginGenerations: modelRuntime.scope.preservePluginGenerations,
+            pluginMetadataSnapshot: params.getPluginMetadataSnapshot?.(),
+            ...(isPublicationCurrent ? { isPublicationCurrent } : {}),
+          });
+        } finally {
+          const elapsed = Math.round(performance.now() - started);
+          params.logReload.info(
+            `[trace:reload] modelRuntimeMs=${elapsed} reusePluginGenerations=${Boolean(modelRuntime.scope.preservePluginGenerations)}`,
+          );
+        }
+      });
 
     if (plan.reloadHooks || plan.refreshHooksPolicy) {
       nextState.hooksConfig = resolveHooksConfig(nextConfig);

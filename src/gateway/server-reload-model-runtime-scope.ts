@@ -32,11 +32,25 @@ export function createGatewayModelRuntimeReload() {
         nextConfig,
       );
       const changedPaths = [...plan.changedPaths, ...diffConfigPaths(baseline.config, nextConfig)];
+      // Inventory changes still rebuild model/auth snapshots. Only reuse the loaded
+      // plugin code when no endpoint, credential, or other provider changes with it.
+      const catalogOnly =
+        !pending &&
+        changedPaths.includes("models.providers.vllm.models") &&
+        changedPaths.every(
+          (path) =>
+            path === "models.providers.vllm.models" ||
+            path.startsWith("agents.defaults.models.vllm/") ||
+            path === "meta.lastTouchedAt",
+        );
       const preservePluginGenerations =
         !pluginCapabilitiesChanged &&
         changedPaths.every(
           (path) =>
-            !isProviderAuthRelevantReloadPath(path) || path === "auth" || path.startsWith("auth."),
+            catalogOnly ||
+            !isProviderAuthRelevantReloadPath(path) ||
+            path === "auth" ||
+            path.startsWith("auth."),
         );
       const agentIds = pluginCapabilitiesChanged ? undefined : resolveReloadAgentIds(changedPaths);
       return {

@@ -1,8 +1,10 @@
+import { setImmediate as yieldToGateway } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { clearRetiredMcpOAuth } from "../agents/mcp-config-mutation.js";
 import { copyConfigResolutionFacts } from "../config/resolution-facts.js";
 import { publishSystemEventStoreConfig } from "../config/sessions/session-store-path.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { runWithMainThreadTask } from "../infra/main-thread-stall.js";
 import { applyLoggingConfig } from "../logging/logger.js";
 import {
   runOutsideGatewayRootWorkAdmission,
@@ -87,14 +89,17 @@ export function startManagedGatewayConfigReloader(
     await transactionOwnership.checkpoint();
     assertReloadPublicationCurrent(transactionOwnership.isCurrent(), false);
     const expectedRevision = getActiveSecretsRuntimeSnapshotRevisionState();
+    const started = performance.now();
     try {
-      const snapshot = await params.activateRuntimeSecrets(config, {
-        ...activationParams,
-        activate: false,
-        canPublishFailureAsDegraded: () =>
-          transactionOwnership.isCurrent() &&
-          getActiveSecretsRuntimeSnapshotRevisionState() === expectedRevision,
-      });
+      const snapshot = await runWithMainThreadTask("gateway:reload-secrets", () =>
+        params.activateRuntimeSecrets(config, {
+          ...activationParams,
+          activate: false,
+          canPublishFailureAsDegraded: () =>
+            transactionOwnership.isCurrent() &&
+            getActiveSecretsRuntimeSnapshotRevisionState() === expectedRevision,
+        }),
+      );
       await transactionOwnership.checkpoint();
       assertReloadPublicationCurrent(transactionOwnership.isCurrent(), false);
       return getActiveSecretsRuntimeSnapshotRevisionState() === expectedRevision
@@ -111,6 +116,11 @@ export function startManagedGatewayConfigReloader(
         return null;
       }
       throw error;
+    } finally {
+      const elapsed = Math.round(performance.now() - started);
+      if (elapsed >= 100) {
+        params.logReload.info(`[trace:reload] secretsMs=${elapsed}`);
+      }
     }
   };
   let activeGmailRestartAbortController: AbortController | null = null;
@@ -352,21 +362,44 @@ export function startManagedGatewayConfigReloader(
       : {}),
     runTransaction: (run) =>
       runOutsideGatewayRootWorkAdmission(() =>
-        runWithGatewayIndependentRootWorkAdmission(run, "reload:config", lifecycle.signal).catch(
-          (error: unknown) => {
-            // Only the admission wait wraps this stop reason; retain admitted work failures.
-            if (
-              lifecycle.signal.reason instanceof GatewayConfigReloadSupersededError &&
-              error instanceof Error &&
-              error.cause === lifecycle.signal.reason
-            ) {
-              throw lifecycle.signal.reason;
-            }
-            throw error;
-          },
-        ),
+        runWithGatewayIndependentRootWorkAdmission(
+          () => runWithMainThreadTask("gateway:config-reload", run),
+          "reload:config",
+          lifecycle.signal,
+        ).catch((error: unknown) => {
+          // Only the admission wait wraps this stop reason; retain admitted work failures.
+          if (
+            lifecycle.signal.reason instanceof GatewayConfigReloadSupersededError &&
+            error instanceof Error &&
+            error.cause === lifecycle.signal.reason
+          ) {
+            throw lifecycle.signal.reason;
+          }
+          throw error;
+        }),
       ),
-    readSnapshot: params.readSnapshot,
+    readSnapshot: async (config) => {
+      const started = performance.now();
+      try {
+        return await params.readSnapshot(config, async (name, run) => {
+          const start = performance.now();
+          try {
+            return await runWithMainThreadTask(name, run);
+          } finally {
+            const ms = Math.round(performance.now() - start);
+            if (ms >= 50) {
+              params.logReload.info(`[trace:reload] stage=${name} durationMs=${ms}`);
+              await yieldToGateway();
+            }
+          }
+        });
+      } finally {
+        const elapsed = Math.round(performance.now() - started);
+        if (elapsed >= 100) {
+          params.logReload.info(`[trace:reload] readSnapshotMs=${elapsed}`);
+        }
+      }
+    },
     promoteSnapshot: async (snapshot, _reason) => await params.promoteSnapshot(snapshot),
     subscribeToWrites: params.subscribeToWrites,
     onConfigCandidateObserved: () => {

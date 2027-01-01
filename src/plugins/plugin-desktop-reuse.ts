@@ -23,16 +23,16 @@ async function restore(slot: string): Promise<DesktopPluginClone> {
     await copyTree(slot, clone, { clone: "always" });
     const files = new Map<string, fs.BigIntStats>();
     const directories = new Set<string>();
-    function visit(dir: string) {
+    function visit(dir: string, prefix = "") {
       privatePluginSnapshotEntry(dir, clone, "directory");
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const file = path.join(dir, entry.name);
-        const relative = path.relative(clone, file);
+        const relative = prefix + entry.name;
         if (entry.isSymbolicLink()) {
           fs.unlinkSync(file);
         } else if (entry.isDirectory()) {
           directories.add(relative);
-          visit(file);
+          visit(file, relative + path.sep);
         } else {
           const stat = privatePluginSnapshotEntry(file, clone, "file");
           if (entry.name === "package.json") {

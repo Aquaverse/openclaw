@@ -107,3 +107,17 @@ it.each<[changedPaths: string[], invalidates: boolean, reloadPlugins?: boolean]>
     ).toBe(invalidates);
   },
 );
+
+it("reuses plugin code only for managed inventory sync and still refreshes owners", () => {
+  const paths = ["agents.defaults.models.vllm/example", "models.providers.vllm.models"];
+  const reload = createGatewayModelRuntimeReload();
+  const sync = reload.prepare(buildGatewayReloadPlan(paths), {}, {});
+  expect(sync.required).toBe(true);
+  expect(sync.scope.preservePluginGenerations).toBe(true);
+  for (const extra of ["models.providers.vllm.apiKey", "models.providers.vllm.baseUrl", "env"]) {
+    expect(
+      reload.prepare(buildGatewayReloadPlan([...paths, extra]), {}, {}).scope
+        .preservePluginGenerations,
+    ).toBeFalsy();
+  }
+});
