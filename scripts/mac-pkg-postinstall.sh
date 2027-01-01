@@ -628,7 +628,9 @@ commit_runtime_upgrade() {
 
 PRECLONE_DIR=""
 PRECLONE_PID=""
+PACKAGE_PROBE_PID=""
 rollback_uncommitted_runtime_on_exit() {
+  if [[ -n "$PACKAGE_PROBE_PID" ]]; then wait "$PACKAGE_PROBE_PID" || true; fi
   if [[ -n "$PRECLONE_DIR" ]]; then
     if [[ -n "$PRECLONE_PID" ]]; then wait "$PRECLONE_PID" || true; fi
     run_as_console_user /bin/rm -rf "$PRECLONE_DIR" || log "WARN: runtime staging cleanup incomplete"
@@ -739,6 +741,18 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "
   STOP_PID=""
   if [[ "$GATEWAY_SERVICE_LABEL" == ai.pepio && "$GATEWAY_DECISION_REASON" == runtime-changed ]] \
     && gateway_service_identity_matches "$GATEWAY_SERVICE_PLIST" "$GATEWAY_SERVICE_LABEL" "$PREFIX"; then
+    # The new signed executable exits before account or service initialization.
+    # Probe failure never replaces the guarded foreground handoff.
+    if [[ -s "$PREFIX/desktop-account/browser-owner" && -s "$APP_PATH/Contents/Resources/askpepio-accounts.url" &&
+          -x "$APP_PATH/Contents/MacOS/OpenClaw" ]]; then
+      (
+        started=$SECONDS
+        result=ok
+        run_as_console_user "$APP_PATH/Contents/MacOS/OpenClaw" --package-launch-probe --no-activate </dev/null >>"$LOG_FILE" 2>&1 || result=failed
+        log "[install] phase=gateway.launchProbe durationSec=$((SECONDS - started)) result=$result"
+      ) &
+      PACKAGE_PROBE_PID=$!
+    fi
     STOP_PID="$(/bin/launchctl print "$GATEWAY_SERVICE_TARGET" 2>/dev/null | /usr/bin/awk '!seen && $1 == "pid" && $2 == "=" {print $3; seen=1}')" || STOP_PID=""
   fi
   if [[ "$STOP_PID" =~ ^[1-9][0-9]*$ ]] && /bin/launchctl bootout "$GATEWAY_SERVICE_TARGET" >>"$LOG_FILE" 2>&1; then

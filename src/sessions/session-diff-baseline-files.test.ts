@@ -4,12 +4,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
+import * as gitReads from "../infra/git-read-cache.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import {
   readMainDatabasePosixLocks,
   readSqliteShmPosixLocks,
 } from "../infra/sqlite-posix-locks.test-support.js";
 import * as execRunner from "../process/exec-runner.js";
+import { captureSessionDiffBaseline } from "./session-diff.js";
 import { collectCheckoutDiff, collectCheckoutDiffBaseline } from "./session-diff.runtime.js";
 
 const tempDirs = useAutoCleanupTempDirTracker(afterEach);
@@ -245,3 +247,21 @@ it.each([
     await expect(sessionPaths()).resolves.toEqual(["draft.txt", "feature.txt"]);
   },
 );
+
+it("skips the content worker only outside checkouts and observes later git init via an alias", async () => {
+  const root = tempDirs.make("baseline-no-git-");
+  const cwd = path.join(root, "child");
+  await fs.mkdir(cwd);
+  const read = vi.spyOn(gitReads, "runGitReadOperation").mockResolvedValue(undefined);
+  const capture = () => captureSessionDiffBaseline({ cwd, sessionId: "session" });
+  expect(await capture()).toBeUndefined();
+  expect(read).not.toHaveBeenCalled();
+  const repo = repository();
+  const alias = path.join(cwd, "alias");
+  await fs.symlink(repo, alias, "junction");
+  await captureSessionDiffBaseline({ cwd: alias, sessionId: "session" });
+  expect(read).toHaveBeenCalledTimes(1);
+  git(root, "init", "-q");
+  await capture();
+  expect(read).toHaveBeenCalledTimes(2);
+});

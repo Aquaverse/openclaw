@@ -620,7 +620,8 @@ final class DashboardWindowController: NSWindowController, WKNavigationDelegate,
             if let payload = message.body as? [String: Any], payload["type"] as? String == "rail-ready" {
                 guard let clock = payload["clockMs"] as? Int, let tools = payload["toolsMs"] as? Int,
                       let count = payload["count"] as? Int, clock >= 0, tools >= 0, count > 0 else { return }
-                traceLog("[dashboard] railReady clockMs=\(clock) toolsMs=\(tools) gapMs=\(tools - clock) count=\(count)")
+                let visible = payload["visibleMs"] as? Int ?? tools
+                traceLog("[dashboard] railReady clockMs=\(clock) toolsMs=\(tools) gapMs=\(tools - clock) count=\(count) visibleMs=\(visible) visualGapMs=\(visible - clock)")
                 return
             }
             if let payload = message.body as? [String: Any], payload["type"] as? String == "gateway-recovery" {

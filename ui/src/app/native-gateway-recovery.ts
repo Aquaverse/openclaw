@@ -147,6 +147,8 @@ export function observeDesktopRail(host: NativeHost, rail: HTMLElement) {
   }
   let clock: number | undefined;
   let tools: number | undefined;
+  let visible: number | undefined;
+  const buttons = rail.getElementsByTagName("button");
   // This live collection excludes disabled recovery buttons. Sample only links
   // inside the mounted rail and stop as soon as both destinations are usable.
   const links = rail.getElementsByTagName("a");
@@ -167,13 +169,29 @@ export function observeDesktopRail(host: NativeHost, rail: HTMLElement) {
         count++;
       }
     }
+    if (
+      visible === undefined &&
+      (count ||
+        Array.from(buttons).some(
+          (button) =>
+            button.disabled && button.closest('[data-rail-navigation^="nexus-agent-core/"]'),
+        ))
+    ) {
+      visible = now;
+    }
     if (count && tools === undefined) {
       tools = now;
     }
     if (tools !== undefined && clock !== undefined) {
       stop();
       try {
-        const payload = { type: "rail-ready", clockMs: clock, toolsMs: tools, count };
+        const payload = {
+          type: "rail-ready",
+          clockMs: clock,
+          toolsMs: tools,
+          visibleMs: visible ?? tools,
+          count,
+        };
         // WKScriptMessageHandler takes one argument.
         // oxlint-disable-next-line unicorn/require-post-message-target-origin
         bridge?.postMessage(payload);

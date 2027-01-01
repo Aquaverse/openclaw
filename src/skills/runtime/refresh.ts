@@ -5,6 +5,7 @@ import { getAgentWorkspaceAccess } from "../../agents/workspace-access.js";
 import { getRuntimeConfigSnapshot } from "../../config/runtime-snapshot.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { throwSettledAggregate } from "../../infra/error-graph-internal.js";
+import { runWithMainThreadTask } from "../../infra/main-thread-stall.js";
 import { observeOwnedDirectory } from "../../infra/owned-directory-observation.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { runtimeProcessEntrypoints } from "../../infra/runtime-process-entrypoints.js";
@@ -396,8 +397,10 @@ export async function prepareSkillSourcePlan(
   if (state.closing) {
     await state.closing;
   }
-  const input = captureSkillsSourcePlanInput(workspaceDir, options);
-  const key = JSON.stringify(input);
+  const { input, key } = runWithMainThreadTask("skills:plan-input", () => {
+    const planInput = captureSkillsSourcePlanInput(workspaceDir, options);
+    return { input: planInput, key: JSON.stringify(planInput) };
+  });
   return getOrCreatePromise(
     state.plans,
     key,
@@ -484,7 +487,11 @@ async function registerSkillsWatcher(params: SkillsWatcherParams) {
           limits: resolveSkillDiscoveryLimits(params.config),
           additionalBins: [],
         },
-        plan: { input: captureSkillsSourcePlanInput(params.workspaceDir, params) },
+        plan: {
+          input: runWithMainThreadTask("skills:watch-input", () =>
+            captureSkillsSourcePlanInput(params.workspaceDir, params),
+          ),
+        },
       },
       params.config?.skills?.load?.watch,
     );

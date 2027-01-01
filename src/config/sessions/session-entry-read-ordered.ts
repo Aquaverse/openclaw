@@ -1,10 +1,12 @@
 import path from "node:path";
 import { isPromiseLike } from "@openclaw/normalization-core/promise-like";
+import { runWithMainThreadTask } from "../../infra/main-thread-stall.js";
 import {
   getSqliteDatabaseAdmissionIdentityForPath,
   readSqliteDatabaseWriteTokenForPath,
 } from "../../infra/sqlite-database-admission.js";
 import { readSqliteNativeMutationRevision } from "../../infra/sqlite-schema-facts.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { sessionChanges } from "../../sessions/session-row-changes.js";
 import { getOpenClawAgentDatabaseIfOpen } from "../../state/openclaw-agent-db.js";
 import type { AgentDatabaseGenerationClaim } from "../../state/openclaw-agent-execution-admission-contract.js";
@@ -35,6 +37,8 @@ import { sessionStoreLane } from "./session-transcript-worker-resources.js";
 import { withSessionHistoryWorkerDatabase } from "./session-transcript-worker-runtime.js";
 import type { SessionHistoryWorkerDatabase } from "./session-transcript-worker.types.js";
 import { createSessionWorkerExecutionSource } from "./session-worker-execution-source.js";
+
+const log = createSubsystemLogger("session-sqlite");
 
 type ReadSessionStore = <T>(
   input: SessionEntryWorkerRead,
@@ -170,7 +174,9 @@ export function createAdmittedSessionEntryCohortReader(params: {
           if (!cached) {
             retainSessionEntryReadFacts(database, captured, read, before);
           }
-          const value = consume(read, assertCurrent);
+          const value = runWithMainThreadTask("session-sqlite:cohort-consume", () =>
+            consume(read, assertCurrent),
+          );
           if (isPromiseLike(value)) {
             void Promise.resolve(value).catch(() => {});
             throw new Error("Session cohort consumers must remain synchronous");
@@ -249,6 +255,10 @@ export async function withOrderedSessionEntriesInWorker<T>(
     continuation: CanonicalSessionReaderContinuation | undefined;
     assertCurrent: () => void;
   }> = [];
+  let admittedAt: number | undefined;
+  let readAt: number | undefined;
+  let preparedAt: number | undefined;
+  let retained = 0;
   const enter = (index: number): Promise<T> => {
     const input = inputs[index];
     if (input) {
@@ -264,6 +274,7 @@ export async function withOrderedSessionEntriesInWorker<T>(
     return runOpenClawAgentWriteAdmissions(
       selected.map(({ database }) => database),
       async () => {
+        admittedAt = performance.now();
         // Synchronous SDK writers bypass the FIFO and may not publish row changes.
         const assertNativeCurrent = captureSessionEntryNativeMutationWitness(
           selected.map(({ database }) => database),
@@ -350,13 +361,20 @@ export async function withOrderedSessionEntriesInWorker<T>(
             if (!cached) {
               retainSessionEntryReadFacts(database, request, result, before);
             }
+            if (cached) {
+              retained++;
+            }
             reads.push({ result, database, assertCurrent });
           }
+          readAt = performance.now();
           if (prepareConsume) {
             await prepareConsume();
             assertCurrent();
           }
-          const result = consume(reads);
+          preparedAt = performance.now();
+          const result = runWithMainThreadTask("session-sqlite:ordered-consume", () =>
+            consume(reads),
+          );
           if (isPromiseLike(result)) {
             void Promise.resolve(result).catch(() => {});
             throw new Error("Session entry read consumers must remain synchronous");
@@ -370,5 +388,15 @@ export async function withOrderedSessionEntriesInWorker<T>(
       signal,
     );
   };
-  return enter(0);
+  try {
+    return await enter(0);
+  } finally {
+    // Report after release so diagnostic I/O never extends the writer reservation.
+    const end = performance.now();
+    if (admittedAt !== undefined && end - admittedAt >= 1000) {
+      log.info(
+        `slow ordered read stores=${inputs.length} retained=${retained} readMs=${Math.round((readAt ?? end) - admittedAt)} prepareMs=${Math.round((preparedAt ?? end) - (readAt ?? end))} consumeAndReleaseMs=${Math.round(end - (preparedAt ?? end))}`,
+      );
+    }
+  }
 }

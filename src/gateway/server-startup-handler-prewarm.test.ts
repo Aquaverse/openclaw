@@ -71,6 +71,13 @@ vi.mock("../auto-reply/reply/get-reply-run-helpers.js", () => ({
   loadAgentRunnerRuntime: async () => mocks.events.push("runner"),
   loadSessionUpdatesRuntime: async () => mocks.events.push("updates"),
 }));
+vi.mock("../skills/runtime/refresh.js", () => ({
+  ensureSkillsWatcher: async () => mocks.events.push("skill-plan"),
+}));
+vi.mock("../agents/agent-scope.js", () => ({
+  resolveDefaultAgentId: () => "main",
+  resolveAgentWorkspaceDir: () => "/test/workspace",
+}));
 vi.mock("../agents/context.js", () => ({
   prewarmContextWindowCacheAfterReady: mocks.prewarmContextWindowCacheAfterReady,
 }));
@@ -451,10 +458,24 @@ it("stages desktop reply code only during idle time without running a turn", asy
     schedule();
     await vi.advanceTimersByTimeAsync(31000);
     expect(mocks.events).not.toContain("embedded");
+    expect(mocks.events).not.toContain("skill-plan");
     busy.release();
     await drainPrewarm();
+    expect(mocks.events).toContain("skill-plan");
     expect(mocks.events.slice(-3)).toEqual(["embedded", "runner", "updates"]);
     expect(mocks.executeRequest).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("does not create a desktop skill watcher when watching is disabled", async () => {
+  vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+  try {
+    schedule({ getConfig: () => ({ skills: { load: { watch: false } } }) });
+    await drainPrewarm();
+    expect(mocks.events).not.toContain("skill-plan");
+    expect(mocks.events).toContain("updates");
   } finally {
     vi.unstubAllEnvs();
   }

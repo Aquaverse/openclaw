@@ -243,7 +243,12 @@ export function armDatabaseWorkerIdleRetirement(lane: SessionDatabaseWorkerLane)
     return;
   }
   lane.idleCleanupListener = addAbortListener(cleanupSignal, () => retireIdleDatabaseWorkers());
-  const idleMs = lane === historyLane || lane === transcriptSearchLane ? 5 * 60_000 : 90_000;
+  // Keep the store reader available as long as history during desktop startup.
+  // Shutdown and memory pressure still retire it through the same lane owner.
+  const desktopStore =
+    lane === sessionStoreLane && process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio";
+  const idleMs =
+    lane === historyLane || lane === transcriptSearchLane || desktopStore ? 5 * 60_000 : 90_000;
   lane.idleTimer = runInDetachedAsyncContext(() =>
     historySetTimeout(() => {
       clearDatabaseWorkerIdleRetirement(lane);

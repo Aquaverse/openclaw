@@ -297,6 +297,7 @@ describe("Pages navigation identity", () => {
       entries: [],
       plugins: [
         { ...saved, railOrder: 1 },
+        { ...saved, pluginId: "nexus-agent-core", id: "work", key: "nexus-agent-core/work" },
         { ...saved, key: "fleet/other" },
       ],
     };
@@ -304,6 +305,9 @@ describe("Pages navigation identity", () => {
     await settleLitElement(sidebar);
     expect(
       sidebar.querySelector('[data-rail-navigation="fleet/overview"] button:disabled svg'),
+    ).toBeTruthy();
+    expect(
+      sidebar.querySelector('[data-rail-navigation="nexus-agent-core/work"] button:disabled svg'),
     ).toBeTruthy();
     expect(sidebar.querySelector('[data-rail-navigation="fleet/other"]')).toBeNull();
     plugins.registryStatus = "failed";

@@ -816,3 +816,17 @@ it("releases pressure subscriptions after native settlement and rearms reopened 
   });
   expect(pressure.hasSubscribers).toBe(false);
 });
+
+it("retains the desktop store worker through a four-minute first chat delay", async () => {
+  vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+  try {
+    observed.run.mockResolvedValue(absent);
+    await input().read(sessionStoreLane);
+    await vi.advanceTimersByTimeAsync(240_000);
+    expect(isSessionHistoryWorkerCold(sessionStoreLane)).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(isSessionHistoryWorkerCold(sessionStoreLane)).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

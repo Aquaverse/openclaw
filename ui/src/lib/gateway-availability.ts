@@ -23,7 +23,7 @@ export function isChatMetadataRefreshRace(error: unknown, attempt: number): bool
     attempt < 2 &&
     error instanceof GatewayProtocolRequestError &&
     error.gatewayCode === "UNAVAILABLE" &&
-    /^(?:Error: )?Chat metadata access changed while preparing its metadata\. Retry the request\.$/.test(
+    /^(?:Error: )?(?:Chat metadata access|Session) changed while preparing its metadata\. Retry the request\.$/.test(
       error.message,
     )
   );

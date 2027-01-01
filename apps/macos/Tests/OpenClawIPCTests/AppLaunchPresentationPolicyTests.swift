@@ -4,6 +4,16 @@ import Testing
 @testable import OpenClaw
 
 struct AppLaunchRuntimePlanTests {
+    @Test
+    func packageProbeDoesNotLaunchApplication() {
+        var launched = false
+        let status = OpenClawProcessEntrypoint.run(
+            arguments: ["OpenClaw", "--package-launch-probe", "--no-activate"],
+            launchApplication: { launched = true })
+        #expect(status == 0)
+        #expect(!launched)
+    }
+
     @Test(arguments: [
         ["OpenClaw"],
         ["OpenClaw", "--no-activate"],

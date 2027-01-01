@@ -81,6 +81,11 @@ enum OpenClawProcessMain {
 
 enum OpenClawProcessEntrypoint {
     static func run(arguments: [String], bundle: Bundle = .main, launchApplication: () -> Void) -> Int32? {
+        // PKG can overlap the first executable load with runtime staging. Never
+        // activate AppKit, read credentials or touch the service on this path.
+        if arguments.dropFirst().elementsEqual(["--package-launch-probe", "--no-activate"]) {
+            return 0
+        }
         if let status = CloudWorkerHost.runIfRequested(arguments: arguments, bundle: bundle) {
             return status
         }

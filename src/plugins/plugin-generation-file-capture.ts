@@ -222,6 +222,8 @@ export function createPluginGenerationFileCapture({
     realParent?: string,
     sourceEntry?: fs.BigIntStats,
     selected?: SelectedFile,
+    packageMember = path.relative(destination, target),
+    relative = path.relative(directory, target),
   ): Generator<void, void, void> {
     // One step per visited entry bounds directory traversal as well as file copying.
     yield;
@@ -273,9 +275,7 @@ export function createPluginGenerationFileCapture({
       capturedPaths.set(real, target);
     }
     // Receipts cover copied empty directories as well as file contents.
-    receipt.marker(
-      `${stat.isDirectory() ? "directory" : "file"}\0${path.relative(destination, target)}\0`,
-    );
+    receipt.marker(`${stat.isDirectory() ? "directory" : "file"}\0${packageMember}\0`);
     if (stat.isDirectory()) {
       capturedDirectories.add(target);
       if (ancestors.has(real)) {
@@ -308,7 +308,19 @@ export function createPluginGenerationFileCapture({
           !childEntry ||
           !sourceLinks.defer(childInput, inputBoundary, childSource, childEntry, !prepared)
         ) {
-          yield* copy(childSource, path.join(target, name), copyFile, openFile, real, childEntry);
+          // The validated directory listing supplies single names. Extend both receipt
+          // paths without re-resolving two absolute roots for every dependency.
+          yield* copy(
+            childSource,
+            path.join(target, name),
+            copyFile,
+            openFile,
+            real,
+            childEntry,
+            undefined,
+            packageMember ? packageMember + path.sep + name : name,
+            relative ? relative + path.sep + name : name,
+          );
         } else {
           yield;
         }
@@ -328,7 +340,6 @@ export function createPluginGenerationFileCapture({
       // Register before copying or admission can fail: known aliases must remain
       // rejected by the acquisition owner even when the first attempt is incomplete.
       additions.add(target);
-      const relative = path.relative(directory, target);
       const retainedFile = retained?.files.get(relative);
       const retainedReference = retained?.source.native?.references.has(target);
       if (

@@ -152,6 +152,7 @@ it("reports the rail gap once for live links and ignores recovery placeholders",
   await Promise.resolve();
   expect(postMessage).toHaveBeenCalledOnce();
   const [event] = postMessage.mock.calls[0]!;
+  expect(event.visibleMs).toBe(event.clockMs);
   expect(event.toolsMs - event.clockMs).toBe(171);
   stop?.();
 });

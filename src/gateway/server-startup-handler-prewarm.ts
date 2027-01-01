@@ -93,6 +93,33 @@ function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPre
     },
   ];
   if (desktop) {
+    // Warm only the default local discovery plan. Eligibility, remote connections
+    // and the session snapshot still belong to foreground admission.
+    items.push({
+      name: "desktop-skill-plan",
+      requiresControlUi: true,
+      notBeforeMs: 25_000,
+      load: async (isCancelled) => {
+        const { resolveAgentWorkspaceDir, resolveDefaultAgentId } =
+          await import("../agents/agent-scope.js");
+        if (isCancelled()) {
+          return;
+        }
+        const { getAgentWorkspaceAccess } = await import("../agents/workspace-access.js");
+        const { ensureSkillsWatcher } = await import("../skills/runtime/refresh.js");
+        if (!isCancelled()) {
+          const config = getConfig();
+          const agentId = resolveDefaultAgentId(config);
+          const workspaceDir = resolveAgentWorkspaceDir(config, agentId);
+          if (
+            config.skills?.load?.watch !== false &&
+            !getAgentWorkspaceAccess(workspaceDir, "loadSkills")
+          ) {
+            await ensureSkillsWatcher({ workspaceDir, config, agentId });
+          }
+        }
+      },
+    });
     // Reuse the lazy imports from foreground reply admission, one idle turn at a
     // time. Do not create a session, assemble tools, or open MCP connections.
     for (const loader of [

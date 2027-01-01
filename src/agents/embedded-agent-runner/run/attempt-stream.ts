@@ -218,6 +218,16 @@ export function installEmbeddedAttemptStreamGuards(
       getSystemPromptSeries: () => input.prepared.sessionRuntime.state.systemPromptSeries,
     },
     (observation, snapshot) => {
+      if (attempt.provider === "vllm") {
+        const { cacheRead, promptTokens, requestIndex } = observation;
+        const hitPct =
+          cacheRead !== undefined && promptTokens && promptTokens >= cacheRead
+            ? ((100 * cacheRead) / promptTokens).toFixed(1)
+            : "unknown";
+        log.info(
+          `[prompt-cache] runId=${attempt.runId} request=${requestIndex} cacheRead=${cacheRead ?? "unknown"} promptTokens=${promptTokens ?? "unknown"} hitPct=${hitPct} uncachedInput=${observation.input ?? "unknown"}`,
+        );
+      }
       if (
         observation.systemPromptSeries === "restarted:prompt-refresh" &&
         observation.requestIndex === 1

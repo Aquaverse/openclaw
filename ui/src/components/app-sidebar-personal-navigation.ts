@@ -55,6 +55,9 @@ type PersonalNavigationHost = Parameters<typeof projectSidebarSessionReference>[
   pluginNavigation(): Parameters<typeof buildReconciledSidebarZone>[0]["pluginNavigation"];
 };
 
+// Older desktop snapshots stored root destinations without rail order.
+const legacyRailIds = ["dashboard", "work", "people", "library", "goals", "connections"];
+
 /** Same-account display only. Never retain plugin hosts, actions, URLs or page parameters. */
 export function createRailDestinations() {
   type Destination = { key: string; label: string; icon: IconName };
@@ -105,6 +108,17 @@ export function createRailDestinations() {
       app.plugins.registryStatus === "pending"
     ) {
       const items = cached.plugins
+        .map((item) => {
+          if (
+            item.railOrder !== undefined ||
+            item.pluginId !== "nexus-agent-core" ||
+            item.key !== `nexus-agent-core/${item.id}`
+          ) {
+            return item;
+          }
+          const railOrder = legacyRailIds.indexOf(item.id);
+          return railOrder < 0 ? item : { ...item, railOrder };
+        })
         .filter(
           (item) =>
             item.railOrder !== undefined && !productShellPolicy.hiddenPluginRailKeys.has(item.key),
