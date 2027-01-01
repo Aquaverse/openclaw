@@ -56,12 +56,14 @@ export function ChatRunFailureNotice(props: {
   const original = createMemo(() => formatWebUiIconErrorText(props.summary).trim());
   const failure = createMemo(() => serviceFailure(props.summary, getLocale(), props.cause));
   const blocked = () => failure().kind === "blocked";
+  const limit = () => failure().kind === "attachment-limit";
+  const specific = () => blocked() || limit() || failure().kind === "attachment-check";
   const denied = () => failure().kind === "denied";
   const detail = () => failure().detail.trim();
   const fixTitle = () =>
-    !blocked() && !denied() && props.cause && FIX_TITLES.get(props.cause.failoverReason!);
+    !specific() && !denied() && props.cause && FIX_TITLES.get(props.cause.failoverReason!);
   const title = () => {
-    if (blocked()) {
+    if (specific()) {
       return detail();
     }
     const zh = getLocale().startsWith("zh");
@@ -243,7 +245,7 @@ export function ChatRunFailureNotice(props: {
             </button>
           )}
         </Show>
-        <Show when={props.onRetry && !contextFull() && !blocked()}>
+        <Show when={props.onRetry && !contextFull() && !blocked() && !limit()}>
           <button
             type="button"
             class={["btn btn--sm chat-run-failure__retry", { primary: !openModels() }]}

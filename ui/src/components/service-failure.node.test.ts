@@ -58,3 +58,15 @@ it("makes write uncertainty distinct from failed reads", () => {
     ),
   ).toContain("避免重复写入");
 });
+
+it("distinguishes attachment checks, limits and actual policy decisions", () => {
+  expect(formatRunFailure("LLM request rejected: too\\_many\\_parts", "zh-CN")).toContain(
+    "分批发送",
+  );
+  expect(
+    formatRunFailure("503 attachment_analysis_failed; Retry-After: 3 seconds", "zh-CN"),
+  ).toContain("附件隐私检查未能完成");
+  expect(formatRunFailure("403 privacy_blocked", "zh-CN")).toContain("敏感信息");
+  expect(formatRunFailure("503 Service Unavailable", "zh-CN")).not.toContain("附件");
+  expect(formatRunFailure("422 attachment_analysis_failed", "zh-CN")).not.toContain("隐私检查");
+});

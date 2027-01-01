@@ -6,6 +6,8 @@ import {
 } from "../../../src/cron/execution-error-constants.js";
 import { cronModelTimeout } from "../../../src/shared/cron-model-timeout.js";
 import {
+  ATTACHMENT_CHECK_NOTICES,
+  attachmentCheckFailure,
   IMAGE_REJECTION_NOTICES,
   imageRejection,
   isPrivacyBlockError,
@@ -35,6 +37,27 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
     );
   const matches = (text: string) => original === text || original.endsWith(`: ${text}`);
   const zh = locale.startsWith("zh");
+  const check = attachmentCheckFailure(original);
+  if (check === "too_many_parts") {
+    return {
+      kind: "attachment-limit",
+      detail: zh
+        ? "对话内容分段或附件数量超出限制。请分批发送，或新建对话后再试。"
+        : locale.startsWith("de")
+          ? "Zu viele Inhaltsteile oder Anhänge. Senden Sie kleinere Gruppen oder starten Sie einen neuen Chat."
+          : ATTACHMENT_CHECK_NOTICES[check],
+    };
+  }
+  if (check === "attachment_analysis_failed") {
+    return {
+      kind: "attachment-check",
+      detail: zh
+        ? "附件隐私检查未能完成。请先核对已完成的操作，再稍后重试或更换附件。"
+        : locale.startsWith("de")
+          ? "Die Datenschutzprüfung des Anhangs ist fehlgeschlagen. Prüfen Sie bisherige Aktionen und versuchen Sie es später erneut oder ersetzen Sie den Anhang."
+          : ATTACHMENT_CHECK_NOTICES[check],
+    };
+  }
   if (matches("Automation not found") || matches("Automation not found.")) {
     return {
       kind: "scheduled",
@@ -155,6 +178,7 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
     }
   }
   if (
+    saved === "privacy_blocked" ||
     isPrivacyBlockError(original) ||
     matches(PRIVACY_BLOCK_NOTICE) ||
     matches(LEGACY_PRIVACY_BLOCK_NOTICE)
@@ -162,7 +186,7 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
     return {
       kind: "blocked",
       detail: zh
-        ? "企业策略已阻止本次请求。这条消息不会作为对话历史发送给 AI。"
+        ? "对话或附件中检测到敏感信息，企业策略已阻止本次请求。这条消息不会作为对话历史发送给 AI。"
         : PRIVACY_BLOCK_NOTICE,
     };
   }

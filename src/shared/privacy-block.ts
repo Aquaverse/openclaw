@@ -38,7 +38,46 @@ export const MODEL_ACCESS_DENIED_NOTICE =
 export const REQUEST_DENIED_NOTICE =
   "The AI service denied this request. Check model access and organization policies.";
 
-export function privacyBlockNotice(raw: unknown, code?: unknown) {
+// A failed check or a size limit does not establish a policy violation. Keep
+// these presentation-only reasons separate from the history exclusion rule.
+export const ATTACHMENT_CHECK_NOTICES = {
+  too_many_parts:
+    "This conversation has too many content parts or attachments. Send smaller batches or start a new chat.",
+  attachment_analysis_failed:
+    "The attachment privacy check could not finish. Check completed actions before retrying later or replacing the attachment.",
+} as const;
+
+export function attachmentCheckFailure(raw: unknown, code?: unknown) {
+  const text =
+    typeof raw === "string"
+      ? raw
+          .trim()
+          .replace(/^⚠️?\s*/u, "")
+          .replaceAll("\\_", "_")
+      : "";
+  const http = /^(?:HTTP )?(422|503):? (\w+)(?:; Retry-After: \d+ seconds)?$/u.exec(text);
+  for (const [status, reason] of [
+    [422, "too_many_parts"],
+    [503, "attachment_analysis_failed"],
+  ] as const) {
+    if (
+      code === reason ||
+      text === ATTACHMENT_CHECK_NOTICES[reason] ||
+      text === "LLM request rejected: " + reason ||
+      (http?.[1] === String(status) && http[2] === reason) ||
+      ((code === status || code === String(status)) && text === reason)
+    ) {
+      return reason;
+    }
+  }
+  return undefined;
+}
+
+export function privacyCheckNotice(raw: unknown, code?: unknown) {
+  const failure = attachmentCheckFailure(raw, code);
+  if (failure) {
+    return ATTACHMENT_CHECK_NOTICES[failure];
+  }
   const reason = imageRejection(raw, code);
   if (reason) {
     return IMAGE_REJECTION_NOTICES[reason];

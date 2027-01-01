@@ -5,7 +5,7 @@ import { inspectTlsCertificateError } from "../infra/tls-certificate-errors.js";
 import { extractHttpResponseBody } from "./http-error-response.js";
 import {
   IMAGE_REJECTION_NOTICES,
-  privacyBlockNotice,
+  privacyCheckNotice,
   PRIVACY_BLOCK_NOTICE,
 } from "./privacy-block.js";
 import { productMessage } from "./product-runtime-name.js";
@@ -71,7 +71,7 @@ export function formatProviderRefusalText(message: {
   errorCode?: unknown;
   errorMessage?: unknown;
 }): string | undefined {
-  const notice = privacyBlockNotice(message.errorMessage, message.errorCode);
+  const notice = privacyCheckNotice(message.errorMessage, message.errorCode);
   if (notice) {
     return notice;
   }

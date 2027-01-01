@@ -13,7 +13,7 @@ import {
 } from "../../shared/assistant-error-format.js";
 import {
   MODEL_ACCESS_DENIED_NOTICE,
-  privacyBlockNotice,
+  privacyCheckNotice,
   REQUEST_DENIED_NOTICE,
 } from "../../shared/privacy-block.js";
 import { productMessage, runtimeProductName } from "../../shared/product-runtime-name.js";
@@ -363,7 +363,7 @@ export function renderRecordedAssistantFailureCopy(
     return `⚠️ ${approvalMessage}`;
   }
   const raw = typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
-  const notice = privacyBlockNotice(raw, message.errorCode);
+  const notice = privacyCheckNotice(raw, message.errorCode);
   if (notice) {
     return notice;
   }

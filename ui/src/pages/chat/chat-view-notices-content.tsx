@@ -443,6 +443,8 @@ export function ChatComposerNoticesContent(props: ChatComposerNoticesProps) {
                 summary={
                   error().kind === "stop" ||
                   failure().kind === "blocked" ||
+                  failure().kind === "attachment-limit" ||
+                  failure().kind === "attachment-check" ||
                   failure().kind === "denied"
                     ? undefined
                     : t(

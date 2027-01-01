@@ -438,13 +438,13 @@ const chineseFallbacks: Partial<Record<Locale, Record<string, string>>> = {
     "chat.modelControls.privacy.IBAN_CODE": "国际银行账号",
     "chat.modelControls.privacy.OTHER_IP": "其他 IP",
     "chat.modelControls.privacy.blockedWithReasons":
-      "企业策略已阻止本次请求。{reasons}这条消息不会作为对话历史发送给 AI。",
+      "对话或附件中检测到敏感信息，企业策略已阻止本次请求。{reasons}这条消息不会作为对话历史发送给 AI。",
     "chat.modelControls.privacy.blockedBody": "正文命中「{categories}」规则。",
     "chat.modelControls.privacy.blockedAttachment": "附件命中「{categories}」规则。",
     "chat.modelControls.privacy.blockedRequest": "请求命中「{categories}」规则。",
     "chat.modelControls.privacy.ruleSeparator": "」、「",
     "chat.modelControls.privacy.blocked":
-      "企业策略已阻止本次请求。这条消息不会作为对话历史发送给 AI。",
+      "对话或附件中检测到敏感信息，企业策略已阻止本次请求。这条消息不会作为对话历史发送给 AI。",
     "chat.modelControls.privacy.effortOff": "推理关闭",
     "chat.permissionControls.inheritedFull": "完全访问（无需确认）",
     "cron.errors.cronMinuteRange": "分钟范围为 0–59。",

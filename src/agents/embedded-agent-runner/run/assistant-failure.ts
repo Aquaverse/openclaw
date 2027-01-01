@@ -6,7 +6,7 @@ import {
   isModelInCredentialListing,
   type ProviderCatalogOutcome,
 } from "../../../plugins/provider-catalog-outcome.js";
-import { privacyBlockNotice } from "../../../shared/privacy-block.js";
+import { privacyCheckNotice } from "../../../shared/privacy-block.js";
 import { projectAgentRunAttemptTerminal } from "../../agent-run-terminal-outcome.js";
 import { withAgentTerminalSnapshot } from "../../agent-terminal-snapshot.js";
 import type { AuthProfileFailureReason } from "../../auth-profiles.js";
@@ -215,7 +215,7 @@ export async function handleEmbeddedAssistantFailure(input: {
     assistantStatus === 422 &&
     imageCount > 1 &&
     !imageDimensionError &&
-    !privacyBlockNotice(failedAssistant?.errorMessage, failedAssistant?.errorCode);
+    !privacyCheckNotice(failedAssistant?.errorMessage, failedAssistant?.errorCode);
   if (imageRequestRejected) {
     log.warn(
       `[model-images] status=422 images=${imageCount} retry=none runId=${runInput.runParams.runId}`,

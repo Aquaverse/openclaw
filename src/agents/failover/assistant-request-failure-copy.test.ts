@@ -88,6 +88,18 @@ describe("renderAssistantRequestFailureCopy", () => {
     }
   });
 
+  it.each([
+    ["422", "too_many_parts", "too many"],
+    ["503", "attachment_analysis_failed", "attachment privacy check"],
+  ])("keeps %s %s actionable in live and saved failures", (errorCode, reason, expected) => {
+    for (const result of copies(
+      makeAssistant({ stopReason: "error", errorCode, errorMessage: errorCode + " " + reason }),
+    )) {
+      expect(result).toContain(expected);
+      expect(result).not.toContain("organization blocked");
+    }
+  });
+
   const loading = (fields: Parameters<typeof makeAssistant>[0]) =>
     makeAssistant({
       errorCode: "model_load_failed",

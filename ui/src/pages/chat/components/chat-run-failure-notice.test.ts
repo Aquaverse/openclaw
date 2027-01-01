@@ -306,3 +306,14 @@ it.each([
   expect(part("title")?.textContent).toContain("won’t be sent to the AI as conversation history");
   expect(part("retry")).toBeNull();
 });
+
+it.each([
+  ["LLM request rejected: too\\_many\\_parts", "too many", false],
+  ["422: too_many_parts", "too many", false],
+  ["503: attachment_analysis_failed", "attachment privacy check", true],
+  ["LLM request rejected: privacy\\_blocked", "organization blocked", false],
+] as const)("explains %s directly in the failure title", (summary, reason, showRetry) => {
+  drawNotice(failure(summary), { failureActionsRunId: "run-a", onRetryRun: vi.fn() });
+  expect(part("title")?.textContent).toContain(reason);
+  expect(Boolean(part("retry"))).toBe(showRetry);
+});
