@@ -6,7 +6,7 @@ import {
   isModelInCredentialListing,
   type ProviderCatalogOutcome,
 } from "../../../plugins/provider-catalog-outcome.js";
-import { privacyCheckNotice } from "../../../shared/privacy-block.js";
+import { attachmentCheckFailure, privacyCheckNotice } from "../../../shared/privacy-block.js";
 import { projectAgentRunAttemptTerminal } from "../../agent-run-terminal-outcome.js";
 import { withAgentTerminalSnapshot } from "../../agent-terminal-snapshot.js";
 import type { AuthProfileFailureReason } from "../../auth-profiles.js";
@@ -138,6 +138,13 @@ export async function handleEmbeddedAssistantFailure(input: {
   }
   if (isSessionTranscriptTurnMismatchErrorMessage(transcriptError)) {
     throw new Error(transcriptError);
+  }
+  const rejection = attachmentCheckFailure(
+    failedAssistant?.errorMessage,
+    failedAssistant?.errorCode,
+  );
+  if (rejection) {
+    log.warn(`[model-privacy] reason=${rejection} retry=none runId=${runInput.runParams.runId}`);
   }
   if (classifyGatewayStorageFailure(failedAssistant)) {
     return buildOutcome(input, { action: "proceed", assistantProfileFailureReason: null });

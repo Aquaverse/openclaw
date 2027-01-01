@@ -22,6 +22,7 @@ import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { brandProductText, productDisplayName } from "../../../product-branding.ts";
 import { chatGoalCreationObjective } from "../chat-goals.ts";
 import {
+  attachmentWaitLabel,
   hasTerminalRunStatus,
   isChatRunWorking,
   isCurrentSessionSubmittedProgress,
@@ -156,7 +157,7 @@ export function createChatComposerContext(
   const inProgressLabel = props.waitingApproval
     ? t("chat.waitingForApproval")
     : submittedProgress?.sendState === "waiting-model"
-      ? t("chat.composer.preparingModel")
+      ? (attachmentWaitLabel(submittedProgress) ?? t("chat.composer.preparingModel"))
       : streaming
         ? t("chat.composer.responding", { name: assistantName })
         : sendingForCurrentSession || submittedProgress

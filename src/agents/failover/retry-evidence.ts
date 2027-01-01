@@ -12,6 +12,7 @@ import {
   extractProviderWrappedHttpStatus,
   parseApiErrorInfo,
 } from "../../shared/assistant-error-format.js";
+import { attachmentCheckFailure } from "../../shared/privacy-block.js";
 import { classifyFailoverReasonFromCode } from "./classification-rules.js";
 import {
   INCOMPLETE_ASSISTANT_STREAM_RE,
@@ -68,6 +69,9 @@ function hasTransientRetryEvidence(
   signal: Pick<FailoverSignal, "code" | "message" | "status">,
 ): boolean {
   const status = resolveRetrySignalStatus(signal);
+  if (attachmentCheckFailure(signal.message, signal.code ?? status)) {
+    return false;
+  }
   return (
     (status !== undefined && RETRYABLE_HTTP_STATUS_CODES.has(status)) ||
     INCOMPLETE_ASSISTANT_STREAM_RE.test(signal.message ?? "") ||

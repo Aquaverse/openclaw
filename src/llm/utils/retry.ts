@@ -11,7 +11,7 @@ import {
 } from "../../agents/failover/retry-evidence.js";
 import { isSessionTranscriptTurnMismatchErrorMessage } from "../../agents/sessions/transcript-turn-error.js";
 import { isLocalStorageOutcomeError } from "../../infra/sqlite-error-diagnostics.js";
-import { isPrivacyBlockError } from "../../shared/privacy-block.js";
+import { attachmentCheckFailure, isPrivacyBlockError } from "../../shared/privacy-block.js";
 import {
   PROVIDER_FAILURE_WITH_OUTPUT_ERROR_CODE,
   REPETITIVE_OUTPUT_ERROR_CODE,
@@ -47,7 +47,8 @@ export function isTerminalAssistantError(
     isLocalStorageOutcomeError(message) ||
     Boolean(message?.errorCode && TERMINAL_ASSISTANT_ERROR_CODES.has(message.errorCode)) ||
     (message?.stopReason === "error" &&
-      (isPrivacyBlockError(message.errorMessage) ||
+      (Boolean(attachmentCheckFailure(message.errorMessage, message.errorCode)) ||
+        isPrivacyBlockError(message.errorMessage) ||
         isSessionTranscriptTurnMismatchErrorMessage(message.errorMessage))) ||
     (message != null && resolveResponsesOutputIdentityRetry(message) === "stop") ||
     isProviderRefusalAssistantError(message)

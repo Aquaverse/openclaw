@@ -41,6 +41,8 @@ export const REQUEST_DENIED_NOTICE =
 // A failed check or a size limit does not establish a policy violation. Keep
 // these presentation-only reasons separate from the history exclusion rule.
 export const ATTACHMENT_CHECK_NOTICES = {
+  privacy_detector_unavailable:
+    "The privacy check is temporarily unavailable. Check completed actions before retrying later.",
   too_many_parts:
     "This conversation has too many content parts or attachments. Send smaller batches or start a new chat.",
   attachment_analysis_failed:
@@ -59,6 +61,7 @@ export function attachmentCheckFailure(raw: unknown, code?: unknown) {
   for (const [status, reason] of [
     [422, "too_many_parts"],
     [503, "attachment_analysis_failed"],
+    [503, "privacy_detector_unavailable"],
   ] as const) {
     if (
       code === reason ||

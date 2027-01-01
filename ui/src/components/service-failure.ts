@@ -38,6 +38,16 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
   const matches = (text: string) => original === text || original.endsWith(`: ${text}`);
   const zh = locale.startsWith("zh");
   const check = attachmentCheckFailure(original);
+  if (check === "privacy_detector_unavailable") {
+    return {
+      kind: "attachment-check",
+      detail: zh
+        ? "隐私检测服务暂时不可用。请先核对已完成的操作，稍后再试。"
+        : locale.startsWith("de")
+          ? "Die Datenschutzprüfung ist derzeit nicht verfügbar. Prüfen Sie bisherige Aktionen und versuchen Sie es später erneut."
+          : ATTACHMENT_CHECK_NOTICES[check],
+    };
+  }
   if (check === "too_many_parts") {
     return {
       kind: "attachment-limit",

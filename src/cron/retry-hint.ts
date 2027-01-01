@@ -1,4 +1,5 @@
 import type { FailoverReason } from "../agents/failover/signal.js";
+import { attachmentCheckFailure } from "../shared/privacy-block.js";
 
 /** Classifies cron run failures for retry policy decisions. */
 export type CronRetryOn = "rate_limit" | "overloaded" | "network" | "timeout" | "server_error";
@@ -50,6 +51,9 @@ const TRANSIENT_PATTERNS: Record<CronRetryOn, RegExp> = {
 /** Classifies cron execution errors against the configured retryable transient categories. */
 export function resolveCronExecutionRetryHint(input: CronRetryHintInput): CronRetryHint {
   const { error, retryOn, classifiedReason, executionStarted } = input;
+  if (attachmentCheckFailure(error)) {
+    return { retryable: false };
+  }
   const keys = retryOn?.length ? retryOn : (Object.keys(TRANSIENT_PATTERNS) as CronRetryOn[]);
   const classified = classifiedReason ?? undefined;
   if (classified) {

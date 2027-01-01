@@ -238,3 +238,20 @@ describe("generic replay sanitization", () => {
     expect(normalizeAssistantReplayContent(messages)).toBe(messages);
   });
 });
+
+it.each(["503 attachment_analysis_failed", "422 too_many_parts"])(
+  "keeps %s images in storage but out of later image processing",
+  async (errorMessage) => {
+    const image = { type: "image" as const, mimeType: "image/png", data: "failed" };
+    const old = { role: "user" as const, content: [text("previous"), image], timestamp: 1 };
+    const failed = assistant({ content: [], stopReason: "error", errorMessage });
+    const next = { ...old, content: [text("new"), { ...image, data: "fresh" }], timestamp: 3 };
+    const { run, images } = sanitize([old, failed, next]);
+    await run;
+    const projected = images.mock.calls[0]?.[0];
+    expect(JSON.stringify(projected)).not.toContain('"data":"failed"');
+    expect(projected).toContainEqual(next);
+    expect(old.content[1]).toBe(image);
+    expect((await sanitize([old, next]).run)[0]).toEqual(old);
+  },
+);

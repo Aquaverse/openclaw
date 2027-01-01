@@ -132,3 +132,12 @@ describe("isRetryableAssistantError", () => {
     expectRetry(`${prefix}${JSON.stringify({ error })}`, false);
   });
 });
+
+it.each([
+  "503 attachment_analysis_failed",
+  "503: privacy_detector_unavailable; Retry-After: 3 seconds",
+  "422 too_many_parts",
+])("stops managed checks before session retry: %s", (raw) => {
+  expectRetry(raw, false, {}, true);
+  expectRetry("503 Service Unavailable", true);
+});

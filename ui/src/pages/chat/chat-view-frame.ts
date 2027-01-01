@@ -28,7 +28,11 @@ import {
 } from "./chat-pending-inputs.ts";
 import type { ChatProviderReviewOwner } from "./chat-provider-review-controller.tsx";
 import { chatStartupStatusLabel } from "./chat-run-startup.ts";
-import { isChatRunWorking } from "./chat-run-working.ts";
+import {
+  attachmentWaitLabel,
+  isCurrentSessionSubmittedProgress,
+  isChatRunWorking,
+} from "./chat-run-working.ts";
 import type { ChatState } from "./chat-state-contract.ts";
 import type { ChatPlacementStartupNoticeProps } from "./chat-view-notices.tsx";
 import type { AsyncQuestionPresentation } from "./components/chat-async-question.types.ts";
@@ -264,8 +268,16 @@ export function createChatViewFrame(
   }
   // Placement is visible work, but does not own an abortable model run yet.
   const runWorking = Boolean(placementStartup) || isChatRunWorking(props);
-  const startupLabel = createMemo(() =>
-    chatStartupStatusLabel(props.startupStatus, placementStartup, props.environmentStartStatus),
+  const startupLabel = createMemo(
+    () =>
+      chatStartupStatusLabel(props.startupStatus, placementStartup, props.environmentStartStatus) ??
+      (!props.startupStatus && !props.stream
+        ? attachmentWaitLabel(
+            props.queue.find((item) =>
+              isCurrentSessionSubmittedProgress(item, props.sessionKey, props.runStatus),
+            ),
+          )
+        : undefined),
   );
   const threadProps: ChatThreadProps = merge(props, {
     asyncQuestions,

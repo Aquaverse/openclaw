@@ -687,3 +687,25 @@ describe("handleEmbeddedAssistantFailure", () => {
     });
   });
 });
+
+it.each([
+  "503 attachment_analysis_failed",
+  "503 privacy_detector_unavailable",
+  "422 too_many_parts",
+])("stops %s before retry, fallback or credential cooldown", async (errorMessage) => {
+  const fixture = makeExhaustedCredentialFailureInput();
+  setAttempt(
+    fixture.input,
+    buildEmbeddedRunnerAssistant({
+      provider: "mock",
+      model: "model",
+      stopReason: "error",
+      errorMessage,
+    }),
+  );
+  expect(await handleEmbeddedAssistantFailure(fixture.input)).toMatchObject({
+    action: "proceed",
+    assistantProfileFailureReason: null,
+  });
+  expectNoRecovery(fixture);
+});

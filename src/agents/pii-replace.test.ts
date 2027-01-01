@@ -146,3 +146,24 @@ it("ignores inherited PDF opt-ins and rejects attachment-only delivery to a text
     ),
   ).rejects.toThrow("image input");
 });
+
+it("checks the final managed request including history before dispatch", async () => {
+  const project = await preparePiiPayload(
+    {
+      sessionId: "example",
+      model: makeProviderModelFixture<"openai-completions">({
+        provider: "example",
+        id: "vision",
+        api: "openai-completions",
+        baseUrl: "https://example.invalid/v1",
+      }),
+    },
+    {},
+    new AbortController().signal,
+  );
+  const user = { role: "user", content: Array.from({ length: 8 }, () => ({ type: "image_url" })) };
+  expect(() => project?.({ messages: [user, { role: "user", content: "next" }] })).not.toThrow();
+  expect(() =>
+    project?.({ messages: [user, { role: "user", content: [{ type: "file" }] }] }),
+  ).toThrow("422 too_many_parts");
+});

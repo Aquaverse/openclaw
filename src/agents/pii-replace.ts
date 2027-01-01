@@ -7,6 +7,7 @@ import {
 } from "../config/model-provider-config.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { PiiReplaceSelection } from "../shared/askpepio-privacy.js";
+import { log } from "./embedded-agent-runner/logger.js";
 import type { EmbeddedRunAttemptParams } from "./embedded-agent-runner/run/types.js";
 import { canonicalizeProviderModelId } from "./provider-model-route.js";
 
@@ -146,7 +147,37 @@ export async function preparePiiPayload(
     );
   }
   return (payload: Record<string, unknown>) => {
+    const started = performance.now();
     attachPdfs?.(payload);
+    if (Array.isArray(payload.messages)) {
+      let attachments = 0;
+      let latest = 0;
+      for (const raw of payload.messages) {
+        const message = asOptionalRecord(raw);
+        if (message?.role !== "user") {
+          continue;
+        }
+        latest = 0;
+        if (!Array.isArray(message.content)) {
+          continue;
+        }
+        for (const part of message.content) {
+          const type = asOptionalRecord(part)?.type;
+          if (type === "image_url" || type === "file") {
+            latest++;
+          }
+        }
+        attachments += latest;
+      }
+      if (attachments) {
+        log.info(
+          `[model-privacy] stage=preflight history=${attachments - latest} current=${latest} elapsedMs=${Math.round(performance.now() - started)}`,
+        );
+      }
+      if (attachments > 8) {
+        throw new Error("422 too_many_parts");
+      }
+    }
     payload.metadata = {
       ...omitPiiSelection({
         ...asOptionalRecord(defaults),

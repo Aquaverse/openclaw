@@ -72,3 +72,13 @@ describe("resolveCronExecutionRetryHint", () => {
     ).toEqual({ retryable: false });
   });
 });
+
+it("stops failed enterprise scans even if classified as transient", () => {
+  expect(
+    resolveCronExecutionRetryHint({
+      error: "HTTP 503 attachment_analysis_failed",
+      classifiedReason: "server_error",
+    }),
+  ).toEqual({ retryable: false });
+  expect(resolveCronExecutionRetryHint({ error: "HTTP 504 Gateway Timeout" }).retryable).toBe(true);
+});

@@ -109,3 +109,21 @@ it.each(["submitting", "sending", "waiting-model"] as const)(
     expect(container.querySelector(".chat-send-btn--stop")).toBeNull();
   },
 );
+
+it("shows attachment preparation only for the active session", async () => {
+  const container = renderChatView({
+    runActive: false,
+    stream: null,
+    queue: [
+      {
+        id: "pending",
+        sessionKey: "main",
+        text: "Review",
+        createdAt: 1,
+        sendState: "waiting-model",
+        attachmentPayload: { key: "example", recoveryScope: "example", tabId: "tab" },
+      },
+    ],
+  });
+  await waitForSolid(() => expect(workingStatus(container)).toContain("Preparing attachments"));
+});

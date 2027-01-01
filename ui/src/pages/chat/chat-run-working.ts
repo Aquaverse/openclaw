@@ -1,3 +1,4 @@
+import { i18n } from "../../i18n/index.ts";
 import type { ChatQueueItem } from "../../lib/chat/chat-types.ts";
 import { isSessionRunVisuallyActive } from "../../lib/session-run-state.ts";
 import type { ChatRunStartupStatus } from "./chat-run-startup.ts";
@@ -37,4 +38,19 @@ export function isChatRunWorking(props: {
       ),
     props.startupStatus?.phase,
   );
+}
+
+export function attachmentWaitLabel(item: ChatQueueItem | undefined) {
+  if (
+    item?.sendState !== "waiting-model" ||
+    (!item.attachments?.length && !item.attachmentPayload)
+  ) {
+    return undefined;
+  }
+  const locale = i18n.getLocale();
+  return locale.startsWith("zh")
+    ? "正在准备附件，等待模型响应"
+    : locale.startsWith("de")
+      ? "Anhänge werden vorbereitet, Modellantwort steht aus"
+      : "Preparing attachments and waiting for the model";
 }

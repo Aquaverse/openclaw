@@ -17,6 +17,7 @@ import { isOwnedTranscriptPayload } from "../../config/sessions/transcript-json.
 import { hasPersistedMedia } from "../../sessions/user-turn-media.js";
 import { isSilentAssistantTranscriptMessage } from "../../shared/chat-message-content.js";
 import { freezeJsonSnapshot } from "../../shared/immutable-data.js";
+import { attachmentCheckFailure } from "../../shared/privacy-block.js";
 import {
   isTranscriptOnlyOpenClawAssistantMessage,
   OPENCLAW_TRANSCRIPT_ARTIFACT_PROVIDER,
@@ -48,6 +49,7 @@ import {
   type UsageLike,
 } from "../usage.js";
 import { isZeroUsageEmptyStopAssistantTurn } from "./empty-assistant-turn.js";
+import { log } from "./logger.js";
 import type { GenericReplayHistoryParams } from "./replay-history.types.js";
 import type {
   dropReasoningFromHistory,
@@ -473,9 +475,48 @@ export async function sanitizeGenericReplayHistory(
   sanitizers: ReplayHistorySanitizers,
 ): Promise<AgentMessage[]> {
   const { policy } = params;
-  const normalizedAssistantReplay = normalizeAssistantReplayContent(
-    omitPrivacyBlockedTurns(params.messages),
-  );
+  const history = omitPrivacyBlockedTurns(params.messages);
+  // Failure rows disappear during normalization. Project only prior user images, never tool
+  // results or new attachments. The stored transcript remains available for explicit resubmission.
+  const boundary = history.findLastIndex((message) => {
+    if (message.role !== "assistant" || message.stopReason !== "error") {
+      return false;
+    }
+    const reason = attachmentCheckFailure(message.errorMessage, message.errorCode);
+    return reason === "attachment_analysis_failed" || reason === "too_many_parts";
+  });
+  let omitted = 0;
+  const started = performance.now();
+  const projected = boundary > 0 ? history.slice() : history;
+  for (let index = 0; index < boundary; index++) {
+    const message = history[index];
+    if (
+      message?.role !== "user" ||
+      !Array.isArray(message.content) ||
+      !message.content.some((part) => part.type === "image")
+    ) {
+      continue;
+    }
+    projected[index] = {
+      ...message,
+      content: message.content.map((part) => {
+        if (part.type !== "image") {
+          return part;
+        }
+        omitted++;
+        return {
+          type: "text" as const,
+          text: "[Earlier image unavailable after attachment check failure. Request re-upload if needed.]",
+        };
+      }),
+    };
+  }
+  if (omitted) {
+    log.info(
+      `[model-privacy] stage=history omittedImages=${omitted} elapsedMs=${Math.round(performance.now() - started)}`,
+    );
+  }
+  const normalizedAssistantReplay = normalizeAssistantReplayContent(projected);
   const sanitizedImages = await sanitizers.sanitizeSessionMessagesImages(
     normalizedAssistantReplay,
     "session:history",
