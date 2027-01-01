@@ -62,6 +62,7 @@ export function createRailDestinations() {
   return (
     app: Pick<ApplicationContext, "gateway" | "plugins"> | undefined,
     registrations: ReturnType<PersonalNavigationHost["pluginNavigation"]>,
+    cached?: PersonalNavigationHost["sidebarPluginSnapshot"],
   ) => {
     // Plugin-declared session rail destinations are not user pins.
     const live = registrations
@@ -91,6 +92,32 @@ export function createRailDestinations() {
     }
     if (snapshot.phase === "connected" && app.plugins.registryStatus === "complete") {
       retained = { scope, items: live };
+    }
+    // Only consume the boot snapshot admitted by the sidebar for this account.
+    // No href or action is available until the plugin registry publishes live items.
+    if (
+      !live.length &&
+      !retained &&
+      cached &&
+      snapshot.phase === "connected" &&
+      snapshot.hello.auth?.recoveryScope &&
+      snapshot.client.recoveryScopeReady !== false &&
+      app.plugins.registryStatus === "pending"
+    ) {
+      const items = cached.plugins
+        .filter(
+          (item) =>
+            item.railOrder !== undefined && !productShellPolicy.hiddenPluginRailKeys.has(item.key),
+        )
+        .toSorted(
+          (a, b) => (a.railOrder ?? 0) - (b.railOrder ?? 0) || a.label.localeCompare(b.label),
+        )
+        .map<Destination>(({ key, label, icon }) => ({
+          key,
+          label,
+          icon: isIconName(icon) ? icon : "plug",
+        }));
+      return { live, recovering: items };
     }
     return {
       live,

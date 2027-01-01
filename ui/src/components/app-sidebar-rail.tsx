@@ -167,7 +167,11 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
   const rail = createMemo(() => {
     opened();
     gateway?.revision();
-    return readRail(app, host.pluginNavigation());
+    return readRail(
+      app,
+      host.pluginNavigation(),
+      host.sidebarPluginSnapshot ?? host.sidebarSnapshot,
+    );
   });
   const railNavigationKeys = createMemo(() => rail().live.map((item) => item.key));
   const railNavigationLabel = (key: string) =>

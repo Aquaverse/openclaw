@@ -154,6 +154,7 @@ export const sidebarSnapshotSchema = json.object({
       id: text,
       label: text,
       icon: optionalText,
+      railOrder: json.optional(json.number),
       placement: optionalText,
       path: optionalText,
       slug: optionalText,

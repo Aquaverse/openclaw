@@ -268,17 +268,28 @@ export function createChatViewFrame(
   }
   // Placement is visible work, but does not own an abortable model run yet.
   const runWorking = Boolean(placementStartup) || isChatRunWorking(props);
-  const startupLabel = createMemo(
-    () =>
-      chatStartupStatusLabel(props.startupStatus, placementStartup, props.environmentStartStatus) ??
-      (!props.startupStatus && !props.stream
-        ? attachmentWaitLabel(
-            props.queue.find((item) =>
-              isCurrentSessionSubmittedProgress(item, props.sessionKey, props.runStatus),
-            ),
-          )
-        : undefined),
-  );
+  const startupLabel = createMemo(() => {
+    const status = props.startupStatus;
+    if (
+      !placementStartup &&
+      !props.environmentStartStatus &&
+      !props.stream &&
+      (!status ||
+        status.phase === "preparing_context" ||
+        status.phase === "starting_model" ||
+        (status.phase === "waiting_for_model" && !status.waitReason))
+    ) {
+      const label = attachmentWaitLabel(
+        props.queue.find((item) =>
+          isCurrentSessionSubmittedProgress(item, props.sessionKey, props.runStatus),
+        ),
+      );
+      if (label) {
+        return label;
+      }
+    }
+    return chatStartupStatusLabel(status, placementStartup, props.environmentStartStatus);
+  });
   const threadProps: ChatThreadProps = merge(props, {
     asyncQuestions,
     loading: props.loading && !placementStartup,

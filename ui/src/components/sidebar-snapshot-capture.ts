@@ -109,15 +109,24 @@ export function captureSidebarSnapshotModel(
     return null;
   }
   const online = sidebarOnlineOrder(host);
-  const plugins = [...zone.pluginTabs].map(([key, tab]) => ({
-    key,
-    pluginId: tab.pluginId,
-    id: tab.id,
-    label: tab.label,
-    icon: tab.icon,
-  }));
+  const plugins: SidebarSnapshotModel["plugins"][number][] = [...zone.pluginTabs].map(
+    ([key, tab]) => ({
+      key,
+      pluginId: tab.pluginId,
+      id: tab.id,
+      label: tab.label,
+      icon: tab.icon,
+    }),
+  );
   for (const { key, pluginId, value } of host.pluginNavigation()) {
-    plugins.push({ key, pluginId, id: value.page.id, label: value.label, icon: value.icon });
+    plugins.push({
+      key,
+      pluginId,
+      id: value.page.id,
+      label: value.label,
+      icon: value.icon,
+      ...(value.rail === "sessions" && !value.parent ? { railOrder: value.order ?? 0 } : {}),
+    });
   }
   const presentation = (row: SidebarRecentSession) => ({
     childrenDisplayMode: host.sessionProjection.children.capture(row.key),

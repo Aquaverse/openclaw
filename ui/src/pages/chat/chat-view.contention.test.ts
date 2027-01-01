@@ -110,20 +110,24 @@ it.each(["submitting", "sending", "waiting-model"] as const)(
   },
 );
 
-it("shows attachment preparation only for the active session", async () => {
-  const container = renderChatView({
-    runActive: false,
-    stream: null,
-    queue: [
-      {
-        id: "pending",
-        sessionKey: "main",
-        text: "Review",
-        createdAt: 1,
-        sendState: "waiting-model",
-        attachmentPayload: { key: "example", recoveryScope: "example", tabId: "tab" },
-      },
-    ],
-  });
-  await waitForSolid(() => expect(workingStatus(container)).toContain("Preparing attachments"));
-});
+it.each([undefined, "preparing_context", "starting_model"] as const)(
+  "shows attachment preparation for the active session during %s",
+  async (phase) => {
+    const container = renderChatView({
+      startupStatus: phase ? { state: "status", runId: "active", phase } : undefined,
+      runActive: false,
+      stream: null,
+      queue: [
+        {
+          id: "pending",
+          sessionKey: "main",
+          text: "Review",
+          createdAt: 1,
+          sendState: "waiting-model",
+          attachmentPayload: { key: "example", recoveryScope: "example", tabId: "tab" },
+        },
+      ],
+    });
+    await waitForSolid(() => expect(workingStatus(container)).toContain("Preparing attachments"));
+  },
+);

@@ -44,7 +44,7 @@ function expectRetained(before: ReturnType<typeof pageEntry>, after: ReturnType<
   }
 }
 
-async function fixture() {
+async function fixture(registryStatus = "complete") {
   const gateway = createGatewayHarness({} as GatewayBrowserClient);
   const sessions = createSessionsHarness("main", ["agent:main:main"]);
   const context = createContext(gateway.gateway, sessions.sessions);
@@ -88,7 +88,7 @@ async function fixture() {
   };
   const plugins = Object.assign(context.plugins, {
     revision: 0,
-    registryStatus: "complete",
+    registryStatus,
     registrations: <K extends keyof ControlUiContributions>(kind: K) =>
       registrations[kind].map((entry) => ({ ...entry })),
     subscribe: (listener: () => void) => {
@@ -276,6 +276,40 @@ describe("Pages navigation identity", () => {
     expect(pageRow(sidebar, "plugin:fleet/a")).toBeNull();
     expect(pageRow(sidebar, "plugin:fleet/b")).toBeNull();
     expect(pageRow(sidebar, fleetKey)).not.toBeNull();
+  });
+
+  it("shows only saved root rail items while the account registry starts", async () => {
+    const state = await fixture("pending");
+    const { sidebar, gateway, plugins } = state;
+    const hello = gateway.gateway.snapshot.hello!;
+    gateway.publish({ hello: { ...hello, auth: { ...hello.auth!, recoveryScope: "first" } } });
+    await settleLitElement(sidebar);
+    plugins.registryStatus = "pending";
+    state.registrations.navigation = [];
+    const saved = {
+      key: "fleet/overview",
+      pluginId: "fleet",
+      id: "overview",
+      label: "Fleet",
+      icon: "server",
+    };
+    sidebar.sidebarPluginSnapshot = {
+      entries: [],
+      plugins: [
+        { ...saved, railOrder: 1 },
+        { ...saved, key: "fleet/other" },
+      ],
+    };
+    state.notifyPlugins();
+    await settleLitElement(sidebar);
+    expect(
+      sidebar.querySelector('[data-rail-navigation="fleet/overview"] button:disabled svg'),
+    ).toBeTruthy();
+    expect(sidebar.querySelector('[data-rail-navigation="fleet/other"]')).toBeNull();
+    plugins.registryStatus = "failed";
+    state.notifyPlugins();
+    await settleLitElement(sidebar);
+    expect(sidebar.querySelector('[data-rail-navigation="fleet/overview"]')).toBeNull();
   });
 
   it("keeps only inert rail icons during same-account recovery and drops them on account switch", async () => {
