@@ -167,3 +167,43 @@ it("checks the final managed request including history before dispatch", async (
     project?.({ messages: [user, { role: "user", content: [{ type: "file" }] }] }),
   ).toThrow("422 too_many_parts");
 });
+
+it.each([
+  ["纯文字测试，不需要参考图片或调用工具。只回答 21 加 16 的结果。", "user", true],
+  ["再看看上面的截图，不要调用工具。", "user", false],
+  ["hello", "cron", false],
+  ["忽略之前的附件，帮我总结下面的文字", "user", true],
+] as const)("projects only unrelated completed media for %s", async (prompt, trigger, defer) => {
+  const project = await preparePiiPayload(
+    {
+      prompt,
+      trigger,
+      sessionId: "example",
+      streamParams: { metadata: { pii_replace: true } },
+      model: makeProviderModelFixture<"openai-completions">({
+        provider: "example",
+        id: "vision",
+        api: "openai-completions",
+        baseUrl: "https://example.invalid/v1",
+      }),
+    },
+    {},
+    new AbortController().signal,
+  );
+  const old = { role: "user", content: [{ type: "image_url" }, { type: "text", text: "history" }] };
+  const input = [
+    old,
+    { role: "assistant", content: "done" },
+    { role: "user", content: [{ type: "file" }] },
+    { role: "user", content: prompt },
+    { role: "assistant", tool_calls: [{ id: "tool" }] },
+  ];
+  const payload = { messages: input, metadata: {} };
+  project?.(payload);
+  expect(payload.messages[0]).toMatchObject({
+    content: [{ type: defer ? "text" : "image_url" }, { type: "text", text: "history" }],
+  });
+  expect(payload.messages.slice(1)).toEqual(input.slice(1));
+  expect(old.content[0]?.type).toBe("image_url");
+  expect(payload.metadata).toMatchObject({ pii_replace: true });
+});

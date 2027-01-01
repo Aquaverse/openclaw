@@ -233,7 +233,7 @@ export function installEmbeddedAttemptStreamGuards(
         log[observation.dropCause?.startsWith("unattributed:") ? "debug" : "warn"](
           `[prompt-cache] cache read dropped ${observation.previousCacheRead} -> ${observation.cacheRead} ` +
             `runId=${attempt.runId} request=${observation.requestIndex} for ${snapshot.provider}/${snapshot.modelId} via ${streamStrategy}; ${changes}; ` +
-            `requestGapMs=${observation.requestGapMs ?? "unknown"} uncachedInput=${observation.input ?? "unknown"} promptTokens=${observation.promptTokens ?? "unknown"} ` +
+            `cacheWrite=${observation.cacheWrite ?? "unknown"} messageCount=${observation.messageCount} requestGapMs=${observation.requestGapMs ?? "unknown"} uncachedInput=${observation.input ?? "unknown"} promptTokens=${observation.promptTokens ?? "unknown"} ` +
             `responseId=${observation.responseId ?? "unknown"} sessionId=${attempt.sessionId} ` +
             `${turnFacts} ` +
             (observation.systemPromptSeries

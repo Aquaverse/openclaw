@@ -10,6 +10,7 @@ import type { PiiReplaceSelection } from "../shared/askpepio-privacy.js";
 import { log } from "./embedded-agent-runner/logger.js";
 import type { EmbeddedRunAttemptParams } from "./embedded-agent-runner/run/types.js";
 import { canonicalizeProviderModelId } from "./provider-model-route.js";
+import { independentTextTurn } from "./standalone-text.js";
 
 /** Installer-authored route capability; session preference alone never enables transport metadata. */
 export function modelSupportsPiiReplace(params: {
@@ -112,7 +113,10 @@ export async function preparePiiPayload(
   attempt: Pick<
     EmbeddedRunAttemptParams,
     "sessionId" | "config" | "streamParams" | "model" | "inputAttachmentMedia" | "media"
-  >,
+  > &
+    Partial<
+      Pick<EmbeddedRunAttemptParams, "prompt" | "inputProvenance" | "trigger" | "continuation">
+    >,
   defaults: unknown,
   signal: AbortSignal,
   showReplacements = false,
@@ -150,28 +154,64 @@ export async function preparePiiPayload(
     const started = performance.now();
     attachPdfs?.(payload);
     if (Array.isArray(payload.messages)) {
+      const messages = payload.messages;
+      // One input may span multiple user rows, followed by tool exchanges.
+      const boundary = messages.findLastIndex((raw) => {
+        const row = asOptionalRecord(raw);
+        return (
+          row?.role === "assistant" &&
+          !(Array.isArray(row.tool_calls) && row.tool_calls.length) &&
+          !row.function_call
+        );
+      });
+      const prompt = attempt.prompt?.trim() ?? "";
+      const standalone =
+        !attempt.continuation &&
+        !media?.length &&
+        (attempt.inputProvenance?.kind === "external_user" ||
+          (!attempt.inputProvenance && attempt.trigger === "user")) &&
+        (independentTextTurn(prompt) ||
+          /^(?:(?:请)?(?:忽略|不用参考|无需参考|不需要参考)(?:之前的|历史|上面的)(?:图片|附件|截图)|(?:please )?ignore (?:all )?(?:previous|earlier) (?:attachments|images))[，,。.!！;；]/iu.test(
+            prompt,
+          ));
       let attachments = 0;
       let latest = 0;
-      for (const raw of payload.messages) {
+      let deferred = 0;
+      let projected: unknown[] | undefined;
+      for (const [index, raw] of messages.entries()) {
         const message = asOptionalRecord(raw);
-        if (message?.role !== "user") {
+        if (message?.role !== "user" || !Array.isArray(message.content)) {
           continue;
         }
-        latest = 0;
-        if (!Array.isArray(message.content)) {
-          continue;
-        }
-        for (const part of message.content) {
+        const count = message.content.filter((part) => {
           const type = asOptionalRecord(part)?.type;
-          if (type === "image_url" || type === "file") {
-            latest++;
-          }
+          return type === "image_url" || type === "file";
+        }).length;
+        if (standalone && count && index < boundary) {
+          deferred += count;
+          projected ??= [...messages];
+          projected[index] = {
+            ...message,
+            content: message.content.map((part) => {
+              const type = asOptionalRecord(part)?.type;
+              return type === "image_url" || type === "file"
+                ? { type: "text", text: "[Earlier attachment available in conversation history]" }
+                : part;
+            }),
+          };
+          continue;
         }
-        attachments += latest;
+        attachments += count;
+        if (index > boundary) {
+          latest += count;
+        }
       }
-      if (attachments) {
+      if (projected) {
+        payload.messages = projected;
+      }
+      if (attachments || deferred) {
         log.info(
-          `[model-privacy] stage=preflight history=${attachments - latest} current=${latest} elapsedMs=${Math.round(performance.now() - started)}`,
+          `[model-privacy] stage=preflight history=${attachments - latest} current=${latest} deferred=${deferred} elapsedMs=${Math.round(performance.now() - started)}`,
         );
       }
       if (attachments > 8) {

@@ -77,12 +77,22 @@ export function isEmptyMaintenance(source: InputProvenance | undefined, prompt: 
 
 // Only self-contained mailbox reads. Never narrow a handoff, write or mixed search.
 export function isChatGmailLookup(prompt: string) {
-  const goal = prompt.replace(
-    /(?:不要|无需|禁止)(?:发送邮件|发信|修改|回复|标记已读|删除)(?=$|[，。；、,;\s])/gu,
-    "",
-  );
+  if (prompt.length > 600) {
+    return false;
+  }
+  const goal = prompt
+    .replace(/(?:主题|标题|发件人)(?:为|是|包含|含有)?\s*(?:“[^”\n]+”|"[^"\n]+")/gu, " ")
+    .replace(/\b(?:from|to|subject|label):(?:"[^"\n]*"|[\w@.+-]+)/giu, " ")
+    .replace(/(?:来自|发件人为?)\s*(?:github|slack|notion|outlook)\s*的?(?:通知)?邮件/giu, "邮件")
+    .replace(
+      /(?:不要|无需|禁止)(?:发送|发信|修改|回复|转发|标记已读|删除|归档|访问网页|联网)(?:邮件)?(?:(?:、|或)(?:发送|发信|修改|回复|转发|标记已读|删除|归档|访问网页|联网)(?:邮件)?)*(?=$|[，。；,;\s])/gu,
+      "",
+    )
+    .replace(
+      /\bdo not (?:send|delete|reply|forward|archive|mark as read)(?: (?:or|and) (?:send|delete|reply|forward|archive))?(?: emails?)?(?=$|[.,;!])/giu,
+      "",
+    );
   return (
-    goal.length <= 600 &&
     /\bgmail\b/iu.test(goal) &&
     /查询|查找|检索|查看|看看|读取|查一下|查下|查查|搜索|列出|有哪些|未读|最近.{0,10}邮件|\b(?:list|search|read|check|show|find|fetch|look up)\b/iu.test(
       goal,

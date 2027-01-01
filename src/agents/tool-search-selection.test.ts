@@ -84,30 +84,39 @@ function applyCatalog(
 }
 
 describe("Tool Search selectors", () => {
-  it("offers GitHub reads without describe round trips while retaining exact dispatch IDs", () => {
-    using ctx = catalog({}, "tools");
-    const reads = [tool("github_read"), tool("github_search")];
-    for (const reader of reads) {
-      setPluginToolMeta(reader, { pluginId: "github", optional: false });
-    }
-    const surface = applyCatalog(ctx, reads);
-    for (const reader of reads) {
-      expect(surface.tools).toContain(reader);
-      expect(ctx.catalogRef.current?.entries).toContainEqual(
-        expect.objectContaining({ id: `openclaw:github:${reader.name}`, directVisible: true }),
-      );
-    }
-    const others = [tool("github_read", "mcp"), tool("github_search", "plugin")];
-    const replaced = applyCatalog(ctx, others);
-    for (const other of others) {
-      expect(replaced.tools).not.toContain(other);
-    }
-    using explicit = catalog({ include: [{ source: "openclaw" }] }, "tools");
-    const deferred = applyCatalog(explicit, reads);
-    for (const reader of reads) {
-      expect(deferred.tools).not.toContain(reader);
-    }
-  });
+  it.each([
+    ["github", ["github_read", "github_search"]],
+    ["google-workspace", ["gmail_accounts", "gmail_search", "gmail_read"]],
+  ] as const)(
+    "offers %s reads without describe round trips while retaining exact dispatch IDs",
+    (pluginId, names) => {
+      using ctx = catalog({}, "tools");
+      const reads = names.map((name) => tool(name));
+      for (const reader of reads) {
+        setPluginToolMeta(reader, { pluginId, optional: false });
+      }
+      const surface = applyCatalog(ctx, reads);
+      for (const reader of reads) {
+        expect(surface.tools).toContain(reader);
+        expect(ctx.catalogRef.current?.entries).toContainEqual(
+          expect.objectContaining({
+            id: `openclaw:${pluginId}:${reader.name}`,
+            directVisible: true,
+          }),
+        );
+      }
+      const others = [tool(names[0], "mcp"), tool(names[1], "plugin")];
+      const replaced = applyCatalog(ctx, others);
+      for (const other of others) {
+        expect(replaced.tools).not.toContain(other);
+      }
+      using explicit = catalog({ include: [{ source: "openclaw" }] }, "tools");
+      const deferred = applyCatalog(explicit, reads);
+      for (const reader of reads) {
+        expect(deferred.tools).not.toContain(reader);
+      }
+    },
+  );
 
   it.each([
     [{}, [true, true, true]],

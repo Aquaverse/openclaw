@@ -39,6 +39,7 @@ import { resolveNativeWebSearchRoute } from "../../native-web-search.js";
 import { recordAgentCleanupFailure, runOwnedAgentCleanup } from "../../run-cleanup-timeout.js";
 import { resolveModelCallUrgency } from "../../run-trigger.js";
 import { resolveSessionPlacementComputer } from "../../session-placement-computer.js";
+import { independentTextTurn } from "../../standalone-text.js";
 import {
   resolveSessionPermissionExecMode,
   type PreparedSessionPermissionPolicy,
@@ -299,11 +300,25 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     !toolPolicyRestrictsTools({ allow: attempt.toolsAllow }) &&
     resolveModelCallUrgency(attempt) === "foreground";
   const prompt = attempt.prompt?.trim() ?? "";
-  const gmailLookup =
+  const directUser =
     standaloneChat &&
     (attempt.inputProvenance?.kind === "external_user" ||
-      (!attempt.inputProvenance && attempt.trigger === "user")) &&
-    isChatGmailLookup(prompt);
+      (!attempt.inputProvenance && attempt.trigger === "user"));
+  // This selects discovery only. Do not infer a tool policy from quoted text.
+  const textOnly =
+    directUser &&
+    prompt.length <= 512 &&
+    (independentTextTurn(prompt) ||
+      /^[^\n]*(?:不要调用(?:任何)?工具|无需调用工具|do not (?:use|call) (?:any )?tools)[。.!！]?$/iu.test(
+        prompt,
+      ) ||
+      (!/(?:改为|但请|除非|例外|\b(?:instead|except|unless)\b)/iu.test(prompt) &&
+        /(?:^|[，,、。；;！!？?]\s*)(?:请\s*)?(?:(?:不要|无需|不需要|不|禁止)(?:调用|使用)(?:任何)?工具|do not (?:use|call) (?:any )?tools)(?=\s*(?:$|[，,、。；;！!.]))/iu.test(
+          prompt,
+        )));
+  const gmailLookup = directUser && isChatGmailLookup(prompt);
+  const webSearchEnabled = () =>
+    !narrowDiscovery && !textOnly && !gmailLookup && attempt.toolOverrides?.webSearch !== false;
   if (emptyMaintenance) {
     log.info(
       "[cron-check] discovery=empty-maintenance mcp=skipped channels=skipped webSearch=skipped",
@@ -316,8 +331,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     resolveNativeWebSearchRoute({
       ...buildConversationContext(),
       agentId: params.setup.sessionAgentId,
-      webSearchEnabled:
-        !narrowDiscovery && !gmailLookup && attempt.toolOverrides?.webSearch !== false,
+      webSearchEnabled: webSearchEnabled(),
       sandboxToolPolicy: params.setup.sandbox?.tools,
       authStore: attempt.authProfileStore,
       preparedRequesterPolicy: runtimeCapabilityProfile.policy,
@@ -401,8 +415,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
         requireWorkspaceOnly: attempt.requireWorkspaceOnly,
         sessionReadScopeKey: attempt.sessionReadScopeKey,
         sessionConfigSource: attempt.oneShotCliRun ? "pinned" : "runtime",
-        webSearchEnabled:
-          !narrowDiscovery && !gmailLookup && attempt.toolOverrides?.webSearch !== false,
+        webSearchEnabled: webSearchEnabled(),
         onWebSearchConfiguration: (configured) => {
           webSearchUnconfigured =
             !configured &&
@@ -502,20 +515,6 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     ...(attempt.permissionChange?.baseExecOverrides ?? attempt.execOverrides),
   };
   const toolPreparationStart = performance.now();
-  // This selects discovery only. Do not infer a tool policy from quoted text.
-  const textOnly =
-    standaloneChat &&
-    (attempt.inputProvenance?.kind === "external_user" ||
-      (!attempt.inputProvenance && attempt.trigger === "user")) &&
-    prompt.length <= 512 &&
-    (/^(?:hi|hello|hey|你好|您好|嗨|在吗)[!！?？。.,，\s]*$/iu.test(prompt) ||
-      /^[^\n]*(?:不要调用(?:任何)?工具|无需调用工具|do not (?:use|call) (?:any )?tools)[。.!！]?$/iu.test(
-        prompt,
-      ) ||
-      (!/(?:改为|但请|除非|例外|\b(?:instead|except|unless)\b)/iu.test(prompt) &&
-        /(?:^|[，,、。；;！!？?]\s*)(?:请\s*)?(?:(?:不要|无需|不|禁止)(?:调用|使用)(?:任何)?工具|do not (?:use|call) (?:any )?tools)(?=\s*(?:$|[，,、。；;！!.]))/iu.test(
-          prompt,
-        )));
   const chatLookup = standaloneChat && !textOnly && (gmailLookup || isChatGitHubLookup(prompt));
   if (textOnly) {
     log.info("[trace:mcp] discovery=chat-text-only mcp=skipped");

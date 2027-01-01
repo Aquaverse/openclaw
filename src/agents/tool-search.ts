@@ -249,15 +249,17 @@ export function applyToolSearchCatalog(params: {
     selection: config,
     isVisibleControlTool: (tool) => shouldExposeControlTool(tool.name, config.mode),
     isVisibleCatalogTool: (tool) => {
-      // Keep both admitted readers searchable for historical dispatch_action calls.
+      // Keep admitted readers searchable for historical dispatch_action calls.
       // Stable across prompts so a GitHub question doesn't invalidate the tool prefix.
-      if (
-        config.include === undefined &&
-        config.exclude === undefined &&
-        (tool.name === "github_read" || tool.name === "github_search")
-      ) {
+      const readerOwner =
+        tool.name === "github_read" || tool.name === "github_search"
+          ? "github"
+          : ["gmail_accounts", "gmail_search", "gmail_read"].includes(tool.name)
+            ? "google-workspace"
+            : undefined;
+      if (readerOwner && config.include === undefined && config.exclude === undefined) {
         const owner = classifyAgentToolSource(tool);
-        if (owner.source === "openclaw" && owner.sourceName === "github") {
+        if (owner.source === "openclaw" && owner.sourceName === readerOwner) {
           return true;
         }
       }
