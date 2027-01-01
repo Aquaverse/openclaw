@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import OSLog
 
 @MainActor
@@ -95,10 +95,12 @@ final class UserLogUpload {
         let runtime = AppProfile.current.stateDirectoryURL().appendingPathComponent("logs")
         let desktop = AppDistribution.current.logDirectoryURL()
         self.worker = Task(priority: .utility) {
+            let schedule = UserLogUploadSchedule(center: NSWorkspace.shared.notificationCenter)
+            defer { schedule.stop() }
             var state = initial
             var files = UserLogFiles(runtime: runtime, desktop: desktop, profileName: AppProfile.current.name)
             var prepared = false
-            while !Task.isCancelled {
+            while !Task.isCancelled, UserLogPreference(user: user).enabled {
                 let start = Date()
                 do {
                     try self.check(user)
@@ -160,7 +162,9 @@ final class UserLogUpload {
                     self.failed = true
                     self.logger.warning("Upload failed; retry next cycle elapsedMs=\(Int(Date().timeIntervalSince(start) * 1000))")
                 }
-                try? await Task.sleep(for: .seconds(300))
+                if await schedule.wait() {
+                    self.logger.info("Checking for new log data after system wake")
+                }
             }
         }
     }
