@@ -185,12 +185,17 @@ export function scheduleGatewayHandlerPrewarm(
     log: { warn: (msg: string) => void };
     waitForPostReadyWork?: () => Promise<void>;
   },
-  historyOnly = false,
+  firstPaintOnly = false,
 ): GatewayIdleTaskHandle {
   let stopped = false;
   const startedAt = params.scheduler.now();
   // Warm code and local facts without executing requests or acquiring live provider catalogs.
-  const items = gatewayPrewarmItems(params.getConfig);
+  const items = gatewayPrewarmItems(params.getConfig).filter(
+    (item) =>
+      !firstPaintOnly ||
+      item.name === "session-history-worker" ||
+      item.name === "plugins.controlUi.list",
+  );
   let nextIndex = 0;
   let currentItemName = "unknown";
   let idleTask: GatewayIdleTaskHandle | undefined;
@@ -199,7 +204,7 @@ export function scheduleGatewayHandlerPrewarm(
     if (stopped) {
       return;
     }
-    if (nextIndex >= items.length || (historyOnly && nextIndex > 0)) {
+    if (nextIndex >= items.length) {
       return;
     }
     void (async () => {
@@ -261,7 +266,7 @@ export function scheduleGatewayPrewarm(
 ): GatewayIdleTaskHandle[] {
   // Leave scarce cgroup memory to requests; every warmup has a request-time loader.
   if (isConstrainedProcessLowOnMemory()) {
-    // Keep only the first-paint worker on a desktop with reclaimable memory.
+    // Keep only history and the scoped navigation handler on a desktop with reclaimable memory.
     if (
       process.platform === "darwin" &&
       process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" &&

@@ -4,6 +4,14 @@ import Testing
 @testable import OpenClaw
 
 struct AskPepioDesktopSessionTests {
+    @Test func retriesTransientLaunchIdentityReadsOnly() {
+        #expect(DesktopAccount.retryIdentityRead(.timedOut))
+        #expect(DesktopAccount.retryIdentityRead(.networkConnectionLost))
+        #expect(!DesktopAccount.retryIdentityRead(.cancelled))
+        #expect(!DesktopAccount.retryIdentityRead(.serverCertificateUntrusted))
+        #expect(!DesktopAccount.retryIdentityRead(.userAuthenticationRequired))
+    }
+
     @Test func followsAccountExpiryAndPinsTheOriginalOwner() throws {
         let url = try #require(URL(string: "http://127.0.0.1:17777/plugin"))
         let user = UUID()

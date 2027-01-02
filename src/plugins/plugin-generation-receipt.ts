@@ -141,10 +141,13 @@ export function createPluginGenerationReceipt(prepared?: PluginGenerationReceipt
           ? undefined
           : createHash("sha256");
       for (let offset = 0; offset < events.length; offset += 32) {
-        {
-          using opened = createRootFileOpenBatchSync();
-          const openFile = opened.openFile.bind(opened);
-          for (const event of events.slice(offset, offset + 32)) {
+        let opened: RootFileOpenBatchSync | undefined;
+        const openFile: RootFileOpenBatchSync["openFile"] = (options) =>
+          (opened ??= createRootFileOpenBatchSync()).openFile(options);
+        try {
+          const end = Math.min(offset + 32, events.length);
+          for (let index = offset; index < end; index++) {
+            const event = events[index]!;
             if (typeof event === "string") {
               receipt?.update(event);
             } else if (receipt || !event.content || !event.native) {
@@ -153,6 +156,8 @@ export function createPluginGenerationReceipt(prepared?: PluginGenerationReceipt
               readContent(event, receipt, event.content, openFile);
             }
           }
+        } finally {
+          opened?.close();
         }
         // Release pinned roots before the asynchronous host yields to foreground work.
         yield;

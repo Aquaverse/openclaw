@@ -142,7 +142,16 @@ enum DesktopAccount {
                     var answered = false
                     let owner = Task { @MainActor in
                         defer { answered = true }
-                        return try await client.sessionOwner(session.token)
+                        do {
+                            return try await client.sessionOwner(session.token)
+                        } catch let error as URLError where Self.retryIdentityRead(error.code) {
+                            try await Task.sleep(for: .milliseconds(350))
+                            guard let current = try self.session(), current.user == session.user,
+                                  current.token == session.token, !self.requiresSignIn(in: directory)
+                            else { throw Failure.identity }
+                            AskPepioLaunchTiming.mark("account.validation.retry", "code=\(error.errorCode)")
+                            return try await client.sessionOwner(session.token)
+                        }
                     }
                     async let listener = self.nexusListener(profile: profile)
                     // Let both requests start before synchronous AppKit initialization.
@@ -242,6 +251,10 @@ enum DesktopAccount {
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess || status == errSecDuplicateItem else { throw Failure.keychain(status) }
+    }
+
+    static func retryIdentityRead(_ code: URLError.Code) -> Bool {
+        [.timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed, .cannotFindHost].contains(code)
     }
 
     static func session() throws -> Session? {

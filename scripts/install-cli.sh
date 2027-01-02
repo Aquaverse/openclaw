@@ -958,10 +958,11 @@ install_node() {
     return
   fi
 
+  # The release gate already parsed this binary. Reuse its version for warnings.
   if linked_node_is_usable; then
     ln -sfn "$dir" "${PREFIX}/tools/node"
     emit_json step name node status skip path "$dir"
-    warn_node_security_patch "$("$(node_bin)" -v)"
+    warn_node_security_patch "$NODE_RELEASE_VERSION_CORE"
     return
   fi
 
@@ -1031,7 +1032,7 @@ install_node() {
   # Existing CLI wrappers use this alias; activate only a runtime that can start.
   ln -sfn "$dir" "${PREFIX}/tools/node"
   emit_json step name node status ok version "$NODE_VERSION"
-  warn_node_security_patch "$("$(node_bin)" -v)"
+  warn_node_security_patch "$NODE_RELEASE_VERSION_CORE"
 }
 
 ensure_pnpm() {

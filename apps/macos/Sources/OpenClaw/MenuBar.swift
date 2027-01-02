@@ -717,7 +717,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DesktopAccount.startDeferredNexusCheck()
                 if deferExtras {
                     Task(priority: .utility) { @MainActor in
-                        guard self.terminationCleanupTask == nil, !self.terminationCleanupFinished else { return }
+                        // Keep extension setup, CLI links and the extra health RPC off WebKit's
+                        // first connection. The presentation deadline also covers failed loads.
+                        await AskPepioStartupChecks.waitForPresentation()
+                        guard !Task.isCancelled, self.terminationCleanupTask == nil,
+                              !self.terminationCleanupFinished else { return }
                         startExtras()
                     }
                 }

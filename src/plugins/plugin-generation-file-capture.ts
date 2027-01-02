@@ -226,6 +226,7 @@ export function createPluginGenerationFileCapture({
     selected?: SelectedFile,
     packageMember = path.relative(destination, target),
     relative = path.relative(directory, target),
+    parentIsCanonical = false,
   ): Generator<void, void, void> {
     // One step per visited entry bounds directory traversal as well as file copying.
     yield;
@@ -250,7 +251,7 @@ export function createPluginGenerationFileCapture({
     const real =
       selected?.real ??
       (ordinary
-        ? path.dirname(input) === realParent
+        ? parentIsCanonical || path.dirname(input) === realParent
           ? input
           : path.join(realParent!, path.basename(input))
         : acquirePluginSource(() => fs.realpathSync(input), !prepared));
@@ -314,6 +315,7 @@ export function createPluginGenerationFileCapture({
       // readdir supplies single components. Resolve each parent once, including
       // roots with a trailing separator. Links still follow full boundary checks.
       const sourcePrefix = sourcePath.endsWith(path.sep) ? sourcePath : sourcePath + path.sep;
+      const canonicalChildren = sourcePath === real && source === input;
       const targetPrefix = target.endsWith(path.sep) ? target : target + path.sep;
       for (const name of names) {
         const childSource = sourcePrefix + name;
@@ -338,6 +340,7 @@ export function createPluginGenerationFileCapture({
             undefined,
             packageMember ? packageMember + path.sep + name : name,
             relative ? relative + path.sep + name : name,
+            canonicalChildren,
           );
         } else {
           yield;
@@ -512,17 +515,21 @@ export function createPluginGenerationFileCapture({
       try {
         let done = false;
         while (!done) {
-          {
-            using batch = createRootFileCopyBatchSync();
-            using opened = createRootFileOpenBatchSync();
-            copyFile = batch.copyFile.bind(batch);
-            openFile = opened.openFile.bind(opened);
+          // A verified clone normally needs neither a copy nor a fallback root open.
+          let batch: RootFileCopyBatchSync | undefined;
+          let opened: RootFileOpenBatchSync | undefined;
+          copyFile = (options) => (batch ??= createRootFileCopyBatchSync()).copyFile(options);
+          openFile = (options) => (opened ??= createRootFileOpenBatchSync()).openFile(options);
+          try {
             for (let count = 0; count < 32; count++) {
               if (entries.next().done) {
                 done = true;
                 break;
               }
             }
+          } finally {
+            opened?.close();
+            batch?.close();
           }
           // No pinned fs-safe root survives an actual asynchronous host yield.
           if (!done) {

@@ -201,6 +201,8 @@ struct AskPepioAccounts {
         var request = URLRequest(url: self.origin.appendingPathComponent(path))
         request.timeoutInterval = path == "v1/auth/logout" ? 5 : 60
         if path == "v1/auth/organizations" { request.timeoutInterval = 3 }
+        // The session endpoint only reads identity. Never shorten token rotation or login writes.
+        if path == "v1/auth/session" { request.timeoutInterval = 10 }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }

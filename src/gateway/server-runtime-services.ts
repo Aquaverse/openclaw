@@ -214,9 +214,11 @@ export function scheduleGatewayPostReadyMaintenance(params: {
     // Give the first dashboard requests a warm window. The moderate signal lets
     // each owner release only idle workers and keep active operations pinned.
     let idleWorkers: number | undefined;
-    const trimIdleWorkers = async () => {
+    const trimIdleWorkers = (before = sampleTrackedWorkerMemory({ refresh: false })) => {
       const started = performance.now();
-      params.log.info(`[trace:memory] phase=before-idle-trim ${formatGatewayStartupMemoryUsage()}`);
+      params.log.info(
+        `[trace:memory] phase=before-idle-trim ${formatGatewayStartupMemoryUsage(before)}`,
+      );
       channel("openclaw.memory.critical").publish(false);
       // Worker retirement is asynchronous. Sample later without holding admission.
       params.scheduler.schedule({
@@ -224,9 +226,11 @@ export function scheduleGatewayPostReadyMaintenance(params: {
         delayMs: 3_000,
         run: () => {
           if (!idle.isClosing()) {
-            idleWorkers = sampleTrackedWorkerMemory({ refresh: false }).workerCount;
+            const after = sampleTrackedWorkerMemory({ refresh: false });
+            // A busy worker may outlive the retirement window. Don't promote it to baseline.
+            idleWorkers = Math.min(idleWorkers ?? after.workerCount, after.workerCount);
             params.log.info(
-              `[trace:memory] phase=after-idle-trim elapsedMs=${Math.round(performance.now() - started)} ${formatGatewayStartupMemoryUsage()}`,
+              `[trace:memory] phase=after-idle-trim elapsedMs=${Math.round(performance.now() - started)} ${formatGatewayStartupMemoryUsage(after)}`,
             );
             params.startupMaintenance.startupTrace?.mark("post-ready.askpepio.idle-workers");
           }
@@ -239,7 +243,7 @@ export function scheduleGatewayPostReadyMaintenance(params: {
       delayMs: desktopPressure() || readHostFreeMemoryBytes() < 2 * 1024 ** 3 ? 15_000 : 45_000,
       isBusy: isRecovering,
       errorMessage: "AskPepio idle worker cleanup failed",
-      run: trimIdleWorkers,
+      run: async () => trimIdleWorkers(),
     });
     scheduleGatewayIdleTask({
       ...idle,
@@ -250,13 +254,11 @@ export function scheduleGatewayPostReadyMaintenance(params: {
       isBusy: isRecovering,
       errorMessage: "AskPepio memory sample failed",
       run: async () => {
-        if (
-          idleWorkers !== undefined &&
-          sampleTrackedWorkerMemory({ refresh: false }).workerCount > idleWorkers
-        ) {
-          await trimIdleWorkers();
+        const sample = sampleTrackedWorkerMemory({ refresh: false });
+        params.log.info(`[trace:memory] phase=idle ${formatGatewayStartupMemoryUsage(sample)}`);
+        if (idleWorkers !== undefined && sample.workerCount > idleWorkers) {
+          trimIdleWorkers(sample);
         }
-        params.log.info(`[trace:memory] phase=idle ${formatGatewayStartupMemoryUsage()}`);
       },
     });
   }

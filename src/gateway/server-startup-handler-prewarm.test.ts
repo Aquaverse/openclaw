@@ -438,7 +438,7 @@ it.each(["close", "restart"] as const)(
 );
 
 it.skipIf(process.platform !== "darwin")(
-  "warms only desktop history with a reclaimable reserve",
+  "warms desktop history and navigation only with a reclaimable reserve",
   async () => {
     vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
     try {
@@ -451,7 +451,7 @@ it.skipIf(process.platform !== "darwin")(
       sidecars.push(...scheduleGatewayPrewarm(prewarmOptions()));
       await drainPrewarm();
       expect(mocks.prewarmGatewaySessionHistory).toHaveBeenCalledOnce();
-      expect(mocks.events).toEqual([]);
+      expect(mocks.events).toEqual(["handlers"]);
       expect(mocks.prewarmLocalWorkspaceTemplates).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllEnvs();

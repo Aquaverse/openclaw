@@ -135,6 +135,13 @@ describe("post-ready maintenance scheduling", () => {
           .mockReturnValue({ ...sample, workerCount: sample.workerCount + 10 });
         try {
           await clock.advanceBy(300000);
+          if (label === "ai.pepio") {
+            // Delayed cleanup can leave busy workers alive. Their count must not
+            // become the new baseline when a smaller burst follows.
+            await clock.advanceBy(4000);
+            workers.mockReturnValue({ ...sample, workerCount: sample.workerCount + 5 });
+            await clock.advanceBy(300000);
+          }
         } finally {
           workers.mockRestore();
         }
@@ -145,7 +152,7 @@ describe("post-ready maintenance scheduling", () => {
           expect(params.log.info).toHaveBeenCalledWith(
             expect.stringContaining("phase=after-idle-trim"),
           );
-          expect(onTrim).toHaveBeenCalledTimes(2);
+          expect(onTrim).toHaveBeenCalledTimes(3);
           expect(params.log.info).toHaveBeenCalledWith(expect.stringContaining("phase=idle "));
         }
         expect(cron.start).toHaveBeenCalledOnce();

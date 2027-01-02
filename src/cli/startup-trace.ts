@@ -63,8 +63,9 @@ type GatewayBootstrapStep = {
 const MAX_BOOTSTRAP_STEPS = 128;
 let bootstrapSteps: Map<string, GatewayBootstrapStep> | undefined = new Map();
 
-export function formatGatewayStartupMemoryUsage(): string {
-  const workers = sampleTrackedWorkerMemory({ refresh: false });
+export function formatGatewayStartupMemoryUsage(
+  workers = sampleTrackedWorkerMemory({ refresh: false }),
+): string {
   const workerHeap =
     workers.workerHeapTotalBytes === undefined
       ? ""
