@@ -1,10 +1,17 @@
 import { formatDateTimeLocal } from "../../lib/cron/form-schedule.ts";
 import type { CronFormState } from "../../lib/cron/types.ts";
 
+// Parse the entire time first. Requiring a nonempty capture in the time
+// pattern lets it give back a minute suffix or "提醒我" as the action.
+function scheduleAction(tail: string) {
+  const action = tail.replace(/^[\s,，:：]*(?:提醒我[\s,，:：]*)?/u, "");
+  return /^[\s\p{P}]*$/u.test(action) ? "" : action;
+}
+
 // Only prefill an unambiguous local time. Saving remains the editor's responsibility.
 export function scheduleDraft(input: string, now = new Date()): Partial<CronFormState> | undefined {
   const value = input.trim();
-  const relative = /^(\d+)\s*(小时|分钟)后\s*(?:提醒我)?(.+)$/u.exec(value);
+  const relative = /^(\d+)\s*(小时|分钟)后(.*)$/u.exec(value);
   if (relative) {
     const minutes = Number(relative[1]) * (relative[2] === "小时" ? 60 : 1);
     if (
@@ -14,7 +21,10 @@ export function scheduleDraft(input: string, now = new Date()): Partial<CronForm
     ) {
       return;
     }
-    const name = relative[3]!.trim();
+    const name = scheduleAction(relative[3]!);
+    if (!name) {
+      return;
+    }
     return {
       name,
       payloadText: name,
@@ -23,7 +33,7 @@ export function scheduleDraft(input: string, now = new Date()): Partial<CronForm
     };
   }
   const match =
-    /^(每天|每个?工作日|每周[一二三四五六日天]|下周[一二三四五六日天]|今天|明天|daily|weekdays|fridays|werktags|freitags|täglich|morgen|tomorrow)\s*(?:at\s+)?(早上|上午|中午|下午|晚上)?(\d{1,2})(?:[:：](\d{2})|点(半|\d{1,2}分?)?|时)\s*[,，]?\s*(?:提醒我)?(.+)$/iu.exec(
+    /^(每天|每个?工作日|每周[一二三四五六日天]|下周[一二三四五六日天]|今天|明天|daily|weekdays|fridays|werktags|freitags|täglich|morgen|tomorrow)\s*(?:at\s+)?(早上|上午|中午|下午|晚上)?(\d{1,2})(?:[:：](\d{2})|点(半|\d{1,2}分?)?|时)(.*)$/iu.exec(
       value,
     );
   if (!match) {
@@ -31,7 +41,7 @@ export function scheduleDraft(input: string, now = new Date()): Partial<CronForm
   }
   const period = match[1]!.toLowerCase(),
     part = match[2],
-    name = match[6]!.trim();
+    name = scheduleAction(match[6]!);
   let hour = Number(match[3]);
   const minute = match[5] === "半" ? 30 : Number(match[4] ?? match[5]?.replace("分", "") ?? 0);
   if (!name || minute > 59 || hour > 23 || (part && (hour < 1 || hour > 12)) || /^\d/u.test(name)) {

@@ -21,3 +21,21 @@ it("uses local calendar dates over month and year boundaries", () => {
   expect(scheduleDraft("Daily 12:00 Prepare report", now)?.cronExpr).toBe("0 12 * * *");
   expect(scheduleDraft("Werktags 08:30 Bericht erstellen", now)?.cronExpr).toBe("30 8 * * 1-5");
 });
+
+it.each([
+  ["5分钟后", { scheduleAt: "2026-12-31T10:05" }],
+  ["每天8点", { cronExpr: "0 8 * * *" }],
+  ["明天上午9点05分", { scheduleAt: "2027-01-01T09:05" }],
+] as const)("requires an action after %s", (time, expected) => {
+  const now = new Date(2026, 11, 31, 10);
+  for (const suffix of ["", "提醒我", " 提醒我  ", "，提醒我。", "提醒我："]) {
+    expect(scheduleDraft(time + suffix, now)).toBeUndefined();
+  }
+  for (const prefix of ["", "提醒我", "，提醒我："]) {
+    expect(scheduleDraft(time + prefix + "核对账单", now)).toMatchObject({
+      ...expected,
+      name: "核对账单",
+      payloadText: "核对账单",
+    });
+  }
+});
