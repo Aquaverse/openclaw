@@ -4321,6 +4321,24 @@ html.openclaw-native-web-chrome
   transform: translateX(-50%);
   text-align: center;
 }
+/* Keep the mascot and live region during quick native handshakes. Failures,
+   reconnects and reload actions must remain visible immediately. */
+@keyframes desktop-connection-copy {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.openclaw-native-macos
+  .gateway-connection-view:is(
+    [data-connection-state="connecting"],
+    [data-connection-state="starting"]
+  )
+  :is(h1, .gateway-connection-view__description) {
+  animation: desktop-connection-copy 0s 750ms backwards;
+}
 .gateway-connection-view h1 {
   position: relative;
   margin: 0;

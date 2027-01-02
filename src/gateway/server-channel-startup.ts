@@ -8,6 +8,7 @@ import { runOutsideGatewayRootWorkAdmission } from "../process/gateway-work-admi
 import { runOutsideAsyncWorkScope } from "../shared/async-work-scope.js";
 import { createDeferredCore } from "../shared/deferred.js";
 import { runOutsideOperatorToolGatewayAuthority } from "./operator-tool-gateway-authority.js";
+import type { GatewayStartupTrace } from "./server-startup-trace.js";
 
 /** Channel tasks outlive their caller's authority, work scope, lease, and generation. */
 export function runChannelAccountStartup<T>(start: () => T): T {
@@ -22,7 +23,34 @@ export function runChannelAccountStartup<T>(start: () => T): T {
   );
 }
 
-export function waitForChannelStartupHandoff(): Promise<void> {
+export type ChannelStartupOptions = {
+  startupTrace?: Pick<GatewayStartupTrace, "measure">;
+  deferStartupAccountStartsUntil?: Promise<void>;
+};
+
+export function createChannelStartup({
+  startupTrace,
+  deferStartupAccountStartsUntil,
+}: ChannelStartupOptions) {
+  const measureStartup = async <T>(name: string, run: () => T | Promise<T>): Promise<T> => {
+    return startupTrace ? startupTrace.measure(name, run) : await run();
+  };
+
+  const traceHandoff = !deferStartupAccountStartsUntil && Boolean(startupTrace);
+  const desktop = process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio";
+  // One queue per manager. Never hold the turn for the monitor lifetime.
+  let turn = Promise.resolve();
+  const yieldToIO = (startup: boolean) => {
+    if (!desktop || !startup) {
+      return traceHandoff ? waitForChannelStartupHandoff() : undefined;
+    }
+    turn = turn.then(waitForChannelStartupHandoff);
+    return turn;
+  };
+  return { measureStartup, yieldToIO };
+}
+
+function waitForChannelStartupHandoff(): Promise<void> {
   return new Promise((resolve) => {
     setImmediate(resolve).unref();
   });

@@ -1,3 +1,5 @@
+import { webKitHostWindow } from "../../app/native-webkit-bridge.ts";
+import { isLoopbackHostname } from "../../lib/gateway-locality.ts";
 import type { ChatHistoryState } from "./chat-transcript-metadata.ts";
 
 export const CHAT_HISTORY_REQUEST_LIMIT = 80;
@@ -12,6 +14,14 @@ export function chatHistoryRequestParams(
   inputRunIds: string[] = [],
   historyState?: ChatHistoryState,
 ) {
+  // Fetch older messages through the existing older cursor. Delta and run
+  // reconciliation must retain their full window across reconnects.
+  const desktopTail =
+    method === "chat.startup" &&
+    cursor === undefined &&
+    !inputRunIds.length &&
+    webKitHostWindow()?.webkit?.messageHandlers?.openclawCommands &&
+    isLoopbackHostname(window.location.hostname);
   const knownState =
     cursor !== undefined && historyState
       ? {
@@ -32,8 +42,8 @@ export function chatHistoryRequestParams(
     knownState,
     ...(requestAgentId ? { agentId: requestAgentId } : {}),
     ...(cursor !== undefined ? { cursor } : {}),
-    limit: CHAT_HISTORY_REQUEST_LIMIT,
-    maxBytes: CHAT_HISTORY_REQUEST_MAX_BYTES,
+    limit: desktopTail ? 40 : CHAT_HISTORY_REQUEST_LIMIT,
+    maxBytes: desktopTail ? 128 * 1024 : CHAT_HISTORY_REQUEST_MAX_BYTES,
     ...(inputRunIds.length ? { inputRunIds } : {}),
   };
 }

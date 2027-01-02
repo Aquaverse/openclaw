@@ -88,7 +88,8 @@ import { pauseChannelStarts, projectFencedChannelAccounts } from "./server-chann
 import {
   runChannelAccountMonitor,
   runChannelAccountStartup,
-  waitForChannelStartupHandoff,
+  createChannelStartup,
+  type ChannelStartupOptions,
   waitForDeferredAccountStart,
 } from "./server-channel-startup.js";
 import type { GatewayContextResolver } from "./server-methods/types.js";
@@ -111,11 +112,7 @@ export type ChannelAutostartSuppression = {
   message: string;
 };
 
-type GatewayStartupTrace = {
-  measure: <T>(name: string, run: () => T | Promise<T>) => Promise<T>;
-};
-
-type ChannelManagerOptions = {
+type ChannelManagerOptions = ChannelStartupOptions & {
   scheduler: GatewayScheduler;
   getRuntimeConfig: () => OpenClawConfig;
   getPluginRegistry: () => PluginRegistry;
@@ -126,8 +123,6 @@ type ChannelManagerOptions = {
   channelRuntime?: PluginRuntimeChannel;
   /** Resolve the same complete surface only when a channel account starts. */
   resolveChannelRuntime?: () => PluginRuntimeChannel | Promise<PluginRuntimeChannel>;
-  startupTrace?: GatewayStartupTrace;
-  deferStartupAccountStartsUntil?: Promise<void>;
   getNativeApprovalRuntime?: () => GatewayNativeApprovalRuntime | undefined;
   ambientAutostartSuppressedChannelIds?: ReadonlySet<string>;
   tryRecoverAutostartSuppression?: (signal: AbortSignal) => Promise<number | undefined>;
@@ -164,7 +159,6 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     channelRuntime,
     resolveChannelRuntime,
     getPluginRegistry,
-    startupTrace,
   } = opts;
 
   // Each operation retains its Gateway's registry; later retries select its successor.
@@ -175,6 +169,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
   };
   const getChannelPlugin = (channelId: ChannelId) =>
     getLoadedChannelPluginEntryById(channelId, getPluginRegistry())?.plugin;
+  const { measureStartup, yieldToIO } = createChannelStartup(opts);
   const channelStores = new Map<ChannelId, ChannelRuntimeStore>();
   const restarts = new Map<string, RetrySupervisor>();
   // Tracks accounts that were manually stopped so we don't auto-restart them.
@@ -325,10 +320,6 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     log: ensureChannelLog(channelId),
     getStatus: () => getRuntime(channelId, accountId),
   });
-  const measureStartup = async <T>(name: string, run: () => T | Promise<T>): Promise<T> => {
-    return startupTrace ? startupTrace.measure(name, run) : await run();
-  };
-
   const evictStaleChannelAccountState = (
     channelId: ChannelId,
     store: ChannelRuntimeStore,
@@ -706,8 +697,10 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
           const task = Promise.resolve().then(async () => {
             if (opts.deferStartupAccountStartsUntil) {
               await waitForDeferredAccountStart(opts.deferStartupAccountStartsUntil, abort.signal);
-            } else if (startupTrace) {
-              await waitForChannelStartupHandoff();
+            }
+            const turn = yieldToIO(optsValue.reason === "startup");
+            if (turn) {
+              await turn;
             }
             if (startCancelled()) {
               return;

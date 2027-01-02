@@ -593,8 +593,8 @@ stage_previous_runtime() {
         # Both must succeed before the previous package can be staged alone.
         RUNTIME_ONLY=1
         OPENCLAW_PREPARED_PACKAGE_DIR="$4"
-        [[ "$(node_dir)" == "$2" && "$("$2/bin/node" -p "process.version + process.arch")" == "v${NODE_VERSION}${3/x86_64/x64}" ]] &&
-          linked_node_is_usable
+        [[ "$(node_dir)" == "$2" ]] &&
+          linked_node_is_usable "$2/bin/node" "$2/bin/npm" "$3"
       ' pkg "$INSTALL_CLI" "$PREVIOUS_RUNTIME_TARGET" "$ARCH" "${PREPARED_CLI_PACKAGE:-}" >>"$LOG_FILE" 2>&1; then
     /bin/mv "$package" "$RUNTIME_ROLLBACK_DIR/cli-package" || return 1
     KEEP_NODE=1
@@ -1506,7 +1506,7 @@ log "[install] phase=presets durationSec=$((SECONDS - PRESETS_START))"
 # need spoofing here -- only onboardingSeen is read from this
 # UserDefaults domain at launch (see AppState.swift's init).
 # ---------------------------------------------------------------------
-if [[ "$ONBOARD_OK" == "1" ]]; then
+if [[ "$ONBOARD_OK" == "1" && "$ONBOARDING_ALREADY_COMPLETED" != 1 ]]; then
   if [[ -n "$APP_DEFAULTS_DOMAIN" ]]; then
     log "Marking onboarding as seen for $APP_DEFAULTS_DOMAIN"
     run_as_console_user /usr/bin/defaults write "$APP_DEFAULTS_DOMAIN" "openclaw.onboardingSeen" -bool true >>"$LOG_FILE" 2>&1

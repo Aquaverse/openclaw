@@ -152,6 +152,7 @@ it("admits Windows copies through the native spelling of an aliased root", () =>
 
 it("hashes the admitted file without restatting it and still detects growth", () => {
   const { source, root, bytes } = fixture();
+  const reads = vi.spyOn(fs, "readSync");
   const stat = vi.spyOn(fs, "fstatSync");
   const open: typeof fsSafe.openRootFileSync = (params) => {
     const opened = fsSafe.openRootFileSync(params);
@@ -163,6 +164,7 @@ it("hashes the admitted file without restatting it and still detects growth", ()
     contentHash: createHash("sha256").update(bytes).digest("hex"),
   });
   expect(stat).not.toHaveBeenCalled();
+  expect(reads).toHaveBeenCalledTimes(1);
   expect(() =>
     hashPluginSourceFile(source, root, undefined, undefined, (params) => {
       const opened = open(params);

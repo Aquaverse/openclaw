@@ -34,7 +34,12 @@ function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPre
         }
       },
     },
-    ...["chat.history", "chat.send", "sessions.list"].map((method): GatewayHandlerPrewarmItem => ({
+    ...[
+      "chat.history",
+      ...(desktop ? ["plugins.controlUi.list"] : []),
+      "chat.send",
+      "sessions.list",
+    ].map((method): GatewayHandlerPrewarmItem => ({
       name: method,
       requiresControlUi: true,
       load: async (isCancelled) => {
@@ -156,9 +161,14 @@ function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPre
     }
   }
   // Headless clients retain the request-time loaders without paying for browser preparation.
-  return getConfig().gateway?.controlUi?.enabled === false
-    ? items.filter((item) => !item.requiresControlUi)
-    : items;
+  const headless = getConfig().gateway?.controlUi?.enabled === false;
+  // Desktop navigation requests the scoped UI catalog. Full plugin management
+  // and synchronous memory artifact discovery can stay lazy on this host.
+  return items.filter(
+    (item) =>
+      !(headless && item.requiresControlUi) &&
+      !(desktop && (item.name === "plugins" || item.name === "memory-search")),
+  );
 }
 
 export function scheduleGatewayHandlerPrewarm(

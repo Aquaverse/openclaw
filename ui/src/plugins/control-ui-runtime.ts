@@ -300,15 +300,27 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
       if (!this.pendingCatalog) {
         const request = client
           .request<PluginsControlUiCatalog>("plugins.controlUi.list", {})
+          .catch((error: unknown) => {
+            if (this.pendingCatalog === request) {
+              this.pendingCatalog = undefined;
+            }
+            throw error;
+          })
           .finally(() => {
+            // Keep a successful hello catalog only until the matching storage
+            // scope takes ownership. Disconnect and change events invalidate it.
+            if (this.catalogScope && !this.recoveryScope) {
+              return;
+            }
             if (this.pendingCatalog === request) {
               this.pendingCatalog = undefined;
             }
           });
         this.pendingCatalog = request;
       }
+      const catalogRequest = this.pendingCatalog;
       const [catalog, bootstrap] = await Promise.all([
-        this.pendingCatalog,
+        catalogRequest,
         sameOrigin
           ? context.config.refresh({
               ifNeeded: reuseBootstrap,
@@ -318,6 +330,9 @@ export class ControlUiPluginRuntime implements ControlUiPluginCapability {
       ]);
       if (!current()) {
         return;
+      }
+      if (this.recoveryScope && this.pendingCatalog === catalogRequest) {
+        this.pendingCatalog = undefined;
       }
       for (const descriptor of catalog.inlineViews ?? []) {
         this.inlineLabels.set(

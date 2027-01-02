@@ -134,8 +134,8 @@ it.skipIf(process.platform !== "darwin")(
       join(bin, "node"),
       `#!/bin/bash
 case "$1" in
-  -p) echo v26.9.0arm64 ;;
-  -v) echo v26.9.0 ;;
+  -p) [[ "$FAIL_PROBE" == arch ]] && exit 1; echo v26.9.0arm64 ;;
+  -v) exit 1 ;;
   -e) touch "$OPENCLAW_PREFIX/sqlite"; [[ "$FAIL_PROBE" != sqlite ]] ;;
   *) exit 1 ;;
 esac
@@ -161,7 +161,7 @@ exit 1
       script.indexOf('        source "$1"'),
       script.indexOf('\' pkg "$INSTALL_CLI"'),
     );
-    for (const failure of ["", "npm", "sqlite"]) {
+    for (const failure of ["", "npm", "sqlite", "arch"]) {
       rmSync(join(prefix, "sqlite"), { force: true });
       const result = spawnSync(
         "/bin/bash",
@@ -179,7 +179,33 @@ exit 1
         },
       );
       expect(result.status, result.stderr).toBe(failure ? 1 : 0);
-      expect(existsSync(join(prefix, "sqlite"))).toBe(true);
+      expect(existsSync(join(prefix, "sqlite"))).toBe(failure !== "arch");
     }
   },
 );
+
+it.each([0, 1])("only primes onboarding defaults if needed (seen=%i)", (seen) => {
+  const start = script.lastIndexOf('if [[ "$ONBOARD_OK"');
+  const block = script.slice(start, script.indexOf("\nfi\n", start) + 4);
+  const result = spawnSync(
+    "/bin/bash",
+    [
+      "-c",
+      `
+    log() { :; }
+    run_as_console_user() { echo "$*" >&3; }
+    exec 3>&1
+    ONBOARD_OK=1
+    APP_DEFAULTS_DOMAIN=test
+    LOG_FILE=/dev/null
+    ONBOARDING_ALREADY_COMPLETED=${seen}
+    ${block}
+  `,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stdout.trim()).toBe(
+    seen ? "" : "/usr/bin/defaults write test openclaw.onboardingSeen -bool true",
+  );
+});

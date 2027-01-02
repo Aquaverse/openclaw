@@ -415,13 +415,8 @@ function hashPluginSourceDescriptor(
   receipt?.update(String(sizeBytes)).update("\0");
   let position = 0;
   for (;;) {
-    const length = fs.readSync(
-      fd,
-      scratch,
-      0,
-      Math.min(scratch.length, sizeBytes - position + 1),
-      position,
-    );
+    const requested = Math.min(scratch.length, sizeBytes - position + 1);
+    const length = fs.readSync(fd, scratch, 0, requested, position);
     position += length;
     if (length === 0 || position > sizeBytes) {
       break;
@@ -441,6 +436,11 @@ function hashPluginSourceDescriptor(
       metrics.hashMs += performance.now() - hashStart;
     }
     onChunk?.(chunk);
+    // A regular file read that included the sentinel byte already probed
+    // EOF. A callback can mutate the source, so transfers still probe again.
+    if (!onChunk && length < requested && position === sizeBytes) {
+      break;
+    }
   }
   if (metrics) {
     metrics.hashReadBytes += position;

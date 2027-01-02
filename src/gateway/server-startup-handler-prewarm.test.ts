@@ -57,10 +57,11 @@ vi.mock("./server-methods/core-handlers.js", async () => {
   const { createLazyCoreHandlers } = await import("./server-methods/lazy-core-handlers.js");
   return {
     coreGatewayHandlers: createLazyCoreHandlers({
-      methods: ["chat.history", "chat.send", "sessions.list"],
+      methods: ["plugins.controlUi.list", "chat.history", "chat.send", "sessions.list"],
       loadHandlers: async () => {
         mocks.events.push("handlers");
         return {
+          "plugins.controlUi.list": mocks.executeRequest,
           "chat.history": mocks.executeRequest,
           "chat.send": mocks.executeRequest,
           "sessions.list": mocks.executeRequest,
@@ -473,6 +474,8 @@ it("stages desktop reply code only during idle time without running a turn", asy
     );
     expect(mocks.events).toContain("session-lifecycle");
     expect(mocks.events).toContain("skill-plan");
+    expect(mocks.events.filter((event) => event === "handlers")).toHaveLength(4);
+    expect(mocks.listManagedPlugins).not.toHaveBeenCalled();
     expect(mocks.events.slice(-3)).toEqual(["embedded", "runner", "updates"]);
     expect(mocks.executeRequest).not.toHaveBeenCalled();
   } finally {

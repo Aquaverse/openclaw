@@ -606,7 +606,14 @@ linked_node_is_usable() {
     return 1
   fi
 
-  current_version="$("$candidate_node" -v 2>/dev/null || echo "")"
+  if [[ -n "${3:-}" ]]; then
+    # Package rollback requires an exact match, including architecture. Read
+    # both facts in one launch and still run the release, npm and SQLite gates.
+    [[ "$("$candidate_node" -p "process.version + process.arch")" == "v${NODE_VERSION}${3/x86_64/x64}" ]] || return 1
+    current_version="v${NODE_VERSION}"
+  else
+    current_version="$("$candidate_node" -v 2>/dev/null || echo "")"
+  fi
   required_version="$(required_node_version)"
   if ! node_release_version_is_supported "$current_version"; then
     return 1

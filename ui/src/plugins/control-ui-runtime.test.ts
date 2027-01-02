@@ -141,31 +141,39 @@ it("shares the pending startup catalog and reads again after it settles", async 
   expect(calls).toBe(2);
 });
 
-it("shares a pending catalog when storage becomes ready for the same authenticated scope", async () => {
-  const pending = createDeferred<PluginsControlUiCatalog>();
-  const request = vi.fn().mockReturnValue(pending.promise);
-  const client = { ...clientFor(request), recoveryScope: "a", recoveryScopeReady: false };
-  const context = connectedContext(client);
-  const refresh = vi.spyOn(context.config, "refresh");
-  Object.assign(context.gateway.snapshot.hello!.auth!, { recoveryScope: "a" });
-  let sync: Parameters<ApplicationContext["gateway"]["subscribe"]>[0] = () => {};
-  context.gateway.subscribe = (listener) => {
-    sync = listener;
-    return () => {};
-  };
-  const runtime = runtimeFor(context);
-  runtime.start();
-  client.recoveryScopeReady = true;
-  sync(context.gateway.snapshot);
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(refresh).toHaveBeenLastCalledWith(expect.objectContaining({ ifNeeded: true }));
-  client.recoveryScope = "b";
-  sync(context.gateway.snapshot);
-  expect(request).toHaveBeenCalledTimes(2);
-  expect(refresh).toHaveBeenLastCalledWith(expect.objectContaining({ ifNeeded: false }));
-  pending.resolve(catalog([]));
-  await runtime.refresh();
-});
+it.each([false, true])(
+  "shares a same-scope startup catalog across storage readiness (settled: %s)",
+  async (settled) => {
+    const pending = createDeferred<PluginsControlUiCatalog>();
+    const request = vi.fn().mockReturnValue(pending.promise);
+    const client = { ...clientFor(request), recoveryScope: "a", recoveryScopeReady: false };
+    const context = connectedContext(client);
+    const refresh = vi.spyOn(context.config, "refresh");
+    Object.assign(context.gateway.snapshot.hello!.auth!, { recoveryScope: "a" });
+    let sync: Parameters<ApplicationContext["gateway"]["subscribe"]>[0] = () => {};
+    context.gateway.subscribe = (listener) => {
+      sync = listener;
+      return () => {};
+    };
+    const runtime = runtimeFor(context);
+    runtime.start();
+    if (settled) {
+      pending.resolve(catalog([]));
+      await pending.promise;
+      await Promise.resolve();
+    }
+    client.recoveryScopeReady = true;
+    sync(context.gateway.snapshot);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenLastCalledWith(expect.objectContaining({ ifNeeded: true }));
+    client.recoveryScope = "b";
+    sync(context.gateway.snapshot);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenLastCalledWith(expect.objectContaining({ ifNeeded: false }));
+    pending.resolve(catalog([]));
+    await runtime.refresh();
+  },
+);
 
 it("does not reuse a previous connection's catalog or let its completion clear a newer request", async () => {
   const first = createDeferred<PluginsControlUiCatalog>();
