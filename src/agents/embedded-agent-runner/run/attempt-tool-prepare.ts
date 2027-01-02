@@ -316,7 +316,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
         prompt,
       ) ||
       (!/(?:改为|但请|除非|例外|\b(?:instead|except|unless)\b)/iu.test(prompt) &&
-        /(?:^|[，,、。；;！!？?]\s*)(?:请\s*)?(?:(?:不要|无需|不需要|不|禁止)(?:调用|使用)(?:任何)?工具|do not (?:use|call) (?:any )?tools)(?=\s*(?:$|[，,、。；;！!.]))/iu.test(
+        /(?:^|[，,、。；;！!？?]\s*)(?:请\s*)?(?:(?:不要|无需|不需要|不|禁止)(?:调用|使用)(?:任何)?工具(?:的?(?:固定回复|纯文本|对话)测试)?|do not (?:use|call) (?:any )?tools)(?=\s*(?:$|[，,、。；;！!.]))/iu.test(
           prompt,
         )));
   const gmailLookup = directUser && isChatGmailLookup(prompt);

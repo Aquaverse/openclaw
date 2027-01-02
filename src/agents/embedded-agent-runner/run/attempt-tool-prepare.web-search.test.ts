@@ -394,6 +394,8 @@ it.each([
   ["仅根据对话回答一句，不使用工具。", false, "direct"],
   ["Do not use any tools. Summarize this draft.", false],
   ["不调用工具会有什么影响？", true],
+  ["不调用工具的固定回复测试。请只回复：中文测试通过🙂", false],
+  ["不调用工具的固定回复测试。但请查询今天的天气", true],
   ["不使用工具，改为使用 Slack 插件", true],
   ["请解释“不使用工具”是什么意思。", true],
   ["不要调用工具。", true, "heartbeat"],
