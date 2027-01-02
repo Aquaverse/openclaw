@@ -17,8 +17,11 @@ import {
   readAdmittedRunOperatorAuthority,
   resolveAdmittedRunActiveAssertion,
 } from "../../admitted-run-context.js";
+import { gateAgentToolExecution } from "../../agent-tool-availability.js";
+import { copyAgentToolMetadata } from "../../agent-tool-metadata.js";
 import { createOpenClawCodingToolsInternalAsync } from "../../agent-tools.async.js";
 import { assertMemoryFlushPersistenceToolAvailable } from "../../agent-tools.memory-flush.js";
+import type { AnyAgentTool } from "../../agent-tools.types.js";
 import { getChannelAgentToolMeta } from "../../channel-tool-metadata.js";
 import { createCodeModePermissionChangeReason } from "../../code-mode-permission-change.js";
 import type { CodeModeSkill } from "../../code-mode-skills.js";
@@ -317,6 +320,17 @@ export async function prepareEmbeddedAttemptToolBase(params: {
           prompt,
         )));
   const gmailLookup = directUser && isChatGmailLookup(prompt);
+  const gmailReaders = ["gmail_accounts", "gmail_search", "gmail_read"];
+  const hasReaders = (tools: readonly AnyAgentTool[], names: string[], plugin: string) =>
+    names.every((name) =>
+      tools.some((tool) => {
+        if (tool.name !== name) {
+          return false;
+        }
+        const owner = classifyAgentToolSource(tool);
+        return owner.source === "openclaw" && owner.sourceName === plugin;
+      }),
+    );
   const webSearchEnabled = () =>
     !narrowDiscovery && !textOnly && !gmailLookup && attempt.toolOverrides?.webSearch !== false;
   if (emptyMaintenance) {
@@ -504,6 +518,20 @@ export async function prepareEmbeddedAttemptToolBase(params: {
     }
     const toolsRaw = constructedToolsRaw;
     assertMemoryFlushPersistenceToolAvailable(toolsRaw, attempt.memoryFlushTools);
+    // Keep schemas stable, including for dispatch_action. Reapply on permission rebuild.
+    if (gmailLookup && hasReaders(toolsRaw, gmailReaders, "google-workspace")) {
+      return toolsRaw.map((tool) =>
+        tool.name.startsWith("email_")
+          ? copyAgentToolMetadata(
+              tool,
+              gateAgentToolExecution(
+                tool,
+                "This request is for Gmail only. Use gmail_accounts and gmail_search directly. If unavailable, report that Gmail could not be verified.",
+              ),
+            )
+          : tool,
+      );
+    }
     return toolsRaw;
   };
   let toolAbortController = new AbortController();
@@ -547,21 +575,9 @@ export async function prepareEmbeddedAttemptToolBase(params: {
   try {
     const toolsRaw = await constructTools(params.setup.sessionPermissionPolicy, toolAbortSignal);
     if (!mcpDiscovery) {
-      const readers = gmailLookup
-        ? ["gmail_accounts", "gmail_search", "gmail_read"]
-        : ["github_read", "github_search"];
-      const skip = readers.every((name) =>
-        toolsRaw.some((tool) => {
-          if (tool.name !== name) {
-            return false;
-          }
-          const owner = classifyAgentToolSource(tool);
-          return (
-            owner.source === "openclaw" &&
-            owner.sourceName === (gmailLookup ? "google-workspace" : "github")
-          );
-        }),
-      );
+      const skip = gmailLookup
+        ? hasReaders(toolsRaw, gmailReaders, "google-workspace")
+        : hasReaders(toolsRaw, ["github_read", "github_search"], "github");
       mcpDiscovery = discover(skip);
       log.info(
         `[trace:mcp] discovery=chat-${gmailLookup ? "gmail" : "github"}-read mcp=${skip ? "skipped" : "enabled"} toolPreparationMs=${Math.round(performance.now() - toolPreparationStart)}`,

@@ -81,11 +81,17 @@ export function isChatGmailLookup(prompt: string) {
     return false;
   }
   const goal = prompt
+    .replace(/只回复(?:收到的|收件)?(?:日期|时间|数量|有或没有)(?=$|[，。；,;\s])/gu, "")
+    .replace(/禁止使用其他邮箱或工具/gu, "")
+    .replace(
+      /(?:是否有|有没有)\s*(?:github|slack|notion|outlook)\s*通知(?=邮件|[（(，。？?]|$)/giu,
+      "查询邮件",
+    )
     .replace(/(?:主题|标题|发件人)(?:为|是|包含|含有)?\s*(?:“[^”\n]+”|"[^"\n]+")/gu, " ")
     .replace(/\b(?:from|to|subject|label):(?:"[^"\n]*"|[\w@.+-]+)/giu, " ")
     .replace(/(?:来自|发件人为?)\s*(?:github|slack|notion|outlook)\s*的?(?:通知)?邮件/giu, "邮件")
     .replace(
-      /(?:不要|无需|禁止)(?:发送|发信|修改|回复|转发|标记已读|删除|归档|访问网页|联网)(?:邮件)?(?:(?:、|或)(?:发送|发信|修改|回复|转发|标记已读|删除|归档|访问网页|联网)(?:邮件)?)*(?=$|[，。；,;\s])/gu,
+      /(?:不要|无需|禁止|不得|不)(?:写入|发送|发信|修改|回复|转发|标记已读|删除|归档|访问网页|联网)(?:邮件)?(?:(?:、|或)(?:写入|发送|发信|修改|回复|转发|标记已读|删除|归档|访问网页|联网)(?:邮件)?)*(?=$|[，。；,;\s])/gu,
       "",
     )
     .replace(
@@ -93,8 +99,8 @@ export function isChatGmailLookup(prompt: string) {
       "",
     );
   return (
-    /\bgmail\b/iu.test(goal) &&
-    /查询|查找|检索|查看|看看|读取|查一下|查下|查查|搜索|列出|有哪些|未读|最近.{0,10}邮件|\b(?:list|search|read|check|show|find|fetch|look up)\b/iu.test(
+    /(?<!@)\bgmail\b/iu.test(goal) &&
+    /只读核实|查询|查找|检索|查看|看看|读取|查一下|查下|查查|搜索|列出|有哪些|未读|最近.{0,10}邮件|\b(?:list|search|read|check|show|find|fetch|look up)\b/iu.test(
       goal,
     ) &&
     !/mcp|__|https?:|插件|继续|上次|之前|然后|接着|同时|并且|同步|创建|修改|写入|更新|草稿|回复|转发|通知|投递|发送|删除|标记|归档|移动|下载|日历|表格|文档|文件|网页|联网|浏览器|飞书|钉钉|微信|企业邮箱|其他邮箱|github|slack|notion|outlook|imap|smtp|telegram|whatsapp|calendar|drive|sheets|docs|\b(?:and|then|also|send|write|reply|post|forward|draft|delete|move|archive|mark|label|download|web|browser|continue|sync|jira|teams|discord|signal|search the internet)\b/iu.test(

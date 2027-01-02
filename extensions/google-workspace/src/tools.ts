@@ -257,7 +257,7 @@ export function registerGmailTools(api: OpenClawPluginApi) {
         name: "gmail_search",
         label: "Search Gmail",
         description:
-          "Search a connected Gmail account with Gmail search syntax. Use this instead of generic email_search when the same Gmail address is connected through Google OAuth.",
+          "Search a connected Gmail account with Gmail search syntax. For Gmail queries call this directly, not email_search or tool_describe. Use in:inbox for the inbox and newer_than:1d for the last 24 hours. An empty successful result means no matches. Never substitute a different mailbox on failure.",
         parameters: {
           type: "object",
           properties: {

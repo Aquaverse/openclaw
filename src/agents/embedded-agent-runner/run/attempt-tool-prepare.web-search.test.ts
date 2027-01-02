@@ -435,6 +435,19 @@ it.each([
   ["只读查询 Gmail 最近的邮件，列出主题", true, true],
   ["Check Gmail for unread messages", true, true],
   [
+    "只读查询 Gmail 收件箱里最新的一封邮件，只回复收到的日期，不展示内容，不标记已读，不发送或修改邮件。",
+    true,
+    true,
+  ],
+  [
+    "仅用 gmail_accounts 和 gmail_search 只读核实 Gmail 收件箱最近24小时是否有 GitHub 通知（in:inbox newer_than:1d from:github.com）。禁止使用其他邮箱或工具，不得写入、发送或标记已读。仅回答有、没有或无法核实。",
+    true,
+    true,
+  ],
+  ["查询来自 alex@gmail.com 的邮件", true, false],
+  ["查询 Gmail 和企业邮箱的邮件", true, false],
+  ["查询 Gmail 并回复发件人", true, false],
+  [
     'Search Gmail from:notifications@github.com subject:"Slack and Drive", do not send or delete.',
     true,
     true,
@@ -462,7 +475,8 @@ it.each([
       optional: false,
     });
   }
-  codingTools.mockReturnValue(readers);
+  const other = createStubTool("email_search");
+  codingTools.mockReturnValue([...readers, other]);
   await using fixture = await createFixture({
     prompt,
     toolsAllow: ["*"],
@@ -471,6 +485,13 @@ it.each([
   });
   await fixture.result.mcpDiscovery.take();
   expect(acquire).toHaveBeenCalledTimes(skip ? 0 : 1);
+  const mail = fixture.result.toolsRaw.find((tool) => tool.name === "email_search")!;
+  const result = await mail.execute("lookup", {});
+  if (skip) {
+    expect(result.details).toMatchObject({ gated: true });
+  } else {
+    expect(mail.execute).toBe(other.execute);
+  }
   if (connected) {
     expect(codingTools.mock.calls[0]?.[0]?.webSearchEnabled).toBe(!skip);
   }
