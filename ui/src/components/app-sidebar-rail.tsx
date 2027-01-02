@@ -84,7 +84,10 @@ function revealDestination(host: AppSidebarRenderHost, entry: SidebarZoneEntry) 
   }
 }
 
-export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
+export function renderSidebarRail(
+  host: AppSidebarRenderHost,
+  cachedRail?: () => AppSidebarRenderHost["sidebarPluginSnapshot"] | undefined,
+): JSX.Element {
   const zone = createMemo(() => host.reconciledSidebarZone());
   const pins = createMemo(() =>
     (normalizeSidebarEntries(host.sidebarSnapshot?.entries ?? host.sidebarEntries) ?? []).filter(
@@ -170,7 +173,7 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
     return readRail(
       app,
       host.pluginNavigation(),
-      host.sidebarPluginSnapshot ?? host.sidebarSnapshot,
+      host.sidebarPluginSnapshot ?? host.sidebarSnapshot ?? cachedRail?.(),
     );
   });
   const railNavigationKeys = createMemo(() => rail().live.map((item) => item.key));

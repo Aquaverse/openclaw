@@ -535,11 +535,15 @@ export class AppSidebarOwner extends AppSidebarSessionNavigationElement implemen
   renderSidebar(
     Sessions: () => JSX.Element,
     scroll: ReturnType<typeof createSidebarScroll>,
-    snapshot: { pending(): boolean; saved(): boolean },
+    snapshot: {
+      pending(): boolean;
+      saved(): boolean;
+      rail(): Pick<SidebarSnapshotModel, "entries" | "plugins"> | undefined;
+    },
   ): JSX.Element {
     const SidebarFrame = () => {
       const scrollRef = scroll.createRef();
-      const rail = renderSidebarRail(this);
+      const rail = renderSidebarRail(this, snapshot.rail);
       const toolbar = renderSessionListToolbar(this);
       const menus = this.sidebarMenus.render(this);
       return (

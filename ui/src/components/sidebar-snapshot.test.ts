@@ -151,6 +151,34 @@ describe("sidebar snapshot lifecycle", () => {
     vi.unstubAllGlobals();
   });
 
+  it("recovers only rail metadata after a cold hello and retires it on account switch", async () => {
+    const test = fixture();
+    disposers.push(() => test.snapshotOwner.disconnect());
+    const plugins = [
+      {
+        key: "fleet/overview",
+        pluginId: "fleet",
+        id: "overview",
+        label: "Fleet",
+        icon: "server",
+        railOrder: 1,
+      },
+    ];
+    const read = vi
+      .spyOn(SessionSnapshotStore.prototype, "readSidebar")
+      .mockResolvedValueOnce({ ...model, plugins })
+      .mockResolvedValue(null);
+    test.host.sessionDataContext!.plugins = { registryStatus: "pending" };
+    test.snapshotOwner.connect();
+    test.publish();
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledWith(sidebarSnapshotScopeKey(scope), parseSidebarSnapshot);
+    expect(test.snapshotOwner.read().rail).toEqual({ entries: [], plugins });
+    expect(test.host.sidebarSnapshot).toBeNull();
+    test.publish({ selfUser: { id: "other" } });
+    expect(test.snapshotOwner.read().rail).toBeUndefined();
+  });
+
   async function capture(controller: ReturnType<typeof createSidebarSnapshot>) {
     controller.capture();
     await vi.advanceTimersByTimeAsync(500);

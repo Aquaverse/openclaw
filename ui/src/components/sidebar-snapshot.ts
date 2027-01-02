@@ -22,6 +22,7 @@ export function createSidebarSnapshot(host: {
   sidebarSnapshot: SidebarSnapshotModel | null;
   readonly sidebarAgentsMode: "chip" | "roster";
   readonly sessionDataContext?: {
+    plugins?: { readonly registryStatus: string };
     gateway: ApplicationGateway;
     connectionBootstrap: { readonly foregroundReady: boolean };
   };
@@ -35,6 +36,7 @@ export function createSidebarSnapshot(host: {
   let publish: (() => void) | undefined;
   let pending = false;
   let saved = false;
+  let rail: Pick<SidebarSnapshotModel, "entries" | "plugins"> | undefined;
   let lastCapture = "none";
   const store = new SessionSnapshotStore();
   let gateway: ApplicationGateway | undefined;
@@ -199,6 +201,37 @@ export function createSidebarSnapshot(host: {
         : null;
       if (JSON.stringify(next) !== JSON.stringify(scope)) {
         replaceScope(next);
+        // Native launches can lack a boot receipt. Read only after the authenticated
+        // profile resolves. Never restore session rows, pins or actions here.
+        if (next?.profileId && host.sessionDataContext?.plugins?.registryStatus === "pending") {
+          const current = captureScope();
+          void store
+            .readSidebar(sidebarSnapshotScopeKey(next), parseSidebarSnapshot)
+            .then((model) => {
+              if (
+                current() &&
+                model &&
+                matchesAgent(model) &&
+                host.sessionDataContext?.plugins?.registryStatus === "pending"
+              ) {
+                rail = {
+                  entries: [],
+                  plugins: model.plugins.map(({ key, pluginId, id, label, icon, railOrder }) => ({
+                    key,
+                    pluginId,
+                    id,
+                    label,
+                    icon,
+                    railOrder,
+                  })),
+                };
+                notify();
+              }
+            })
+            .catch(() => {
+              // A missing or unavailable local cache leaves the live registry in charge.
+            });
+        }
       }
     }
     if (snapshot.phase !== "connected") {
@@ -364,12 +397,13 @@ export function createSidebarSnapshot(host: {
     pending = saved = false;
     lastCapture = "none";
     captured = null;
+    rail = undefined;
     host.clearSidebarSnapshot();
     notify();
   }
 
   return {
-    read: () => ({ pending, saved, model: host.sidebarSnapshot, captureStatus: lastCapture }),
+    read: () => ({ pending, saved, rail, model: host.sidebarSnapshot, captureStatus: lastCapture }),
     subscribe,
     connect,
     disconnect,

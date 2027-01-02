@@ -324,6 +324,7 @@ function AppSidebarContent(
   );
   const content = hostView.renderSidebar(Sessions, scroll, {
     pending: snapshotPending,
+    rail: () => snapshotProjection.read().rail,
     saved: () => {
       // Preparation can clear a receipt without publishing another model.
       prepared();
