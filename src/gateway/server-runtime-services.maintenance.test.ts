@@ -1,6 +1,7 @@
 import { channel } from "node:diagnostics_channel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as hostMemory from "../infra/host-memory.js";
+import * as workerCpu from "../infra/worker-cpu.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import {
   getActiveGatewayRootWorkCount,
@@ -128,7 +129,15 @@ describe("post-ready maintenance scheduling", () => {
         expect(onTrim.mock.calls.map(([critical]) => critical)).toEqual(
           label === "ai.pepio" ? [false] : [],
         );
-        await clock.advanceBy(300000);
+        const sample = workerCpu.sampleTrackedWorkerMemory({ refresh: false });
+        const workers = vi
+          .spyOn(workerCpu, "sampleTrackedWorkerMemory")
+          .mockReturnValue({ ...sample, workerCount: sample.workerCount + 10 });
+        try {
+          await clock.advanceBy(300000);
+        } finally {
+          workers.mockRestore();
+        }
         if (label === "ai.pepio") {
           expect(params.log.info).toHaveBeenCalledWith(
             expect.stringContaining("phase=before-idle-trim"),
@@ -136,6 +145,7 @@ describe("post-ready maintenance scheduling", () => {
           expect(params.log.info).toHaveBeenCalledWith(
             expect.stringContaining("phase=after-idle-trim"),
           );
+          expect(onTrim).toHaveBeenCalledTimes(2);
           expect(params.log.info).toHaveBeenCalledWith(expect.stringContaining("phase=idle "));
         }
         expect(cron.start).toHaveBeenCalledOnce();

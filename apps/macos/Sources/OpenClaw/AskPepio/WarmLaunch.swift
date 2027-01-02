@@ -87,7 +87,8 @@ extension DesktopAccount {
     /// Only overlap remote verification with an existing workspace. This probe cannot
     /// install, start or authenticate a Gateway. Normal authenticated attach still runs.
     @MainActor static func runningWorkspace(
-        profile: AppProfile, service: AskPepioGatewayListener.RunningService) async -> Bool
+        profile: AppProfile, service: AskPepioGatewayListener.RunningService,
+        ownerAnswered: @MainActor () -> Bool) async -> Bool
     {
         let pid = service.pid
         guard !CommandResolver.connectionModeIsRemote(),
@@ -103,16 +104,35 @@ extension DesktopAccount {
             else { return false }
         }
         let start = ContinuousClock.now
-        defer { AskPepioLaunchTiming.span("gateway.resumeProbe", from: start) }
+        var probes = 0
+        defer { AskPepioLaunchTiming.span("gateway.resumeProbe", from: start, "attempts=\(probes)") }
         struct Readiness: Decodable { let coreReady: Bool }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
-        request.httpShouldHandleCookies = false
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              response.url == url, let http = response as? HTTPURLResponse,
-              [200, 503].contains(http.statusCode),
-              (try? JSONDecoder().decode(Readiness.self, from: data))?.coreReady == true,
-              ProcessSocketListenerInspector.isListening(pid: pid, port: port)
-        else { return false }
+        // During an upgrade launchd may already own the socket while the core is still loading.
+        // Retry only an explicit warming response, within the original one-second probe budget.
+        var ready = false
+        for delay in [0, 150, 300, 400] {
+            if delay > 0 {
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return false }
+            }
+            let remaining = (start + .seconds(1) - ContinuousClock.now).components
+            let timeout = Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18
+            guard timeout > 0, !ownerAnswered(), !Task.isCancelled,
+                  ProcessSocketListenerInspector.isListening(pid: pid, port: port) else { return false }
+            probes += 1
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+            request.httpShouldHandleCookies = false
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  response.url == url, let http = response as? HTTPURLResponse,
+                  [200, 503].contains(http.statusCode),
+                  let status = try? JSONDecoder().decode(Readiness.self, from: data)
+            else { return false }
+            if status.coreReady {
+                ready = true
+                break
+            }
+            guard http.statusCode == 503 else { return false }
+        }
+        guard ready, ProcessSocketListenerInspector.isListening(pid: pid, port: port) else { return false }
         if audited { return AskPepioStartupChecks.matches(.launchAgent, pid: pid) }
         guard AskPepioStartupChecks.canReuseCredentials(root: profile.stateDirectoryURL()) else { return false }
         AskPepioLaunchTiming.mark("gateway.resumeService", "mode=live")

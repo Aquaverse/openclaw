@@ -370,7 +370,8 @@ export function hashPluginSourceFile(
     process.platform === "darwin" &&
     canonicalDesktopPath(source) &&
     canonicalDesktopPath(boundary) &&
-    isPathInside(boundary, source)
+    // Both paths have canonical POSIX components. Avoid resolving each pair again.
+    (boundary === "/" || source.startsWith(boundary + "/"))
   ) {
     // Darwin <sys/fcntl.h>: O_NOFOLLOW_ANY rejects symlinks in every path component
     // during the open itself. Both cloned and retained private copies supply a pinned identity.
@@ -416,7 +417,7 @@ function hashPluginSourceDescriptor(
   let content: Hash | undefined;
   let digest: string | undefined;
   const sizeBytes = prepared?.sizeBytes ?? admittedSize ?? fs.fstatSync(fd).size;
-  receipt?.update(String(sizeBytes)).update("\0");
+  receipt?.update(`${sizeBytes}\0`);
   let position = 0;
   for (;;) {
     const requested = Math.min(scratch.length, sizeBytes - position + 1);

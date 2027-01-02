@@ -25,6 +25,7 @@ import {
   schedulePendingSessionDeliveries,
   startSessionDeliveryRuntime,
 } from "../infra/session-delivery-queue-runtime.js";
+import { sampleTrackedWorkerMemory } from "../infra/worker-cpu.js";
 import { getQueueSize } from "../process/command-queue.js";
 import {
   getActiveGatewayRootWorkCount,
@@ -212,32 +213,33 @@ export function scheduleGatewayPostReadyMaintenance(params: {
     }
     // Give the first dashboard requests a warm window. The moderate signal lets
     // each owner release only idle workers and keep active operations pinned.
+    let idleWorkers: number | undefined;
+    const trimIdleWorkers = async () => {
+      const started = performance.now();
+      params.log.info(`[trace:memory] phase=before-idle-trim ${formatGatewayStartupMemoryUsage()}`);
+      channel("openclaw.memory.critical").publish(false);
+      // Worker retirement is asynchronous. Sample later without holding admission.
+      params.scheduler.schedule({
+        id: "startup:askpepio-worker-sample",
+        delayMs: 3_000,
+        run: () => {
+          if (!idle.isClosing()) {
+            idleWorkers = sampleTrackedWorkerMemory({ refresh: false }).workerCount;
+            params.log.info(
+              `[trace:memory] phase=after-idle-trim elapsedMs=${Math.round(performance.now() - started)} ${formatGatewayStartupMemoryUsage()}`,
+            );
+            params.startupMaintenance.startupTrace?.mark("post-ready.askpepio.idle-workers");
+          }
+        },
+      });
+    };
     scheduleGatewayIdleTask({
       ...idle,
       id: "startup:askpepio-idle-workers",
       delayMs: desktopPressure() || readHostFreeMemoryBytes() < 2 * 1024 ** 3 ? 15_000 : 45_000,
       isBusy: isRecovering,
       errorMessage: "AskPepio idle worker cleanup failed",
-      run: async () => {
-        const started = performance.now();
-        params.log.info(
-          `[trace:memory] phase=before-idle-trim ${formatGatewayStartupMemoryUsage()}`,
-        );
-        channel("openclaw.memory.critical").publish(false);
-        // Worker retirement is asynchronous. Sample later without holding admission.
-        params.scheduler.schedule({
-          id: "startup:askpepio-worker-sample",
-          delayMs: 3_000,
-          run: () => {
-            if (!idle.isClosing()) {
-              params.log.info(
-                `[trace:memory] phase=after-idle-trim elapsedMs=${Math.round(performance.now() - started)} ${formatGatewayStartupMemoryUsage()}`,
-              );
-              params.startupMaintenance.startupTrace?.mark("post-ready.askpepio.idle-workers");
-            }
-          },
-        });
-      },
+      run: trimIdleWorkers,
     });
     scheduleGatewayIdleTask({
       ...idle,
@@ -248,6 +250,12 @@ export function scheduleGatewayPostReadyMaintenance(params: {
       isBusy: isRecovering,
       errorMessage: "AskPepio memory sample failed",
       run: async () => {
+        if (
+          idleWorkers !== undefined &&
+          sampleTrackedWorkerMemory({ refresh: false }).workerCount > idleWorkers
+        ) {
+          await trimIdleWorkers();
+        }
         params.log.info(`[trace:memory] phase=idle ${formatGatewayStartupMemoryUsage()}`);
       },
     });

@@ -160,7 +160,7 @@ enum DesktopAccount {
                     let service = await listener
                     var resume = false
                     if let service, !answered, stored.token == session.token,
-                       await self.runningWorkspace(profile: profile, service: service), !answered {
+                       await self.runningWorkspace(profile: profile, service: service, ownerAnswered: { answered }), !answered {
                         resume = session.canResume(in: directory, current: try self.session(),
                                                    now: Date().timeIntervalSince1970)
                     }

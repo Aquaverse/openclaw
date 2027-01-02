@@ -35,12 +35,13 @@ function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPre
       },
     },
     ...[
-      "chat.history",
       ...(desktop ? ["plugins.controlUi.list"] : []),
+      "chat.history",
       "chat.send",
       "sessions.list",
     ].map((method): GatewayHandlerPrewarmItem => ({
       name: method,
+      waitForIdle: method !== "plugins.controlUi.list",
       requiresControlUi: true,
       load: async (isCancelled) => {
         const [{ coreGatewayHandlers }, { prepareGatewayRequestHandler }] = await Promise.all([
@@ -137,6 +138,18 @@ function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPre
           ) {
             await ensureSkillsWatcher({ workspaceDir, config, agentId });
           }
+        }
+      },
+    });
+    items.push({
+      name: "desktop-reply-dispatch",
+      requiresControlUi: true,
+      notBeforeMs: 30_000,
+      load: async (isCancelled) => {
+        const { loadGetReplyFromConfigRuntime } =
+          await import("../auto-reply/reply/dispatch-from-config.runtime-loaders.js");
+        if (!isCancelled() && !isConstrainedProcessLowOnMemory()) {
+          await loadGetReplyFromConfigRuntime();
         }
       },
     });

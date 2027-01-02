@@ -1,3 +1,4 @@
+import { scheduler } from "node:timers/promises";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { getRuntimeConfigSnapshot } from "../../../config/config.js";
 import {
@@ -350,6 +351,13 @@ async function runEmbeddedAttemptOwned(
     // Catalog preparation registers global run state before tool projection and
     // diagnostics, so arm cleanup before either can fail and leak the catalog.
     toolSearchCatalogApplied = toolSearchCatalogRef !== undefined;
+    // Break up cold plugin, schema and prompt work so Gateway sockets can drain.
+    const desktop = process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio";
+    if (desktop) {
+      await scheduler.yield();
+      runAbortController.signal.throwIfAborted();
+    }
+    const catalogStart = performance.now();
     const preparedToolCatalog = await prepare("attempt.tool-catalog", () =>
       prepStages.measure("tool-catalog", () =>
         prepareEmbeddedAttemptToolCatalog({
@@ -375,6 +383,10 @@ async function runEmbeddedAttemptOwned(
     const { effectiveTools, toolSearch, toolSearchRunPlan, deferredDirectoryToolsCallable } =
       preparedToolCatalog;
     toolSearchCatalogApplied = toolSearch.catalogRegistered;
+    if (desktop && performance.now() - catalogStart >= 32) {
+      await scheduler.yield();
+      runAbortController.signal.throwIfAborted();
+    }
     const prepareSystemPrompt = (
       getUsageRanking: () =>
         | import("../../tool-usage-ranking.js").ToolUsageRankingSnapshot

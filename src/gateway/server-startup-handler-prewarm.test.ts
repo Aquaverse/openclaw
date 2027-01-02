@@ -86,6 +86,10 @@ vi.mock("../agents/context.js", () => ({
   prewarmContextWindowCacheAfterReady: mocks.prewarmContextWindowCacheAfterReady,
 }));
 
+vi.mock("../auto-reply/reply/dispatch-from-config.runtime-loaders.js", () => ({
+  loadGetReplyFromConfigRuntime: async () => mocks.events.push("reply-dispatch"),
+}));
+
 vi.mock("../plugins/memory-state.js", () => ({
   getMemoryCapabilityRegistration: mocks.getMemoryCapabilityRegistration,
 }));
@@ -467,6 +471,8 @@ it("leaves desktop agent runners lazy while warming session state", async () => 
     expect(mocks.events).not.toContain("embedded");
     expect(mocks.events).not.toContain("session-lifecycle");
     expect(mocks.events).not.toContain("skill-plan");
+    expect(mocks.events).not.toContain("reply-dispatch");
+    expect(mocks.events).toContain("handlers");
     busy.release();
     await drainPrewarm();
     expect(mocks.events.indexOf("session-lifecycle")).toBeLessThan(
@@ -474,6 +480,7 @@ it("leaves desktop agent runners lazy while warming session state", async () => 
     );
     expect(mocks.events).toContain("session-lifecycle");
     expect(mocks.events).toContain("skill-plan");
+    expect(mocks.events).toContain("reply-dispatch");
     expect(mocks.events.filter((event) => event === "handlers")).toHaveLength(4);
     expect(mocks.listManagedPlugins).not.toHaveBeenCalled();
     expect(mocks.events).not.toContain("embedded");

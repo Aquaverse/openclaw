@@ -27,6 +27,7 @@ async function restore(slot: string): Promise<DesktopPluginClone> {
     const files = new Map<string, fs.BigIntStats>();
     const directories = new Set<string>();
     privatePluginSnapshotEntry(clone, clone, "directory");
+    const roots: string[] = [];
     function visit(dir: string, prefix = "") {
       // One no-follow lookup supplies both type and custody information.
       const base = dir + path.sep;
@@ -38,10 +39,16 @@ async function restore(slot: string): Promise<DesktopPluginClone> {
           fs.unlinkSync(file);
         } else if (stat.isDirectory()) {
           assertPrivatePluginSnapshotEntry(file, clone, "directory", stat);
+          if (!prefix) {
+            roots.push(name);
+          }
           directories.add(relative);
           visit(file, relative + path.sep);
         } else {
           assertPrivatePluginSnapshotEntry(file, clone, "file", stat);
+          if (!prefix && name !== "package.json") {
+            throw new Error("Unexpected desktop package file");
+          }
           if (name === "package.json") {
             fs.unlinkSync(file);
           } else {
@@ -51,7 +58,7 @@ async function restore(slot: string): Promise<DesktopPluginClone> {
       }
     }
     visit(clone);
-    for (const name of fs.readdirSync(clone)) {
+    for (const name of roots) {
       if (!/^package-\d+$/.test(name)) {
         throw new Error("Unexpected desktop package root");
       }
