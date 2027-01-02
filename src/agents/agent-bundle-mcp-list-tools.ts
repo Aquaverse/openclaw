@@ -1,3 +1,4 @@
+import type { Tool } from "@modelcontextprotocol/client";
 import type { BundleMcpSession } from "./agent-bundle-mcp-runtime-shared.js";
 import { getCatalogListTimeoutMs, listAllMcpTools } from "./mcp-catalog-listing.js";
 import type { summarizeServerCapabilities } from "./mcp-metadata.js";
@@ -11,7 +12,7 @@ export async function listBundleSessionTools(params: {
   signal: AbortSignal;
   capabilities: ReturnType<typeof summarizeServerCapabilities>;
   isMcpMethodNotFoundError: (error: unknown) => boolean;
-}) {
+}): Promise<Tool[]> {
   const { session, discoveryContext, capabilities } = params;
   const list = () =>
     listAllMcpTools(
