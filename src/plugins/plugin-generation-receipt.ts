@@ -43,7 +43,7 @@ export function createPluginGenerationReceipt(prepared?: PluginGenerationReceipt
     expected = file.content,
     openFile?: RootFileOpenBatchSync["openFile"],
   ) => {
-    const decoder = file.onSource ? new StringDecoder("utf8") : undefined;
+    let decoder: StringDecoder | undefined;
     let source = "";
     const metrics = getPluginGenerationMetrics();
     const started = metrics ? performance.now() : 0;
@@ -53,9 +53,14 @@ export function createPluginGenerationReceipt(prepared?: PluginGenerationReceipt
       receipt,
       file.native ? file.content : undefined,
       openFile,
-      decoder
+      file.onSource
         ? (chunk) => {
-            source += decoder.write(chunk);
+            if (!decoder && chunk.length === file.sizeBytes) {
+              source = chunk.toString("utf8");
+            } else {
+              decoder ??= new StringDecoder("utf8");
+              source += decoder.write(chunk);
+            }
           }
         : undefined,
       file.cloneStat,
@@ -71,24 +76,27 @@ export function createPluginGenerationReceipt(prepared?: PluginGenerationReceipt
       metrics.receiptReadBytes += content.sizeBytes;
     }
     publishContent(file, content);
-    if (decoder) {
-      file.onSource!(source + decoder.end());
-    }
+    file.onSource?.(source + (decoder?.end() ?? ""));
   };
   const inputSignature = () => {
     if (events.some((event) => typeof event !== "string" && !event.content)) {
       return undefined;
     }
     const signature = createHash("sha256");
+    // Batch the same ordered JSON bytes across the native hash boundary.
+    let batch = "";
     for (const event of events) {
-      signature.update(
-        JSON.stringify(
-          typeof event === "string"
-            ? ["marker", event]
-            : ["file", event.sizeBytes, event.content!.contentHash],
-        ),
+      batch += JSON.stringify(
+        typeof event === "string"
+          ? ["marker", event]
+          : ["file", event.sizeBytes, event.content!.contentHash],
       );
+      if (batch.length >= 16384) {
+        signature.update(batch);
+        batch = "";
+      }
     }
+    signature.update(batch);
     return signature.digest("hex");
   };
   return {

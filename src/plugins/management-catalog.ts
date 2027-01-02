@@ -314,6 +314,11 @@ export async function loadOfficialCatalog(cachedOnly = false): Promise<OfficialC
         error: "catalog refresh pending; refresh the plugin list to see completed enrichment",
       },
     };
+    // The desktop inventory runs in the background. Do not launch an
+    // enrichment request or cache a local fallback as a hosted response.
+    if (cachedOnly && process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio") {
+      return { entries: prepared.value.entries };
+    }
     prepared.pending = loadConfiguredHostedOfficialExternalPluginCatalogEntries().then((result) => {
       const hostedFeaturedAuthoritative =
         result.source === "hosted" || result.source === "hosted-snapshot";

@@ -13,6 +13,7 @@ export type PluginGenerationMetrics = {
   cacheHits: number;
   cacheWrites: number;
   cacheFallbacks: number;
+  cacheDirectories: number;
   cacheFiles: number;
   cacheReadMs: number;
   cacheWriteMs: number;
@@ -49,6 +50,7 @@ export function createPluginGenerationMetrics(): PluginGenerationMetrics {
     cacheHits: 0,
     cacheWrites: 0,
     cacheFallbacks: 0,
+    cacheDirectories: 0,
     cacheFiles: 0,
     cacheReadMs: 0,
     cacheWriteMs: 0,

@@ -3,7 +3,9 @@ import { parseSidebarEntry, type NavigationRouteId } from "../app-navigation.ts"
 import { pathForRoute } from "../app-route-paths.ts";
 import type { ApplicationContext, ApplicationNavigationOptions } from "../app/context.ts";
 import { gatewayPresentationScope } from "../app/gateway-presentation-scope.ts";
+import { webKitHostWindow } from "../app/native-webkit-bridge.ts";
 import { t } from "../i18n/index.ts";
+import { isLoopbackHostname } from "../lib/gateway-locality.ts";
 import { handleNavigationClick } from "../lib/navigation-click.ts";
 import { listen } from "../lib/reactive/listener.ts";
 import type { PersonalSessionGroup } from "../lib/sessions/personal-groups.ts";
@@ -56,7 +58,15 @@ type PersonalNavigationHost = Parameters<typeof projectSidebarSessionReference>[
 };
 
 // Older desktop snapshots stored root destinations without rail order.
-const legacyRailIds = ["dashboard", "work", "people", "library", "goals", "connections"];
+const desktopRailIcons = {
+  dashboard: "dashboards",
+  work: "listChecks",
+  people: "circleUser",
+  library: "folder",
+  goals: "target",
+  connections: "plug",
+} as const satisfies Record<string, IconName>;
+const legacyRailIds = Object.keys(desktopRailIcons);
 
 /** Same-account display only. Never retain plugin hosts, actions, URLs or page parameters. */
 export function createRailDestinations() {
@@ -85,9 +95,27 @@ export function createRailDestinations() {
         icon: isIconName(value.icon) ? value.icon : "plug",
       }));
     const snapshot = app?.gateway.snapshot;
+    // Before account admission only render bundled artwork. Navigation
+    // and account labels always come from the admitted registry or snapshot.
+    const placeholders =
+      !live.length &&
+      productShellPolicy.alwaysShowAutomations &&
+      app?.plugins.registryStatus === "pending" &&
+      !snapshot?.client?.offlineRecoveryRetired &&
+      (snapshot?.phase === "connecting" || snapshot?.phase === "connected") &&
+      webKitHostWindow()?.webkit?.messageHandlers?.openclawCommands &&
+      isLoopbackHostname(window.location.hostname)
+        ? Object.entries(desktopRailIcons)
+            .map(([id, icon]) => ({
+              key: `nexus-agent-core/${id}`,
+              icon,
+              label: t("connection.restoring"),
+            }))
+            .filter(({ key }) => !productShellPolicy.hiddenPluginRailKeys.has(key))
+        : undefined;
     if (!app || !snapshot?.hello || !snapshot.client || snapshot.client.offlineRecoveryRetired) {
       retained = undefined;
-      return { live, recovering: undefined };
+      return { live, recovering: placeholders };
     }
     const scope = gatewayPresentationScope(app.gateway).key;
     if (scope !== retained?.scope || app.plugins.registryStatus === "failed") {
@@ -131,12 +159,14 @@ export function createRailDestinations() {
           label,
           icon: isIconName(icon) ? icon : "plug",
         }));
-      return { live, recovering: items };
+      return { live, recovering: items.length ? items : placeholders };
     }
     return {
       live,
       recovering:
-        !live.length && app.plugins.registryStatus === "pending" ? retained?.items : undefined,
+        !live.length && app.plugins.registryStatus === "pending"
+          ? (retained?.items ?? placeholders)
+          : undefined,
     };
   };
 }

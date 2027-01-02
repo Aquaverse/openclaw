@@ -8,6 +8,7 @@ import type {
   ControlUiRegistration,
 } from "../plugins/control-ui-capability.ts";
 import "../plugins/control-ui-contributions.solid.tsx";
+import { productShellPolicy, resolveProductShellPolicy } from "../product-shell-policy.ts";
 import { selectSidebarView } from "../test-helpers/app-sidebar-setup.ts";
 import "../test-helpers/app-sidebar-suite.ts";
 import {
@@ -276,6 +277,29 @@ describe("Pages navigation identity", () => {
     expect(pageRow(sidebar, "plugin:fleet/a")).toBeNull();
     expect(pageRow(sidebar, "plugin:fleet/b")).toBeNull();
     expect(pageRow(sidebar, fleetKey)).not.toBeNull();
+  });
+
+  it("paints only inert public desktop icons before hello and removes them if registration fails", async () => {
+    const { sidebar, gateway, plugins, registrations, notifyPlugins } = await fixture("pending");
+    const original = { ...productShellPolicy };
+    onTestFinished(() => {
+      Object.assign(productShellPolicy, original);
+      vi.unstubAllGlobals();
+    });
+    Object.assign(productShellPolicy, resolveProductShellPolicy("Ask Pepio"));
+    vi.stubGlobal("webkit", { messageHandlers: { openclawCommands: { postMessage: vi.fn() } } });
+    registrations.navigation = [];
+    gateway.publish({ phase: "connecting", hello: null });
+    notifyPlugins();
+    await settleLitElement(sidebar);
+    const icons = () =>
+      sidebar.querySelectorAll('[data-rail-navigation^="nexus-agent-core/"] button:disabled');
+    expect(icons()).toHaveLength(5);
+    expect(sidebar.querySelector("[data-rail-navigation] a")).toBeNull();
+    plugins.registryStatus = "failed";
+    notifyPlugins();
+    await settleLitElement(sidebar);
+    expect(icons()).toHaveLength(0);
   });
 
   it("shows only saved root rail items while the account registry starts", async () => {

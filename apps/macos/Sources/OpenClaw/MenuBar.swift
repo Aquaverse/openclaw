@@ -687,13 +687,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                state.connectionMode == .local, !state.isPaused, state.onboardingSeen,
                !AutoOnboardBootstrap.shared.isProvisioning {
                 AskPepioStartupChecks.preparingDashboard()
-                // Prepare only the native shell while the local connection is attaching.
-                // Navigation and presentation still belong to authenticated startup.
+                // Overlap a verified local document load with native attachment.
                 preparation = Task { @MainActor in
                     guard !Task.isCancelled, state.connectionMode == .local, !state.isPaused,
                           !DesktopAccount.requiresSignIn(in: DesktopAccount.loginDirectory(.current)),
                           self.terminationCleanupTask == nil, !self.terminationCleanupFinished else { return }
-                    _ = DashboardManager.shared.preloadIfConfigured(prepareOnly: true)
+                    _ = DashboardManager.shared.preloadIfConfigured(
+                        prepareOnly: AskPepioStartupChecks.prepareShellOnly())
                 }
                 manager.onAuthenticatedStartup = {
                     guard !openedDuringStartup else { return }

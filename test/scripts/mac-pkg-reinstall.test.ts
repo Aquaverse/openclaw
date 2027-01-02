@@ -121,3 +121,65 @@ echo seen=$ONBOARDING_ALREADY_COMPLETED
     }
   },
 );
+
+it.skipIf(process.platform !== "darwin")(
+  "joins both runtime probes before reusing an upgraded installation",
+  () => {
+    const prefix = mkdtempSync(join(tmpdir(), "pkg probe-"));
+    onTestFinished(() => rmSync(prefix, { recursive: true, force: true }));
+    const runtime = join(prefix, "tools/node-v26.9.0");
+    const bin = join(runtime, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "node"),
+      `#!/bin/bash
+case "$1" in
+  -p) echo v26.9.0arm64 ;;
+  -v) echo v26.9.0 ;;
+  -e) touch "$OPENCLAW_PREFIX/sqlite"; [[ "$FAIL_PROBE" != sqlite ]] ;;
+  *) exit 1 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    // A serial invocation cannot progress past npm before SQLite starts.
+    writeFileSync(
+      join(bin, "npm"),
+      `#!/bin/bash
+for ((i=0; i<100; i++)); do
+  if [[ -f "$OPENCLAW_PREFIX/sqlite" ]]; then
+    [[ "$FAIL_PROBE" != npm ]]
+    exit $?
+  fi
+  sleep 0.02
+done
+exit 1
+`,
+      { mode: 0o755 },
+    );
+    const probe = script.slice(
+      script.indexOf('        source "$1"'),
+      script.indexOf('\' pkg "$INSTALL_CLI"'),
+    );
+    for (const failure of ["", "npm", "sqlite"]) {
+      rmSync(join(prefix, "sqlite"), { force: true });
+      const result = spawnSync(
+        "/bin/bash",
+        ["-c", probe, "pkg", "scripts/install-cli.sh", runtime, "arm64", prefix],
+        {
+          env: {
+            ...process.env,
+            OPENCLAW_INSTALL_CLI_SH_NO_RUN: "1",
+            OPENCLAW_NODE_VERSION: "26.9.0",
+            OPENCLAW_PREFIX: prefix,
+            FAIL_PROBE: failure,
+          },
+          encoding: "utf8",
+          timeout: 10000,
+        },
+      );
+      expect(result.status, result.stderr).toBe(failure ? 1 : 0);
+      expect(existsSync(join(prefix, "sqlite"))).toBe(true);
+    }
+  },
+);

@@ -113,6 +113,17 @@ describe("managed plugin catalog", () => {
     mockHostedOfficialCatalog(mocks.officialCatalog, []);
   });
 
+  it("keeps desktop inventory local until a hosted catalog is requested", async () => {
+    vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+    mocks.metadata.mockReturnValue(metadataSnapshot({ enabled: true }));
+    const params = { config: {}, env: {} };
+    const local = await listManagedPlugins({ ...params, cachedCatalogOnly: true });
+    expect(local.plugins.length).toBeGreaterThan(0);
+    expect(mocks.officialCatalog).not.toHaveBeenCalled();
+    await listManagedPlugins(params);
+    expect(mocks.officialCatalog).toHaveBeenCalledOnce();
+  });
+
   it.each([true, false])(
     "reports native web UI from the selected installed manifest (%s)",
     async (native) => {

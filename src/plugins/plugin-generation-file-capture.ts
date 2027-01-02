@@ -163,6 +163,7 @@ export function createPluginGenerationFileCapture({
   capturedDirectories,
   listings,
   cloneFiles,
+  cloneDirectories,
   hostModuleLinks,
   originalSources,
   hardlinkedSources,
@@ -198,6 +199,7 @@ export function createPluginGenerationFileCapture({
   receipt: ReturnType<typeof createPluginGenerationReceipt>;
   retained?: PluginSourceCustodyFork;
   listings?: PluginSourceCustodyFork["listings"];
+  cloneDirectories?: ReadonlySet<string>;
   cloneFiles?: Map<string, fs.BigIntStats>;
   sourceFacts?: Map<string, PluginCapturedSourceFact>;
   executionAliases: Map<string, string>;
@@ -286,7 +288,15 @@ export function createPluginGenerationFileCapture({
         );
       }
       ancestors.add(real);
-      fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+      // Restore already admitted these private directories. Still enumerate
+      // the source and verify every file against the receipt below.
+      if (cloneDirectories?.has(relative)) {
+        if (metrics) {
+          metrics.cacheDirectories++;
+        }
+      } else {
+        fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+      }
       // Reuse the worker's sorted names only for the same unchanged source directory. Changed directories
       // are enumerated again and the host still verifies every file against its receipt.
       const scanStart = metrics ? performance.now() : 0;

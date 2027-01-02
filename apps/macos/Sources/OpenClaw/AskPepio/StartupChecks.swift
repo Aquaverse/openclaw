@@ -12,6 +12,24 @@ enum AskPepioStartupChecks {
         self.presentationDeadline = .now + .seconds(6)
     }
 
+    // Only a successful local workspace probe can opt in. A changed login,
+    // installation, listener or profile falls back to shell-only preparation.
+    private static var resumedStamp: String?
+
+    static func workspaceResumed() {
+        self.resumedStamp = self.launch?.stamp
+    }
+
+    static func prepareShellOnly() -> Bool {
+        defer { self.resumedStamp = nil }
+        let ready = self.launch.map {
+            $0.stamp == self.resumedStamp && Int($0.port) == GatewayEnvironment.gatewayPort() &&
+                self.canReuseCredentials(root: AppProfile.current.stateDirectoryURL())
+        } ?? false
+        AskPepioLaunchTiming.mark("dashboard.preload", ready ? "mode=verifiedLocal" : "mode=shell")
+        return !ready
+    }
+
     private static var scheduledCleanup = false
 
     static func dashboardReady() {
@@ -75,6 +93,7 @@ enum AskPepioStartupChecks {
     private static var completedCold = Set<Step>()
 
     static func beginCold(profile: AppProfile, port: UInt16) {
+        self.resumedStamp = nil
         self.launch = nil
         self.completedCold.removeAll()
         self.cold = self.fingerprint(profile: profile, pid: 0, port: port).map { (profile, port, $0) }

@@ -67,6 +67,7 @@ it.skipIf(process.platform !== "darwin")(
     expect((await prepare(other)).metrics.cacheHits).toBe(0);
     const warm = await prepare();
     expect(warm.metrics.cacheHits).toBe(1);
+    expect(warm.metrics.cacheDirectories).toBeGreaterThan(0);
     expect(warm.metrics.copiedBytes).toBeLessThan(cold.metrics.copiedBytes);
     expect(warm.digest).toBe(cold.digest);
     const cache = path.join(stateDir, "desktop-plugin-copies-v1");

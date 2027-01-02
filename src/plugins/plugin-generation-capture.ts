@@ -273,6 +273,7 @@ export function* createPluginGenerationArtifactSteps(
       capturedDirectories,
       listings,
       cloneFiles: clone?.files,
+      cloneDirectories: clone?.directories,
       hostModuleLinks,
       originalSources,
       hardlinkedSources,

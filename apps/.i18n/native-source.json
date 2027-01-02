@@ -3585,6 +3585,8 @@
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawKit/RealtimeTalkRelaySession.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.ca3a762269827f37","source":"Realtime failed"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawKit/RealtimeTalkRelaySession.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.96ece1b431ac3f96","source":"Realtime output cancellation failed: %@"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawKit/RealtimeTalkRelaySession.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.83f84908b64f015c","source":"Realtime tool call did not return a run id"},
+    {"path":"apps/macos/Sources/OpenClaw/AskPepio/StartupChecks.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.a8ca1f72f4014666","source":"mode=shell"},
+    {"path":"apps/macos/Sources/OpenClaw/AskPepio/StartupChecks.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.f17084862d2ca89f","source":"mode=verifiedLocal"},
     {"path":"apps/macos/Sources/OpenClaw/StatusMenuController.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.70fb8dd2e7c87448","source":"OpenClaw - Voice Wake live meter active"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ui/SettingsScreens.kt","kind":"ui-call","surface":"android","id":"native.android.7c8eef15675831e3","source":"$quietStart to $quietEnd"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ui/SettingsScreens.kt","kind":"ui-call","surface":"android","id":"native.android.a670710474de29ad","source":"$selectedCount app allowed to forward."},

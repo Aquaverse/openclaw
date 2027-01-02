@@ -164,6 +164,7 @@ enum DesktopAccount {
                         resume = session.canResume(in: directory, current: try self.session(),
                                                    now: Date().timeIntervalSince1970)
                     }
+                    if resume { AskPepioStartupChecks.workspaceResumed() }
                     AskPepioLaunchTiming.mark("account.validation", resume ? "mode=background" : "mode=foreground")
                     let identity = try await (resume ? nil : owner.value)
                     if let identity {

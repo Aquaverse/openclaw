@@ -580,6 +580,7 @@ stage_previous_runtime() {
   done
   printf '%s\n' "$PREVIOUS_RUNTIME_TARGET" >"$RUNTIME_ROLLBACK_DIR/runtime-target" || return 1
   local package="$PREVIOUS_RUNTIME_TARGET/lib/node_modules/openclaw"
+  local verify_start=$SECONDS
   # Run the installer's own npm and SQLite checks as the console user, never root.
   if [[ -n "${NODE_TARBALL:-}" && -d "$package" && ! -L "$package" \
     && ! -L "$PREVIOUS_RUNTIME_TARGET/bin/node" \
@@ -588,15 +589,20 @@ stage_previous_runtime() {
     && run_as_console_user /usr/bin/env OPENCLAW_INSTALL_CLI_SH_NO_RUN=1 OPENCLAW_PREFIX="$PREFIX" \
       /bin/bash -c '
         source "$1"
+        # Use the same parallel npm and SQLite probes as the runtime-only install.
+        # Both must succeed before the previous package can be staged alone.
+        RUNTIME_ONLY=1
+        OPENCLAW_PREPARED_PACKAGE_DIR="$4"
         [[ "$(node_dir)" == "$2" && "$("$2/bin/node" -p "process.version + process.arch")" == "v${NODE_VERSION}${3/x86_64/x64}" ]] &&
           linked_node_is_usable
-      ' pkg "$INSTALL_CLI" "$PREVIOUS_RUNTIME_TARGET" "$ARCH" >>"$LOG_FILE" 2>&1; then
+      ' pkg "$INSTALL_CLI" "$PREVIOUS_RUNTIME_TARGET" "$ARCH" "${PREPARED_CLI_PACKAGE:-}" >>"$LOG_FILE" 2>&1; then
     /bin/mv "$package" "$RUNTIME_ROLLBACK_DIR/cli-package" || return 1
     KEEP_NODE=1
     log "Reusing verified Node runtime in place; staged CLI package only."
   else
     /bin/mv "$PREVIOUS_RUNTIME_TARGET" "$RUNTIME_ROLLBACK_DIR/node-runtime" || return 1
   fi
+  log "[install] phase=runtime.verifyAndStage durationSec=$((SECONDS - verify_start)) keepNode=$KEEP_NODE"
   log "Previous CLI runtime staged for rollback in $RUNTIME_ROLLBACK_DIR"
   return 0
 }
