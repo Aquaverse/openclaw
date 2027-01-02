@@ -1,3 +1,4 @@
+import type { ReplySessionBinding } from "../../auto-reply/reply/get-reply.types.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { runWithGatewayIndependentRootWorkContinuation } from "../../process/gateway-work-admission.js";
@@ -7,6 +8,7 @@ import {
   maybeGenerateDashboardSessionTitle,
 } from "../dashboard-session-title.js";
 import { formatForLog } from "../ws-log.js";
+import type { StartChatDispatchParams } from "./chat-send-agent-dispatch.types.js";
 import type { NormalizedChatSendRequest } from "./chat-send-request.js";
 import { emitSessionTitleChanged } from "./session-change-event.js";
 import type { GatewayRequestContext } from "./types.js";
@@ -46,6 +48,35 @@ export function scheduleCreatedDashboardSessionTitle(
     sessionKey: created.key,
     storePath: created.storePath,
   });
+}
+
+export function prepareChatSendTitle(
+  { admission, session, request, context }: StartChatDispatchParams,
+  retryAfter: Promise<void>,
+): ((binding: ReplySessionBinding) => void) | undefined {
+  const { admittedSessionId } = admission;
+  const { agentId, cfg, sessionKey, storePath } = session;
+  const params = { admittedSessionId, agentId, cfg, context, request, sessionKey, storePath };
+  if (session.entry || admittedSessionId !== session.clientRunId) {
+    scheduleChatDashboardSessionTitle(params, retryAfter);
+    return undefined;
+  }
+  // A run ID is only a placeholder until admission adopts the physical session.
+  let scheduled = false;
+  return (binding) => {
+    if (scheduled || binding.sessionKey !== sessionKey) {
+      return;
+    }
+    scheduled = true;
+    scheduleChatDashboardSessionTitle(
+      {
+        ...params,
+        admittedSessionId: binding.sessionId,
+        storePath: binding.storePath ?? storePath,
+      },
+      retryAfter,
+    );
+  };
 }
 
 export function scheduleChatDashboardSessionTitle(

@@ -4,7 +4,7 @@ import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { afterEach, expect, test, vi } from "vitest";
 import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
 import { managedWorktrees } from "../agents/worktrees/service.js";
-import { loadSessionEntry } from "../config/sessions/session-accessor.js";
+import { loadSessionEntry, replaceSessionEntry } from "../config/sessions/session-accessor.js";
 import { racePromiseWithAbortSignal } from "../infra/abort-signal.js";
 import { getActiveGatewayRootWorkCount } from "../process/gateway-work-admission.js";
 import { interruptSessionControllerEffects } from "../sessions/session-controller.lifecycle.js";
@@ -49,6 +49,31 @@ afterEach(async () => {
 const readEntry = (storePath: string, sessionKey: string) =>
   loadSessionEntry({ agentId: "main", sessionKey, storePath });
 const adminClient = { client: { connect: { scopes: ["operator.admin"] } } as never };
+
+test("first chat.send names the newly bound dashboard row even when its ID differs from the run", async () => {
+  const { storePath } = await createSessionStoreDir();
+  const context = { dedupe: new Map() };
+  const sessionKey = "agent:main:dashboard:first-send";
+  const sessionId = "prepared-first-send";
+  titleMocks.generate.mockResolvedValue("Release planning");
+  dispatchInboundMessageMock.mockImplementation(async (input) => {
+    const scope = { agentId: "main", sessionKey, storePath };
+    await replaceSessionEntry(scope, { sessionId, updatedAt: Date.now() });
+    input.replyOptions?.onSessionPrepared?.({ sessionId, sessionKey, storePath });
+    return { queuedFinal: false, counts: { block: 0, final: 0, tool: 0 } };
+  });
+  await request(
+    "chat.send",
+    { sessionKey, message: "Help me plan the release", idempotencyKey: "first-run" },
+    { ...controlUiClient, context },
+  );
+  await settleWorkspaceRuns(context, storePath, sessionKey);
+  await vi.waitFor(
+    () => expect(readEntry(storePath, sessionKey)?.displayName).toBe("Release planning"),
+    { timeout: 5000 },
+  );
+  expect(titleMocks.generate).toHaveBeenCalledOnce();
+});
 
 test("keeps an automatic title through seven follow-ups and accepts an explicit rename", async () => {
   const { storePath } = await createSessionStoreDir();

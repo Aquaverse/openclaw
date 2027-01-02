@@ -38,7 +38,7 @@ import { formatForLog } from "../ws-log.js";
 import { buildAbortedChatSendPayload } from "./chat-abort-authorization.js";
 import { broadcastChatDelta } from "./chat-broadcast.js";
 import type { StartChatDispatchParams } from "./chat-send-agent-dispatch.types.js";
-import { scheduleChatDashboardSessionTitle } from "./chat-send-background.js";
+import { prepareChatSendTitle } from "./chat-send-background.js";
 import { readChatSendReplyPayload } from "./chat-send-command-replies.js";
 import { createChatSendDashboardReadAdmission } from "./chat-send-dashboard-authority.js";
 import {
@@ -90,7 +90,6 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
   const progressRefresh = isProgressCardRefreshInputProvenance(request.systemInputProvenance);
   const {
     activeRunAbort,
-    admittedSessionId,
     chatSendTraceAttributes,
     gatewayWorkAdmission,
     messageInjectionTarget,
@@ -258,11 +257,7 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
     assertDashboardReadCurrent,
   });
   const phase = diagnostics.scope("dispatch");
-  // Naming needs only the accepted message, not a ready workspace or reply progress.
-  scheduleChatDashboardSessionTitle(
-    { admittedSessionId, agentId, cfg, context, request, sessionKey, storePath },
-    titleTurn.promise,
-  );
+  const bindTitle = prepareChatSendTitle(params, titleTurn.promise);
   const dispatch = replyDispatch
     .runAgentMediaTranscript<DispatchFromConfigResult>(dispatchAdmission, () =>
       measureDiagnosticsTimelineSpan(
@@ -397,6 +392,7 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
                   onSessionPrepared: (binding) => {
                     phase?.mark("preparation");
                     admission.onSessionPrepared(binding);
+                    bindTitle?.(binding);
                     replyDispatch.notePreparedSession(binding);
                     // A first send creates its entry during preparation, after input dispatch.
                     void recordSessionOperatorSource({
