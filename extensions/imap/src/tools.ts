@@ -54,10 +54,8 @@ function accountFor(config: ImapPluginConfig, value: unknown) {
     throw new Error("No configured email accounts are available");
   }
   const query = typeof value === "string" ? value.trim().toLowerCase() : "";
-  const idMatch = query ? accounts.find(({ id }) => id.toLowerCase() === query) : undefined;
-  if (idMatch) {
-    return idMatch.account;
-  }
+  // IDs are aliases too. Selecting the first case-insensitive ID could
+  // read from or send through a different mailbox after a config reorder.
   const matches = query
     ? accounts.filter((entry) => accountAliases(entry).includes(query))
     : accounts;

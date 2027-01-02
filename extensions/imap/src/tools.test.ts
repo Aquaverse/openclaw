@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { createTestPluginApi } from "openclaw/plugin-sdk/plugin-test-api";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { ImapAccountConfig, ImapPluginConfig } from "./config.js";
+import { resolveImapConfig, type ImapAccountConfig, type ImapPluginConfig } from "./config.js";
 
 const mail = vi.hoisted(() => ({
   listMailboxes: vi.fn(),
@@ -187,5 +187,45 @@ it.each(["email_search", "email_read"])(
         ([selected]) => selected,
       ),
     ).toEqual([only, only, only]);
+  },
+);
+
+it.each([false, true])(
+  "rejects ambiguous account ids before any mailbox operation (reversed=%s)",
+  async (reverse) => {
+    const entries = [
+      ["Team", "a@example.invalid"],
+      ["team", "b@example.invalid"],
+    ] as const;
+    const config = resolveImapConfig({
+      accounts: Object.fromEntries(
+        (reverse ? entries.toReversed() : entries).map(([id, user]) => [
+          id,
+          { host: "mail.example.invalid", user, password: "fixture" },
+        ]),
+      ),
+    });
+    const getTool = tools(config);
+    const message = { to: ["test@example.invalid"], subject: "test", text: "test" };
+    const cases = {
+      email_mailboxes: {},
+      email_search: { query: "status" },
+      email_read: { uid: 1 },
+      email_draft: message,
+      email_send: message,
+    };
+    for (const [name, args] of Object.entries(cases)) {
+      const tool = getTool(name);
+      for (const id of ["team", "Team", " TEAM "]) {
+        await expect(tool.execute("ambiguous", { account: id, ...args })).rejects.toThrow(
+          /multiple configured email accounts/i,
+        );
+      }
+    }
+    for (const operation of Object.values(mail)) {
+      expect(operation).not.toHaveBeenCalled();
+    }
+    await getTool("email_search").execute("unique", { account: "b@example.invalid" });
+    expect(mail.searchEmail.mock.calls[0]?.[0]).toBe(config.accounts.team);
   },
 );
