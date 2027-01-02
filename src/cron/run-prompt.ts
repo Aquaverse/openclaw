@@ -99,7 +99,7 @@ export async function buildCronCommandBody(params: {
     job.name !== "heartbeat-main"
   ) {
     commandBody +=
-      "\n\nFor incremental sync, within the authorized scope resume from the last confirmed successful cutoff, not the last attempt. For a first sync use the requested starting period. Cover missed intervals through this run, reconcile by stable IDs with current rows and delivery receipts before changing anything. Do not replay earlier writes or sends. If the cutoff or evidence is missing, report the uncovered interval as blocked and preserve the baseline. Verify each requested target and distinguish coverage from individual write receipts.";
+      "\n\nFor incremental sync, within the authorized scope resume from the last confirmed successful cutoff, not the last attempt. For a first sync use the requested starting period. Cover missed intervals through this run, reconcile by stable IDs with current rows and delivery receipts before changing anything. Do not replay earlier writes or sends. If the cutoff or evidence is missing, report the uncovered interval as blocked and preserve the baseline. Verify each requested target and distinguish coverage from individual write receipts. For linked worksheets reconcile each tab, roster and required fields against the source. A zero-row update is not proof of coverage. Report no change only after comparing the complete snapshot. If a field snapshot is missing, re-read it within scope before writing. If still incomplete, record blocked with the missing interval and targets, preserve the last verified cutoff, and never retry an uncertain write or send.";
   }
   const previousResult = job.state?.lastMeaningfulResult;
   if (previousResult) {

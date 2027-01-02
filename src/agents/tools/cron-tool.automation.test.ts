@@ -62,6 +62,7 @@ describe("automation invocation tools", () => {
       const conversation = { agentSessionKey: "agent:main:main" };
       const user = createTestCronTool(conversation);
       const scheduled = createTestCronTool({ ...conversation, runId, selfRemoveOnlyJobId: jobId });
+      expect(user.description).toContain("Distinguish delivery time from meeting time");
       expect(scheduled.description).toBe(user.description);
       expect(scheduled.parameters).toEqual(user.parameters);
     },

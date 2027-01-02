@@ -379,7 +379,13 @@ export function registerGoogleSheetsAndDocsTools(api: OpenClawPluginApi) {
             if (!matches(actual, after)) {
               throw new Error(uncertain);
             }
-            return externalJsonResult({ ...result, verifiedRange: range });
+            return externalJsonResult({
+              ...result,
+              verifiedRange: range,
+              verificationScope: "range_only",
+              verificationNote:
+                "Only these cells matched. Check the original roster, dates, fields and other requested tabs before reporting the task complete.",
+            });
           }
           return externalJsonResult(result);
         },

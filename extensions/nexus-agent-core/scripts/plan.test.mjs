@@ -390,9 +390,48 @@ test("a matching partial board does not certify the requested weekly assignments
   assert.deepEqual(result.workbench, []);
   assert.deepEqual(result.missingAssignments, [scope.assignments[1]]);
   assert.equal(
-    plan({ ...input, scope: { ...scope, assignments: [scope.assignments[0]] } }).completion,
+    plan({ ...input, scope: { ...scope, members: ["A"], assignments: [scope.assignments[0]] } })
+      .completion,
     "verified",
   );
   assert.equal(plan({ ...input, channels: { github: "partial" } }).completion, "partial");
   assert.equal(plan({ ...input, scope: undefined }).completion, "unconfirmed");
+});
+
+test("a two-person daily update cannot certify a seven-person weekly roster", () => {
+  const events = [
+    base,
+    { ...base, id: "repo#2", owner: "B", title: "second task", source: "github#2" },
+  ];
+  const sheet = plan({ events }).writes.map((write) =>
+    write.values[0].map((value) => value.slice(1)),
+  );
+  const input = { events, values: sheet, readback: sheet, channels: { github: "checked" } };
+  const assignments = events.map(({ id, owner, due }) => ({ id, owner, due }));
+  const scope = { members: ["A", "B", "C", "D", "E", "F", "G"], assignments, channels: ["github"] };
+  const partial = plan({ ...input, scope });
+  assert.equal(partial.readbackVerified, true);
+  assert.equal(partial.completion, "partial");
+  assert.deepEqual(partial.missingMembers, ["C", "D", "E", "F", "G"]);
+  assert.match(partial.summary, /2\/7/);
+  for (const members of [undefined, []]) {
+    const unknown = plan({ ...input, scope: { ...scope, members } });
+    assert.equal(unknown.completion, "unconfirmed");
+    assert.equal(unknown.verified, false);
+  }
+  const both = { ...scope, members: ["A", "B"] };
+  assert.equal(plan({ ...input, scope: both }).completion, "verified");
+  for (const change of [
+    { title: "new task" },
+    { next: "new action" },
+    { status: "已完成" },
+    { evidence: "new report" },
+    { source: "new weekly issue" },
+  ]) {
+    const changed = [{ ...assignments[0], ...change }, assignments[1]];
+    assert.equal(
+      plan({ ...input, scope: { ...both, assignments: changed } }).completion,
+      "partial",
+    );
+  }
 });

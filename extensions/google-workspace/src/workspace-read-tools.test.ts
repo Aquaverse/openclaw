@@ -315,7 +315,7 @@ it("checks the exact range and account before a guarded write", async () => {
     .mockResolvedValueOnce({ updatedCells: 1 })
     .mockResolvedValueOnce({ values: [["id", "new"]] });
   await expect(update.execute("sync", params)).resolves.toMatchObject({
-    details: { verifiedRange: params.range },
+    details: { verifiedRange: params.range, verificationScope: "range_only" },
   });
   expect(mocks.guardedGoogleJson.mock.calls.map(([call]) => call.init.method)).toEqual([
     "GET",

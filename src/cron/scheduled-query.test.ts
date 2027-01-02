@@ -365,3 +365,35 @@ it("keeps an explicit write requirement when a different action is forbidden", (
     createScheduledCheck("Update Google Sheets, do not send mail", false).unverifiedSheetWrite,
   ).toBe("pending");
 });
+
+it("does not count an empty update or a partial receipt as a completed sheet sync", () => {
+  const goal = "更新 Google Sheets 的三张关联工作表";
+  for (const gap of [
+    { updatedRows: 0 },
+    { updatedCells: 0 },
+    { partial: true },
+    { incomplete: true },
+  ]) {
+    const check = createScheduledCheck(goal, false);
+    for (const tab of ["Ledger", "Plan", "Daily"]) {
+      const range = tab + "!A1";
+      observeScheduledTool(
+        check,
+        "google_sheets_values_update",
+        { spreadsheetId: "book", range },
+        { verifiedRange: range, ...(tab === "Plan" ? gap : {}) },
+        true,
+      );
+    }
+    expect(
+      scheduledCompletionError({
+        check,
+        goal,
+        runId: "test",
+        text: "已完成",
+        payloads: [],
+        pending: false,
+      }),
+    ).toContain("sheets");
+  }
+});

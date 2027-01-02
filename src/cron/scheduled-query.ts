@@ -120,7 +120,7 @@ export function createScheduledCheck(goal: string, restarting: boolean): Schedul
     );
   const count =
     needsWrite &&
-    /(?:google\s*sheets?|谷歌表格)\s*(?:的\s*)?(?:([一二两三四五六七八九十]|\d+)\s*张(?:工作)?表|([1-9]\d*)\s+(?:tabs|worksheets)\b)/iu.exec(
+    /(?:google\s*sheets?|谷歌表格)\s*(?:的\s*)?(?:([一二两三四五六七八九十]|\d+)\s*张(?:关联)?(?:工作)?表|([1-9]\d*)\s+(?:tabs|worksheets)\b)/iu.exec(
       intent,
     );
   const quantity = count ? (count[1] ?? count[2]) : undefined;
@@ -159,9 +159,21 @@ export function observeScheduledTool(
   if (tool === "google_sheets_values_update") {
     // A later read or a successful write to another tab cannot settle this one.
     check.replayUnsafe = true;
-    if (!success || details?.verifiedRange !== args?.range || !details?.verifiedRange) {
+    if (
+      !success ||
+      details?.verifiedRange !== args?.range ||
+      !details?.verifiedRange ||
+      details.partial === true ||
+      details.incomplete === true ||
+      details.ok === false ||
+      details.success === false
+    ) {
       check.unverifiedSheetWrite = "uncertain";
-    } else if (check.unverifiedSheetWrite === "pending") {
+    } else if (
+      check.unverifiedSheetWrite === "pending" &&
+      details.updatedCells !== 0 &&
+      details.updatedRows !== 0
+    ) {
       const targets = check.sheetTargets;
       if (
         targets &&

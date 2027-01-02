@@ -79,6 +79,9 @@ it.each(["sync", "heartbeat-main"])(
       formattedTime: "2026-10-24T00:00:00Z",
       timeLine: "Current time: 2026-10-24T00:00:00Z",
     });
+    expect(commandBody.includes("A zero-row update is not proof of coverage")).toBe(
+      name === "sync",
+    );
     expect(commandBody.includes("last confirmed successful cutoff")).toBe(name === "sync");
   },
 );

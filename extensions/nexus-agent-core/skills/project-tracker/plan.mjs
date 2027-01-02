@@ -309,7 +309,7 @@ export function plan({
   // A matching readback alone only verifies the chosen cells.
   const assignments = requestedScope?.assignments ?? [];
   const missingAssignments = assignments.filter(
-    ({ id, owner, due }) =>
+    ({ id, owner, due, source, ...expectedFields }) =>
       !text(id) ||
       !text(owner) ||
       !text(due) ||
@@ -319,9 +319,16 @@ export function plan({
           task.owner === owner &&
           task.due === due &&
           task.status !== "待核" &&
+          fields.every(
+            (key) =>
+              !Object.hasOwn(expectedFields, key) ||
+              (typeof expectedFields[key] === "string" && task[key] === text(expectedFields[key])),
+          ) &&
           events.some(
             (event) =>
               event.id === id &&
+              !event.reply &&
+              (source === undefined || text(event.source) === text(source)) &&
               text(event.source) &&
               event.owner === owner &&
               event.due === due &&
@@ -329,15 +336,25 @@ export function plan({
           ),
       ),
   );
+  // Keep the source roster independent of the rows selected for this update.
+  const members = [...new Set((requestedScope?.members ?? []).map(text))];
+  const missingMembers = members.filter(
+    (member) =>
+      !member ||
+      !assignments.some(
+        (assignment) => assignment.owner === member && !missingAssignments.includes(assignment),
+      ),
+  );
   const completion =
     readbackVerified === false ||
     missingAssignments.length ||
+    missingMembers.length ||
     review.length ||
     requestedScope?.channels?.some(
       (name) => missingChannels.includes(name) || !Object.hasOwn(channels, name),
     )
       ? "partial"
-      : readbackVerified && assignments.length && requestedScope?.channels?.length
+      : readbackVerified && members.length && assignments.length && requestedScope?.channels?.length
         ? "verified"
         : "unconfirmed";
   // Drafts only. Never select a collaborator by substring or treat an owner as a login.
@@ -452,6 +469,7 @@ export function plan({
     verified,
     completion,
     missingAssignments,
+    missingMembers,
     restore,
     ...(owner ? { workbench } : {}),
     deliveries,
@@ -464,6 +482,11 @@ export function plan({
     summary: requestedScope
       ? [
           `周计划${completion === "verified" ? "已核验" : completion === "partial" ? "未完整核验" : "待核验"}，已匹配 ${assignments.length - missingAssignments.length}/${assignments.length} 项安排。`,
+          ...(members.length
+            ? [
+                `成员覆盖 ${members.length - missingMembers.length}/${members.length}。${missingMembers.length ? "待核对：" + missingMembers.join("、") : ""}`,
+              ]
+            : []),
           ...missingAssignments
             .slice(0, 5)
             .map(({ owner: assignee, due, id }) => `待核对 · ${assignee} · ${due} · ${id}`),
