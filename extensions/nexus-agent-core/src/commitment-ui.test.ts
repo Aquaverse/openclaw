@@ -233,7 +233,7 @@ describe("commitment section", () => {
     const roles = renderCommitmentBox(line("cm_r", null), "zh", NOW, true, {
       helperRoles: ["approver", "recipient"],
     });
-    assert.match(roles, /他的角色：审批、收件/);
+    assert.match(roles, /协助角色：审批、收件/);
   });
 
   it("keeps the assist button out of a read-only page", () => {

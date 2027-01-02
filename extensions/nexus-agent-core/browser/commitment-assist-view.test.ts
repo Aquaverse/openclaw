@@ -249,9 +249,9 @@ describe("helpers: a person's page", () => {
     );
     await flush();
     const text = f.container.textContent ?? "";
-    assert.match(text, /他协助的承诺/);
-    assert.match(text, /他的角色：审批、收件/);
-    assert.match(text, /他的角色：参与/);
+    assert.match(text, /由其协助的承诺/);
+    assert.match(text, /协助角色：审批、收件/);
+    assert.match(text, /协助角色：参与/);
     assert.match(text, /不会因此收到任何消息/);
     assert.equal(f.container.querySelectorAll(".nx-cm").length, 2);
     // the tab counts the helped commitments too: one related work + two helped
@@ -270,6 +270,6 @@ describe("helpers: a person's page", () => {
       { "nexus.counterpart.get": { outcome: "ok", view } },
     );
     await flush();
-    assert.match(f.container.textContent ?? "", /他没有协助任何承诺/);
+    assert.match(f.container.textContent ?? "", /暂无协助的承诺/);
   });
 });
