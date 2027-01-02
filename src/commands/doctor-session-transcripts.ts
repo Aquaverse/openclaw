@@ -181,6 +181,7 @@ export async function noteSessionTranscriptHealth(options?: {
   cfg?: OpenClawConfig;
   env?: NodeJS.ProcessEnv;
   shouldRepair?: boolean;
+  nonInteractive?: boolean;
   integrityCheck?: "quick" | "full";
   postSessionPluginMigration?: PreparedPostSessionPluginMigration;
   postSessionPluginMigrationPlanBound?: boolean;
@@ -265,10 +266,14 @@ export async function noteSessionTranscriptHealth(options?: {
       authority: maintenanceAuthority,
       integrityCheck: params.integrityCheck,
     });
-    const titleReport = await repairLegacySessionTitles({
-      ...rowRepairParams,
-      authority: maintenanceAuthority,
-    });
+    // Unattended package migrations must not rename historical conversations.
+    const titleReport =
+      params.nonInteractive && params.shouldRepair
+        ? undefined
+        : await repairLegacySessionTitles({
+            ...rowRepairParams,
+            authority: maintenanceAuthority,
+          });
     const worktreeWorkspaceReport = await repairLegacySessionWorktreeWorkspaces({
       ...rowRepairParams,
       // Workspace metadata participates in an unfinished legacy-main source claim.
@@ -424,7 +429,7 @@ export async function noteSessionTranscriptHealth(options?: {
       "ACP session keys",
     );
   }
-  if (titleReport.found > 0 || titleReport.warnings.length > 0) {
+  if (titleReport && (titleReport.found > 0 || titleReport.warnings.length > 0)) {
     note(
       [
         params.shouldRepair

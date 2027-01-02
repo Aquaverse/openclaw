@@ -24,7 +24,7 @@ import { runDoctorAgentDatabaseOperation } from "./doctor-agent-database-operati
 import type { DoctorSqliteMaintenanceAuthority } from "./doctor-sqlite-maintenance-lock.js";
 
 function readLegacySessionTitle(
-  scope: Parameters<typeof readSessionTranscriptBoundedMessageTailPage>[0],
+  scope: Parameters<typeof readSessionTranscriptBoundedMessageTailPage>[0] & { sessionKey: string },
 ) {
   try {
     const { totalMessages } = readSessionTranscriptMessageEventPage(scope, {

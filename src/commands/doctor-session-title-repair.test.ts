@@ -5,6 +5,11 @@ import { INTERNAL_WAKE_TRANSCRIPT_PROMPTS } from "../auto-reply/heartbeat.js";
 import { setRuntimeConfigSnapshot } from "../config/runtime-snapshot.js";
 import * as sessionAccessor from "../config/sessions/session-accessor.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import {
+  createDoctorHealthFlowContext,
+  createDoctorPrompterFixture,
+} from "../flows/doctor-health-context.test-support.js";
+import { runSessionTranscriptsHealth } from "../flows/doctor-health-contribution-runners.state.js";
 import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
 import { repairLegacySessionTitles } from "./doctor-session-title-repair.js";
 import { noteSessionTranscriptHealth } from "./doctor-session-transcripts.js";
@@ -234,3 +239,24 @@ it("does not commit after Doctor maintenance authority expires", async () => {
     });
   });
 });
+
+it.each([true, undefined])(
+  "keeps historical titles untouched during unattended repair (nonInteractive=%s)",
+  async (nonInteractive) => {
+    await withSession(async (params) => {
+      await runSessionTranscriptsHealth(
+        createDoctorHealthFlowContext({
+          cfg,
+          options: { repair: true, nonInteractive },
+          prompter: createDoctorPrompterFixture(true),
+          configResult: { postSessionPluginMigrationPlanBound: true },
+        }),
+      );
+      expect(sessionAccessor.loadSessionEntry(params)).toMatchObject({
+        sessionId: params.sessionId,
+      });
+      expect(sessionAccessor.loadSessionEntry(params)?.displayName).toBeUndefined();
+      expect(generateConversationLabelWithFallback).not.toHaveBeenCalled();
+    });
+  },
+);
