@@ -195,10 +195,12 @@ describe("createGatewayEventLoopHealthMonitor", () => {
     loggingState.rawConsole = { ...console, warn };
     try {
       const harness = createMonitorHarness();
+      vi.spyOn(Date, "now").mockReturnValue(1800000000000);
       harness.stall(1_200, false);
       await harness.samples(3);
       expect(harness.monitor.snapshot()?.delayMaxMs).toBeGreaterThanOrEqual(1_200);
       expect(warn).toHaveBeenCalledOnce();
+      expect(warn.mock.calls[0]?.[0]).toContain("reportedAtMs=1800000000000");
       expect(warn.mock.calls[0]?.[0]).toContain(
         'main-thread stall: elapsedMs=1200 task="scheduler:maintenance:synthetic-work" taskMs=1200',
       );

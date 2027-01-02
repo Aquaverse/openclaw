@@ -61,7 +61,7 @@ describe("post-ready maintenance scheduling", () => {
     ["ai.pepio", 4],
     ["other", 1],
   ] as const)(
-    "warms desktop navigation before maintenance and trims only under pressure for %s with %i GiB",
+    "warms desktop navigation before maintenance and reclaims idle workers after warmup for %s with %i GiB",
     async (label, freeGiB) => {
       const available = vi
         .spyOn(hostMemory, "readHostFreeMemoryBytes")
@@ -117,17 +117,27 @@ describe("post-ready maintenance scheduling", () => {
         await clock.advanceBy(1000);
         await clock.advanceBy(1000);
         expect(warmReply).not.toHaveBeenCalled();
-        // Each dependency stage must yield to foreground work and seek fresh admission.
+        // Let both the pressure and normal idle windows elapse.
         for (let stage = 0; stage < 6; stage++) {
           await clock.advanceBy(2000);
         }
         await clock.advanceBy(60000);
         expect(warmNavigation).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
-        expect(warmReply).toHaveBeenCalledTimes(label === "ai.pepio" && freeGiB >= 2 ? 1 : 0);
-        expect(warmMcp).toHaveBeenCalledTimes(label === "ai.pepio" ? 1 : 0);
+        expect(warmReply).not.toHaveBeenCalled();
+        expect(warmMcp).not.toHaveBeenCalled();
         expect(onTrim.mock.calls.map(([critical]) => critical)).toEqual(
-          label === "ai.pepio" && freeGiB < 2 ? [false] : [],
+          label === "ai.pepio" ? [false] : [],
         );
+        await clock.advanceBy(300000);
+        if (label === "ai.pepio") {
+          expect(params.log.info).toHaveBeenCalledWith(
+            expect.stringContaining("phase=before-idle-trim"),
+          );
+          expect(params.log.info).toHaveBeenCalledWith(
+            expect.stringContaining("phase=after-idle-trim"),
+          );
+          expect(params.log.info).toHaveBeenCalledWith(expect.stringContaining("phase=idle "));
+        }
         expect(cron.start).toHaveBeenCalledOnce();
       } finally {
         memory.mockRestore();

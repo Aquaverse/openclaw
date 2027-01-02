@@ -16,6 +16,7 @@ it("separates desktop startup monitors by an event loop turn without waiting for
         listAccountIds: () => ["one", "two"],
         startAccount: async ({ abortSignal }) => {
           events.push("start");
+          setTimeout(() => events.push("timer"), 10);
           setImmediate(() => events.push("yield"));
           await waitForAbort(abortSignal);
         },
@@ -29,12 +30,12 @@ it("separates desktop startup monitors by an event loop turn without waiting for
     await manager.startChannels();
     expect(events).toEqual([]);
     ready.resolve();
-    for (let i = 0; i < 6 && events.length < 4; i++) {
+    for (let i = 0; i < 50 && events.length < 6; i++) {
       await new Promise<void>((resolve) => {
-        setImmediate(resolve);
+        setTimeout(resolve, 10);
       });
     }
-    expect(events).toEqual(["start", "yield", "start", "yield"]);
+    expect(events).toEqual(["start", "yield", "timer", "start", "yield", "timer"]);
   } finally {
     vi.unstubAllEnvs();
   }

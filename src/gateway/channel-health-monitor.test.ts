@@ -146,6 +146,7 @@ describe("channel-health-monitor", () => {
 
     await clock.advanceBy(STARTUP_GRACE_MS + 1);
     expect(manager.getRuntimeSnapshot).toHaveBeenCalledTimes(1);
+    expect(manager.getRuntimeSnapshot).toHaveBeenCalledWith({ inspectAccounts: false });
 
     await clock.advanceBy(CHECK_INTERVAL_MS + 1);
 

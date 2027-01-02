@@ -140,25 +140,18 @@ function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPre
         }
       },
     });
-    // Reuse the lazy imports from foreground reply admission, one idle turn at a
-    // time. Do not create a session, assemble tools, or open MCP connections.
-    for (const loader of [
-      "loadEmbeddedAgentRuntime",
-      "loadAgentRunnerRuntime",
-      "loadSessionUpdatesRuntime",
-    ] as const) {
-      items.push({
-        name: loader,
-        requiresControlUi: true,
-        notBeforeMs: 30_000,
-        load: async (isCancelled) => {
-          const reply = await import("../auto-reply/reply/get-reply-run-helpers.js");
-          if (!isCancelled()) {
-            await reply[loader]();
-          }
-        },
-      });
-    }
+    // Session updates serve history. Agent runners stay lazy until a turn needs them.
+    items.push({
+      name: "loadSessionUpdatesRuntime",
+      requiresControlUi: true,
+      notBeforeMs: 30_000,
+      load: async (isCancelled) => {
+        const reply = await import("../auto-reply/reply/get-reply-run-helpers.js");
+        if (!isCancelled()) {
+          await reply.loadSessionUpdatesRuntime();
+        }
+      },
+    });
   }
   // Headless clients retain the request-time loaders without paying for browser preparation.
   const headless = getConfig().gateway?.controlUi?.enabled === false;

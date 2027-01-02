@@ -3,6 +3,7 @@ import { channel } from "node:diagnostics_channel";
 import { setTimeout as delay } from "node:timers/promises";
 import { loadBundleMcpRuntimeModules } from "../agents/agent-bundle-mcp-runtime-modules.js";
 import { AskPepioCronLoginPending } from "../askpepio/cron-login-pending.js";
+import { formatGatewayStartupMemoryUsage } from "../cli/startup-trace.js";
 import { getRuntimeConfig } from "../config/config.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { CronStoreSelectionRequiredError } from "../cron/store/selection-error.js";
@@ -176,59 +177,18 @@ export function scheduleGatewayPostReadyMaintenance(params: {
           );
         },
       });
-      // Split the cold reply dependency graph across idle windows. Load code
-      // only: no catalog reads, plugin registration or session cleanup calls.
-      const stages = [
-        ["models", () => import("../agents/prepared-model-catalog.js")],
-        ["tools", () => import("../agents/tools-effective-inventory.js")],
-        ["session", () => import("../auto-reply/reply/session-reset-cleanup.js")],
-        [
-          "reply",
-          async (signal: AbortSignal) => {
-            const { loadGetReplyFromConfigRuntime } =
-              await import("../auto-reply/reply/dispatch-from-config.runtime-loaders.js");
-            signal.throwIfAborted();
-            await loadGetReplyFromConfigRuntime();
-          },
-        ],
-      ] as const;
-      const scheduleStage = (index: number) => {
-        const stage = stages[index];
-        if (!stage) {
-          return;
-        }
-        const [name, load] = stage;
-        const scheduledAt = performance.now();
-        scheduleGatewayIdleTask({
-          ...idle,
-          id: `startup:askpepio-reply-${name}`,
-          delayMs: index === 0 ? 8000 : 1000,
-          retryDelayMs: 2000,
-          isBusy: () =>
-            isRecovering() || desktopPressure() || readHostFreeMemoryBytes() < 2 * 1024 ** 3,
-          errorMessage: `AskPepio reply code preparation failed (${name})`,
-          run: async (signal) => {
-            signal.throwIfAborted();
-            const started = performance.now();
-            await load(signal);
-            params.log.info(
-              `[trace:reply] stage=${name} idleImportMs=${Math.round(performance.now() - started)} queueMs=${Math.round(started - scheduledAt)}`,
-            );
-            if (!signal.aborted) {
-              scheduleStage(index + 1);
-            }
-          },
-        });
-      };
-      scheduleStage(0);
     }
-    // Warm only shared code. Credentials, transports and catalogs stay session-owned.
-    if (Object.keys(params.cronConfig.mcp?.servers ?? {}).length > 0) {
+    // The desktop UI already warms session and navigation handlers. Keep tool
+    // inventory, full replies and MCP behind their foreground demand gates.
+    if (
+      params.cronConfig.gateway?.controlUi?.enabled === false &&
+      Object.keys(params.cronConfig.mcp?.servers ?? {}).length > 0
+    ) {
       const queuedAt = performance.now();
       scheduleGatewayIdleTask({
         ...idle,
         id: "startup:askpepio-mcp-modules",
-        delayMs: params.cronConfig.gateway?.controlUi?.enabled === false ? 5000 : 15_000,
+        delayMs: 5000,
         retryDelayMs: 1000,
         isBusy: () => isRecovering() || desktopPressure(),
         errorMessage: "AskPepio MCP module preparation failed",
@@ -255,16 +215,14 @@ export function scheduleGatewayPostReadyMaintenance(params: {
     scheduleGatewayIdleTask({
       ...idle,
       id: "startup:askpepio-idle-workers",
-      delayMs: 15_000,
+      delayMs: desktopPressure() || readHostFreeMemoryBytes() < 2 * 1024 ** 3 ? 15_000 : 45_000,
       isBusy: isRecovering,
       errorMessage: "AskPepio idle worker cleanup failed",
       run: async () => {
-        // Don't discard freshly warmed history and plugin workers on a healthy desktop.
-        // Real pressure notifications and per-worker idle deadlines still apply.
-        if (!desktopPressure() && readHostFreeMemoryBytes() >= 2 * 1024 ** 3) {
-          params.log.info("[trace:plugins] startupWorkerTrim=skipped reason=memory-available");
-          return;
-        }
+        const started = performance.now();
+        params.log.info(
+          `[trace:memory] phase=before-idle-trim ${formatGatewayStartupMemoryUsage()}`,
+        );
         channel("openclaw.memory.critical").publish(false);
         // Worker retirement is asynchronous. Sample later without holding admission.
         params.scheduler.schedule({
@@ -272,10 +230,25 @@ export function scheduleGatewayPostReadyMaintenance(params: {
           delayMs: 3_000,
           run: () => {
             if (!idle.isClosing()) {
+              params.log.info(
+                `[trace:memory] phase=after-idle-trim elapsedMs=${Math.round(performance.now() - started)} ${formatGatewayStartupMemoryUsage()}`,
+              );
               params.startupMaintenance.startupTrace?.mark("post-ready.askpepio.idle-workers");
             }
           },
         });
+      },
+    });
+    scheduleGatewayIdleTask({
+      ...idle,
+      id: "askpepio:memory-sample",
+      delayMs: 300_000,
+      repeatDelayMs: 300_000,
+      retryDelayMs: 30_000,
+      isBusy: isRecovering,
+      errorMessage: "AskPepio memory sample failed",
+      run: async () => {
+        params.log.info(`[trace:memory] phase=idle ${formatGatewayStartupMemoryUsage()}`);
       },
     });
   }

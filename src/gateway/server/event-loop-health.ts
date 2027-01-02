@@ -382,7 +382,10 @@ export function createGatewayEventLoopHealthMonitor(deps: {
       });
     }
     let longestStall: (typeof attributed.stalls)[number] | undefined;
-    const reportedAtMs = Math.round(performance.timeOrigin + nowMs());
+    // Bun's monotonic clock can pause during system sleep. Anchor the captured
+    // interval to the wall clock at report time, keeping durations monotonic.
+    const reportedAtMs = Date.now();
+    const wallOrigin = reportedAtMs - nowMs();
     for (const stall of attributed.stalls) {
       if (!longestStall || stall.elapsedMs > longestStall.elapsedMs) {
         longestStall = stall;
@@ -392,7 +395,7 @@ export function createGatewayEventLoopHealthMonitor(deps: {
           ? "task=unattributed"
           : `task=${JSON.stringify(stall.task.slice(0, 160))} taskMs=${Math.round(stall.taskMs)}`;
       log.warn(
-        `main-thread stall: elapsedMs=${Math.round(stall.elapsedMs)} ${task} stallStartMs=${Math.round(performance.timeOrigin + stall.startedAt)} stallEndMs=${Math.round(performance.timeOrigin + stall.endedAt)} reportedAtMs=${reportedAtMs}`,
+        `main-thread stall: elapsedMs=${Math.round(stall.elapsedMs)} ${task} stallStartMs=${Math.round(wallOrigin + stall.startedAt)} stallEndMs=${Math.round(wallOrigin + stall.endedAt)} reportedAtMs=${reportedAtMs}`,
       );
     }
     // Several callbacks may finish before reporting; profile only the longest captured interval.

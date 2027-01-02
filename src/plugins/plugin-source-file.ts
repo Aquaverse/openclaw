@@ -350,6 +350,12 @@ export function linkPluginSourceFile(source: string, boundary: string, target: s
   });
 }
 
+// The desktop capture walk supplies absolute Darwin paths. Check canonical
+// spelling without rebuilding both strings for every pinned dependency.
+function canonicalDesktopPath(value: string): boolean {
+  return value.startsWith("/") && (value === "/" || !/\/(?:\.{1,2})?(?:\/|$)/.test(value));
+}
+
 export function hashPluginSourceFile(
   source: string,
   boundary: string,
@@ -362,10 +368,8 @@ export function hashPluginSourceFile(
   if (
     desktopEntry &&
     process.platform === "darwin" &&
-    path.isAbsolute(source) &&
-    path.resolve(source) === source &&
-    path.isAbsolute(boundary) &&
-    path.resolve(boundary) === boundary &&
+    canonicalDesktopPath(source) &&
+    canonicalDesktopPath(boundary) &&
     isPathInside(boundary, source)
   ) {
     // Darwin <sys/fcntl.h>: O_NOFOLLOW_ANY rejects symlinks in every path component

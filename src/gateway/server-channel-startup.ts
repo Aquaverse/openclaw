@@ -39,12 +39,21 @@ export function createChannelStartup({
   const traceHandoff = !deferStartupAccountStartsUntil && Boolean(startupTrace);
   const desktop = process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio";
   // One queue per manager. Never hold the turn for the monitor lifetime.
-  let turn = Promise.resolve();
+  let turn: Promise<void> | undefined;
   const yieldToIO = (startup: boolean) => {
     if (!desktop || !startup) {
       return traceHandoff ? waitForChannelStartupHandoff() : undefined;
     }
-    turn = turn.then(waitForChannelStartupHandoff);
+    // Consecutive immediates can precede timers and dynamic import completions.
+    // Give the previous monitor a short head start, never await its network I/O.
+    turn = turn
+      ? turn.then(
+          () =>
+            new Promise<void>((resolve) => {
+              setTimeout(resolve, 50).unref();
+            }),
+        )
+      : waitForChannelStartupHandoff();
     return turn;
   };
   return { measureStartup, yieldToIO };

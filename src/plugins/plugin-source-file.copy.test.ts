@@ -185,8 +185,26 @@ it.skipIf(process.platform !== "darwin")(
     const pinned = fs.lstatSync(target, { bigint: true });
     const read = () =>
       hashPluginSourceFile(target, root, undefined, undefined, fallback, undefined, pinned);
-    expect(read().contentHash).toBe(hashPluginSourceFile(source, root).contentHash);
+    const resolve = vi.spyOn(path, "resolve");
+    const result = read();
+    const resolutions = resolve.mock.calls.length;
+    resolve.mockRestore();
+    expect(resolutions).toBe(0);
+    expect(result.contentHash).toBe(hashPluginSourceFile(source, root).contentHash);
     expect(fallback).not.toHaveBeenCalled();
+    for (const alias of ["/./", "//", "/child/../"]) {
+      expect(() =>
+        hashPluginSourceFile(
+          root + alias + path.relative(root, target),
+          root,
+          undefined,
+          undefined,
+          fallback,
+          undefined,
+          pinned,
+        ),
+      ).toThrow("unexpected repeated path walk");
+    }
     const moved = path.join(root, "moved");
     fs.renameSync(path.dirname(target), moved);
     fs.symlinkSync(moved, path.dirname(target));

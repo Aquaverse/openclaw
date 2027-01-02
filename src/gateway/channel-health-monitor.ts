@@ -58,7 +58,8 @@ export function startChannelHealthMonitor(params: {
       if (channelManager.getAutostartSuppression() !== null) {
         await channelManager.recoverAutostartSuppression(scheduler.signal);
       }
-      const snapshot = channelManager.getRuntimeSnapshot();
+      // Enumeration needs IDs only. Inspect current account state below, after any restart.
+      const snapshot = channelManager.getRuntimeSnapshot({ inspectAccounts: false });
       for (const [channelId, accounts] of Object.entries(snapshot.channelAccounts)) {
         if (!accounts) {
           continue;

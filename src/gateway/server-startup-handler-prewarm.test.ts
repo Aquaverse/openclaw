@@ -455,7 +455,7 @@ it.skipIf(process.platform !== "darwin")(
   },
 );
 
-it("stages desktop reply code only during idle time without running a turn", async () => {
+it("leaves desktop agent runners lazy while warming session state", async () => {
   vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
   try {
     mocks.prewarmContextWindowCacheAfterReady.mockImplementationOnce(async () => {
@@ -476,7 +476,9 @@ it("stages desktop reply code only during idle time without running a turn", asy
     expect(mocks.events).toContain("skill-plan");
     expect(mocks.events.filter((event) => event === "handlers")).toHaveLength(4);
     expect(mocks.listManagedPlugins).not.toHaveBeenCalled();
-    expect(mocks.events.slice(-3)).toEqual(["embedded", "runner", "updates"]);
+    expect(mocks.events).not.toContain("embedded");
+    expect(mocks.events).not.toContain("runner");
+    expect(mocks.events).toContain("updates");
     expect(mocks.executeRequest).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllEnvs();

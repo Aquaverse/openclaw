@@ -70,7 +70,12 @@ export function formatGatewayStartupMemoryUsage(): string {
       ? ""
       : ` workerHeapMb=${(workers.workerHeapTotalBytes / 1024 / 1024).toFixed(1)} workerHeapSource=cached`;
   // MiB: RSS includes worker isolates; the heap belongs to the main isolate.
-  return `rssMb=${(process.memoryUsage.rss() / 1024 / 1024).toFixed(1)} heapUsedMb=${(getHeapStatistics().used_heap_size / 1024 / 1024).toFixed(1)} workers=${workers.workerCount} workerHeapSamples=${workers.workerHeapSampledCount}/${workers.workerCount}${workerHeap}`;
+  const used = workers.workerHeapUsedBytes;
+  const detail =
+    used === undefined || !workers.workerHeapSampledCount
+      ? ""
+      : ` workerHeapUsedMb=${(used / 1024 / 1024).toFixed(1)}`;
+  return `rssMb=${(process.memoryUsage.rss() / 1024 / 1024).toFixed(1)} heapUsedMb=${(getHeapStatistics().used_heap_size / 1024 / 1024).toFixed(1)}${detail} workers=${workers.workerCount} workerHeapSamples=${workers.workerHeapSampledCount}/${workers.workerCount}${workerHeap}`;
 }
 
 /** Collect process facts once; Gateway startup consumes them before serving. */
