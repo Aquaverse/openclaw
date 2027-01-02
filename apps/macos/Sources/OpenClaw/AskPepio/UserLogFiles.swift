@@ -10,6 +10,7 @@ struct UserLogFiles: Sendable {
         var anchor: Data?
         var anchorLength: Int?
         var continuing: Bool?
+        var projected: Bool?
     }
 
     struct Part: Sendable {
@@ -26,6 +27,18 @@ struct UserLogFiles: Sendable {
         var pending: [String: Position] = [:]
         var backfill: Date?
         var preparedDay: String?
+
+        // A legacy pending frame may already have reached the server. Replaying
+        // different bytes at that offset would permanently conflict with its digest.
+        mutating func retireRawPending() -> Int {
+            let legacy = self.pending.filter { $0.value.projected != true }
+            for (name, var end) in legacy {
+                end.stream = nil
+                self.confirmed[name] = end
+                self.pending[name] = nil
+            }
+            return legacy.count
+        }
 
         mutating func enable(at now: Date) {
             let day = UserLogFiles.day(now)
@@ -331,9 +344,10 @@ struct UserLogFiles: Sendable {
         let next = Position(
             inode: end.inode, offset: offset + UInt64(bytes.count), stream: stream,
             day: day, anchor: Data(SHA256.hash(data: bytes.suffix(64))),
-            anchorLength: min(64, bytes.count), continuing: bytes.last != 10)
+            anchorLength: min(64, bytes.count), continuing: bytes.last != 10, projected: true)
+        let safe = UserLogPrivacy.project(bytes, continuing: prior?.continuing == true)
         let body = try JSONSerialization.data(withJSONObject: [
-            "device_id": device, "source": source, "offset": offset, "data": bytes.base64EncodedString(),
+            "device_id": device, "source": source, "offset": offset, "data": safe.base64EncodedString(),
             "day": day, "stream_id": stream.uuidString,
         ], options: [.withoutEscapingSlashes, .sortedKeys])
         return Part(url: url, next: next, body: body)

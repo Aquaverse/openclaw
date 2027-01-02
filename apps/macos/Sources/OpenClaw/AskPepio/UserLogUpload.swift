@@ -52,6 +52,10 @@ final class UserLogUpload {
                     try files.begin()
                     prior.resetShared(to: files)
                 }
+                let retired = prior.retireRawPending()
+                if retired > 0 {
+                    self.logger.warning("Skipped uncertain pre-redaction log frames count=\(retired)")
+                }
                 state = prior
             } else {
                 try files.begin()

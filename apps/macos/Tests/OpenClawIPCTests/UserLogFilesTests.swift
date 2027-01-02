@@ -1,8 +1,38 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import OpenClaw
 
 struct UserLogFilesTests {
+    @Test func removesPrivateContentBeforeEncodingAndPreservesSourceBoundaries() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("gateway-askpepio.log")
+        let input = """
+        {"time":"2026-12-31T12:30:00.123+08:00","1":"Bearer sample-auth elapsedMs=352","_meta":{"logLevelName":"WARN","path":"/Users/example"},"access_token":"sample-private"}
+        https://example.invalid/?key=sample-private alex@example.invalid 中文业务正文
+        -----BEGIN PRIVATE KEY-----
+        sample-opaque
+        -----END PRIVATE KEY-----
+        Cookie: session=sample-cookie
+        """ + "\n"
+        try Data(input.utf8).write(to: file)
+        let files = UserLogFiles(runtime: root, desktop: root)
+        let part = try #require(try files.read(file, device: "test"))
+        let output = try self.text(part)
+        #expect(!output.contains("sample"))
+        #expect(!output.contains("example"))
+        #expect(!output.contains("业务"))
+        #expect(output.contains("elapsedMs=352"))
+        #expect(output.contains("WARN"))
+        #expect(output.contains("2026-12-31T12:30:00.123+08:00"))
+        #expect(output.utf8.count == input.utf8.count)
+        #expect(output.utf8.filter { $0 == 10 }.count == 6)
+        #expect(try files.read(file, device: "test", pending: part.next)?.body == part.body)
+        #expect(try Data(contentsOf: file) == Data(input.utf8))
+    }
+
     @Test func defaultsOnOnlyForUnconfiguredAccounts() throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -44,7 +74,7 @@ struct UserLogFilesTests {
         #expect(part.next.offset == 524288 + 13)
         let payload = try #require(try JSONSerialization.jsonObject(with: part.body) as? [String: Any])
         let content = try #require(payload["data"] as? String)
-        #expect(Data(base64Encoded: content) == Data(repeating: 65, count: 524288))
+        #expect(Data(base64Encoded: content) == Data(repeating: 32, count: 524288))
         files.positions[log] = part.next
         let rest = try #require(try files.read(log, device: "test"))
         #expect(rest.next.offset == part.next.offset + 2)
@@ -86,6 +116,24 @@ struct UserLogFilesTests {
         try writer.write(contentsOf: Data(text.utf8))
     }
 
+    @Test func oldPendingFramesCannotBlockRedactedProgress() {
+        let old = UserLogFiles.Position(inode: 1, offset: 128, stream: UUID())
+        let safe = UserLogFiles.Position(inode: 2, offset: 256, stream: UUID(), projected: true)
+        var state = UserLogFiles.Checkpoint(owner: UUID(), floor: [:], confirmed: [:], pending: ["old": old, "safe": safe])
+        #expect(state.retireRawPending() == 1)
+        #expect(state.retireRawPending() == 0)
+        #expect(state.confirmed["old"]?.offset == 128)
+        #expect(state.confirmed["old"]?.stream == nil)
+        #expect(state.pending["safe"]?.stream == safe.stream)
+    }
+
+    private func matches(_ part: UserLogFiles.Part, source: String) throws -> Bool {
+        let raw = Data(source.utf8)
+        let uploaded = try self.text(part)
+        return part.next.anchor == Data(SHA256.hash(data: raw.suffix(64))) &&
+            raw.count == uploaded.utf8.count && Data(uploaded.utf8) == UserLogPrivacy.project(raw, continuing: false)
+    }
+
     private func text(_ part: UserLogFiles.Part) throws -> String {
         let json = try #require(try JSONSerialization.jsonObject(with: part.body) as? [String: Any])
         let encoded = try #require(json["data"] as? String)
@@ -107,7 +155,7 @@ struct UserLogFilesTests {
         try self.append("\(stamp) first\n", to: url)
         try files.prepareBackfill(since: midnight)
         let first = try #require(try files.read(url, device: "test"))
-        #expect(try self.text(first) == "\(stamp) first\n")
+        #expect(try self.matches(first, source: "\(stamp) first\n"))
         state.confirmed[url.lastPathComponent] = first.next
         state.preparedDay = UserLogFiles.day(midnight)
         state.enable(at: midnight)
@@ -118,14 +166,14 @@ struct UserLogFilesTests {
         resumed.resume(try PropertyListDecoder().decode(UserLogFiles.Checkpoint.self, from: disk), user: user)
         let batch = try #require(try resumed.batch()[url])
         let second = try #require(try resumed.read(url, device: "test"))
-        #expect(try self.text(second) == "\(stamp) second\n")
+        #expect(try self.matches(second, source: "\(stamp) second\n"))
         try self.append("\(stamp) third\n", to: url)
         let frozen = try #require(try resumed.read(url, device: "test", through: batch))
         #expect(try self.text(frozen) == self.text(second))
         let retry = try #require(try resumed.read(url, device: "test", pending: second.next))
         #expect(try self.text(retry) == self.text(second))
         resumed.positions[url] = retry.next
-        #expect(try self.text(#require(try resumed.read(url, device: "test"))) == "\(stamp) third\n")
+        #expect(try self.matches(#require(try resumed.read(url, device: "test")), source: "\(stamp) third\n"))
         try resumed.skipExisting()
         #expect(try resumed.read(url, device: "test") == nil)
         var switched = UserLogFiles(runtime: root, desktop: root)
@@ -163,8 +211,8 @@ struct UserLogFilesTests {
         #expect(json["source"] as? String == "askpepio-\(day).log")
         let trace = try #require(try files.read(launch, device: "test"))
         let reboot = try #require(try files.read(restart, device: "test"))
-        #expect(try self.text(trace) == entry)
-        #expect(try self.text(reboot) == current)
+        #expect(try self.matches(trace, source: entry))
+        #expect(try self.matches(reboot, source: current))
         #expect(reboot.next.day == day)
 
         formatter.formatOptions.insert(.withFractionalSeconds)
@@ -173,12 +221,12 @@ struct UserLogFilesTests {
         files.positions[restart] = nil
         let firstDay = try #require(try files.read(restart, device: "test"))
         #expect(firstDay.next.day == UserLogFiles.day(midnight.addingTimeInterval(-1)))
-        #expect(try self.text(firstDay) == before)
+        #expect(try self.matches(firstDay, source: before))
         #expect(try files.read(restart, device: "test", pending: firstDay.next)?.body == firstDay.body)
         files.positions[restart] = firstDay.next
         let secondDay = try #require(try files.read(restart, device: "test"))
         #expect(secondDay.next.day == day)
-        #expect(try self.text(secondDay) == current)
+        #expect(try self.matches(secondDay, source: current))
     }
 
     @Test func wholeLinesAcrossSizeLimitMidnightAndRetries() throws {
@@ -197,14 +245,14 @@ struct UserLogFilesTests {
         #expect(retry.body == part.body)
         files.positions[url] = part.next
         let next = try #require(try files.read(url, device: "test"))
-        #expect(try self.text(next) == second + "incomplete end\n")
+        #expect(try self.matches(next, source: second + "incomplete end\n"))
         files.positions[url] = next.next
         try self.append("2026-12-28T23:59:59 a\n2026-12-29T00:00:01 b\nwriting", to: url)
         let before = try #require(try files.read(url, device: "test"))
-        #expect(try self.text(before) == "2026-12-28T23:59:59 a\n")
+        #expect(try self.matches(before, source: "2026-12-28T23:59:59 a\n"))
         files.positions[url] = before.next
         let after = try #require(try files.read(url, device: "test"))
-        #expect(try self.text(after) == "2026-12-29T00:00:01 b\n")
+        #expect(try self.matches(after, source: "2026-12-29T00:00:01 b\n"))
         files.positions[url] = after.next
         #expect(try files.read(url, device: "test") == nil)
     }
@@ -227,7 +275,7 @@ struct UserLogFilesTests {
         let rotated = try #require(try files.read(url, device: "test", through: end))
         #expect(rotated.next.inode == original.next.inode)
         #expect(rotated.next.stream != original.next.stream)
-        #expect(try self.text(rotated) == "new\n")
+        #expect(try self.matches(rotated, source: "new\n"))
     }
 
     @Test func dailyFilesResumeAndRespectAccountBoundaries() throws {
@@ -245,7 +293,7 @@ struct UserLogFilesTests {
         let row = String(repeating: "a", count: 65535) + "\n"
         try self.append(row + row + "next\n", to: url)
         let first = try #require(try files.read(url, device: "test"))
-        #expect(try self.text(first) == row + row)
+        #expect(try self.matches(first, source: row + row))
         let json = try #require(try JSONSerialization.jsonObject(with: first.body) as? [String: Any])
         #expect(json["day"] as? String == day)
         #expect(json["source"] as? String == "gateway-askpepio.log")
@@ -253,7 +301,7 @@ struct UserLogFilesTests {
         let tomorrow = try #require(Calendar.current.date(byAdding: .day, value: 1, to: now))
         files.resume(state, user: user, now: tomorrow)
         #expect(files.sources(now: tomorrow).contains(url))
-        #expect(try self.text(#require(try files.read(url, device: "test"))) == "next\n")
+        #expect(try self.matches(#require(try files.read(url, device: "test")), source: "next\n"))
         var returned = UserLogFiles(runtime: root, desktop: root)
         try returned.begin()
         state.resetShared(to: returned)
@@ -298,7 +346,7 @@ struct UserLogFilesTests {
             let pending = try #require(state.pending[current.lastPathComponent])
             #expect(try files.read(current, device: "test", pending: pending)?.body == retry.body)
             let part = try #require(try files.read(shared, device: "test"))
-            #expect(try self.text(part) == "\(today)T00:00:00 current\n")
+            #expect(try self.matches(part, source: "\(today)T00:00:00 current\n"))
         }
     }
 
@@ -339,9 +387,9 @@ struct UserLogFilesTests {
         #expect(try Set(files.batch().keys) == [trace])
         let next = try #require(try files.read(trace, device: "test"))
         #expect(next.next.stream != sent.next.stream)
-        #expect(try self.text(next) == "new\n")
+        #expect(try self.matches(next, source: "new\n"))
         try self.append("new daily\n", to: daily)
-        #expect(try self.text(#require(try files.read(daily, device: "test"))) == "new daily\n")
+        #expect(try self.matches(#require(try files.read(daily, device: "test")), source: "new daily\n"))
     }
 
     @Test func keepsThirtyCalendarDaysAndOnlyPrunesKnownFiles() throws {
