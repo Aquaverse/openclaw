@@ -67,7 +67,7 @@ export function fixture(
     if (data.fail?.[method]) {
       const error = new Error(data.fail[method]) as Error & { details?: unknown };
       if (method === "nexus.vault.importPath") {
-        error.details = { reason: "outside_roots" };
+        error.details = { reason: data.fail[method] };
       }
       throw error;
     }

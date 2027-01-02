@@ -63,7 +63,7 @@ describe("files tab", () => {
     ]);
     expect(f.container.querySelector(".nx-notice")?.textContent).toContain("已导入 invoice.pdf");
 
-    const refused = fixture({ fail: { "nexus.vault.importPath": "boom" } }, props);
+    const refused = fixture({ fail: { "nexus.vault.importPath": "outside_roots" } }, props);
     await flush();
     click(refused.container, 'button[data-nx-act="file-import"]');
     const box = refused.dialog().querySelector("input") as HTMLInputElement;
@@ -84,6 +84,31 @@ describe("files tab", () => {
     click(refused.dialog(), ".nx-x");
     expect(background.closest("[inert]")).toBeNull();
   });
+
+  it.each([
+    ["zh", "导入", "找不到文件"],
+    ["en", "Import", "File not found"],
+  ])(
+    "explains a missing path and keeps new host navigation inert (%s)",
+    async (locale, submit, expected) => {
+      const f = fixture({ fail: { "nexus.vault.importPath": "not_found" } }, props, true, locale);
+      await flush();
+      click(f.container, 'button[data-nx-act="file-import"]');
+      const dialog = f.dialog();
+      const input = dialog.querySelector("input")!;
+      input.value = "~/Downloads/missing.txt";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const link = document.createElement("a");
+      f.container.prepend(link);
+      buttonByText(dialog, submit)!.click();
+      await flush();
+      expect(dialog.textContent).toContain(expected);
+      expect(dialog.textContent).not.toContain("not_found");
+      expect(link.closest("[inert]")).not.toBeNull();
+      click(dialog, ".nx-x");
+      expect(link.closest("[inert]")).toBeNull();
+    },
+  );
 
   it("keeps the pressed action mounted when WebKit would focus the surrounding panel", async () => {
     const f = fixture({}, props);
@@ -879,14 +904,20 @@ describe("files tab", () => {
     const send = buttonByText(f.dialog(), "上传") as HTMLButtonElement;
     expect(send.disabled).toBe(true);
     const picker = f.dialog().querySelector<HTMLInputElement>('input[type="file"]')!;
-    for (const size of [0, 1]) {
+    for (const size of [27, 0, 54]) {
       Object.defineProperty(picker, "files", {
         configurable: true,
         value: [new File(["x".repeat(size)], "a.txt")],
       });
       picker.dispatchEvent(new Event("change"));
       expect(send.disabled).toBe(size === 0);
-      expect(f.dialog().textContent?.includes("重新选择")).toBe(size === 0);
+      const status = f.dialog().querySelector('[role="status"]');
+      expect(status?.textContent?.includes("重新选择")).toBe(size === 0);
+      expect(picker.getAttribute("aria-describedby")).toBe(status?.id);
+      expect(picker.getAttribute("aria-invalid")).toBe(String(size === 0));
+      expect(
+        f.container.querySelector('[data-nx-act="file-new"]')?.closest("[inert]"),
+      ).toBeTruthy();
     }
   });
 });

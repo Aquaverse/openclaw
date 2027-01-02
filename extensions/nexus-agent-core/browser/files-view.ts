@@ -1,8 +1,9 @@
 // File intake and content search. Search results use the same menu as library rows.
-import { tr } from "../src/i18n.js";
+import { type MsgKey, tr } from "../src/i18n.js";
 import type { VaultExtractionStatus } from "../src/store/vault-text-types.js";
 import type { VaultFileRecord } from "../src/store/vault-types.js";
 import { VAULT_UPLOAD_MAX_BYTES } from "../src/vault-ui.js";
+import type { ImportRefusal } from "../src/vault/vault-import.js";
 import type { ActionContext } from "./actions.ts";
 import { openDialog } from "./dialog.ts";
 import { openFileMenu, vaultDisplayPath } from "./file-menu.ts";
@@ -35,13 +36,13 @@ export { toBase64 };
 export function fileUploadDialog(ctx: ActionContext): void {
   let chosen: File | undefined;
   let folder = "";
-  let status: HTMLElement | undefined;
   openDialog({
     parent: ctx.parent,
     signal: ctx.signal,
     redact: ctx.redact,
     cancelLabel: tr(ctx.lang, "btn.cancel"),
     title: tr(ctx.lang, "files.up.title"),
+    isolateBackground: true,
     actions: [
       {
         label: tr(ctx.lang, "files.up.send"),
@@ -75,17 +76,21 @@ export function fileUploadDialog(ctx: ActionContext): void {
       const picker = document.createElement("input");
       picker.type = "file";
       field(body, tr(ctx.lang, "files.up.pick"), picker);
+      const status = note(body, "", "error");
+      status.id =
+        picker.closest('[role="dialog"]')!.getAttribute("aria-labelledby") + "-file-status";
+      status.setAttribute("role", "status");
+      picker.setAttribute("aria-describedby", status.id);
       picker.addEventListener("change", () => {
         chosen = picker.files?.[0];
-        if (status) {
-          status.className = "error";
-          status.textContent =
-            chosen?.size === 0
-              ? tr(ctx.lang, "files.up.empty")
-              : chosen && chosen.size > VAULT_UPLOAD_MAX_BYTES
-                ? tr(ctx.lang, "files.up.tooBig", { max: VAULT_UPLOAD_MAX_BYTES })
-                : "";
-        }
+        const warning =
+          chosen?.size === 0
+            ? tr(ctx.lang, "files.up.empty")
+            : chosen && chosen.size > VAULT_UPLOAD_MAX_BYTES
+              ? tr(ctx.lang, "files.up.tooBig", { max: VAULT_UPLOAD_MAX_BYTES })
+              : "";
+        status.textContent = warning;
+        picker.setAttribute("aria-invalid", String(Boolean(warning)));
         changed();
       });
       const folderInput = document.createElement("input");
@@ -93,13 +98,23 @@ export function fileUploadDialog(ctx: ActionContext): void {
       folderInput.addEventListener("input", () => {
         folder = folderInput.value;
       });
-      status = note(body, "", "error");
       note(body, tr(ctx.lang, "files.hintActions"));
     },
   });
 }
 
 // ------------------------------------------------------------------ import from a path
+
+const refusalMessages = {
+  not_absolute: "files.imp.absolute",
+  not_found: "files.imp.notFound",
+  outside_roots: "files.imp.outside",
+  forbidden_location: "files.imp.forbidden",
+  not_regular_file: "files.imp.regular",
+  too_large: "files.imp.size",
+  replaced_while_opening: "files.imp.changed",
+  unreadable: "files.imp.unreadable",
+} satisfies Record<ImportRefusal, MsgKey>;
 
 export function fileImportDialog(ctx: ActionContext): void {
   let path = "";
@@ -132,16 +147,18 @@ export function fileImportDialog(ctx: ActionContext): void {
             const detail = (error as { details?: { reason?: string } } | undefined)?.details
               ?.reason;
             const message = error instanceof Error ? error.message : String(error);
-            throw new Error(
-              detail === "outside_roots" ||
-                detail === "outside_root" ||
-                message.includes("outside_roots")
-                ? tr(ctx.lang, "files.imp.outside")
-                : detail
-                  ? tr(ctx.lang, "files.imp.refused", { reason: detail })
-                  : message,
-              { cause: error },
-            );
+            // Older hosts only forwarded the RPC message.
+            const reason =
+              detail ??
+              /import refused:\s*(\w+)/iu.exec(message)?.[1] ??
+              (/\boutside_roots?\b/u.test(message) ? "outside_roots" : undefined);
+            if (!reason) {
+              throw error;
+            }
+            const key = Object.entries(refusalMessages).find(
+              ([code]) => code === (reason === "outside_root" ? "outside_roots" : reason),
+            )?.[1];
+            throw new Error(tr(ctx.lang, key ?? "files.imp.refused"), { cause: error });
           }
         },
       },

@@ -64,7 +64,8 @@ export function openDialog(options: DialogOptions): () => void {
 
   let busy = false;
   let closed = false;
-  const background: Element[] = [];
+  const background = new Set<Element>();
+  let observer: MutationObserver | undefined;
   const buttons: Array<{ button: HTMLButtonElement; action: DialogAction }> = [];
   const refresh = () => {
     for (const { button, action } of buttons) {
@@ -79,6 +80,7 @@ export function openDialog(options: DialogOptions): () => void {
       return;
     }
     closed = true;
+    observer?.disconnect();
     overlay.remove();
     for (const element of background) {
       element.removeAttribute("inert");
@@ -161,18 +163,31 @@ export function openDialog(options: DialogOptions): () => void {
   options.parent.append(overlay);
   if (options.isolateBackground) {
     // The host navigation can be outside the plugin shadow root.
+    // Host navigation may be replaced while the dialog reports a failure.
+    // Observe only immediate siblings, never the dialog content or the whole subtree.
+    const path = new Set<Element>();
+    const isolate = (node: Node) => {
+      if (node instanceof Element && !path.has(node) && !node.hasAttribute("inert")) {
+        node.setAttribute("inert", "");
+        background.add(node);
+      }
+    };
+    observer = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach(isolate);
+      }
+    });
     let branch: Element | null = overlay;
     while (branch && branch !== document.body) {
       const parent: ParentNode | null = branch.parentNode;
       if (!parent) {
         break;
       }
+      path.add(branch);
       for (const sibling of parent.children) {
-        if (sibling !== branch && !sibling.hasAttribute("inert")) {
-          sibling.setAttribute("inert", "");
-          background.push(sibling);
-        }
+        isolate(sibling);
       }
+      observer.observe(parent, { childList: true });
       branch = parent instanceof ShadowRoot ? parent.host : branch.parentElement;
     }
   }
