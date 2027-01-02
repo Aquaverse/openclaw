@@ -102,7 +102,12 @@ export function deriveGoalSessionTitle(firstUserMessage?: string | null): string
   if (!firstUserMessage) {
     return undefined;
   }
-  const stripped = sanitizeTitleSource(resolveSessionTitleSource(firstUserMessage) ?? "");
+  const source = resolveSessionTitleSource(firstUserMessage) ?? "";
+  // A user may ask about this literal tag. Never accept a runtime task envelope.
+  const tag = "[Subagent Context] ";
+  const literal =
+    source.startsWith(tag) && !/[\r\n]/.test(source) && !source.includes("[Subagent Task]");
+  const stripped = sanitizeTitleSource(literal ? source.slice(tag.length) : source);
   if (!stripped || isHostEnvelope(stripped)) {
     return undefined;
   }
@@ -110,5 +115,5 @@ export function deriveGoalSessionTitle(firstUserMessage?: string | null): string
   if (!goal) {
     return undefined;
   }
-  return truncateTitle(toSentenceCase(goal));
+  return truncateTitle(literal ? tag + goal : toSentenceCase(goal));
 }

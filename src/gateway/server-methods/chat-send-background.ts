@@ -64,7 +64,8 @@ export function scheduleChatDashboardSessionTitle(
   void runWithGatewayIndependentRootWorkContinuation(async () => {
     // Naming only patches metadata under the title writer's session identity check.
     // It must not hold a turn admission while waiting on a model.
-    await maybeGenerateDashboardSessionTitle({
+    const started = performance.now();
+    const saved = await maybeGenerateDashboardSessionTitle({
       locale: params.request.locale,
       cfg: params.cfg,
       agentId: params.agentId,
@@ -85,6 +86,9 @@ export function scheduleChatDashboardSessionTitle(
           agentId: params.agentId,
         }),
     });
+    params.context.logGateway.debug?.(
+      `[trace:title] saved=${saved} elapsedMs=${Math.round(performance.now() - started)}`,
+    );
   }, "chat-send:background").catch((err: unknown) => {
     params.context.logGateway.warn(
       `dashboard session title generation failed: ${formatForLog(err)}`,

@@ -497,6 +497,9 @@ describe("generated titles over the real OpenAI-compatible transport", () => {
   const titleCases = [
     ["visible output", "Invoice follow-up<think>private", "Invoice follow-up"],
     ["unsafe generated title", "Call private@example.org", null],
+    ["damaged title suffix", "固定回复测\uFFFD\uFFFD", null],
+    ["damaged title body", "季度\uFFFD报表", null],
+    ["valid multilingual title", "AI 固定回复测试", "AI 固定回复测试"],
     ["empty output", "", null],
     ["whitespace", " \n ", null],
     ["reasoning-only output", "<think>private</think>", null],

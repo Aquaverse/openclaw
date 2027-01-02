@@ -187,6 +187,7 @@ function normalizeDashboardSessionTitle(raw: string): string | null {
     first ??
     lines[0]
   )?.text;
+  // Missing bytes cannot be reconstructed. Let the existing label fallback retry.
   if (!chosen || chosen.endsWith(":") || sanitizeTitleSource(chosen) !== chosen.normalize("NFKC")) {
     return null;
   }
@@ -462,7 +463,13 @@ export async function maybeGenerateSessionTitle(params: SessionTitleParams): Pro
     memory?.binding?.actor.assertReadable();
     memory?.authority.assertCurrent();
   };
-  const entry = await readSessionEntryReadOnlyInWorker(scope, assertMemoryCurrent);
+  let entry = await readSessionEntryReadOnlyInWorker(scope, assertMemoryCurrent);
+  // The background title task may start before the first turn creates its row.
+  if (!entry && !memory && params.retryAfter) {
+    await params.retryAfter;
+    assertCurrent();
+    entry = await readSessionEntryReadOnlyInWorker(scope, assertCurrent);
+  }
   if (entry?.sessionId !== params.sessionId || hasExplicitSessionName(entry)) {
     return false;
   }

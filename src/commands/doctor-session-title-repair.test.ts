@@ -186,6 +186,32 @@ it.each([
   },
 );
 
+it("skips a dashboard control turn when repairing an unnamed conversation", async () => {
+  await withSession(
+    async (params) => {
+      await repair();
+      expect(sessionAccessor.loadSessionEntry(params)?.displayName).toBe(title);
+    },
+    [user("/status"), ...messages],
+  );
+});
+
+it("keeps a manual rename made between the scan and the repair", async () => {
+  await withSession(async (params) => {
+    const patch = sessionAccessor.patchSessionEntryCore;
+    vi.spyOn(sessionAccessor, "patchSessionEntryCore").mockImplementationOnce(
+      async (scope, update, options) => {
+        await patch(scope, () => ({ label: "Manual" }), options);
+        return patch(scope, update, options);
+      },
+    );
+    await repair();
+    const saved = sessionAccessor.loadSessionEntry(params);
+    expect(saved?.label).toBe("Manual");
+    expect(saved?.displayName).toBeUndefined();
+  });
+});
+
 it("does not commit after Doctor maintenance authority expires", async () => {
   await withSession(async (params) => {
     await withDoctorSqliteMaintenanceLock({

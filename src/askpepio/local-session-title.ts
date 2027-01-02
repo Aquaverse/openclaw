@@ -87,7 +87,11 @@ export function sanitizeTitleSource(source: string): string {
       .split(/[\r\n\u0085\u2028\u2029]/u, 1)[0]
       ?.replace(/\s+/g, " ")
       .trim() ?? "";
-  if (!line || /^(?:system|assistant|developer|tool|系统提示)\s*[:：]|^[<>{}[\x60]/i.test(line)) {
+  if (
+    !line ||
+    /[\uFFFD\uD800-\uDFFF]/u.test(line) ||
+    /^(?:system|assistant|developer|tool|系统提示)\s*[:：]|^[<>{}[\x60]/i.test(line)
+  ) {
     return "";
   }
   // A path may contain spaces. Resume only at a clear task boundary.

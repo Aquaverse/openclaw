@@ -314,6 +314,19 @@ describe("maybeGenerateDashboardSessionTitle", () => {
     expect(await update?.({ ...entry })).toEqual({ displayName: "Release Planning" });
   });
 
+  it("recovers a title when the first message predates its session row", async () => {
+    const params = titleParams();
+    mocks.load.mockReturnValueOnce(undefined);
+    mocks.readTranscript.mockResolvedValue({ firstUserMessage: "Original release plan" });
+    await expect(
+      maybeGenerateDashboardSessionTitle({ ...params, retryAfter: Promise.resolve() }),
+    ).resolves.toBe(true);
+    expect(mocks.generate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ userMessage: "Original release plan" }),
+    );
+    expect(mocks.load().displayName).toBe("Release Planning");
+  });
+
   it("retries a historical session from the transcript's first user message", async () => {
     const entry = { ...baseEntry, systemSent: true };
     const transcript = createDeferredCore<{

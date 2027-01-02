@@ -18,6 +18,7 @@ import {
 import { prepareArtifactPreservingSqliteRead } from "../infra/sqlite-snapshot-source.js";
 import { isIncognitoSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
 import { hasInterSessionUserProvenance } from "../sessions/input-provenance.js";
+import { resolveSessionTitleSource } from "../sessions/session-title-source.js";
 import { getActiveOpenClawStateDatabaseReadSnapshotAsync } from "../state/openclaw-state-db-readonly.js";
 import { runDoctorAgentDatabaseOperation } from "./doctor-agent-database-operation.js";
 import type { DoctorSqliteMaintenanceAuthority } from "./doctor-sqlite-maintenance-lock.js";
@@ -46,8 +47,14 @@ function readLegacySessionTitle(
       const message = asOptionalRecord(asOptionalRecord(event.event)?.message);
       const projected = projectSessionDisplayMessage(message);
       if (projected?.role === "user" && !hasInterSessionUserProvenance(message)) {
-        const displayName = deriveGoalSessionTitle(projected.text);
-        return displayName || undefined;
+        if (
+          scope.sessionKey.includes(":dashboard:") &&
+          projected.text.trimStart().startsWith("/") &&
+          !resolveSessionTitleSource(projected.text)
+        ) {
+          continue;
+        }
+        return deriveGoalSessionTitle(projected.text);
       }
     }
     return undefined;
@@ -135,15 +142,21 @@ export async function repairLegacySessionTitles(params: {
         if (!params.apply) {
           continue;
         }
-        // Offline Doctor owns these stores; concurrent title changes are best effort.
-        await patchSessionEntryCore(session, () => ({ displayName: title }), {
-          preserveActivity: true,
-          skipMaintenance: true,
-          assertCommitAllowed: assertRepairAuthority,
-          onCommitted: () => {
-            report.repaired++;
+        await patchSessionEntryCore(
+          session,
+          (current) =>
+            current.sessionId !== sessionId || current.incognito || hasExplicitSessionName(current)
+              ? null
+              : { displayName: title },
+          {
+            preserveActivity: true,
+            skipMaintenance: true,
+            assertCommitAllowed: assertRepairAuthority,
+            onCommitted: () => {
+              report.repaired++;
+            },
           },
-        });
+        );
         assertRepairAuthority();
       } catch (error) {
         if (params.apply) {
