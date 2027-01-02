@@ -58,7 +58,14 @@ describe("files content search", () => {
     buttonByText(dialog, "搜索")!.click();
     await flush();
     expect(dialog.textContent).toContain("按文件名");
+    expect(dialog.textContent).toContain("没有文件的内容匹配");
     expect(dialog.textContent).not.toContain("ordinary.txt");
+    const input = dialog.querySelector("input")!;
+    input.value = "   ";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await flush();
+    expect(dialog.textContent).not.toContain("没有文件的内容匹配");
+    expect(f.calls.filter((call) => call.method === "nexus.vault.search")).toHaveLength(1);
   });
 
   it("searches by content, shows files only, and warns about files that could not be searched", async () => {
@@ -165,17 +172,13 @@ describe("files content search", () => {
     const items = ["Team/Reports", ""].map((folder, i) =>
       file({ id: "Copy" + i, displayName: "summary.txt", folder }),
     );
-    const f = fixture(
-      {
-        search: {
-          items,
-          total: 2,
-          mode: "fts",
-          unindexed: { pending: 0, failed: 0, unsupported: 0 },
-        },
-      },
-      props,
-    );
+    const searchReply = {
+      items,
+      total: 2,
+      mode: "fts",
+      unindexed: { pending: 0, failed: 0, unsupported: 0 },
+    };
+    const f = fixture({ search: searchReply }, props);
     await flush();
     click(f.container, 'button[data-nx-act="file-search"]');
     const search = f.dialog();
@@ -192,10 +195,20 @@ describe("files content search", () => {
       const confirm = Array.from(f.container.querySelectorAll<HTMLElement>(".nx-dialog")).at(-1)!;
       expect(confirm.querySelector(".nx-body")?.textContent).toContain("“" + path + "”");
       expect(f.writes()).toEqual([]);
+      if (index === 1) {
+        searchReply.items = items.slice(0, 1);
+        searchReply.total = 1;
+      }
       buttonByText(confirm, index === 0 ? "取消" : "移入回收站")!.click();
       await flush();
     }
     expect(f.writes()).toEqual([{ method: "nexus.vault.trash", params: { fileId: "Copy1" } }]);
+    expect(search.isConnected).toBe(true);
+    expect(search.textContent).toContain("找到 1 个文件");
+    expect(search.querySelectorAll(".nx-row button")).toHaveLength(1);
+    expect(search.querySelector(".nx-row button")?.getAttribute("aria-label")).toBe(
+      "Team/Reports/summary.txt",
+    );
   });
 
   it("offers the menu on search results outside the current page", async () => {
