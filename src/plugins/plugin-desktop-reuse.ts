@@ -5,7 +5,10 @@ import { copyTree, probeTreeClone } from "@openclaw/fs-safe/copy";
 import { createPluginGenerationArtifact } from "./plugin-generation-capture.js";
 import { getPluginGenerationMetrics } from "./plugin-generation-metrics.js";
 import { createPluginSourceCapture } from "./plugin-package-metadata-capture.js";
-import { privatePluginSnapshotEntry } from "./plugin-source-snapshot-payload.js";
+import {
+  assertPrivatePluginSnapshotEntry,
+  privatePluginSnapshotEntry,
+} from "./plugin-source-snapshot-payload.js";
 
 export type DesktopPluginClone = {
   capture: ReturnType<typeof createPluginSourceCapture>;
@@ -23,19 +26,23 @@ async function restore(slot: string): Promise<DesktopPluginClone> {
     await copyTree(slot, clone, { clone: "always" });
     const files = new Map<string, fs.BigIntStats>();
     const directories = new Set<string>();
+    privatePluginSnapshotEntry(clone, clone, "directory");
     function visit(dir: string, prefix = "") {
-      privatePluginSnapshotEntry(dir, clone, "directory");
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const file = path.join(dir, entry.name);
-        const relative = prefix + entry.name;
-        if (entry.isSymbolicLink()) {
+      // One no-follow lookup supplies both type and custody information.
+      const base = dir + path.sep;
+      for (const name of fs.readdirSync(dir)) {
+        const file = base + name;
+        const relative = prefix + name;
+        const stat = fs.lstatSync(file, { bigint: true });
+        if (stat.isSymbolicLink()) {
           fs.unlinkSync(file);
-        } else if (entry.isDirectory()) {
+        } else if (stat.isDirectory()) {
+          assertPrivatePluginSnapshotEntry(file, clone, "directory", stat);
           directories.add(relative);
           visit(file, relative + path.sep);
         } else {
-          const stat = privatePluginSnapshotEntry(file, clone, "file");
-          if (entry.name === "package.json") {
+          assertPrivatePluginSnapshotEntry(file, clone, "file", stat);
+          if (name === "package.json") {
             fs.unlinkSync(file);
           } else {
             files.set(relative, stat);
@@ -87,9 +94,12 @@ export async function captureDesktopPlugin(rootDir: string, stateDir: string, id
       const expectedFiles = clone.files.size;
       const artifact = prepare(clone);
       const dirs = artifact.sourceSnapshotFacts?.directories;
-      const actualFiles = Array.from(artifact.sourceSnapshotFacts?.files.keys() ?? []).filter(
-        (file) => path.basename(file) !== "package.json",
-      ).length;
+      let actualFiles = 0;
+      for (const file of artifact.sourceSnapshotFacts?.files.keys() ?? []) {
+        if (file !== "package.json" && !file.endsWith(path.sep + "package.json")) {
+          actualFiles++;
+        }
+      }
       if (
         expectedFiles !== actualFiles ||
         clone.files.size ||

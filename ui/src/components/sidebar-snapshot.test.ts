@@ -151,19 +151,19 @@ describe("sidebar snapshot lifecycle", () => {
     vi.unstubAllGlobals();
   });
 
+  const plugins = [
+    {
+      key: "fleet/overview",
+      pluginId: "fleet",
+      id: "overview",
+      label: "Fleet",
+      icon: "server",
+      railOrder: 1,
+    },
+  ];
   it("recovers only rail metadata after a cold hello and retires it on account switch", async () => {
     const test = fixture();
     disposers.push(() => test.snapshotOwner.disconnect());
-    const plugins = [
-      {
-        key: "fleet/overview",
-        pluginId: "fleet",
-        id: "overview",
-        label: "Fleet",
-        icon: "server",
-        railOrder: 1,
-      },
-    ];
     const read = vi
       .spyOn(SessionSnapshotStore.prototype, "readSidebar")
       .mockResolvedValueOnce({ ...model, plugins })
@@ -389,6 +389,7 @@ describe("sidebar snapshot lifecycle", () => {
       () => test.snapshotOwner.disconnect(),
     );
     document.documentElement.setAttribute("data-openclaw-warm-frame", "holding");
+    test.host.sessionDataContext!.plugins = { registryStatus: "pending" };
     test.snapshotOwner.connect();
     expect(test.snapshotOwner.read().pending).toBe(true);
     expect(document.documentElement.getAttribute("data-openclaw-warm-frame")).toBe("holding");
@@ -396,9 +397,10 @@ describe("sidebar snapshot lifecycle", () => {
     test.publish();
     expect(test.snapshotOwner.read().pending).toBe(false);
     expect(document.documentElement.hasAttribute("data-openclaw-warm-frame")).toBe(false);
-    stalled.resolve(model);
+    stalled.resolve({ ...model, plugins });
     await vi.dynamicImportSettled();
     expect(test.host.sidebarSnapshot).toBeNull();
+    expect(test.snapshotOwner.read().rail).toEqual({ entries: [], plugins });
   });
 
   it("restores before hello and saves only after rendering the settled live projection", async () => {

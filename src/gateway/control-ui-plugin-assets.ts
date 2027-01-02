@@ -129,7 +129,12 @@ async function snapshotBrowserBuild(
       .map(([name, asset]) => [new URL(assetUrl(name), "http://localhost").href, asset]),
   );
   const entry = new URL(assetUrl(entryName), "http://localhost").href;
-  const pending = new Set(modules.has(entry) ? [entry] : []);
+  // Desktop ships bundled modules beside the Gateway. Let the browser resolve
+  // static imports locally instead of spawning a compiler for preload hints.
+  // The complete asset snapshot and revision above still cover every chunk.
+  const localBundle =
+    record.origin === "bundled" && process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio";
+  const pending = new Set(!localBundle && modules.has(entry) ? [entry] : []);
   for (const url of pending) {
     // Once all modules are reachable, parsing more imports cannot add a preload.
     if (pending.size === modules.size) {

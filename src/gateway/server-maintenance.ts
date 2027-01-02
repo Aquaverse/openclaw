@@ -12,6 +12,7 @@ import {
   captureDeliveryQueueStateContext,
   pruneExpiredDeliveryQueueTombstones,
 } from "../infra/delivery-queue-sqlite.js";
+import { isDesktopWakeRecent, recordDesktopWake } from "../infra/desktop-wake.js";
 import { startDevicePairSetupMaintenance } from "../infra/device-bootstrap.js";
 import { throwSettledAggregate } from "../infra/error-graph-internal.js";
 import { formatErrorMessage as formatError } from "../infra/errors.js";
@@ -300,6 +301,7 @@ export function startGatewayMaintenanceTimers(params: {
           `host timing gap attributed to event-loop load: gap ${Math.round(gapMs)}ms, CPU ratio ${cpuCoreRatio.toFixed(2)}; skipping thaw recovery`,
         );
       } else {
+        recordDesktopWake();
         pendingFrozenMs = Math.max(pendingFrozenMs ?? 0, gapMs - TICK_INTERVAL_MS);
         // Capture before admission checks or any awaited recovery step: another
         // owner may replace these accounts while this thaw waits for idle work.
@@ -341,6 +343,18 @@ export function startGatewayMaintenanceTimers(params: {
       id: "maintenance:telemetry",
       delayMs,
       run: async () => {
+        // Overdue telemetry may run before the first tick after suspension.
+        if (
+          process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" &&
+          (isDesktopWakeRecent(30_000) ||
+            scheduler.now() - lastTickAtMs >= TICK_INTERVAL_MS + HOST_THAW_MIN_FROZEN_MS)
+        ) {
+          params.logHealth.info("desktop telemetry deferred after timing gap delayMs=30000");
+          if (!scheduler.signal.aborted) {
+            scheduleTelemetry(30_000);
+          }
+          return;
+        }
         try {
           await checkTelemetryUpdate(params.getRuntimeConfig);
         } catch {
@@ -357,7 +371,10 @@ export function startGatewayMaintenanceTimers(params: {
     });
   };
   if (!params.isNixMode) {
-    scheduleTelemetry(generateSecureInt(TELEMETRY_MAINTENANCE_INTERVAL_MS));
+    const jitter = generateSecureInt(TELEMETRY_MAINTENANCE_INTERVAL_MS);
+    scheduleTelemetry(
+      process.env.OPENCLAW_LAUNCHD_LABEL === "ai.pepio" ? Math.max(jitter, 30_000) : jitter,
+    );
   }
   schedulePeriodic("installation", TICK_INTERVAL_MS, () =>
     checkGatewayInstallationReplacement().catch((error: unknown) =>

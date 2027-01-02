@@ -1,6 +1,7 @@
 import { MAX_TIMER_TIMEOUT_MS } from "@openclaw/normalization-core/number-coercion";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../../config/config.js";
+import { recordDesktopWake } from "../../../infra/desktop-wake.js";
 import { resolveAgentTimeoutMs } from "../../timeout.js";
 import { resolveLlmFirstEventTimeoutMs, resolveLlmIdleTimeoutMs } from "./llm-idle-timeout.js";
 
@@ -103,4 +104,25 @@ describe("LLM watchdog policy", () => {
       local: resolveLlmIdleTimeoutMs({ cfg, model: { ...model, id: "gemma4:latest" } }),
     }).toEqual({ idle: 120_000, firstEvent: 120_000, cron: 60_000, local: localIdle });
   });
+});
+
+it("bounds remote desktop stalls only during wake recovery and respects shorter budgets", () => {
+  vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    const model = { provider: "vllm", baseUrl: "https://example.org/v1" };
+    const local = { ...model, baseUrl: "http://localhost:8080" };
+    const normal = resolveLlmIdleTimeoutMs({ model });
+    const localNormal = resolveLlmIdleTimeoutMs({ model: local });
+    recordDesktopWake();
+    expectBudgets({ model }, 60000);
+    expectBudgets({ model, modelRequestTimeoutMs: 75000 }, 75000);
+    expectBudgets({ model, runTimeoutMs: 12000 }, 12000);
+    expect(resolveLlmIdleTimeoutMs({ model: local })).toBe(localNormal);
+    clock.mockReturnValue(121000);
+    expect(resolveLlmIdleTimeoutMs({ model })).toBe(normal);
+  } finally {
+    clock.mockRestore();
+    vi.unstubAllEnvs();
+  }
 });

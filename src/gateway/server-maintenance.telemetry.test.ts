@@ -1,5 +1,6 @@
 import "./server-worker-free.test-support.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recordDesktopWake } from "../infra/desktop-wake.js";
 import {
   markGatewayRestartDraining,
   resetGatewayWorkAdmission,
@@ -353,6 +354,23 @@ describe("gateway telemetry maintenance", () => {
       expect(checkTelemetryUpdateMock).toHaveBeenCalledTimes(2);
     } finally {
       check.resolve(null);
+      await stopMaintenanceTimers(timers);
+    }
+  });
+
+  it("keeps telemetry off the desktop startup path without skipping the check", async () => {
+    vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+    const timers = await startMaintenance(createMaintenanceDeps());
+    try {
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(checkTelemetryUpdateMock).not.toHaveBeenCalled();
+      recordDesktopWake();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(checkTelemetryUpdateMock).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(checkTelemetryUpdateMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
       await stopMaintenanceTimers(timers);
     }
   });

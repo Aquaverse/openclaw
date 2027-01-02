@@ -18,6 +18,23 @@ export function registerPluginCompilerLifecycleTests(
     fixture.write("chunk.js", "export const value = 1;");
     fixture.write("index.js", "export * from './chunk.js';");
   }
+  it("serves the bundled desktop entry without compiling speculative preload hints", async () => {
+    activateWithImport();
+    vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+    const compile = runtimeCompiler.createPluginBrowserCompiler;
+    const imports = vi.fn(async () => []);
+    const gate = vi
+      .spyOn(runtimeCompiler, "createPluginBrowserCompiler")
+      .mockImplementationOnce(() => ({ ...compile(), imports }));
+    try {
+      const catalog = await listControlUiPluginCatalog();
+      expect(catalog.plugins[0]?.imports).toEqual([]);
+      expect(imports).not.toHaveBeenCalled();
+    } finally {
+      gate.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
   it.each([false, true])(
     "skips compiler for a leaf entry (unreferenced chunk: %s)",
     async (extra) => {

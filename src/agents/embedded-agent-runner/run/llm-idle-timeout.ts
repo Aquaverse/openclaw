@@ -14,6 +14,7 @@ import {
   MAX_TIMER_TIMEOUT_MS,
 } from "@openclaw/normalization-core/number-coercion";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
+import { isDesktopWakeRecent } from "../../../infra/desktop-wake.js";
 import { areDiagnosticsEnabledForProcess } from "../../../infra/diagnostic-events.js";
 import { toErrorObject } from "../../../infra/errors.js";
 import type { AssistantMessageEvent } from "../../../llm/types.js";
@@ -183,6 +184,16 @@ function resolveLlmTimeoutMs(
   // An unlimited run does not disable this independent request-liveness budget.
   if (modelRequestTimeoutMs !== undefined) {
     return clampTimeoutMs(Math.min(modelRequestTimeoutMs, ...timeoutBounds));
+  }
+  // A remote desktop proxy can accept the connection and then go silent
+  // after sleep. Keep the normal watchdog and recovery owner for both phases.
+  if (
+    params?.model?.provider === "vllm" &&
+    !isLocalRuntimeModel &&
+    params.model.baseUrl?.startsWith("https://") &&
+    isDesktopWakeRecent(120_000)
+  ) {
+    return clampTimeoutMs(Math.min(60_000, ...timeoutBounds));
   }
   if (phase === "first-event") {
     const defaultTimeoutMs =

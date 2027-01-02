@@ -144,8 +144,15 @@ export function createSidebarSnapshot(host: {
             if (!current()) {
               return;
             }
+            // The live roster may settle before the plugin registry. Keep only
+            // display metadata from this scope, never restore stale session rows.
+            const admitted = model && matchesAgent(model);
+            const restoreRows = pending && !host.sidebarSnapshotSettled();
             pending = false;
-            if (model && matchesAgent(model) && !host.sidebarSnapshotSettled()) {
+            if (admitted && host.sessionDataContext?.plugins?.registryStatus === "pending") {
+              restoreRail(model);
+            }
+            if (admitted && restoreRows) {
               host.restoreSidebarSnapshot(model);
               captured = { model, serialized: JSON.stringify(model) };
               saved = true;
@@ -178,7 +185,6 @@ export function createSidebarSnapshot(host: {
     }
     if (pending && host.sidebarSnapshotSettled()) {
       finishBootFrame();
-      generation += 1;
       pending = false;
       notify();
     }
@@ -214,17 +220,7 @@ export function createSidebarSnapshot(host: {
                 matchesAgent(model) &&
                 host.sessionDataContext?.plugins?.registryStatus === "pending"
               ) {
-                rail = {
-                  entries: [],
-                  plugins: model.plugins.map(({ key, pluginId, id, label, icon, railOrder }) => ({
-                    key,
-                    pluginId,
-                    id,
-                    label,
-                    icon,
-                    railOrder,
-                  })),
-                };
+                restoreRail(model);
                 notify();
               }
             })
@@ -355,6 +351,20 @@ export function createSidebarSnapshot(host: {
     gateway = undefined;
     scope = null;
     clearDisplay();
+  }
+
+  function restoreRail(model: SidebarSnapshotModel) {
+    rail = {
+      entries: [],
+      plugins: model.plugins.map(({ key, pluginId, id, label, icon, railOrder }) => ({
+        key,
+        pluginId,
+        id,
+        label,
+        icon,
+        railOrder,
+      })),
+    };
   }
 
   function matchesAgent(model: SidebarSnapshotModel): boolean {
