@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 
 const mocks = vi.hoisted(() => ({
+  lifecycle: vi.fn(),
   stat: vi.fn(),
   prepare: vi.fn(),
   prewarm: vi.fn(),
@@ -14,7 +15,13 @@ vi.mock("../config/sessions/session-sqlite-target.js", () => ({
 vi.mock("../config/sessions/session-transcript-worker-runtime.js", () => ({
   prewarmSessionHistoryWorker: mocks.prewarm,
 }));
-import { prewarmGatewaySessionHistory } from "./server-history-prewarm.js";
+vi.mock("../config/sessions/session-lifecycle-projection.js", () => ({
+  prewarmSessionLifecycle: mocks.lifecycle,
+}));
+import {
+  prewarmDesktopSessionLifecycle,
+  prewarmGatewaySessionHistory,
+} from "./server-history-prewarm.js";
 
 const config: OpenClawConfig = {
   agents: { entries: { main: {}, research: {} } },
@@ -74,3 +81,15 @@ it.each(["absent", "unavailable", "available", "cancelled", "cancelled after dis
     }
   },
 );
+
+it("warms only an existing default store for the current desktop account", async () => {
+  mocks.stat.mockResolvedValueOnce({ isFile: () => false });
+  await prewarmDesktopSessionLifecycle(config, "main", () => false);
+  await prewarmDesktopSessionLifecycle(config, "main", () => true);
+  expect(mocks.lifecycle).not.toHaveBeenCalled();
+  await prewarmDesktopSessionLifecycle(config, "main", () => false);
+  expect(mocks.lifecycle).toHaveBeenCalledExactlyOnceWith({
+    path: "/synthetic/main/openclaw-agent.sqlite",
+    agentId: "main",
+  });
+});

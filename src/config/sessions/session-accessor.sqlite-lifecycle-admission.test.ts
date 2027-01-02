@@ -32,6 +32,7 @@ import { withWorkerSqliteIntegrityCounter } from "./session-accessor.sqlite-inte
 import { observeNativeSqliteIntegrityChecks } from "./session-accessor.sqlite-native-integrity.test-support.js";
 import * as sessionWorker from "./session-accessor.sqlite-replacement-worker.js";
 import { runExclusiveSqliteSessionWrite } from "./session-accessor.sqlite-scope.js";
+import { prewarmSessionLifecycle } from "./session-lifecycle-projection.js";
 
 const archiveHook = vi.hoisted(() => ({ afterMaterialize: undefined as (() => void) | undefined }));
 vi.mock("./session-accessor.sqlite-archive.js", async (importOriginal) => {
@@ -260,6 +261,14 @@ const cleanupOptions = {
   transcriptContentMarker: "dreaming-marker",
   orphanTranscriptMinAgeMs: 0,
 };
+
+it("loads the lifecycle worker without changing the existing session or holding its writer", async () => {
+  const f = fixture();
+  await prewarmSessionLifecycle(f.databaseOptions);
+  expect(loadSessionEntryReadOnly(f.scope)).toMatchObject({ sessionId: "retained", updatedAt: 1 });
+  await f.deleteEntry();
+  expect(loadSessionEntryReadOnly(f.scope)).toBeUndefined();
+});
 
 it("keeps delete schema verification asynchronous inside its writer FIFO", async () => {
   const f = fixture();

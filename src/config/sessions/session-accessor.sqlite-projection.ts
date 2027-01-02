@@ -1,6 +1,7 @@
 import path from "node:path";
 import { isMainThread } from "node:worker_threads";
 import { uniqueStrings } from "@openclaw/normalization-core/string-normalization";
+import { measureDiagnosticsTimelineSpan } from "../../infra/diagnostics-timeline.js";
 import type { RetainedWorkerTransactionAdmission } from "../../infra/sqlite-worker-operation-settlement.js";
 import { readOpenClawAgentDatabaseIdentity } from "../../state/openclaw-agent-db-identity.js";
 import {
@@ -133,19 +134,23 @@ export async function applySessionEntryLifecycleMutation(
           removals,
         };
         if (reclamationOptions) {
-          await prepareSessionEntryReplacementDatabase(
-            reclamationOptions,
-            () => execution?.assertCurrent(),
-            execution,
+          await measureDiagnosticsTimelineSpan("reply.session.commit.sqlite.admission", () =>
+            prepareSessionEntryReplacementDatabase(
+              reclamationOptions,
+              () => execution?.assertCurrent(),
+              execution,
+            ),
           );
         }
         if (reclamationOptions && execution) {
-          projected = await projectSessionEntryLifecycleMutationInWorker({
-            database: reclamationOptions,
-            execution,
-            input: projectionInput,
-            upserts,
-          });
+          projected = await measureDiagnosticsTimelineSpan("reply.session.commit.sqlite.plan", () =>
+            projectSessionEntryLifecycleMutationInWorker({
+              database: reclamationOptions,
+              execution,
+              input: projectionInput,
+              upserts,
+            }),
+          );
         } else {
           projected = await projectSessionEntryLifecycleMutation(databaseOptions, {
             ...projectionInput,
@@ -235,29 +240,31 @@ export async function applySessionEntryLifecycleMutation(
                   !hasPreparedNativeSessionDeletion()
                 ) {
                   return withArchivePublication(
-                    await commitSessionLifecycleProjectionInWorker({
-                      database: reclamationOptions,
-                      execution,
-                      assertCurrent,
-                      assertPrepared: () => {
-                        preparedPreservation?.capture();
-                      },
-                      assertCandidate: (candidate, operation) => {
-                        assertPreservationCurrent(candidate.result.maintenancePlans, operation);
-                        params.beforeCommitInTransaction?.();
-                      },
-                      onLifecycleCommitted: params.onLifecycleCommitted,
-                      afterCommitted: params.afterCommitted,
-                      input: {
-                        agentId: resolved.agentId,
-                        projected,
-                        removalPlans: materializedRemovalPlans,
-                        materializationFailed: removalArchiveMaterializationFailed,
-                        allowCanonicalRepair: params.allowCanonicalRepair,
-                        creation: params.creation,
-                        maintenance,
-                      },
-                    }),
+                    await measureDiagnosticsTimelineSpan("reply.session.commit.sqlite.commit", () =>
+                      commitSessionLifecycleProjectionInWorker({
+                        database: reclamationOptions,
+                        execution,
+                        assertCurrent,
+                        assertPrepared: () => {
+                          preparedPreservation?.capture();
+                        },
+                        assertCandidate: (candidate, operation) => {
+                          assertPreservationCurrent(candidate.result.maintenancePlans, operation);
+                          params.beforeCommitInTransaction?.();
+                        },
+                        onLifecycleCommitted: params.onLifecycleCommitted,
+                        afterCommitted: params.afterCommitted,
+                        input: {
+                          agentId: resolved.agentId,
+                          projected,
+                          removalPlans: materializedRemovalPlans,
+                          materializationFailed: removalArchiveMaterializationFailed,
+                          allowCanonicalRepair: params.allowCanonicalRepair,
+                          creation: params.creation,
+                          maintenance,
+                        },
+                      }),
+                    ),
                   );
                 }
                 const result = await runSqliteSessionReclamation({

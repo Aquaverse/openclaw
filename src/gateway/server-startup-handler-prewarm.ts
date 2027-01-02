@@ -53,6 +53,21 @@ function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPre
     })),
     { name: "agent-events", load: () => import("./server-chat.js") },
     { name: "session-key", load: () => import("./server-session-key.js") },
+  ];
+  // Keep first-write planning ahead of the delayed catalogs, but yield to live work.
+  if (desktop) {
+    items.push({
+      name: "desktop-session-lifecycle",
+      requiresControlUi: true,
+      load: async (isCancelled) => {
+        const { resolveDefaultAgentId } = await import("../agents/agent-scope.js");
+        const { prewarmDesktopSessionLifecycle } = await import("./server-history-prewarm.js");
+        const config = getConfig();
+        await prewarmDesktopSessionLifecycle(config, resolveDefaultAgentId(config), isCancelled);
+      },
+    });
+  }
+  items.push(
     {
       name: "context-window-cache",
       notBeforeMs: desktop ? 20_000 : 5_000,
@@ -91,7 +106,7 @@ function gatewayPrewarmItems(getConfig: () => OpenClawConfig): GatewayHandlerPre
         }
       },
     },
-  ];
+  );
   if (desktop) {
     // Warm only the default local discovery plan. Eligibility, remote connections
     // and the session snapshot still belong to foreground admission.

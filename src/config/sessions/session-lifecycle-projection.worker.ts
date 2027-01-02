@@ -127,6 +127,7 @@ type LifecycleProjectionPreparation = {
 };
 
 export type SessionLifecyclePlanningOperations = {
+  warm: { input: null; output: true };
   prepare: {
     input: LifecycleRemovalProjectionInput & {
       upserts: readonly Pick<SessionEntryLifecycleUpsert, "sessionKey" | "relatedSessionKeys">[];
@@ -160,6 +161,10 @@ export function bindSqliteWorkerBackend(
   }
   return bindSqliteWorkerDatabase<SessionLifecyclePlanningOperations>(database.db, {
     execute(command) {
+      // Binding the planning module is enough. Never select or mutate a session.
+      if (command.type === "warm") {
+        return true as const;
+      }
       const prepare = () => {
         if (command.type === "prepare") {
           const input = command.input;

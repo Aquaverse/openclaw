@@ -39,6 +39,9 @@ vi.mock("./worker-environments/local-workspace-prewarm.js", () => ({
 
 vi.mock("./server-history-prewarm.js", () => ({
   prewarmGatewaySessionHistory: mocks.prewarmGatewaySessionHistory,
+  prewarmDesktopSessionLifecycle: async () => {
+    mocks.events.push("session-lifecycle");
+  },
 }));
 
 vi.mock("../plugins/management-service.js", () => ({
@@ -454,13 +457,21 @@ it.skipIf(process.platform !== "darwin")(
 it("stages desktop reply code only during idle time without running a turn", async () => {
   vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
   try {
+    mocks.prewarmContextWindowCacheAfterReady.mockImplementationOnce(async () => {
+      mocks.events.push("context-window");
+    });
     const busy = foreground();
     schedule();
     await vi.advanceTimersByTimeAsync(31000);
     expect(mocks.events).not.toContain("embedded");
+    expect(mocks.events).not.toContain("session-lifecycle");
     expect(mocks.events).not.toContain("skill-plan");
     busy.release();
     await drainPrewarm();
+    expect(mocks.events.indexOf("session-lifecycle")).toBeLessThan(
+      mocks.events.indexOf("context-window"),
+    );
+    expect(mocks.events).toContain("session-lifecycle");
     expect(mocks.events).toContain("skill-plan");
     expect(mocks.events.slice(-3)).toEqual(["embedded", "runner", "updates"]);
     expect(mocks.executeRequest).not.toHaveBeenCalled();
@@ -474,6 +485,7 @@ it("does not create a desktop skill watcher when watching is disabled", async ()
   try {
     schedule({ getConfig: () => ({ skills: { load: { watch: false } } }) });
     await drainPrewarm();
+    expect(mocks.events).toContain("session-lifecycle");
     expect(mocks.events).not.toContain("skill-plan");
     expect(mocks.events).toContain("updates");
   } finally {

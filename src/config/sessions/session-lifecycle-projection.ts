@@ -8,6 +8,7 @@ import type {
   AgentDatabaseExecutionFileIdentity,
   OpenClawAgentDatabaseExecution,
 } from "../../state/openclaw-agent-execution-contract.js";
+import { supportsOpenClawAgentDatabaseExecution } from "../../state/openclaw-agent-execution.js";
 import { executeOpenClawAgentWorkerPublication } from "../../state/openclaw-agent-worker-store.js";
 import type { SessionEntryLifecycleUpsert } from "./session-accessor.lifecycle-types.js";
 import { publishCommittedSessionIdentity } from "./session-accessor.sqlite-identity.js";
@@ -16,6 +17,7 @@ import type {
   LifecycleRemovalProjectionInput,
   ReclamationDatabaseOptions,
 } from "./session-accessor.sqlite-lifecycle-types.js";
+import { resolveSessionReclamationDatabaseOptions } from "./session-accessor.sqlite-reclamation.js";
 import { withSessionEntryWorker } from "./session-accessor.sqlite-replacement-worker.js";
 import type { SessionEntryCommitContext } from "./session-accessor.types.js";
 import { readSessionActorEntryFacts } from "./session-actor-replica.js";
@@ -64,6 +66,14 @@ function runSessionLifecyclePlanningInWorker<Key extends keyof SessionLifecycleP
     undefined,
     params.execution,
   );
+}
+
+/** Use the existing worker owner and runExisting. No session or permission survives this call. */
+export async function prewarmSessionLifecycle(target: { agentId: string; path: string }) {
+  if (supportsOpenClawAgentDatabaseExecution(target)) {
+    const database = resolveSessionReclamationDatabaseOptions(target);
+    await runSessionLifecyclePlanningInWorker({ database }, "warm", null);
+  }
 }
 
 /** Keep builders outside SQL while retaining the caller's physical FIFO and exact source. */

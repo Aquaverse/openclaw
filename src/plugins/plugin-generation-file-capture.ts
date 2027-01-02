@@ -229,7 +229,8 @@ export function createPluginGenerationFileCapture({
     yield;
     const metrics = getPluginGenerationMetrics();
     // Metadata can precede its package body; promotion never replaces those captured bytes.
-    const sourcePath = path.resolve(source);
+    // Descendants already have a normalized absolute path from the parent walk.
+    const sourcePath = realParent && path.isAbsolute(source) ? source : path.resolve(source);
     if (capturedPaths.get(sourcePath) === target || hostModuleLinks?.has(target)) {
       return;
     }
@@ -290,15 +291,22 @@ export function createPluginGenerationFileCapture({
       // are enumerated again and the host still verifies every file against its receipt.
       const scanStart = metrics ? performance.now() : 0;
       const listing = retained?.listings?.get(real);
-      const reuse = listing && listing.stamp === directoryStamp(stat);
+      const stamp = listing || listings ? directoryStamp(stat) : undefined;
+      const reuse = listing && listing.stamp === stamp;
       const names = reuse ? listing.names : readPluginSourceDirectory(real, !prepared);
       if (metrics) {
         metrics[reuse ? "directoryReuse" : "directoryReads"]++;
         metrics.scanMs += performance.now() - scanStart;
       }
-      listings?.set(real, { stamp: directoryStamp(stat), names });
+      if (stamp !== undefined) {
+        listings?.set(real, { stamp, names });
+      }
+      // readdir supplies single components. Resolve each parent once, including
+      // roots with a trailing separator. Links still follow full boundary checks.
+      const sourcePrefix = sourcePath.endsWith(path.sep) ? sourcePath : sourcePath + path.sep;
+      const targetPrefix = target.endsWith(path.sep) ? target : target + path.sep;
       for (const name of names) {
-        const childSource = path.join(source, name);
+        const childSource = sourcePrefix + name;
         const childInput = source === input ? childSource : path.join(input, name);
         const childEntry =
           deferExternalLinks && !nativeAdmission.isRetainedReference(childSource)
@@ -312,7 +320,7 @@ export function createPluginGenerationFileCapture({
           // paths without re-resolving two absolute roots for every dependency.
           yield* copy(
             childSource,
-            path.join(target, name),
+            targetPrefix + name,
             copyFile,
             openFile,
             real,
@@ -355,6 +363,7 @@ export function createPluginGenerationFileCapture({
         // The fork owns this validated reference; the new lease must admit its own native owner.
         fs.unlinkSync(target);
       }
+      const packageMetadata = path.basename(target) === "package.json";
       const native = sourceOnly
         ? undefined
         : nativeAdmission.materialize(real, inputBoundary, target, stat, source);
@@ -382,7 +391,7 @@ export function createPluginGenerationFileCapture({
           }
         }
         copiedContent = retainedFile;
-      } else if (!native && cloneFiles?.size && path.basename(target) !== "package.json") {
+      } else if (!native && cloneFiles?.size && !packageMetadata) {
         // The worker receipt compares the private clone against freshly pinned
         // installation bytes before the host can import it. Never trust timestamps.
         cloneStat = cloneFiles.get(relative);
@@ -458,7 +467,7 @@ export function createPluginGenerationFileCapture({
           executionAliases.set(relative, alias);
         }
       }
-      if (path.basename(target) === "package.json") {
+      if (packageMetadata) {
         onPackageMetadata(source, target);
       }
     } else {

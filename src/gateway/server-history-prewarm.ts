@@ -47,3 +47,39 @@ export async function prewarmGatewaySessionHistory(
     log.debug(`Session history prewarm failed: ${String(error)}`);
   }
 }
+
+export async function prewarmDesktopSessionLifecycle(
+  config: OpenClawConfig,
+  agentId: string,
+  isCancelled: () => boolean,
+) {
+  if (isCancelled()) {
+    return;
+  }
+  const storePath = resolveSessionStorePathCore(config.session?.store, { agentId });
+  const database = await prepareSqliteTargetFromSessionStorePath(storePath, {
+    agentId,
+    defaultAgentId: resolveSessionStoreCompatibilityAgentId(config),
+  });
+  if (
+    database.shared ||
+    (database.agentId && database.agentId !== agentId) ||
+    database.ownerSource === "ambiguous-registry" ||
+    isCancelled()
+  ) {
+    return;
+  }
+  const file = await fs.stat(database.path).catch((err: unknown) => {
+    if (!hasErrnoCode(err, "ENOENT")) {
+      throw err;
+    }
+  });
+  if (!file?.isFile() || isCancelled()) {
+    return;
+  }
+  const { prewarmSessionLifecycle } =
+    await import("../config/sessions/session-lifecycle-projection.js");
+  if (!isCancelled()) {
+    await prewarmSessionLifecycle({ agentId, path: database.path });
+  }
+}
