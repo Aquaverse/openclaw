@@ -20,6 +20,7 @@ function emitApproval(
 }
 
 function createTimeoutHarness(options?: {
+  trigger?: "cron" | "user";
   pendingCompaction?: boolean;
   compactionInFlight?: boolean;
   timeoutMs?: number;
@@ -40,6 +41,7 @@ function createTimeoutHarness(options?: {
   const onAttemptDeadlineChanged = vi.fn<DeadlineChanged>(options?.onDeadline);
   const input = {
     attempt: {
+      trigger: options?.trigger,
       runId: "run-1",
       sessionId: "session-1",
       timeoutMs: options?.timeoutMs ?? 100,
@@ -60,6 +62,7 @@ function createTimeoutHarness(options?: {
     },
     compactionTimeoutMs: 50,
     isProbeSession: true,
+    isModelCallActive: () => true,
     abortRun,
     markTimedOutDuringCompaction,
     markTimedOutByRunBudget,
@@ -106,6 +109,23 @@ describe("prepareEmbeddedAttemptTimeout", () => {
       cleanup();
     }
     vi.useRealTimers();
+  });
+
+  it("moves the live cron lane deadline once on wake, without changing chat", async () => {
+    vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+    try {
+      const cron = createTimeoutHarness({ trigger: "cron", timeoutMs: 120_000 });
+      const chat = createTimeoutHarness({ trigger: "user", timeoutMs: 120_000 });
+      await vi.advanceTimersByTimeAsync(10_000);
+      vi.setSystemTime(Date.now() + 3_020_000);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expectDeadlines(cron, 120_000, 3_140_000);
+      expectDeadlines(chat, 120_000);
+      await vi.advanceTimersByTimeAsync(108_000);
+      expect(cron.abortRun).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("publishes the exact execution deadline before firing the run budget timeout", async () => {

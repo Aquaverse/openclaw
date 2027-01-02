@@ -73,3 +73,16 @@ it("distinguishes attachment checks, limits and actual policy decisions", () => 
   expect(formatRunFailure("503 Service Unavailable", "zh-CN")).not.toContain("附件");
   expect(formatRunFailure("422 attachment_analysis_failed", "zh-CN")).not.toContain("隐私检查");
 });
+
+it("distinguishes a timeout after sleep from an ordinary model timeout", () => {
+  const error = "cron: job execution timed out (last phase: model-call-started)";
+  const wake = error + "; desktop wake detected during model request";
+  expect(formatRunFailure(wake, "zh-CN")).toContain("休眠");
+  expect(formatRunFailure(wake, "zh-TW")).toContain("重試前");
+  expect(
+    formatRunFailure(wake + "; this job reached its saved 3-second timeout.", "zh-CN"),
+  ).toContain("避免重复");
+  expect(formatRunFailure(wake, "en")).toContain("sleep");
+  expect(formatRunFailure(wake, "de")).toContain("Ruhezustand");
+  expect(formatRunFailure(error, "zh-CN")).not.toContain("休眠");
+});

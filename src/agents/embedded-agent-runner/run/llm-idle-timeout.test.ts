@@ -89,6 +89,28 @@ afterEach(() => {
 });
 
 describe("streamWithIdleTimeout", () => {
+  it("drains the original cron stream after wake without starting another producer", async () => {
+    vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+    const source = createAssistantMessageEventStream();
+    const producer = vi.fn(() => source);
+    const watched = sourceFixture(producer, { trigger: "cron" });
+    const iterator = (await watched.stream)[Symbol.asyncIterator]();
+    try {
+      const next = iterator.next();
+      await vi.advanceTimersByTimeAsync(40);
+      vi.setSystemTime(Date.now() + 3_020_000);
+      await vi.advanceTimersByTimeAsync(15);
+      source.push(textDelta("resume"));
+      await expect(next).resolves.toMatchObject({ value: { delta: "resume" } });
+      expect(producer).toHaveBeenCalledOnce();
+      expect(watched.onTimeout).not.toHaveBeenCalled();
+    } finally {
+      source.end(makeAgentAssistantMessage({ content: [], stopReason: "stop" }));
+      await iterator.return?.();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("bounds recovery after a long request ends even if cleanup repeats", async () => {
     const stop = vi.fn(() => "settled" as const);
     const watchdog = createSessionControllerWatchdog({

@@ -101,3 +101,19 @@ it("resolves a deep-linked failure through the page and never runs the job", asy
     page.remove();
   }
 });
+
+it("opens the recorded dashboard only while its exact session and account still match", async () => {
+  const { request, resolve, context, gateway } = setup();
+  const entry = { ...run("first", 1), sessionKey: "agent:main:dashboard:weekly" };
+  const row = { key: entry.sessionKey, sessionId: "first" };
+  request.mockResolvedValueOnce({ session: row });
+  const open = await resolve(entry);
+  expect(open).toBeDefined();
+  open?.();
+  expect(context.navigate).toHaveBeenCalledOnce();
+  request.mockResolvedValueOnce({ session: { ...row, sessionId: "reset" } });
+  expect(await resolve(entry)).toBeUndefined();
+  gateway.emitSnapshot({ phase: "stopped" });
+  open?.();
+  expect(context.navigate).toHaveBeenCalledOnce();
+});

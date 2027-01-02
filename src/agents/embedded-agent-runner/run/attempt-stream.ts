@@ -408,6 +408,7 @@ export function installEmbeddedAttemptStreamGuards(
       (error) => callbacks.onIdleTimeout(error),
       {
         runId: attempt.runId,
+        trigger: attempt.trigger,
         watchdogAttempt: callbacks.diagnosticOwner.watchdogAttempt,
         scope: idleTimeoutMs > 0 ? "creation-and-gaps" : "creation-only",
       },

@@ -1,5 +1,7 @@
 /** Timeout watchdogs for cron runner setup and execution phases. */
 import { raceWithTimeout } from "@openclaw/retry";
+import { observeCronDesktopSleep, pollCronDesktopClock } from "../../infra/desktop-wake.js";
+import { CRON_WAKE_NOTICE } from "../../shared/cron-model-timeout.js";
 import { monotonicNow } from "../../shared/monotonic-time.js";
 import type {
   CronAgentExecutionPhase,
@@ -60,6 +62,9 @@ export function createCronAgentWatchdog(params: {
   // The job budget is process-local, so it is measured on the monotonic clock:
   // lane waits pause it with `remainingTimeoutMs` and `setTimeout` consumes it.
   let timeoutStartedAt = 0;
+  let wallDeadline = 0;
+  let stopObserving: (() => void) | undefined;
+  let suspendedMs = 0;
   let remainingTimeoutMs = params.jobTimeoutMs;
   let setupTimeoutId: NodeJS.Timeout | undefined;
   let preExecutionTimeoutId: NodeJS.Timeout | undefined;
@@ -78,9 +83,16 @@ export function createCronAgentWatchdog(params: {
       return;
     }
     timeoutStartedAt = monotonicNow();
-    timeoutId = setTimeout(() => {
-      setTimedOut(timeoutErrorMessage(activeExecution));
+    wallDeadline = Date.now() + remainingTimeoutMs;
+    const timer = setTimeout(() => {
+      if (stopObserving) {
+        pollCronDesktopClock();
+      }
+      if (timer === timeoutId) {
+        setTimedOut(timeoutErrorMessage(activeExecution) + (suspendedMs ? CRON_WAKE_NOTICE : ""));
+      }
     }, remainingTimeoutMs);
+    timeoutId = timer;
   };
   const clearSetupTimeout = () => {
     if (!setupTimeoutId) {
@@ -126,6 +138,25 @@ export function createCronAgentWatchdog(params: {
   const noteExecutionProgress = (info?: CronAgentExecutionStarted) => {
     if (!info) {
       return;
+    }
+    if (info.phase && info.phase !== activeExecution?.phase) {
+      if (stopObserving) {
+        pollCronDesktopClock();
+        stopObserving();
+      }
+      stopObserving = undefined;
+      if (info.phase === "model_call_started" && params.executionKind !== "command") {
+        stopObserving = observeCronDesktopSleep((from, to) => {
+          if (!timeoutId || waitingForLane || wallDeadline <= from || state !== "executing") {
+            return;
+          }
+          suspendedMs += to - from;
+          remainingTimeoutMs = wallDeadline - from;
+          clearTimeout(timeoutId);
+          timeoutId = undefined;
+          startTimeout();
+        });
+      }
     }
     activeExecution = { ...activeExecution, ...info };
     const stage = info.phase ? CRON_AGENT_PHASE_WATCHDOG_STAGE[info.phase] : undefined;
@@ -193,8 +224,10 @@ export function createCronAgentWatchdog(params: {
       noteExecutionProgress(info);
     },
     activeExecution: () => activeExecution,
+    suspendedMs: () => suspendedMs,
     observedLaneWait: () => waitingForLane,
     dispose: () => {
+      stopObserving?.();
       state = "disposed";
       if (timeoutId) {
         clearTimeout(timeoutId);

@@ -217,6 +217,7 @@ export async function runEmbeddedAttemptExecutionPhase(
     activeSession,
     runAbortSignal: input.runAbortController.signal,
     compactionState: preparedStream.subscription,
+    isModelCallActive,
     compactionTimeoutMs: input.sessionLock.compactionTimeoutMs,
     isProbeSession,
     abortRun,

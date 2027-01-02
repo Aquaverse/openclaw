@@ -7,3 +7,5 @@ export const cronModelTimeout = {
   deferred:
     "Scheduled model request timed out (HTTP 504). No immediate retry. Check run history before retrying.",
 } as const;
+
+export const CRON_WAKE_NOTICE = "; desktop wake detected during model request";

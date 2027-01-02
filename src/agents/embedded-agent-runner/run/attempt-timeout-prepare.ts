@@ -1,5 +1,6 @@
 /** Owns the execution deadline, approval pauses, and one compaction grace. */
 import { MAX_TIMER_TIMEOUT_MS } from "@openclaw/normalization-core/number-coercion";
+import { observeCronDesktopSleep, pollCronDesktopClock } from "../../../infra/desktop-wake.js";
 import { createChangeListeners } from "../../../shared/listeners.js";
 import { monotonicNow } from "../../../shared/monotonic-time.js";
 import { observeAgentRunApprovalWait } from "../../agent-run-approval-wait.js";
@@ -24,7 +25,12 @@ type ExecutionDeadline =
 
 type EmbeddedAttemptTimeoutParams = Pick<
   EmbeddedRunAttemptParams,
-  "onAttemptDeadlineChanged" | "onAttemptTimeoutArmed" | "runId" | "sessionId" | "timeoutMs"
+  | "trigger"
+  | "onAttemptDeadlineChanged"
+  | "onAttemptTimeoutArmed"
+  | "runId"
+  | "sessionId"
+  | "timeoutMs"
 >;
 
 export function prepareEmbeddedAttemptTimeout(input: {
@@ -34,6 +40,7 @@ export function prepareEmbeddedAttemptTimeout(input: {
   compactionTimeoutMs: number;
   runAbortSignal: AbortSignal;
   isProbeSession: boolean;
+  isModelCallActive?: () => boolean;
   abortRun: (isTimeout?: boolean, reason?: unknown) => void;
   markTimedOutDuringCompaction: () => void;
   markTimedOutByRunBudget: () => void;
@@ -44,7 +51,9 @@ export function prepareEmbeddedAttemptTimeout(input: {
   let abortWarnTimer: NodeJS.Timeout | undefined;
   const deadlineChanged = createChangeListeners();
   const approvalWait = observeAgentRunApprovalWait(attempt);
+  let stopObserving: (() => void) | undefined;
   const clearTimers = () => {
+    stopObserving?.();
     deadline = { kind: "closed" };
     approvalWait.dispose();
     runAbortSignal.removeEventListener("abort", clearTimers);
@@ -76,6 +85,9 @@ export function prepareEmbeddedAttemptTimeout(input: {
     deadline = armed;
     abortTimer = setTimeout(
       () => {
+        if (stopObserving) {
+          pollCronDesktopClock();
+        }
         if (deadline !== armed) {
           return;
         }
@@ -127,6 +139,26 @@ export function prepareEmbeddedAttemptTimeout(input: {
     attempt.onAttemptDeadlineChanged?.({ kind: "bounded", deadlineAtMs: armed.deadlineAtMs });
     deadlineChanged.publish();
   };
+
+  if (attempt.trigger === "cron" && attempt.timeoutMs < MAX_TIMER_TIMEOUT_MS) {
+    stopObserving = observeCronDesktopSleep((from, to) => {
+      if (
+        deadline.kind !== "bounded" ||
+        deadline.compactionGraceUsed ||
+        runAbortSignal.aborted ||
+        !input.isModelCallActive?.() ||
+        deadline.deadlineAtMs <= from
+      ) {
+        return;
+      }
+      const remaining = deadline.deadlineAtMs - from;
+      clearTimeout(abortTimer);
+      scheduleAbortTimer(remaining, false);
+      log.info(
+        `[cron-wake] runId=${attempt.runId} suspendedMs=${to - from} remainingMs=${remaining} phase=model`,
+      );
+    });
+  }
 
   approvalWait.onChange = (pending) => {
     if (pending && deadline.kind === "bounded") {

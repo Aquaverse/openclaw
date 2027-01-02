@@ -11,6 +11,7 @@ import {
 } from "@openclaw/normalization-core/number-coercion";
 import { asOptionalObjectRecord } from "@openclaw/normalization-core/record-coerce";
 import { sleepWithAbort } from "../infra/backoff.js";
+import { observeCronDesktopSleep, pollCronDesktopClock } from "../infra/desktop-wake.js";
 import { withTrustedEnvProxyGuardedFetchMode } from "../infra/net/fetch-guard.js";
 import { wrapGuardedBodyStream } from "../infra/net/guarded-body-stream.js";
 import { shouldUseEnvHttpProxyForUrl } from "../infra/net/proxy-env.js";
@@ -403,6 +404,12 @@ export function buildGuardedModelFetch(
       if (scheduled) {
         scheduled.check.modelTimeout = undefined;
       }
+      let suspendedMs = 0;
+      const stopObserving = scheduled
+        ? observeCronDesktopSleep((from, to) => {
+            suspendedMs += to - from;
+          })
+        : undefined;
       try {
         result = await fetchWithProviderHttpGuard(guarded);
       } catch (error) {
@@ -411,9 +418,20 @@ export function buildGuardedModelFetch(
         const code =
           asOptionalObjectRecord(asOptionalObjectRecord(error)?.cause)?.code ??
           asOptionalObjectRecord(error)?.code;
-        const elapsedMs = Date.now() - fetchStartedAt;
+        if (stopObserving) {
+          pollCronDesktopClock();
+        }
+        const elapsedMs = Date.now() - fetchStartedAt - suspendedMs;
+        const reconnectSignal = suspendedMs ? baseSignal : localServiceSignal;
         const retrySocket =
-          code === "UND_ERR_SOCKET" &&
+          (code === "UND_ERR_SOCKET" ||
+            (suspendedMs > 0 &&
+              (code === "ECONNRESET" ||
+                code === "ETIMEDOUT" ||
+                code === "UND_ERR_HEADERS_TIMEOUT" ||
+                code === "UND_ERR_CONNECT_TIMEOUT" ||
+                code === "EAI_AGAIN" ||
+                (error instanceof Error && error.name === "TimeoutError")))) &&
           scheduled?.check.retry === "available" &&
           !scheduled.check.replayUnsafe &&
           !scheduled.check.modelRetried;
@@ -424,7 +442,8 @@ export function buildGuardedModelFetch(
           transport.connectRetried ||
           dispatches > 1 ||
           (!assertAuthCurrent && !scheduled) ||
-          localServiceSignal?.aborted ||
+          (suspendedMs > 0 && !retrySocket) ||
+          reconnectSignal?.aborted ||
           model.provider !== "vllm" ||
           model.api !== "openai-completions" ||
           baseInit?.method?.toUpperCase() !== "POST" ||
@@ -439,20 +458,25 @@ export function buildGuardedModelFetch(
           scheduled.check.modelRetried = true;
         }
         log.warn(
-          `[model-fetch] reconnect=1 code=${code} elapsedMs=${elapsedMs}${diagnosticContext}`,
+          `[model-fetch] reconnect=1 code=${code} elapsedMs=${elapsedMs} suspendedMs=${suspendedMs}${diagnosticContext}`,
         );
-        await sleepWithAbort(350, localServiceSignal);
-        localServiceSignal?.throwIfAborted();
+        await sleepWithAbort(350, reconnectSignal);
+        reconnectSignal?.throwIfAborted();
         scheduled?.assertCurrent();
         assertAuthCurrent?.();
         result = await fetchWithProviderHttpGuard({
           ...guarded,
-          signal: localServiceSignal,
+          signal: reconnectSignal,
+          ...(suspendedMs && requestTimeoutMs !== undefined
+            ? { timeoutMs: requestTimeoutMs - elapsedMs - 350 }
+            : {}),
           beforeRequest: () => {
             scheduled?.assertCurrent();
             guardedFetchOptions.beforeRequest();
           },
         });
+      } finally {
+        stopObserving?.();
       }
       if (scheduled && result.response.status === 504) {
         result = await retryScheduledCompletion({

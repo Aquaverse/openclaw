@@ -8,18 +8,21 @@ import { gatewayPresentationScope } from "../../app/gateway-presentation-scope.t
 import { canCallGatewayMethod } from "../../lib/gateway-methods.ts";
 import { sessionNavigationTarget } from "../../lib/sessions/route-navigation.ts";
 
-// A job's base conversation may already belong to the next retry. Only the
-// server-authorized, per-run transcript is a safe destination for this row.
+// A dashboard schedule records its existing conversation. Never infer it from the
+// current job or open a reusable cron base key that could point to another retry.
 export async function resolveRunSession(context: ApplicationContext, entry: CronRunLogEntry) {
   const { sessionKey, sessionId, jobId } = entry;
   const agentId = parseAgentSessionKey(sessionKey)?.agentId;
   const { baseSessionKey, runId } = parseCronRunScopeSuffix(sessionKey);
+  const dashboard =
+    agentId &&
+    sessionKey?.startsWith(`agent:${agentId}:dashboard:`) &&
+    /^[^:\s]+$/u.test(sessionKey.slice(`agent:${agentId}:dashboard:`.length));
   if (
     !agentId ||
     !sessionKey ||
     !sessionId ||
-    runId !== sessionId ||
-    !baseSessionKey?.endsWith(`:cron:${jobId}`)
+    (!dashboard && (runId !== sessionId || !baseSessionKey?.endsWith(`:cron:${jobId}`)))
   ) {
     return;
   }

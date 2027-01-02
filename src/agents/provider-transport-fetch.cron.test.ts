@@ -289,3 +289,60 @@ it.each([false, true])(
     );
   },
 );
+
+it.each(["resume", "switched", "unsafe", "cancelled"])(
+  "checks ownership before a post-sleep model reconnect (%s)",
+  async (mode) => {
+    vi.useFakeTimers();
+    vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+    try {
+      const check = createScheduledCheck("check github", false);
+      check.calls = 1;
+      const controller = new AbortController();
+      check.replayUnsafe = mode === "unsafe";
+      const assertCurrent = vi.fn(() => {
+        if (mode === "switched") {
+          throw new Error("retired account");
+        }
+      });
+      fetchWithSsrFGuardMock.mockImplementationOnce(async () => {
+        vi.setSystemTime(Date.now() + 3_020_000);
+        if (mode === "cancelled") {
+          controller.abort();
+        }
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }),
+        });
+      });
+      if (mode === "resume") {
+        fetchWithSsrFGuardMock.mockResolvedValueOnce({
+          response: new Response("ok"),
+          finalUrl: url,
+          release: async () => {},
+        });
+      }
+      const pending = withModelTransportContext(
+        { runId: "scheduled", requestId: "scheduled:model:2", scheduled: { check, assertCurrent } },
+        () =>
+          buildGuardedModelFetch(model, 120000)(url, {
+            method: "POST",
+            body,
+            signal: controller.signal,
+          }),
+      ).catch((error) => error);
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await pending;
+      if (mode === "resume") {
+        expect(result.status).toBe(200);
+        expect(check.modelRetried).toBe(true);
+      } else if (mode === "switched") {
+        expect(result.message).toContain("retired account");
+      }
+      expect(fetchWithSsrFGuardMock.mock.calls.map(([opts]) => opts.init.body)).toEqual(
+        mode === "resume" ? [body, body] : [body],
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);

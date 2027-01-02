@@ -230,6 +230,23 @@ describe("cron agent setup watchdog", () => {
     return { triggerTimeout, watchdog, runner, phase, advance };
   }
 
+  it("preserves the remaining budget across sleep during a model wait after tools", async () => {
+    vi.stubEnv("OPENCLAW_LAUNCHD_LABEL", "ai.pepio");
+    try {
+      const { runner, phase, advance, triggerTimeout } = makeWatchdog(2);
+      runner();
+      phase("tool_execution_started");
+      phase("model_call_started");
+      await advance(10_000);
+      vi.setSystemTime(Date.now() + 3_020_000);
+      await advance(109_999);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(triggerTimeout).toHaveBeenCalledWith(expect.stringContaining("desktop wake detected"));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(["setup", "execution"] as const)(
     "bounds command %s without expecting agent progress",
     async (phase) => {

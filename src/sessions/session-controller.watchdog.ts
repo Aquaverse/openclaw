@@ -1,4 +1,5 @@
 import { resolveTimerTimeoutMs } from "@openclaw/normalization-core/number-coercion";
+import { pollCronDesktopClock } from "../infra/desktop-wake.js";
 import { diagnosticLogger } from "../logging/diagnostic-runtime.js";
 import {
   createWatchdogAssessment,
@@ -119,9 +120,7 @@ export function createSessionControllerWatchdog(params: {
       backend: params.readBackend?.(),
       sequence: semanticSequence,
     }),
-    () => {
-      void tick().catch(() => {});
-    },
+    () => void tick().catch(noop),
   );
 
   const beginWait = (input: OwnedWait, valid = current): SessionWatchdogWait => {
@@ -253,6 +252,7 @@ export function createSessionControllerWatchdog(params: {
   const tick = async (at = now()): Promise<SessionWatchdogDecision> => {
     const gapMs = at - lastTickAt;
     lastTickAt = at;
+    pollCronDesktopClock();
     assessment.check(at);
     const cleanupDeadlineAtMs = snapshot(at).cleanupDeadlineAtMs;
     const phase = params.readPhase();
@@ -427,7 +427,7 @@ export function createSessionControllerWatchdog(params: {
     timer = setTimeout(() => {
       timer = undefined;
       // Schedule independently of pending cleanup; a hung effect becomes visibly blocked.
-      void tick().catch(() => {});
+      void tick().catch(noop);
       schedule();
     }, WATCHDOG_TICK_MS);
     timer.unref?.();

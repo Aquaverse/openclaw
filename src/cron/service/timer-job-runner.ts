@@ -1,6 +1,7 @@
 import { resolveAgentRunAbortLifecycleFields } from "../../agents/run-termination.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { trackAsyncWork } from "../../shared/async-work-scope.js";
+import { CRON_WAKE_NOTICE } from "../../shared/cron-model-timeout.js";
 import { createDeferredCore } from "../../shared/deferred.js";
 import type { OpenClawStateWorkerContext } from "../../state/openclaw-state-worker-context.types.js";
 import {
@@ -470,6 +471,22 @@ async function executeJobCoreWithTimeoutUnfinalized(
           )),
           executionSettlement: runPromise,
         };
+      }
+      const suspendedMs = watchdog?.suspendedMs();
+      if (suspendedMs) {
+        state.deps.log.info(
+          { jobId: job.id, suspendedMs, status: "status" in first ? first.status : "timeout" },
+          "cron: resumed model wait after desktop wake",
+        );
+        if (
+          "status" in first &&
+          first.status === "error" &&
+          first.error &&
+          first.errorClassification?.kind === "reason" &&
+          first.errorClassification.reason === "timeout"
+        ) {
+          return { ...first, error: first.error + CRON_WAKE_NOTICE };
+        }
       }
       return "status" in first
         ? first

@@ -4,7 +4,7 @@ import {
   CRON_PRE_EXECUTION_TIMEOUT_ERROR,
   CRON_JOB_EXECUTION_TIMEOUT_ERROR,
 } from "../../../src/cron/execution-error-constants.js";
-import { cronModelTimeout } from "../../../src/shared/cron-model-timeout.js";
+import { CRON_WAKE_NOTICE, cronModelTimeout } from "../../../src/shared/cron-model-timeout.js";
 import {
   ATTACHMENT_CHECK_NOTICES,
   attachmentCheckFailure,
@@ -252,6 +252,19 @@ export function serviceFailure(summary: string, locale: string, cause?: RunFailu
 export function scheduledFailure(text: string, locale: string) {
   const zh = locale.startsWith("zh"),
     de = locale.startsWith("de");
+  if (text.includes(CRON_WAKE_NOTICE)) {
+    return {
+      kind: "scheduled",
+      detail:
+        locale.startsWith("zh-TW") || locale.startsWith("zh-Hant")
+          ? "任務逾時。等待模型回覆時電腦可能進入休眠，喚醒後仍未完成。重試前請核對已傳送的郵件和已寫入的資料，避免重複操作。"
+          : zh
+            ? "任务超时。等待模型回复时电脑可能进入了休眠，唤醒后任务仍未完成。重试前请核对已发送的邮件和已写入的数据，避免重复操作。"
+            : de
+              ? "Zeitüberschreitung. Der Computer war während der Modellanfrage möglicherweise im Ruhezustand. Die Aufgabe blieb nach dem Aufwachen unvollständig. Prüfen Sie vor einem erneuten Versuch gesendete E-Mails und gespeicherte Änderungen."
+              : "Task timed out. The computer may have entered sleep while waiting for the model. The task did not finish after wake. Check sent mail and saved changes before retrying.",
+    };
+  }
   if (text === "Cron job disabled by operator.") {
     return {
       kind: "scheduled",

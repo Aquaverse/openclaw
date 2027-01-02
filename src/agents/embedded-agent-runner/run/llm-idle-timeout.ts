@@ -14,7 +14,11 @@ import {
   MAX_TIMER_TIMEOUT_MS,
 } from "@openclaw/normalization-core/number-coercion";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
-import { isDesktopWakeRecent } from "../../../infra/desktop-wake.js";
+import {
+  isDesktopWakeRecent,
+  observeCronDesktopSleep,
+  pollCronDesktopClock,
+} from "../../../infra/desktop-wake.js";
 import { areDiagnosticsEnabledForProcess } from "../../../infra/diagnostic-events.js";
 import { toErrorObject } from "../../../infra/errors.js";
 import type { AssistantMessageEvent } from "../../../llm/types.js";
@@ -248,6 +252,7 @@ export function streamWithIdleTimeout(
   onIdleTimeout?: (error: Error) => void,
   opts?: {
     runId?: string;
+    trigger?: EmbeddedRunTrigger;
     scope?: "creation-and-gaps" | "creation-only";
     watchdogAttempt?: Pick<SessionControllerWatchdogAttempt, "beginRequest">;
   },
@@ -267,6 +272,7 @@ export function streamWithIdleTimeout(
           : watchdogDeadlineAtMs + SESSION_WATCHDOG_WARNING_MS;
       },
     });
+    let wakeSequence = 0;
     const startTimer = (
       delay: number,
       reject: (error: Error) => void,
@@ -275,6 +281,13 @@ export function streamWithIdleTimeout(
       name = "LlmIdleTimeoutError",
     ) => {
       return setTimeout(() => {
+        if (stopObserving) {
+          const before = wakeSequence;
+          pollCronDesktopClock();
+          if (before !== wakeSequence) {
+            return;
+          }
+        }
         // The request fails first; retain time for attempt cleanup and retry admission.
         endWatchdogRequest?.(Date.now() + SESSION_WATCHDOG_WARNING_MS);
         if (requestDeadline?.reject === reject) {
@@ -348,8 +361,27 @@ export function streamWithIdleTimeout(
         finishCreation();
       },
     );
+    // Give the original stream a chance to deliver buffered data before
+    // deciding it stalled. The enclosing attempt still owns the total budget.
+    let resumeIteration: (() => void) | undefined;
+    const stopObserving =
+      opts?.trigger === "cron"
+        ? observeCronDesktopSleep(() => {
+            if (streamAbortController.signal.aborted) {
+              return;
+            }
+            wakeSequence++;
+            if (requestDeadline) {
+              requestDeadline.timer.refresh();
+              watchdogDeadlineAtMs =
+                Date.now() + (requestDeadline.accepted ? timeoutMs : firstEventTimeoutMs);
+            }
+            resumeIteration?.();
+          })
+        : undefined;
     const sourceSignal = options?.signal;
     const abortFromSourceSignal = () => {
+      stopObserving?.();
       clearRequestDeadline();
       streamAbortController.abort(sourceSignal?.reason);
     };
@@ -361,6 +393,10 @@ export function streamWithIdleTimeout(
       sourceSignal?.addEventListener("abort", abortFromSourceSignal, { once: true });
     }
     const cleanupSourceSignal = () => {
+      if (stopObserving) {
+        pollCronDesktopClock();
+        stopObserving();
+      }
       endWatchdogRequest?.(Date.now() + SESSION_WATCHDOG_WARNING_MS);
       clearRequestDeadline();
       sourceSignal?.removeEventListener("abort", abortFromSourceSignal);
@@ -505,6 +541,7 @@ export function streamWithIdleTimeout(
             );
           }
         };
+        resumeIteration = () => armTimer(true);
         const unsubscribeLlmActivity = onLlmRequestActivity(
           streamAbortController.signal,
           (progress, reportedProgressTimeoutMs) => {
