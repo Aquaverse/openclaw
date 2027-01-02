@@ -1107,6 +1107,10 @@ elif /usr/libexec/PlistBuddy -c "Print :AskPepioUserLogs" "$APP/Contents/Info.pl
   echo "ERROR: Refusing to notarize an app with beta log uploads enabled." >&2
   exit 1
 fi
+if [[ "$PRODUCT_FILE_NAME" == "AskPepio" ]]; then
+  xcrun clang -arch arm64 -arch x86_64 -Os "$ROOT_DIR/scripts/lib/mac-installer-clone.c" \
+    -o "$APP/Contents/MacOS/askpepio-clone-runtime"
+fi
 SIGN_IDENTITY="$IDENTITY" "$ROOT_DIR/scripts/codesign-mac-app.sh" "$APP"
 
 echo "==> Verifying signature (simulates Gatekeeper locally, before this leaves the build machine)"

@@ -728,8 +728,15 @@ if [[ "$REUSE_INSTALLED_RUNTIME" != "1" || "$ASKPEPIO_PATH_REPAIR_REQUIRED" == "
     if [[ -n "$PRECLONE_DIR" ]]; then
       (
         started=$SECONDS
-        run_as_console_user /bin/cp -cR "$PREPARED_CLI_PACKAGE" "$PRECLONE_DIR/package" || exit 1
-        log "[install] phase=runtime.preclone durationSec=$((SECONDS - started))"
+        mode=tree
+        if ! run_as_console_user "$APP_PATH/Contents/MacOS/askpepio-clone-runtime" "$PREPARED_CLI_PACKAGE" "$PRECLONE_DIR/package"; then
+          # Never merge partial output with a fallback copy. The caller retains
+          # the original bundle if neither staging method succeeds.
+          [[ ! -e "$PRECLONE_DIR/package" && ! -L "$PRECLONE_DIR/package" ]] || exit 1
+          mode=files
+          run_as_console_user /bin/cp -cR "$PREPARED_CLI_PACKAGE" "$PRECLONE_DIR/package" || exit 1
+        fi
+        log "[install] phase=runtime.preclone durationSec=$((SECONDS - started)) mode=$mode"
       ) &
       PRECLONE_PID=$!
     fi

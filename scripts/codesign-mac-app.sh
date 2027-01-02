@@ -393,6 +393,11 @@ if [ -f "$MAC_CONTROL_CLI" ]; then
   echo "Signing macOS control CLI"; sign_plain_item "$MAC_CONTROL_CLI"
 fi
 
+CLONE_HELPER="$APP_BUNDLE/Contents/MacOS/askpepio-clone-runtime"
+if [ -f "$CLONE_HELPER" ]; then
+  echo "Signing runtime clone helper"; sign_plain_item "$CLONE_HELPER"
+fi
+
 MLX_TTS_HELPER="$APP_BUNDLE/Contents/MacOS/openclaw-mlx-tts"
 if [ -f "$MLX_TTS_HELPER" ]; then
   echo "Signing MLX TTS helper"; sign_plain_item "$MLX_TTS_HELPER"
